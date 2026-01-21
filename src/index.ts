@@ -3,6 +3,7 @@ import { Command } from 'commander'
 import chalk from 'chalk'
 import inquirer from 'inquirer'
 import { ChatOllama } from "@langchain/ollama"
+import { ChatGoogleGenerativeAI } from "@langchain/google-genai"
 
 const program = new Command()
 
@@ -11,7 +12,12 @@ program
   .description('CLI to connect unix tools to LLMs')
   .version('1.0.0')
   .argument('[prompt...]', 'The prompt to send to the LLM')
+  .option('-p, --provider <type>', 'The LLM provider to use (ollama, gemini)')
+  .option('-m, --model <name>', 'The model name to use')
   .action(async (promptParts) => {
+    const options = program.opts()
+    const provider = options.provider || process.env.LLM_PROVIDER || 'ollama'
+    const envModel = process.env.LLM_MODEL
     let input = ''
 
     // Check for piped input
@@ -48,26 +54,39 @@ program
     }
 
     try {
-      // Auto-detect model
-      let model = 'llama3' // Default fallback
-      try {
-        const response = await fetch('http://127.0.0.1:11434/api/tags')
-        if (response.ok) {
-          const data = await response.json() as { models: { name: string }[] }
-          if (data.models && data.models.length > 0) {
-            model = data.models[0].name
+      let chat;
+
+      if (provider === 'gemini') {
+        const model = options.model || envModel || 'gemini-3-flash-preview'
+        chat = new ChatGoogleGenerativeAI({
+          model: model,
+          apiKey: process.env.GOOGLE_API_KEY
+        });
+      } else {
+        // Ollama (default)
+        let model = options.model || envModel;
+
+        if (!model) {
+          // Auto-detect model if not provided
+          model = 'gemma3'; // Default fallback
+          try {
+            const response = await fetch('http://127.0.0.1:11434/api/tags');
+            if (response.ok) {
+              const data = await response.json() as { models: { name: string }[] };
+              if (data.models && data.models.length > 0) {
+                model = data.models[0].name;
+              }
+            }
+          } catch {
+            // Ignore connection errors
           }
         }
-      } catch {
-        // Ignore connection errors, fallback to default or let LangChain error later logic handle connection issues if totally down
+
+        chat = new ChatOllama({
+          baseUrl: "http://127.0.0.1:11434",
+          model: model,
+        });
       }
-
-      // console.log(chalk.dim(`Using model: ${model}`)); // Optional: be verbose? 
-
-      const chat = new ChatOllama({
-        baseUrl: "http://127.0.0.1:11434",
-        model: model,
-      })
 
       const stream = await chat.stream(input)
 
