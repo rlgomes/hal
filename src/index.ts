@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 import { Command } from 'commander'
 import chalk from 'chalk'
-import inquirer from 'inquirer'
-import { ChatOllama } from "@langchain/ollama"
-import { ChatGoogleGenerativeAI } from "@langchain/google-genai"
+
+import { createLLMStream, LLMProvider } from './llm.js'
 
 const program = new Command()
 
@@ -16,8 +15,7 @@ program
   .option('-m, --model <name>', 'The model name to use')
   .action(async (promptParts) => {
     const options = program.opts()
-    const provider = options.provider || process.env.LLM_PROVIDER || 'ollama'
-    const envModel = process.env.LLM_MODEL
+    const provider = (options.provider || process.env.LLM_PROVIDER || 'ollama') as LLMProvider
     let input = ''
 
     // Check for piped input
@@ -35,17 +33,16 @@ program
       input += promptParts.join(' ')
     }
 
-    // Interactive fallback
+    // Start Shell Mode if no input provided
     if (!input.trim()) {
-      console.log(chalk.green('Starting Jarvis chat...'))
-      const answers = await inquirer.prompt([
-        {
-          type: 'input',
-          name: 'query',
-          message: 'How can I help you?',
-        },
-      ])
-      input = answers.query
+      const { ShellSession } = await import('./shell.js')
+      const shellSession = new ShellSession({
+        provider,
+        model: options.model
+      })
+      await shellSession.start()
+      // Keep process alive
+      return
     }
 
     if (!input.trim()) {
@@ -54,41 +51,10 @@ program
     }
 
     try {
-      let chat;
-
-      if (provider === 'gemini') {
-        const model = options.model || envModel || 'gemini-3-flash-preview'
-        chat = new ChatGoogleGenerativeAI({
-          model: model,
-          apiKey: process.env.GOOGLE_API_KEY
-        });
-      } else {
-        // Ollama (default)
-        let model = options.model || envModel;
-
-        if (!model) {
-          // Auto-detect model if not provided
-          model = 'gemma3'; // Default fallback
-          try {
-            const response = await fetch('http://127.0.0.1:11434/api/tags');
-            if (response.ok) {
-              const data = await response.json() as { models: { name: string }[] };
-              if (data.models && data.models.length > 0) {
-                model = data.models[0].name;
-              }
-            }
-          } catch {
-            // Ignore connection errors
-          }
-        }
-
-        chat = new ChatOllama({
-          baseUrl: "http://127.0.0.1:11434",
-          model: model,
-        });
-      }
-
-      const stream = await chat.stream(input)
+      const stream = await createLLMStream(input, {
+        provider,
+        model: options.model
+      })
 
       for await (const chunk of stream) {
         const content = Array.isArray(chunk.content)
