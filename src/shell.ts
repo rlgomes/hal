@@ -2,248 +2,191 @@ import * as pty from 'node-pty'
 import headless from '@xterm/headless'
 import type { Terminal as TerminalType } from '@xterm/headless'
 const { Terminal } = headless
-import { exec } from 'child_process'
-import { promisify } from 'util'
 import chalk from 'chalk'
 import { createLLMStream, LLMOptions } from './llm.js'
 
-const execAsync = promisify(exec)
+export interface HistoryEntry {
+  command: string
+  output: string
+  timestamp: number
+}
 
 export class ShellSession {
-    private ptyProcess: pty.IPty
-    private terminal: TerminalType
-    private buffer: string = ''
-    private inputBuffer: string = '' // Tracks current user input line
-    private isMagicMode: boolean = false
-    private magicBuffer: string = '' // Buffer for magic command input
-    private llmOptions: LLMOptions
+  private ptyProcess: pty.IPty
+  private terminal: TerminalType
+  private inputBuffer: string = '' // Tracks current user input line
+  private suppressOutput: boolean = false
+  private llmOptions: LLMOptions
+  private history: HistoryEntry[] = []
+  private readonly MAX_HISTORY = 256
 
-    constructor(options: LLMOptions = {}) {
-        this.llmOptions = options
-        const shell = process.env.SHELL || 'bash'
+  constructor(options: LLMOptions = {}) {
+    this.llmOptions = options
+    const shell = process.env.SHELL || 'bash'
 
-        // Initialize headless terminal for state tracking
-        this.terminal = new Terminal({
-            cols: process.stdout.columns || 80,
-            rows: process.stdout.rows || 24,
-            allowProposedApi: true
-        })
+    // Initialize headless terminal for state tracking
+    this.terminal = new Terminal({
+      cols: process.stdout.columns || 80,
+      rows: process.stdout.rows || 24,
+      allowProposedApi: true
+    })
 
-        // Spawn PTY
-        this.ptyProcess = pty.spawn(shell, [], {
-            name: 'xterm-256color',
-            cols: process.stdout.columns || 80,
-            rows: process.stdout.rows || 24,
-            cwd: process.cwd(),
-            env: process.env as any
-        })
+    // Spawn PTY
+    this.ptyProcess = pty.spawn(shell, [], {
+      name: 'xterm-256color',
+      cols: process.stdout.columns || 80,
+      rows: process.stdout.rows || 24,
+      cwd: process.cwd(),
+      env: process.env
+    })
 
-        // Setup resize handling
-        process.stdout.on('resize', () => {
-            const cols = process.stdout.columns
-            const rows = process.stdout.rows
-            this.ptyProcess.resize(cols, rows)
-            this.terminal.resize(cols, rows)
-        })
-    }
+    // Setup resize handling
+    process.stdout.on('resize', () => {
+      const cols = process.stdout.columns
+      const rows = process.stdout.rows
+      this.ptyProcess.resize(cols, rows)
+      this.terminal.resize(cols, rows)
+    })
+  }
 
-    async start() {
-        console.log(chalk.green('Starting Jarvis Shell... (Type "? <query>" to ask AI)'))
+  async start() {
+    console.log(chalk.green('Starting Jarvis Shell... (Type "jarvis <query>" to ask AI)'))
 
-        // Pipe PTY output to stdout and headless terminal
-        this.ptyProcess.onData((data) => {
-            process.stdout.write(data)
-            this.terminal.write(data)
-        })
+    // Pipe PTY output to stdout and headless terminal
+    this.ptyProcess.onData((data) => {
+      if (this.suppressOutput) return
 
-        this.ptyProcess.onExit(() => {
-            process.exit(0)
-        })
+      process.stdout.write(data)
+      this.terminal.write(data)
 
-        // Setup input handling
-        process.stdin.setRawMode(true)
-        process.stdin.resume()
-        process.stdin.setEncoding('utf8')
+      // Capture output for history
+      if (this.history.length > 0) {
+        const lastEntry = this.history[this.history.length - 1]
+        // We append to the last entry's output.
+        lastEntry.output += data
+      }
+    })
 
-        process.stdin.on('data', async (key: string) => {
-            // Handle Magic Mode (Input Hijacking)
-            if (this.isMagicMode) {
-                await this.handleMagicInput(key)
-                return
-            }
+    this.ptyProcess.onExit(() => {
+      process.exit(0)
+    })
 
-            // Heuristic Check: Start of Magic Mode?
-            if (key.startsWith('?')) {
-                this.isMagicMode = true
+    // Setup input handling
+    process.stdin.setRawMode(true)
+    process.stdin.resume()
+    process.stdin.setEncoding('utf8')
 
-                if (await this.shouldEnterMagicMode()) {
-                    this.enterMagicMode()
+    process.stdin.on('data', async (key: string) => {
+      // Track input locally
+      this.trackInput(key)
 
-                    // If the chunk contained more than just '?', feed it to magic handler
-                    const remaining = key.slice(1)
-                    if (remaining.length > 0) {
-                        await this.handleMagicInput(remaining)
-                    }
-                    return // return without writing to pty or resuming yet (handleMagicInput handles logic)
-                }
-            }
-
-            // Normal Passthrough
-            this.ptyProcess.write(key)
-        })
-    }
-
-    private async shouldEnterMagicMode(): Promise<boolean> {
-        // 1. Must be 'safe' (only shell running)
-        // 2. Ideally should be start of line, but that's hard to track perfectly.
-        //    We'll rely on the process check being the main guard.
-        return await this.isOnlyShellRunning()
-    }
-
-    private enterMagicMode() {
-        this.isMagicMode = true
-        this.magicBuffer = '?'
-        process.stdout.write('?') // Local echo
-    }
-
-    private async handleMagicInput(key: string) {
-        // Handle Backspace
-        if (key === '\u007f' || key === '\b') {
-            if (this.magicBuffer.length > 0) {
-                this.magicBuffer = this.magicBuffer.slice(0, -1)
-                // Erase char from screen
-                process.stdout.write('\b \b')
-
-                // If buffer empty, exit magic mode
-                if (this.magicBuffer.length === 0) {
-                    this.isMagicMode = false
-                }
-            }
-            return
+      // Handle Enter key
+      if (key === '\r' || key === '\n') {
+        if (this.isJarvisCommand(this.inputBuffer)) {
+          await this.handleJarvisCommand()
+          return
         }
+        // Normal Enter: reset buffer for next command
+        this.inputBuffer = ''
+      }
 
-        // Handle Enter
-        if (key === '\r' || key === '\n') {
-            process.stdout.write('\r\n') // Newline
-            await this.executeMagicCommand()
-            this.isMagicMode = false
-            // We need to return the user to a clean prompt.
-            // Since we hijacked, the shell didn't see anything.
-            // It is still sitting at the prompt.
-            // We don't need to do anything, the prompt is still there visually above our output.
-            // But we might want to force a redraw of the prompt?
-            // Sending Ctrl+L or nothing?
-            // Actually, after we print our output, the cursor is at the bottom left.
-            // The shell thinks the cursor is after the prompt.
-            // We have desynced the display!
+      // Normal Passthrough
+      this.ptyProcess.write(key)
+    })
+  }
 
-            // Fix:
-            // 1. We printed a newline, so we moved down.
-            // 2. We print AI output.
-            // 3. We print another newline.
-            // 4. Now we need to tell the shell to repaint.
-            // We can send Ctrl+L to PTY? Or Ctrl+C to reset prompt?
-            // Sending '\r' (empty enter) to PTY is usually safe, it just prints a new prompt.
-            this.ptyProcess.write('\b\r')
-            return
-        }
+  private trackInput(key: string) {
+    if (key === '\u007f' || key === '\b') {
+      // Handle backspace
+      if (this.inputBuffer.length > 0) {
+        this.inputBuffer = this.inputBuffer.slice(0, -1)
+      }
+    } else if (key === '\r' || key === '\n') {
+      // Do nothing here, handled in the main loop
+    } else if (key.length === 1 && key.charCodeAt(0) >= 32) {
+      // Printable characters
+      this.inputBuffer += key
+    }
+  }
 
-        // Handle Normal Char
-        if (key.length === 1 && key.charCodeAt(0) >= 32) {
-            this.magicBuffer += key
-            process.stdout.write(key)
-        }
+  private isJarvisCommand(line: string): boolean {
+    const trimmed = line.trim()
+    return trimmed === 'jarvis' || trimmed.startsWith('jarvis ')
+  }
+
+  private async handleJarvisCommand() {
+    const commandLine = this.inputBuffer.trim()
+    const query = commandLine.replace(/^jarvis\s*/, '')
+
+    // 1. Visually acknowledge the command (move to next line)
+    process.stdout.write('\r\n')
+
+    // 2. Clear the line in the PTY without showing the clear sequences
+    this.suppressOutput = true
+    this.ptyProcess.write('\u0015') // Ctrl+U to clear line
+
+    // Give PTY a moment to process the clear
+    await new Promise(resolve => setTimeout(resolve, 50))
+
+    // 3. Execute the AI Command
+    if (query) {
+      await this.executeAIQuery(query)
+    } else {
+      console.log(chalk.yellow('Usage: jarvis <question>'))
     }
 
-    private async executeMagicCommand() {
-        const query = this.magicBuffer.substring(1).trim() // Remove '?'
-        if (!query) return
+    // 4. Reset PTY to a fresh prompt
+    this.suppressOutput = false
+    this.ptyProcess.write('\r') // Trigger prompt redisplay
 
-        console.log(chalk.blue('Thinking...'))
+    this.inputBuffer = ''
+  }
 
-        try {
-            // Get history from terminal
-            // We want the last N lines of "content".
-            // terminal.buffer.active
-            const history = this.getHistoryContext()
+  private async executeAIQuery(query: string) {
+    console.log(chalk.blue('Thinking...'))
 
-            const fullPrompt = `
-Context (Recent Terminal Output):
-${history}
+    try {
+      const historyContext = this.getHistoryContext()
+      const systemPrompt = `
+      <role>
+      You are a command line assistant that has access to the recent terminal
+      history of commands and their output and you SHOULD respond to the users
+      questions by using the context information provided (recent terminal history).
+      </role>
 
-User Question: ${query}
+      <command_line_history>
+      ${historyContext}
+      </command_line_history>
+      `
 
-Provide a helpful, concise answer/command.
-`
+      const stream = await createLLMStream(query, {
+        ...this.llmOptions,
+        systemPrompt
+      })
 
-            const stream = await createLLMStream(fullPrompt, this.llmOptions)
+      for await (const chunk of stream) {
+        const content = Array.isArray(chunk.content)
+          ? chunk.content.map(c => typeof c === 'string' ? c : '').join('')
+          : chunk.content
+        process.stdout.write(content as string)
+      }
+      process.stdout.write('\n')
 
-            // We need to stream the output to stdout directly
-            for await (const chunk of stream) {
-                const content = Array.isArray(chunk.content)
-                    ? chunk.content.map(c => typeof c === 'string' ? c : '').join('')
-                    : chunk.content
-                process.stdout.write(content as string)
-            }
-            process.stdout.write('\n')
-
-        } catch (err: unknown) {
-            const error = err as Error
-            console.error(chalk.red('Error generating response:'), error.message)
-        }
+    } catch (err: unknown) {
+      const error = err as Error
+      console.error(chalk.red('Error generating response:'), error.message)
     }
+  }
 
-    private getHistoryContext(): string {
-        const buffer = this.terminal.buffer.active
-        const lines: string[] = []
-        // Capture last 50 lines
-        const start = Math.max(0, buffer.baseY + buffer.cursorY - 50)
-        const end = buffer.baseY + buffer.cursorY
+  private getHistoryContext(): string {
+    // Format the last N items from history
+    const recentHistory = this.history.slice(-20)
 
-        for (let i = start; i <= end; i++) {
-            const line = buffer.getLine(i)
-            if (line) {
-                lines.push(line.translateToString(true))
-            }
-        }
-        return lines.join('\n')
-    }
-
-    private async isOnlyShellRunning(): Promise<boolean> {
-        try {
-            // Check children of the PTY
-            const pid = this.ptyProcess.pid
-            // ps --ppid <pid> -o comm=
-            const { stdout } = await execAsync(`ps --ppid ${pid} -o comm=`)
-            const children = stdout.trim().split('\n').filter(s => s)
-
-            // If no children, it's just the shell (or ps failed).
-            // Actually, ps --ppid shows children.
-            // If the shell (zsh) is the direct child of pty, fine.
-            // If zsh has children, then THOSE are the foreground tasks.
-            // Wait, node-pty spawns the shell. So the shell IS the child of pty.
-            // We want to check if the SHELL has children.
-            // But we don't easily know the shell PID from node-pty (it gives pty pid or shell pid? It gives process.pid).
-
-            // node-pty:
-            // "The returned object ... has a property pid which is the process ID of the spawned process."
-            // So `this.ptyProcess.pid` IS the shell (e.g. bash/zsh).
-
-            // So we check children of `this.ptyProcess.pid`.
-            const { stdout: childrenStdout } = await execAsync(`ps --ppid ${pid} -o comm=`)
-            const childProcs = childrenStdout.trim().split('\n').filter(s => s && s !== 'ps')
-
-            // If there are running children (like vim, nano, python), return false.
-            if (childProcs.length > 0) {
-                return false
-            }
-            return true
-        } catch (e) {
-            // ps failed? Assume safe? Or unsafe?
-            // If ps fails, we might be on a system without ps or something weird.
-            // Assume safe to allow usage, or unsafe to prevent breakage?
-            // Let's assume unsafe to be conservative.
-            return false
-        }
-    }
+    return recentHistory.map(entry => {
+      const truncatedOutput = entry.output.length > 2000
+        ? entry.output.substring(0, 2000) + '... (output truncated)'
+        : entry.output
+      return `<entry><command>${entry.command}</command><output>${truncatedOutput}</output></entry>`
+    }).join('\n')
+  }
 }

@@ -1,11 +1,13 @@
 import { ChatOllama } from "@langchain/ollama"
 import { ChatGoogleGenerativeAI } from "@langchain/google-genai"
+import { SystemMessage, HumanMessage } from "@langchain/core/messages"
 
 export type LLMProvider = 'ollama' | 'gemini'
 
 export interface LLMOptions {
   provider?: LLMProvider;
   model?: string;
+  systemPrompt?: string;
 }
 
 export async function createLLMStream(input: string, options: LLMOptions = {}) {
@@ -18,6 +20,7 @@ export async function createLLMStream(input: string, options: LLMOptions = {}) {
     const model = options.model || envModel || 'gemini-3-flash-preview'
     chat = new ChatGoogleGenerativeAI({
       model: model,
+      temperature: 0,
       apiKey: process.env.GOOGLE_API_KEY
     })
   } else {
@@ -26,7 +29,7 @@ export async function createLLMStream(input: string, options: LLMOptions = {}) {
 
     if (!model) {
       // Auto-detect model if not provided
-      model = 'gemma3' // Default fallback
+      model = 'qwen3:1.7b' // Default fallback
       try {
         const response = await fetch('http://127.0.0.1:11434/api/tags')
         if (response.ok) {
@@ -43,9 +46,16 @@ export async function createLLMStream(input: string, options: LLMOptions = {}) {
     chat = new ChatOllama({
       baseUrl: "http://127.0.0.1:11434",
       model: model,
+      temperature: 0,
     })
   }
 
   // Return the stream directly
+  if (options.systemPrompt) {
+    return await chat.stream([
+      new SystemMessage(options.systemPrompt),
+      new HumanMessage(input)
+    ])
+  }
   return await chat.stream(input)
 }
