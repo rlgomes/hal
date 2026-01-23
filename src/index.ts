@@ -2,7 +2,7 @@
 import { Command } from 'commander'
 import chalk from 'chalk'
 
-import { createLLMStream, LLMProvider } from './llm.js'
+import { askLLM, LLMProvider } from './llm.js'
 
 const program = new Command()
 
@@ -51,7 +51,7 @@ program
     }
 
     try {
-      const stream = await createLLMStream(input, {
+      const stream = await askLLM(input, {
         provider,
         model: options.model
       })

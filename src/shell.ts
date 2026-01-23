@@ -1,9 +1,12 @@
 import * as pty from 'node-pty'
 import headless from '@xterm/headless'
+import { Writable } from 'stream'
+
 import type { Terminal as TerminalType } from '@xterm/headless'
-const { Terminal } = headless
 import chalk from 'chalk'
 import { askLLM, LLMOptions } from './llm.js'
+
+const { Terminal } = headless
 
 export interface HistoryEntry {
   command: string
@@ -131,8 +134,8 @@ export class ShellSession {
     // 3. Execute the AI Command
     if (query) {
       console.log(chalk.blue('Thinking...'))
-      const response = await this.executeAIQuery(query)
-      console.log(response)
+      const historyContext = this.getHistoryContext()
+      await this.executeAIQuery(query, historyContext, process.stdout)
     } else {
       console.log(chalk.yellow('Usage: jarvis <question>'))
     }
@@ -144,39 +147,40 @@ export class ShellSession {
     this.inputBuffer = ''
   }
 
-  private async executeAIQuery(query: string): string {
+  public dispose() {
+    this.ptyProcess.kill()
+  }
 
-    try {
-      const historyContext = this.getHistoryContext()
-      const systemPrompt = `
-      <role>
-      You are a command line assistant that has access to the recent terminal
-      history of commands and their output and you SHOULD respond to the users
-      questions by using the context information provided (recent terminal history).
-      </role>
+  public async executeAIQuery(query: string, history: string, output: Writable): Promise<void> {
+    const systemPrompt = `
+    <role>
+    You are a command line assistant known by the name jarvis that has access to
+    the recent terminal history of commands and their output and you SHOULD
+    respond to the users questions by using the context information provided
+    (recent terminal history).
+    </role>
 
-      <command_line_history>
-      ${historyContext}
-      </command_line_history>
-      `
+    <command_line_history>${history}</command_line_history>
 
-      const stream = await askLLM(query, {
-        ...this.llmOptions,
-        systemPrompt
-      })
+    <response_format>
+     * If the user asks how many you respond with just the number.
+     * If they ask what is the name of something you give them simply the name of the object.
+     * Do not explain your answer and try to keep it as short as possible.
+    </response_format>
+    `
 
-      for await (const chunk of stream) {
-        const content = Array.isArray(chunk.content)
-          ? chunk.content.map(c => typeof c === 'string' ? c : '').join('')
-          : chunk.content
-        process.stdout.write(content as string)
-      }
-      process.stdout.write('\n')
+    const stream = await askLLM(query, {
+      ...this.llmOptions,
+      systemPrompt
+    })
 
-    } catch (err: unknown) {
-      const error = err as Error
-      console.error(chalk.red('Error generating response:'), error.message)
+    for await (const chunk of stream) {
+      const content = Array.isArray(chunk.content)
+        ? chunk.content.map(c => typeof c === 'string' ? c : '').join('')
+        : chunk.content
+      output.write(content as string)
     }
+    output.write('\n')
   }
 
   private getHistoryContext(): string {
