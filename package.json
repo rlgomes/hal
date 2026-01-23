@@ -11,7 +11,7 @@
         "build": "tsc && chmod +x dist/index.js && mkdir -p node_modules/.bin && ln -sf ../../dist/index.js node_modules/.bin/jarvis",
         "start": "node --loader ts-node/esm src/index.ts",
         "dev": "node --loader ts-node/esm src/index.ts",
-        "test": "echo \"Error: no test specified\" && exit 1"
+        "test": "NODE_OPTIONS=--experimental-vm-modules jest"
     },
     "keywords": [
         "cli",
@@ -35,9 +35,12 @@
         "@eslint/js": "^9.39.2",
         "@stylistic/eslint-plugin": "2.13.0",
         "@types/inquirer": "^9.0.7",
+        "@types/jest": "^30.0.0",
         "@types/node": "^20.10.0",
         "eslint": "^9.39.2",
         "globals": "^17.0.0",
+        "jest": "^30.2.0",
+        "ts-jest": "^29.4.6",
         "ts-node": "^10.9.2",
         "typescript": "^5.3.3",
         "typescript-eslint": "^8.53.1"

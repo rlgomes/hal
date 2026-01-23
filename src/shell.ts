@@ -3,7 +3,7 @@ import headless from '@xterm/headless'
 import type { Terminal as TerminalType } from '@xterm/headless'
 const { Terminal } = headless
 import chalk from 'chalk'
-import { createLLMStream, LLMOptions } from './llm.js'
+import { askLLM, LLMOptions } from './llm.js'
 
 export interface HistoryEntry {
   command: string
@@ -130,7 +130,9 @@ export class ShellSession {
 
     // 3. Execute the AI Command
     if (query) {
-      await this.executeAIQuery(query)
+      console.log(chalk.blue('Thinking...'))
+      const response = await this.executeAIQuery(query)
+      console.log(response)
     } else {
       console.log(chalk.yellow('Usage: jarvis <question>'))
     }
@@ -142,8 +144,7 @@ export class ShellSession {
     this.inputBuffer = ''
   }
 
-  private async executeAIQuery(query: string) {
-    console.log(chalk.blue('Thinking...'))
+  private async executeAIQuery(query: string): string {
 
     try {
       const historyContext = this.getHistoryContext()
@@ -159,7 +160,7 @@ export class ShellSession {
       </command_line_history>
       `
 
-      const stream = await createLLMStream(query, {
+      const stream = await askLLM(query, {
         ...this.llmOptions,
         systemPrompt
       })

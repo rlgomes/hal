@@ -10,7 +10,7 @@ export interface LLMOptions {
   systemPrompt?: string;
 }
 
-export async function createLLMStream(input: string, options: LLMOptions = {}) {
+export async function askLLM(input: string, options: LLMOptions = {}) {
   const provider = options.provider || process.env.LLM_PROVIDER || 'ollama'
   const envModel = process.env.LLM_MODEL
 
