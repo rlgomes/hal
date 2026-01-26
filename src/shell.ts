@@ -1,3 +1,4 @@
+import stripAnsi from 'strip-ansi'
 import * as pty from 'node-pty'
 import headless from '@xterm/headless'
 import { Writable } from 'stream'
@@ -66,7 +67,8 @@ export class ShellSession {
       if (this.history.length > 0) {
         const lastEntry = this.history[this.history.length - 1]
         // We append to the last entry's output.
-        lastEntry.output += data
+        const stripped = stripAnsi(data)
+        lastEntry.output += stripped
       }
     })
 
@@ -79,22 +81,43 @@ export class ShellSession {
     process.stdin.resume()
     process.stdin.setEncoding('utf8')
 
-    process.stdin.on('data', async (key: string) => {
-      // Track input locally
-      this.trackInput(key)
+    process.stdin.on('data', async (chunk: string) => {
+      // Iterate over characters to handle pasting/chunks
+      for (const char of chunk) {
+        // Track input locally
+        this.trackInput(char)
 
-      // Handle Enter key
-      if (key === '\r' || key === '\n') {
-        if (this.isJarvisCommand(this.inputBuffer)) {
-          await this.handleJarvisCommand()
-          return
+        // Handle Enter key
+        if (char === '\r' || char === '\n') {
+          if (this.isJarvisCommand(this.inputBuffer)) {
+            await this.handleJarvisCommand()
+            // Don't process remaining chars in chunk if any (rare for interactive)
+            // But we should return/break?
+            // If we break, we might drop subsequent commands if user pasted multiple lines.
+            // For now, let's assume one command per paste or just return to avoid async issues
+            return
+          }
+
+          // Standard Command: Snapshot input for history
+          const entry: HistoryEntry = {
+            command: this.inputBuffer,
+            output: '',
+            timestamp: Date.now()
+          }
+          this.history.push(entry)
+
+          // Enforce history limit
+          if (this.history.length > this.MAX_HISTORY) {
+            this.history.shift()
+          }
+
+          // Normal Enter: reset buffer for next command
+          this.inputBuffer = ''
         }
-        // Normal Enter: reset buffer for next command
-        this.inputBuffer = ''
       }
 
-      // Normal Passthrough
-      this.ptyProcess.write(key)
+      // Normal Passthrough (write content chunk to PTY)
+      this.ptyProcess.write(chunk)
     })
   }
 
@@ -133,9 +156,12 @@ export class ShellSession {
 
     // 3. Execute the AI Command
     if (query) {
-      console.log(chalk.blue('Thinking...'))
+      process.stdout.write(chalk.blue('Thinking...\n'))
       const historyContext = this.getHistoryContext()
+      const startTime = Date.now()
       await this.executeAIQuery(query, historyContext, process.stdout)
+      const duration = (Date.now() - startTime) / 1000
+      process.stdout.write(chalk.blue(`\nresponse in ${duration.toFixed(2)}s\n`))
     } else {
       console.log(chalk.yellow('Usage: jarvis <question>'))
     }
@@ -153,45 +179,47 @@ export class ShellSession {
 
   public async executeAIQuery(query: string, history: string, output: Writable): Promise<void> {
     const systemPrompt = `
-    <role>
-    You are a command line assistant known by the name jarvis that has access to
-    the recent terminal history of commands and their output and you SHOULD
-    respond to the users questions by using the context information provided
-    (recent terminal history).
-    </role>
+# Role
 
-    <command_line_history>${history}</command_line_history>
+You are an expert DevOps engineer and Linux systems administrator that MUST
+respond to all questions the user makes by using the available terminal history.
+The exact terminal history is below in order from oldest (first entries) to 
+most recent (the last entries):
 
-    <response_format>
-     * If the user asks how many you respond with just the number.
-     * If they ask what is the name of something you give them simply the name of the object.
-     * Do not explain your answer and try to keep it as short as possible.
-    </response_format>
-    `
+<terminal_history>
+${history}
+</terminal_history>
 
+# Response
+
+1. Respond using the information from the terminal history and your knowledge of
+   unix command output format.
+2. DO NOT respond with any conversational fillers.
+3. If asked how "how many files/directories" simply respond with the number
+   and not conversational filler.
+4. If asked to enumerate something such as "which directories are in the output"
+   then simply respond with the name of each directory on its own line.
+`
     const stream = await askLLM(query, {
       ...this.llmOptions,
       systemPrompt
     })
 
+    let firstChunk = true
     for await (const chunk of stream) {
+      if (firstChunk) {
+        firstChunk = false
+      }
       const content = Array.isArray(chunk.content)
         ? chunk.content.map(c => typeof c === 'string' ? c : '').join('')
         : chunk.content
       output.write(content as string)
     }
-    output.write('\n')
   }
 
   private getHistoryContext(): string {
-    // Format the last N items from history
-    const recentHistory = this.history.slice(-20)
-
-    return recentHistory.map(entry => {
-      const truncatedOutput = entry.output.length > 2000
-        ? entry.output.substring(0, 2000) + '... (output truncated)'
-        : entry.output
-      return `<entry><command>${entry.command}</command><output>${truncatedOutput}</output></entry>`
+    return this.history.map(entry => {
+      return `<entry><input>${entry.command}</input><output>${entry.output}</output></entry>`
     }).join('\n')
   }
 }

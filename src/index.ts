@@ -13,6 +13,7 @@ program
   .argument('[prompt...]', 'The prompt to send to the LLM')
   .option('-p, --provider <type>', 'The LLM provider to use (ollama, gemini)')
   .option('-m, --model <name>', 'The model name to use')
+  .option('-d, --debug', 'Show debug info')
   .action(async (promptParts) => {
     const options = program.opts()
     const provider = (options.provider || process.env.LLM_PROVIDER || 'ollama') as LLMProvider
@@ -38,7 +39,8 @@ program
       const { ShellSession } = await import('./shell.js')
       const shellSession = new ShellSession({
         provider,
-        model: options.model
+        model: options.model,
+        debug: options.debug
       })
       await shellSession.start()
       // Keep process alive
@@ -53,7 +55,8 @@ program
     try {
       const stream = await askLLM(input, {
         provider,
-        model: options.model
+        model: options.model,
+        debug: options.debug
       })
 
       for await (const chunk of stream) {
