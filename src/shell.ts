@@ -6,14 +6,9 @@ import { Writable } from 'stream'
 import type { Terminal as TerminalType } from '@xterm/headless'
 import chalk from 'chalk'
 import { askLLM, LLMOptions } from './llm.js'
+import { HistoryManager } from './history.js'
 
 const { Terminal } = headless
-
-export interface HistoryEntry {
-  command: string
-  output: string
-  timestamp: number
-}
 
 export class ShellSession {
   private ptyProcess: pty.IPty
@@ -21,11 +16,11 @@ export class ShellSession {
   private inputBuffer: string = '' // Tracks current user input line
   private suppressOutput: boolean = false
   private llmOptions: LLMOptions
-  private history: HistoryEntry[] = []
-  private readonly MAX_HISTORY = 256
+  private historyManager: HistoryManager
 
   constructor(options: LLMOptions = {}) {
     this.llmOptions = options
+    this.historyManager = new HistoryManager()
     const shell = process.env.SHELL || 'bash'
 
     // Initialize headless terminal for state tracking
@@ -64,15 +59,25 @@ export class ShellSession {
       this.terminal.write(data)
 
       // Capture output for history
-      if (this.history.length > 0) {
-        const lastEntry = this.history[this.history.length - 1]
-        // We append to the last entry's output.
-        const stripped = stripAnsi(data)
-        lastEntry.output += stripped
-      }
+      const stripped = stripAnsi(data)
+      this.historyManager.updateLastEntryOutput(stripped)
     })
 
     this.ptyProcess.onExit(() => {
+      // Ensure the last entry is persisted if it exists and hasn't been fully persisted (though logic below handles it per command)
+      // Actually, our logic persists on the *next* command enter. 
+      // So if I run 'ls', output comes, and I exit, 'ls' might not be persisted with full output?
+      // The current logic in Data handler updates `lastEntry.output`.
+      // We need to verify if we want to update the file entry or just append new ones. 
+      // The simple append-only log approach works best if we write the *whole* entry when it's done. 
+      // But we determine "done" by the *start* of the next command. 
+      // So on Exit, we should persist the very last entry if it wasn't validly "closed" by a new command.
+      if (this.historyManager.getEntries().length > 0) {
+        // Re-saving the last entry might be tricky if we appended partials. 
+        // Strategy: We only append to file when we start a NEW command. 
+        // So on exit, we must append the last command.
+        this.historyManager.saveHistory()
+      }
       process.exit(0)
     })
 
@@ -98,18 +103,13 @@ export class ShellSession {
             return
           }
 
-          // Standard Command: Snapshot input for history
-          const entry: HistoryEntry = {
-            command: this.inputBuffer,
-            output: '',
-            timestamp: Date.now()
+          // Persist the PREVIOUS entry now that it is "complete" (input for new command started)
+          if (this.historyManager.getEntries().length > 0) {
+            this.historyManager.saveHistory()
           }
-          this.history.push(entry)
 
-          // Enforce history limit
-          if (this.history.length > this.MAX_HISTORY) {
-            this.history.shift()
-          }
+          // Standard Command: Snapshot input for history
+          this.historyManager.addEntry(this.inputBuffer)
 
           // Normal Enter: reset buffer for next command
           this.inputBuffer = ''
@@ -127,8 +127,6 @@ export class ShellSession {
       if (this.inputBuffer.length > 0) {
         this.inputBuffer = this.inputBuffer.slice(0, -1)
       }
-    } else if (key === '\r' || key === '\n') {
-      // Do nothing here, handled in the main loop
     } else if (key.length === 1 && key.charCodeAt(0) >= 32) {
       // Printable characters
       this.inputBuffer += key
@@ -157,7 +155,7 @@ export class ShellSession {
     // 3. Execute the AI Command
     if (query) {
       process.stdout.write(chalk.blue('Thinking...\n'))
-      const historyContext = this.getHistoryContext()
+      const historyContext = this.historyManager.getHistoryContext()
       const startTime = Date.now()
       await this.executeAIQuery(query, historyContext, process.stdout)
       const duration = (Date.now() - startTime) / 1000
@@ -182,9 +180,8 @@ export class ShellSession {
 # Role
 
 You are an expert DevOps engineer and Linux systems administrator that MUST
-respond to all questions the user makes by using the available terminal history.
-The exact terminal history is below in order from oldest (first entries) to 
-most recent (the last entries):
+respond to all questions the user makes by using the terminal history provided
+below.
 
 <terminal_history>
 ${history}
@@ -200,26 +197,25 @@ ${history}
 4. If asked to enumerate something such as "which directories are in the output"
    then simply respond with the name of each directory on its own line.
 `
-    const stream = await askLLM(query, {
-      ...this.llmOptions,
-      systemPrompt
-    })
+    try {
+      const stream = await askLLM(query, {
+        ...this.llmOptions,
+        systemPrompt
+      })
 
-    let firstChunk = true
-    for await (const chunk of stream) {
-      if (firstChunk) {
-        firstChunk = false
+      let firstChunk = true
+      for await (const chunk of stream) {
+        if (firstChunk) {
+          firstChunk = false
+        }
+        const content = Array.isArray(chunk.content)
+          ? chunk.content.map(c => typeof c === 'string' ? c : '').join('')
+          : chunk.content
+        output.write(content as string)
       }
-      const content = Array.isArray(chunk.content)
-        ? chunk.content.map(c => typeof c === 'string' ? c : '').join('')
-        : chunk.content
-      output.write(content as string)
+    } catch (error) {
+      const err = error as Error
+      output.write(chalk.red(`\nError querying LLM: ${err.message}\n`))
     }
-  }
-
-  private getHistoryContext(): string {
-    return this.history.map(entry => {
-      return `<entry><input>${entry.command}</input><output>${entry.output}</output></entry>`
-    }).join('\n')
   }
 }
