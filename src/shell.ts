@@ -65,6 +65,7 @@ export class ShellSession {
 
     this.ptyProcess.onExit(() => {
       if (this.historyManager.getEntries().length > 0) {
+        this.historyManager.finalizeLastEntry()
         this.historyManager.saveHistory()
       }
       process.exit(0)
@@ -93,6 +94,7 @@ export class ShellSession {
           }
 
           // Persist the PREVIOUS entry now that it is "complete" (input for new command started)
+          this.historyManager.finalizeLastEntry()
           if (this.historyManager.getEntries().length > 0) {
             this.historyManager.saveHistory()
           }

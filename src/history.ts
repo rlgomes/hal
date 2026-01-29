@@ -12,7 +12,8 @@ export interface HistoryEntry {
 export class HistoryManager {
   private history: HistoryEntry[] = []
   private readonly MAX_HISTORY = 256
-  private readonly HISTORY_FILE = path.join(os.homedir(), '.jarvis.history.yaml')
+  private readonly HISTORY_FILE = process.env.JARVIS_HISTORY_FILE ??
+    path.join(os.homedir(), '.jarvis.history.yaml')
 
   constructor() {
     this.loadHistory()
@@ -70,6 +71,13 @@ export class HistoryManager {
     }).join('\n')
   }
 
+  public finalizeLastEntry() {
+    if (this.history.length > 0) {
+      const lastEntry = this.history[this.history.length - 1]
+      lastEntry.output = this.cleanupOutput(lastEntry.output)
+    }
+  }
+
   private enforceLimit() {
     if (this.history.length > this.MAX_HISTORY) {
       this.history.shift()
@@ -77,8 +85,13 @@ export class HistoryManager {
   }
 
   private cleanupOutput(text: string): string {
-    return text
-      .split('\n')
+    const lines = text.split('\n')
+    // The last line is always the prompt + user input for the NEXT command
+    // We want to remove it.
+    if (lines.length > 0) {
+      lines.pop()
+    }
+    return lines
       .map(line => line.trimEnd())
       .filter(line => line.length > 0)
       .join('\n')
