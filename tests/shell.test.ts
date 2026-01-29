@@ -35,7 +35,7 @@ describe('ShellSession tests', () => {
       session.dispose()
     }, 60000)
 
-  test('executeAIQuery can be prompted to share the input line history',
+  test('executeAIQuery can be prompted to identify items within the terminal history',
     async () => {
       const session = new ShellSession({
         provider: 'ollama'
@@ -43,7 +43,7 @@ describe('ShellSession tests', () => {
 
       const output = new memorystreams.WritableStream()
       await session.executeAIQuery(
-        'how many files are there in /node_modules/ora directory ?',
+        'what is the filename of the largest file in the previous ls?',
         `
         <entry>
           <input>ls -l node_modules/ora </input>
@@ -64,7 +64,7 @@ describe('ShellSession tests', () => {
         `,
         output
       )
-      expect(output.toString()).toEqual('5')
+      expect(output.toString()).toEqual('index.js')
       session.dispose()
     }, 60000)
 })

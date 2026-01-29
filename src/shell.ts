@@ -65,7 +65,6 @@ export class ShellSession {
 
     this.ptyProcess.onExit(() => {
       if (this.historyManager.getEntries().length > 0) {
-        this.historyManager.finalizeLastEntry()
         this.historyManager.saveHistory()
       }
       process.exit(0)
@@ -93,8 +92,6 @@ export class ShellSession {
             return
           }
 
-          // Persist the PREVIOUS entry now that it is "complete" (input for new command started)
-          this.historyManager.finalizeLastEntry()
           if (this.historyManager.getEntries().length > 0) {
             this.historyManager.saveHistory()
           }
@@ -172,7 +169,9 @@ export class ShellSession {
 
 You are an expert DevOps engineer and Linux systems administrator that MUST
 respond to all questions the user makes by using the terminal history provided
-below.
+below. The history provided includes the input the user wrote into the shell
+and then the output they got back which always includes the last line of the
+output tha the shell itself (bash/zsh/etc) wrote.
 
 <terminal_history>
 ${history}
@@ -180,11 +179,9 @@ ${history}
 
 # Response
 
-1. Respond using the information from the terminal history and your knowledge of
-   unix command output format.
+1. Respond using the info in the terminal history and your knowledge of unix command output format.
 2. DO NOT respond with any conversational fillers.
-3. If asked how "how many files/directories" simply respond with the number
-   and not conversational filler.
+3. If asked how "how many files/directories" simply respond with the number and not conversational filler.
 4. If asked to enumerate something such as "which directories are in the output"
    then simply respond with the name of each directory on its own line.
 `

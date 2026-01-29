@@ -71,13 +71,6 @@ export class HistoryManager {
     }).join('\n')
   }
 
-  public finalizeLastEntry() {
-    if (this.history.length > 0) {
-      const lastEntry = this.history[this.history.length - 1]
-      lastEntry.output = this.cleanupOutput(lastEntry.output)
-    }
-  }
-
   private enforceLimit() {
     if (this.history.length > this.MAX_HISTORY) {
       this.history.shift()
