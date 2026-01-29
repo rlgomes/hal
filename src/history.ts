@@ -85,9 +85,6 @@ export class HistoryManager {
   }
 
   private sanitizeOutput(text: string): string {
-    return text
-      .replace(/\r\n/g, '\n')
-      .replace(/\r/g, '\n')
-      .replace(/\b/g, '')
+    return text.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
   }
 }

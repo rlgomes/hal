@@ -64,18 +64,7 @@ export class ShellSession {
     })
 
     this.ptyProcess.onExit(() => {
-      // Ensure the last entry is persisted if it exists and hasn't been fully persisted (though logic below handles it per command)
-      // Actually, our logic persists on the *next* command enter. 
-      // So if I run 'ls', output comes, and I exit, 'ls' might not be persisted with full output?
-      // The current logic in Data handler updates `lastEntry.output`.
-      // We need to verify if we want to update the file entry or just append new ones. 
-      // The simple append-only log approach works best if we write the *whole* entry when it's done. 
-      // But we determine "done" by the *start* of the next command. 
-      // So on Exit, we should persist the very last entry if it wasn't validly "closed" by a new command.
       if (this.historyManager.getEntries().length > 0) {
-        // Re-saving the last entry might be tricky if we appended partials. 
-        // Strategy: We only append to file when we start a NEW command. 
-        // So on exit, we must append the last command.
         this.historyManager.saveHistory()
       }
       process.exit(0)
