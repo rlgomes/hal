@@ -33,10 +33,14 @@ export class HistoryManager {
   }
 
   public saveHistory() {
-    const trimmedHistory = this.history.map(entry => ({
-      ...entry,
-      output: this.cleanupOutput(entry.output)
-    }))
+    const trimmedHistory = this.history.map(entry => {
+      let output = this.cleanupOutput(entry.output)
+      if (output.split('\n').length > 20) {
+        output = output.replace(/\n/g, '\\n')
+      }
+      entry.output = output
+      return entry
+    })
     fs.writeFileSync(this.HISTORY_FILE, YAML.stringify(trimmedHistory))
   }
 
