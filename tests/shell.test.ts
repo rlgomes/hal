@@ -1,6 +1,5 @@
 import { describe, test, expect, vi } from 'vitest'
 import * as memorystreams from 'memory-streams'
-
 import { ShellSession } from '../src/shell.js'
 
 describe('ShellSession tests', () => {
@@ -43,7 +42,7 @@ describe('ShellSession tests', () => {
 
       const output = new memorystreams.WritableStream()
       await session.executeAIQuery(
-        'what is the filename of the largest file in the previous ls?',
+        'what is the name of the largest file in the previous ls?',
         `
         <entry>
           <input>ls -l node_modules/ora </input>
