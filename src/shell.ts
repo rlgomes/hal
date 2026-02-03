@@ -7,6 +7,7 @@ import type { Terminal as TerminalType } from '@xterm/headless'
 import chalk from 'chalk'
 import { askLLM, LLMOptions } from './llm.js'
 import { HistoryManager } from './history.js'
+import { SkillManager } from './skills.js'
 
 const { Terminal } = headless
 
@@ -19,12 +20,15 @@ export class ShellSession {
   private suppressOutput: boolean = false
   private llmOptions: LLMOptions
   private historyManager: HistoryManager
+  private skillManager: SkillManager
   private mode: ShellMode = 'SHELL'
   private pendingCommand: string | null = null
 
   constructor(options: LLMOptions = {}) {
     this.llmOptions = options
     this.historyManager = new HistoryManager()
+    this.skillManager = new SkillManager()
+    this.skillManager.loadSkills()
     const shell = process.env.SHELL || 'bash'
 
     // Initialize headless terminal for state tracking
@@ -225,6 +229,11 @@ export class ShellSession {
   }
 
   public async executeAIQuery(query: string, history: string, output: Writable): Promise<string | null> {
+    const skills = this.skillManager.getRelevantSkills(query)
+    const skillsMap = skills.length > 0
+      ? skills.map((s: { name: string; instructions: string }) => `## ${s.name}\n${s.instructions}`).join('\n\n')
+      : ''
+
     const systemPrompt = `
 # Role
 You are a precision command line assistant. Your goal is to answer questions
@@ -236,6 +245,9 @@ in the history should you suggest a command to run.
 ${history}
 </terminal_history>
 
+# Skills
+${skillsMap}
+
 # Response Logic
  1. Look for the answer in the <terminal_history>.
     * If found: Provide a succinct, exact answer (e.g., "42" or "filename.txt").
@@ -245,6 +257,7 @@ ${history}
  2. If (and only if) the history does not contain the answer, and the user is asking "how to", "can you", or "how do I":
     * Provide the exact command line required.
     * Prefix this response with 'EXECUTE: ', when returning a command.
+    * If a Skill provides a command to satisfy the request, you MUST also use the 'EXECUTE: ' prefix for that command.
 
 # Constraints
   * Zero conversational prose. No "Based on the history..." or "You can try...".
@@ -277,20 +290,33 @@ ${history}
           continue
         }
 
-        if (bufferedContent.startsWith('EXECUTE:')) {
+        const trimmed = bufferedContent.trimStart()
+        const matchPrefix = 'EXECUTE:'
+
+        // 1. Full match detected
+        if (trimmed.startsWith(matchPrefix)) {
           isExecution = true
           isStreaming = false
           continue
-        } else {
-          isStreaming = true
-          isExecution = false
-          output.write(bufferedContent)
-          bufferedContent = ''
         }
+
+        // 2. Partial match (could still be EXECUTE:)
+        // Check if trimmed is a prefix of matchPrefix (e.g. "EXE")
+        // Or if trimmed is empty (just whitespace so far)
+        if (matchPrefix.startsWith(trimmed)) {
+          // Wait for more data
+          continue
+        }
+
+        // 3. Mismatch detected
+        isStreaming = true
+        isExecution = false
+        output.write(bufferedContent)
+        bufferedContent = ''
       }
 
       if (isExecution) {
-        const command = bufferedContent.replace(/^EXECUTE:\s*/, '').trim()
+        const command = bufferedContent.replace(/^\s*EXECUTE:\s*/, '').trim()
         return command
       } else {
         // If we finished the stream and were still buffering (e.g. "EX"), flush it

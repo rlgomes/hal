@@ -4,9 +4,9 @@ import { askLLM } from '../src/llm.js'
 test('llm.askLLM should return a stream from local Ollama', async () => {
   const stream = await askLLM(
     'What is 2 + 2 ? Respond with just the number.', {
-    provider: 'ollama',
-    model: 'qwen3:1.7b'
-  })
+      provider: 'ollama',
+      model: 'qwen3:1.7b'
+    })
 
   let fullResponse = ""
   for await (const chunk of stream) {

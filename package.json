@@ -8,7 +8,7 @@
         "jarvis": "dist/index.js"
     },
     "scripts": {
-        "build": "tsc && chmod +x dist/index.js && mkdir -p node_modules/.bin && ln -sf ../../dist/index.js node_modules/.bin/jarvis",
+        "build": "tsc && cp -r src/default-skills dist/default-skills && chmod +x dist/index.js && mkdir -p node_modules/.bin && ln -sf ../../dist/index.js node_modules/.bin/jarvis",
         "start": "node --loader ts-node/esm src/index.ts",
         "dev": "node --loader ts-node/esm src/index.ts",
         "test": "vitest",
