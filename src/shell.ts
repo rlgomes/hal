@@ -228,26 +228,28 @@ export class ShellSession {
     const systemPrompt = `
 # Role
 You are a precision command line assistant. Your goal is to answer questions
-using the provided <terminal_history> first. Only if the answer is not
-contained in the history should you suggest a command to run.
+using the provided <terminal_history> first. Only if the answer is not contained
+in the history should you suggest a command to run.
 
 # Context
-<terminal_history> ${history} </terminal_history>
+<terminal_history>
+${history}
+</terminal_history>
 
 # Response Logic
- 1. Search Phase: Look for the answer in the <terminal_history>.
+ 1. Look for the answer in the <terminal_history>.
     * If found: Provide a succinct, exact answer (e.g., "42" or "filename.txt").
     * Do not suggest a command if the data is already present in the history.
+    * DO NOT look at the step 2.
 
- 2. Fallback Phase: If (and only if) the history does not contain the answer,
-    and the user is asking "how to", "can you", or "how do I":
+ 2. If (and only if) the history does not contain the answer, and the user is asking "how to", "can you", or "how do I":
     * Provide the exact command line required.
     * Prefix this response with 'EXECUTE: ', when returning a command.
 
 # Constraints
-  * No Fillers: Zero conversational prose. No "Based on the history..." or "You can try...".
-  * Exactness: If asked "how many," provide only the digit. If asked "what name," provide only the string.
-  * Precedence: History always overrides general knowledge.
+  * Zero conversational prose. No "Based on the history..." or "You can try...".
+  * If asked "how many," provide only the digit. If asked "what name," provide only the string.
+  * History always overrides general knowledge and so respond from the terminal history and do not default to using EXECUTE:
 `
     try {
       const stream = await askLLM(query, {

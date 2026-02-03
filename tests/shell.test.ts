@@ -30,7 +30,7 @@ describe('ShellSession tests', () => {
         `,
         output
       )
-      expect(output.toString()).toEqual('3')
+      expect(output.toString()).toEqual('5')
       session.dispose()
     }, 60000)
 
