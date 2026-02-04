@@ -54,13 +54,9 @@ export class SkillManager {
       const instructions = match[2].trim()
       let triggers: string[] | undefined
 
-      try {
-        const parsed = YAML.parse(yamlContent)
-        if (parsed.triggers && Array.isArray(parsed.triggers)) {
-          triggers = parsed.triggers
-        }
-      } catch (e) {
-        console.warn(`Failed to parse frontmatter for skill ${name}:`, e)
+      const parsed = YAML.parse(yamlContent)
+      if (parsed.triggers && Array.isArray(parsed.triggers)) {
+        triggers = parsed.triggers
       }
 
       return { name, instructions, triggers }
@@ -73,7 +69,6 @@ export class SkillManager {
     const defaultSkillsDir = path.join(path.dirname(new URL(import.meta.url).pathname), 'default-skills')
 
     if (!fs.existsSync(defaultSkillsDir)) {
-      console.warn(`Default skills directory not found at ${defaultSkillsDir}. Skipping default skills creation.`)
       return
     }
 
