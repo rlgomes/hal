@@ -10,6 +10,17 @@ program
   .name('jarvis')
   .description('CLI to connect unix tools to LLMs')
   .version('1.0.0')
+
+program
+  .command('init')
+  .description('Initialize default skills')
+  .action(async () => {
+    const { SkillManager } = await import('./skills.js')
+    new SkillManager().copyDefaultSkills()
+    console.log(chalk.green('Initialized default skills in ~/.jarvis/skills'))
+  })
+
+program
   .argument('[prompt...]', 'The prompt to send to the LLM')
   .option('-p, --provider <type>', 'The LLM provider to use (ollama, gemini)')
   .option('-m, --model <name>', 'The model name to use')

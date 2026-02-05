@@ -15,7 +15,8 @@
         "isolatedModules": true
     },
     "include": [
-        "src/**/*"
+        "src/**/*",
+        "src/default-skills/*",
     ],
     "exclude": [
         "node_modules",

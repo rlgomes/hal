@@ -8,7 +8,7 @@
         "jarvis": "dist/index.js"
     },
     "scripts": {
-        "build": "tsc && cp -r src/default-skills dist/default-skills && chmod +x dist/index.js && mkdir -p node_modules/.bin && ln -sf ../../dist/index.js node_modules/.bin/jarvis",
+        "build": "cpx 'src/default-skills/*' dist/default-skills --clean && tsc && chmod +x dist/index.js && mkdir -p node_modules/.bin && ln -sf ../../dist/index.js node_modules/.bin/jarvis",
         "start": "node --loader ts-node/esm src/index.ts",
         "dev": "node --loader ts-node/esm src/index.ts",
         "test": "vitest",
@@ -40,6 +40,7 @@
         "@stylistic/eslint-plugin": "2.13.0",
         "@types/inquirer": "^9.0.7",
         "@types/node": "^20.10.0",
+        "cpx": "^1.5.0",
         "eslint": "^9.39.2",
         "globals": "^17.0.0",
         "ts-node": "^10.9.2",

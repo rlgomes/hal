@@ -22,7 +22,7 @@ export class SkillManager {
     if (!fs.existsSync(this.skillsDir)) {
       try {
         fs.mkdirSync(this.skillsDir, { recursive: true })
-        this.createDefaultSkills()
+        this.copyDefaultSkills()
       } catch (error) {
         console.warn(`Failed to create skills directory at ${this.skillsDir}:`, error)
         return
@@ -65,7 +65,7 @@ export class SkillManager {
     return { name, instructions: content.trim() }
   }
 
-  private createDefaultSkills(): void {
+  public copyDefaultSkills(): void {
     const defaultSkillsDir = path.join(path.dirname(new URL(import.meta.url).pathname), 'default-skills')
 
     if (!fs.existsSync(defaultSkillsDir)) {
