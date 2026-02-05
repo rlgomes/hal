@@ -4,6 +4,7 @@ import chalk from 'chalk'
 
 import { askLLM, LLMProvider } from './llm.js'
 
+const { ShellSession } = await import('./shell.js')
 const program = new Command()
 
 program
@@ -47,14 +48,12 @@ program
 
     // Start Shell Mode if no input provided
     if (!input.trim()) {
-      const { ShellSession } = await import('./shell.js')
       const shellSession = new ShellSession({
         provider,
         model: options.model,
         debug: options.debug
       })
       await shellSession.start()
-      // Keep process alive
       return
     }
 

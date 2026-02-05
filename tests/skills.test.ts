@@ -21,24 +21,6 @@ describe('SkillManager', () => {
     }
   })
 
-  test('should create directory and example skill if not exists', () => {
-    // Ensure cleanup first
-    if (fs.existsSync(TEST_DIR)) {
-      fs.rmSync(TEST_DIR, { recursive: true, force: true })
-    }
-
-    const manager = new SkillManager(TEST_DIR)
-    manager.loadSkills()
-
-    expect(fs.existsSync(TEST_DIR)).toBe(true)
-    const examplePath = path.join(TEST_DIR, 'git-wip.md')
-    expect(fs.existsSync(examplePath)).toBe(true)
-
-    const skills = manager.getSkills()
-    expect(skills).toHaveLength(1)
-    expect(skills[0].name).toBe('git-wip')
-  })
-
   test('should load skills from directory', () => {
     const skillPath = path.join(TEST_DIR, 'test-skill.md')
     fs.writeFileSync(skillPath, 'Some instructions')

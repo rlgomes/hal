@@ -3,7 +3,7 @@ import * as memorystreams from 'memory-streams'
 import { ShellSession } from '../src/shell.js'
 
 describe('ShellSession tests', () => {
-  test('executeAIQuery responds as expected when given enough context',
+  test('executeAIQuery respond with exact name from list of files',
     async () => {
       const session = new ShellSession({
         provider: 'ollama'
