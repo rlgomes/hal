@@ -23,6 +23,7 @@ export class ShellSession {
   private skillManager: SkillManager
   private mode: ShellMode = 'SHELL'
   private pendingCommand: string | null = null
+  private abortController: AbortController | null = null
 
   constructor(options: LLMOptions = {}) {
     this.llmOptions = options
@@ -97,6 +98,17 @@ export class ShellSession {
     // Default SHELL mode logic
     // Iterate over characters to handle pasting/chunks
     for (const char of chunk) {
+      // Handle Ctrl+C (End of Text)
+      if (char === '\u0003') {
+        if (this.abortController) {
+          this.abortController.abort()
+          this.abortController = null
+          process.stdout.write(chalk.red('^C Cancelled.\n'))
+          return
+        }
+        // If not thinking, let Ctrl+C pass through to PTY (below)
+      }
+
       // Track input locally
       this.trackInput(char)
 
@@ -190,8 +202,25 @@ export class ShellSession {
       process.stdout.write(chalk.blue('Thinking...\n'))
       const historyContext = this.historyManager.getHistoryContext()
       const startTime = Date.now()
+      this.abortController = new AbortController()
 
-      const proposedCommand = await this.executeAIQuery(query, historyContext, process.stdout)
+      let proposedCommand: string | null = null
+      try {
+        proposedCommand = await this.executeAIQuery(query, historyContext, process.stdout, this.abortController.signal)
+      } catch (err: any) {
+        if (err.name === 'AbortError' || this.abortController?.signal.aborted) {
+          // Already handled in handleInput or just return
+          // Reset PTY
+          this.suppressOutput = false
+          this.ptyProcess.write('\r')
+          this.inputBuffer = ''
+          this.abortController = null
+          return
+        }
+        console.error(chalk.red('Error during AI query:'), err)
+      } finally {
+        this.abortController = null
+      }
 
       const duration = (Date.now() - startTime) / 1000
 
@@ -201,12 +230,6 @@ export class ShellSession {
         process.stdout.write(chalk.bold.yellow(`\n> Should I execute: `) + chalk.cyan(proposedCommand) + chalk.bold.yellow(` ? (Y/n) `))
         this.mode = 'CONFIRM_COMMAND'
         this.pendingCommand = proposedCommand
-
-        // 4. We do NOT reset the PTY prompt yet, we wait for confirmation or cancel
-        // But we DO need to stop suppressing output if we want to see the effect of the command later?
-        // Actually, for the confirmation interaction, we are bypassing PTY.
-        // So we keep suppressOutput = false to ensure normal PTY behavior handling isn't blocked 
-        // effectively, but we are effectively paused in handleInput logic.
         this.suppressOutput = false
         return
       } else {
@@ -228,7 +251,7 @@ export class ShellSession {
     this.ptyProcess.kill()
   }
 
-  public async executeAIQuery(query: string, history: string, output: Writable): Promise<string | null> {
+  public async executeAIQuery(query: string, history: string, output: Writable, signal?: AbortSignal): Promise<string | null> {
     const skills = this.skillManager.getRelevantSkills(query)
     const skillsMap = skills.length > 0
       ? skills.map((s: { name: string; instructions: string }) => `## ${s.name}\n${s.instructions}`).join('\n\n')
@@ -237,8 +260,8 @@ export class ShellSession {
     const systemPrompt = `
 # Role
 You are a precision command line assistant. Your goal is to answer questions
-using the provided <terminal_history> first. Only if the answer is not contained
-in the history should you suggest a command to run.
+using the provided <terminal_history> FIRST. Only if the answer is not contained
+in the terminal history should you suggest a command to execute.
 
 # Context
 <terminal_history>
@@ -249,9 +272,9 @@ ${history}
 ${skillsMap}
 
 # Response Logic
- 1. Look for the answer in the <terminal_history>.
+ 1. Try to find the answer by using ONLY the <terminal_history>.
     * If found: Provide a succinct, exact answer (e.g., "42" or "filename.txt").
-    * Do not suggest a command if the data is already present in the history.
+    * DO NOT suggest a command an EXECUTE:.
     * DO NOT look at the step 2.
 
  2. If (and only if) the history does not contain the answer, and the user is asking "how to", "can you", or "how do I":
@@ -259,15 +282,17 @@ ${skillsMap}
     * Prefix this response with 'EXECUTE: ', when returning a command.
     * If a Skill provides a command to satisfy the request, you MUST also use the 'EXECUTE: ' prefix for that command.
 
-# Constraints
+# Response Constraints
   * Zero conversational prose. No "Based on the history..." or "You can try...".
-  * If asked "how many," provide only the digit. If asked "what name," provide only the string.
-  * History always overrides general knowledge and so respond from the terminal history and do not default to using EXECUTE:
+  * If asked "how many," provide only the exact number.
+  * If asked "what name," provide only the name.
+  * Response in as succint a manner as possible.
 `
     try {
       const stream = await askLLM(query, {
         ...this.llmOptions,
-        systemPrompt
+        systemPrompt,
+        signal
       })
 
       let bufferedContent = ''
@@ -328,6 +353,9 @@ ${skillsMap}
 
     } catch (error) {
       const err = error as Error
+      if (err.name === 'AbortError' || signal?.aborted) {
+        throw err
+      }
       output.write(chalk.red(`\nError querying LLM: ${err.message}\n`))
       return null
     }
