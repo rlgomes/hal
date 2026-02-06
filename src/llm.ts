@@ -10,6 +10,7 @@ export interface LLMOptions {
   model?: string;
   systemPrompt?: string;
   debug?: boolean;
+  signal?: AbortSignal;
 }
 
 export async function askLLM(input: string, options: LLMOptions = {}) {
@@ -47,7 +48,7 @@ export async function askLLM(input: string, options: LLMOptions = {}) {
     const stream = await chat.stream([
       new SystemMessage(options.systemPrompt),
       new HumanMessage(input)
-    ])
+    ], { signal: options.signal })
 
     if (options.debug) {
       return (async function* () {
@@ -73,7 +74,7 @@ export async function askLLM(input: string, options: LLMOptions = {}) {
     console.log(chalk.gray('-----------------------------'))
   }
 
-  const stream = await chat.stream(input)
+  const stream = await chat.stream(input, { signal: options.signal })
 
   if (options.debug) {
     return (async function* () {
