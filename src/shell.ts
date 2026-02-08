@@ -13,6 +13,11 @@ const { Terminal } = headless
 
 type ShellMode = 'SHELL' | 'CONFIRM_COMMAND'
 
+
+export interface ShellOptions extends LLMOptions {
+  historyLength?: number
+}
+
 export class ShellSession {
   private ptyProcess: pty.IPty
   private terminal: TerminalType
@@ -25,9 +30,9 @@ export class ShellSession {
   private pendingCommand: string | null = null
   private abortController: AbortController | null = null
 
-  constructor(options: LLMOptions = {}) {
+  constructor(options: ShellOptions = {}) {
     this.llmOptions = options
-    this.historyManager = new HistoryManager()
+    this.historyManager = new HistoryManager(options.historyLength)
     this.skillManager = new SkillManager()
     this.skillManager.loadSkills()
     const shell = process.env.SHELL || 'bash'

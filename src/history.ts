@@ -11,11 +11,12 @@ export interface HistoryEntry {
 
 export class HistoryManager {
   private history: HistoryEntry[] = []
-  private readonly MAX_HISTORY = 256
+  private readonly maxHistory: number
   private readonly HISTORY_FILE = process.env.JARVIS_HISTORY_FILE ??
     path.join(os.homedir(), '.jarvis.history.yaml')
 
-  constructor() {
+  constructor(maxHistory: number = 256) {
+    this.maxHistory = maxHistory
     this.loadHistory()
   }
 
@@ -76,7 +77,7 @@ export class HistoryManager {
   }
 
   private enforceLimit() {
-    if (this.history.length > this.MAX_HISTORY) {
+    if (this.history.length > this.maxHistory) {
       this.history.shift()
     }
   }

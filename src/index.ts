@@ -3,6 +3,7 @@ import { Command } from 'commander'
 import chalk from 'chalk'
 
 import { askLLM, LLMProvider } from './llm.js'
+import { loadConfig } from './config.js'
 
 const { ShellSession } = await import('./shell.js')
 const program = new Command()
@@ -27,8 +28,16 @@ program
   .option('-m, --model <name>', 'The model name to use')
   .option('-d, --debug', 'Show debug info')
   .action(async (promptParts) => {
+    const config = loadConfig()
     const options = program.opts()
-    const provider = (options.provider || process.env.LLM_PROVIDER || 'ollama') as LLMProvider
+    const provider = (options.provider || process.env.LLM_PROVIDER || config.provider || 'ollama') as LLMProvider
+    const model = options.model || process.env.LLM_MODEL || config.model
+
+    if (options.debug) {
+      console.log(chalk.gray(`Loaded config:`), config)
+      console.log(chalk.gray('Effective provider:'), provider)
+      console.log(chalk.gray('Effective model:'), model)
+    }
     let input = ''
 
     // Check for piped input
@@ -50,8 +59,9 @@ program
     if (!input.trim()) {
       const shellSession = new ShellSession({
         provider,
-        model: options.model,
-        debug: options.debug
+        model,
+        debug: options.debug,
+        historyLength: config.historyLength
       })
       await shellSession.start()
       return
@@ -65,7 +75,7 @@ program
     try {
       const stream = await askLLM(input, {
         provider,
-        model: options.model,
+        model,
         debug: options.debug
       })
 
