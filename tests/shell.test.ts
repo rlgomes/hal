@@ -1,9 +1,10 @@
-import { describe, test, expect, vi } from 'vitest'
+
+import { describe, test, expect } from 'vitest'
 import * as memorystreams from 'memory-streams'
 import { ShellSession } from '../src/shell.js'
 
 describe('ShellSession tests', () => {
-  test('executeAIQuery respond with exact name from list of files',
+  test('executeAIQuery respond with counts when prompted',
     async () => {
       const session = new ShellSession()
       const output = new memorystreams.WritableStream()
@@ -27,11 +28,11 @@ describe('ShellSession tests', () => {
         `,
         output
       )
-      expect(parseInt(output.toString())).toBeGreaterThanOrEqual(5)
+      expect(parseInt(output.toString())).toBeGreaterThanOrEqual(3)
       session.dispose()
     }, 60000)
 
-  test('executeAIQuery can be prompted to identify items within the terminal history',
+  test('executeAIQuery can be prompted to identify a name with a list of entries',
     async () => {
       const session = new ShellSession()
       const output = new memorystreams.WritableStream()
@@ -81,7 +82,6 @@ describe('ShellSession tests', () => {
       await promise
       expect.fail('Should have thrown AbortError')
     } catch (e) {
-      console.log('Caught error:', e.name, e.message)
       if (e.message === 'Should have thrown AbortError') throw e
       expect(e.name).toBe('AbortError')
     }

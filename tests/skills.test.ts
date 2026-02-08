@@ -1,30 +1,19 @@
-import { describe, test, expect, beforeEach, afterEach } from 'vitest'
+
+import { describe, test, expect } from 'vitest'
 import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'
+import { mkdtemp } from 'node:fs/promises'
+
 import { SkillManager } from '../src/skills.js'
 
-const TEST_DIR = path.join(os.tmpdir(), 'jarvis_test_skills')
-
 describe('SkillManager', () => {
-  beforeEach(() => {
-    if (fs.existsSync(TEST_DIR)) {
-      fs.rmSync(TEST_DIR, { recursive: true, force: true })
-    }
-    fs.mkdirSync(TEST_DIR)
-  })
-
-  afterEach(() => {
-    if (fs.existsSync(TEST_DIR)) {
-      fs.rmSync(TEST_DIR, { recursive: true, force: true })
-    }
-  })
-
-  test('should load skills from directory', () => {
-    const skillPath = path.join(TEST_DIR, 'test-skill.md')
+  test('should load skills from directory', async () => {
+    const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'jarvis'))
+    const skillPath = path.join(tmpdir, 'test-skill.md')
     fs.writeFileSync(skillPath, 'Some instructions')
 
-    const manager = new SkillManager(TEST_DIR)
+    const manager = new SkillManager(tmpdir)
     manager.loadSkills()
 
     const skills = manager.getSkills()
@@ -33,15 +22,16 @@ describe('SkillManager', () => {
     expect(skills[0].instructions).toBe('Some instructions')
   })
 
-  test('should parse frontmatter', () => {
-    const skillPath = path.join(TEST_DIR, 'git.md')
+  test('should parse frontmatter', async () => {
+    const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'jarvis'))
+    const skillPath = path.join(tmpdir, 'git.md')
     const content = `---
 triggers: ["git", "commit"]
 ---
 Use git commit -m`
     fs.writeFileSync(skillPath, content)
 
-    const manager = new SkillManager(TEST_DIR)
+    const manager = new SkillManager(tmpdir)
     manager.loadSkills()
 
     const skills = manager.getSkills()
@@ -50,11 +40,12 @@ Use git commit -m`
     expect(skills[0].instructions).toBe('Use git commit -m')
   })
 
-  test('getRelevantSkills should return skills without triggers', () => {
-    const skillPath = path.join(TEST_DIR, 'always-on.md')
+  test('getRelevantSkills should return skills without triggers', async () => {
+    const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'jarvis'))
+    const skillPath = path.join(tmpdir, 'always-on.md')
     fs.writeFileSync(skillPath, 'Always on')
 
-    const manager = new SkillManager(TEST_DIR)
+    const manager = new SkillManager(tmpdir)
     manager.loadSkills()
 
     const relevant = manager.getRelevantSkills('any query')
@@ -62,15 +53,16 @@ Use git commit -m`
     expect(relevant[0].name).toBe('always-on')
   })
 
-  test('getRelevantSkills should return triggered skills', () => {
-    const skillPath = path.join(TEST_DIR, 'git.md')
+  test('getRelevantSkills should return triggered skills', async () => {
+    const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'jarvis'))
+    const skillPath = path.join(tmpdir, 'git.md')
     const content = `---
 triggers: ["git"]
 ---
 Git stuff`
     fs.writeFileSync(skillPath, content)
 
-    const manager = new SkillManager(TEST_DIR)
+    const manager = new SkillManager(tmpdir)
     manager.loadSkills()
 
     const relevant = manager.getRelevantSkills('how do I use git?')
