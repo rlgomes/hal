@@ -26,7 +26,8 @@ describe('SkillManager', () => {
     const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'jarvis'))
     const skillPath = path.join(tmpdir, 'git.md')
     const content = `---
-triggers: ["git", "commit"]
+name: git-commit
+description: commit pending changes in git
 ---
 Use git commit -m`
     fs.writeFileSync(skillPath, content)
@@ -36,7 +37,7 @@ Use git commit -m`
 
     const skills = manager.getSkills()
     expect(skills).toHaveLength(1)
-    expect(skills[0].triggers).toEqual(['git', 'commit'])
+    expect(skills[0].keywords).toEqual(['commit', 'pending', 'changes', 'in', 'git'])
     expect(skills[0].instructions).toBe('Use git commit -m')
   })
 
@@ -57,7 +58,8 @@ Use git commit -m`
     const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'jarvis'))
     const skillPath = path.join(tmpdir, 'git.md')
     const content = `---
-triggers: ["git"]
+name: git-stuff
+description: git stuff
 ---
 Git stuff`
     fs.writeFileSync(skillPath, content)

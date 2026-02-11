@@ -1,6 +1,9 @@
 ---
-triggers: ["brew", "update"]
+name: brew-update
+description: update all brew packages.
 ---
-If the user wants to update all of their brew pcakages the run the following:
 
+Run the command:
+```
 brew update && brew upgrade
+```

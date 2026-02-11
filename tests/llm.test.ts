@@ -1,13 +1,12 @@
 import { test, expect } from 'vitest'
-import { askLLM } from '../src/llm.js'
+import { LLM } from '../src/llm.js'
 
-test('llm.askLLM should return a stream from local Ollama', async () => {
-  const stream = await askLLM(
-    'What is 2 + 2 ? Respond with just the number.', {
-      provider: 'ollama',
-      model: 'qwen3:1.7b'
-    })
+const llm = new LLM({
+  provider: 'ollama',
+  model: 'qwen3:1.7b',
+})
 
+async function streamToString(stream) {
   let fullResponse = ""
   for await (const chunk of stream) {
     if (typeof chunk === 'string') {
@@ -16,7 +15,81 @@ test('llm.askLLM should return a stream from local Ollama', async () => {
       fullResponse += chunk.content
     }
   }
+  return fullResponse
+}
 
-  expect(fullResponse.length).toBeGreaterThan(0)
-  expect(fullResponse).toMatch(/4/)
+test('LLM.chat should return a stream from local Ollama', async () => {
+  const stream = await llm.chat('What is 2 + 2 ?')
+  const response = await streamToString(stream)
+  expect(response.length).toBeGreaterThan(0)
+  expect(response).toMatch(/4/)
 }, 30000)
+
+test('LLM.chat respond with counts when prompted', async () => {
+  const history = `
+    <entry>
+        <input>ls /tmp/</input>
+        <output>
+        total 128
+        drwx------  3 rodney.gomes  wheel     96 Jan  9 08:21 com.apple.launchd.JnwPIpllg6
+        -rw-r--r--  1 root          wheel  20774 Jan 20 05:57 dopemonitor.log
+        -rw-r--r--  1 rodney.gomes  wheel  11655 Jan 23 10:47 geordie-endpoint.stderr.log
+        -rw-r--r--  1 rodney.gomes  wheel  27521 Jan 23 11:17 geordie-endpoint.stdout.log
+        drwxr-xr-x@ 3 rodney.gomes  wheel     96 Jan 20 13:15 logs
+        drwxr-xr-x@ 3 rodney.gomes  wheel     96 Jan  9 08:23 node-compile-cache
+        srwxr-xr-x  1 rodney.gomes  wheel      0 Jan 20 06:00 zeb_def_ipc_32012
+        srwxr-xr-x  1 rodney.gomes  wheel      0 Jan 20 06:00 zeb_def_ipc_32049
+        </output>
+    </entry>
+    `
+
+  const stream = await llm.chat('how many files in that previous ls?', { history })
+  const response = await streamToString(stream)
+  expect(parseInt(response)).toBeGreaterThanOrEqual(3)
+}, 60000)
+
+test('LLM.chat can be prompted to identify a name with a list of entries', async () => {
+  const history = `
+    <entry>
+        <input>ls -l node_modules/ora </input>
+        <output>
+        total 80
+        -rw-rw-r-- 1 rlgomes rlgomes 8582 Jan 20 19:37 index.js
+        -rw-rw-r-- 1 rlgomes rlgomes 1117 Jan 20 19:37 license
+        drwxrwxr-x 3 rlgomes rlgomes 4096 Jan 20 19:37 node_modules
+        -rw-rw-r-- 1 rlgomes rlgomes 1021 Jan 20 19:37 package.json
+        -rw-rw-r-- 1 rlgomes rlgomes 6419 Jan 20 19:37 readme.md
+        </output>
+    </entry>
+    <entry>
+        <input>touch /tmp/foobar</input>
+        <output></output>
+    </entry>
+    `
+
+  const stream = await llm.chat('what is the name of the file with the largest size in bytes in the previous ls?', { history })
+  const response = await streamToString(stream)
+  expect(response).toContain('index.js')
+}, 60000)
+
+test('LLM.chat can be aborted with AbortSignal', async () => {
+  const controller = new AbortController()
+  const promise = llm.chat('write a very long story about dinosaurs', {}, controller.signal)
+
+  // Abort shortly after starting
+  setTimeout(() => {
+    controller.abort()
+  }, 1)
+
+  try {
+    await promise
+    const stream = await promise
+    // need to read the stream to trigger the abort
+    await streamToString(stream)
+    expect.fail('Should have thrown AbortError')
+  } catch (e) {
+    if (e.message === 'Should have thrown AbortError') throw e
+    // It might be AbortError or similar
+    expect(e.name === 'AbortError' || e.message.includes('abort')).toBe(true)
+  }
+})

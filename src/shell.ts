@@ -1,11 +1,10 @@
 import stripAnsi from 'strip-ansi'
 import * as pty from 'node-pty'
 import headless from '@xterm/headless'
-import { Writable } from 'stream'
 
 import type { Terminal as TerminalType } from '@xterm/headless'
 import chalk from 'chalk'
-import { askLLM, LLMOptions } from './llm.js'
+import { LLMOptions } from './llm.js'
 import { HistoryManager } from './history.js'
 
 const { Terminal } = headless

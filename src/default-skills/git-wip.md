@@ -1,7 +1,8 @@
 ---
-triggers: ["wip", "save", "backup"]
+name: git-commit-wip
+description: save any pending changes to git in a wip commit.
 ---
-If the user asks to save work, backup, or create a work-in-progress commit,
-suggest the following:
-
+Run the command:
+```
 git add . && git commit -m "wip"
+```

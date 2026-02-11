@@ -2,14 +2,14 @@
 import { Command } from 'commander'
 import chalk from 'chalk'
 
-import { askLLM, LLMProvider } from './llm.js'
+import { LLM, LLMProvider } from './llm.js'
 import { loadConfig } from './config.js'
 
 const { ShellSession } = await import('./shell.js')
 const { HistoryManager } = await import('./history.js')
 const { SkillManager } = await import('./skills.js')
 import inquirer from 'inquirer'
-import { spawn } from 'child_process'
+import { spawnSync } from 'child_process'
 const program = new Command()
 
 program
@@ -91,52 +91,16 @@ program
         ? skills.map((s: { name: string; instructions: string }) => `## ${s.name}\n${s.instructions}`).join('\n\n')
         : ''
 
-      const systemPrompt = `
-# Role
-You are a precision command line assistant. Your goal is to answer questions
-using the provided <terminal_history> FIRST. Only if the answer is not contained
-in the terminal history should you suggest a command to execute.
+      const llm = new LLM({
+        provider,
+        model,
+        debug: options.debug
+      })
 
-# Context
-<terminal_history>
-${historyContext}
-</terminal_history>
-
-# Skills
-${skillsMap}
-
-# Response Logic
- 1. If the user asks a question about the history:
-    * Provide a succinct, exact answer (e.g., "42" or "filename.txt").
- 
- 2. If the user asks how to perform a task (e.g. "how to", "can you", "how do I"):
-    * You must ONLY return the command line.
-    * Prefix the command with 'EXECUTE: '.
-    * Example: EXECUTE: ls -l
-    * Do NOT provide explanations.
-    * Do NOT use markdown code blocks.
-
-# Response Constraints
-  * Zero conversational prose.
-  * No "Here is the command".
-  * Just the answer.
-  * If asked "how many," provide only the exact number.
-  * If asked "what name," provide only the name.
-  * Response in as succint a manner as possible.
-`
-      let stream
-      if (process.env.MOCK_LLM_RESPONSE) {
-        stream = (async function* () {
-          yield { content: process.env.MOCK_LLM_RESPONSE }
-        })()
-      } else {
-        stream = await askLLM(input, {
-          provider,
-          model,
-          debug: options.debug,
-          systemPrompt
-        })
-      }
+      const stream = await llm.chat(input, {
+        history: historyContext,
+        skills: skillsMap
+      })
 
       let buffer = ''
       let isExecution = false
@@ -144,7 +108,7 @@ ${skillsMap}
 
       for await (const chunk of stream) {
         const content = Array.isArray(chunk.content)
-          ? chunk.content.map(c => typeof c === 'string' ? c : '').join('')
+          ? chunk.content.map((c: any) => typeof c === 'string' ? c : '').join('')
           : chunk.content
 
         if (isStreaming) {
@@ -187,27 +151,10 @@ ${skillsMap}
             }])
 
             if (confirm) {
-              await new Promise<void>((resolve, reject) => {
-                const child = spawn(command, {
-                  shell: true,
-                  stdio: 'inherit'
-                })
-                child.on('close', (code) => {
-                  resolve()
-                })
-                child.on('error', (err) => {
-                  console.error(chalk.red('Failed to start command:'), err)
-                  resolve() // Don't crash main process, just finish
-                })
-              })
-            } else {
-              console.log(chalk.yellow('Cancelled.'))
+              spawnSync(command, { shell: true, stdio: 'inherit' })
             }
           } else {
-            // Not TTY, just output the command? Or the EXECUTE tag?
-            // User might be piping: jarvis "how to..." | sh
-            // So we should output just the command.
-            process.stdout.write(command + '\n')
+            process.stdout.write(command)
           }
         }
       } else {
@@ -215,8 +162,8 @@ ${skillsMap}
         if (!isStreaming && buffer.length > 0) {
           process.stdout.write(buffer)
         }
-        process.stdout.write('\n')
       }
+      process.stdout.write('\n')
 
     } catch (error) {
       const err = error as Error & { code?: string }

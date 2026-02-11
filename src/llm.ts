@@ -8,88 +8,93 @@ export type LLMProvider = 'ollama' | 'gemini'
 export interface LLMOptions {
   provider?: LLMProvider;
   model?: string;
-  systemPrompt?: string;
   debug?: boolean;
-  signal?: AbortSignal;
 }
 
-export async function askLLM(input: string, options: LLMOptions = {}) {
-  const provider = options.provider || process.env.LLM_PROVIDER || 'ollama'
-  const envModel = process.env.LLM_MODEL
-  let chat
+export interface ChatContext {
+  history?: string;
+  skills?: string;
+}
 
-  if (provider === 'gemini') {
-    const model = options.model || envModel || 'gemini-3-flash-preview'
-    chat = new ChatGoogleGenerativeAI({
-      model: model,
-      temperature: 0,
-      apiKey: process.env.GOOGLE_API_KEY
-    })
-  } else {
-    const model = options.model ?? envModel ?? 'qwen3:1.7b'
+export class LLM {
+  private options: LLMOptions
+  private delegate: any
 
-    chat = new ChatOllama({
-      baseUrl: "http://127.0.0.1:11434",
-      model: model,
-      temperature: 0,
-    })
+  constructor(options: LLMOptions = {}) {
+    this.options = options
+    const provider = options.provider || process.env.LLM_PROVIDER || 'ollama'
+    const envModel = process.env.LLM_MODEL
+
+    if (provider === 'gemini') {
+      const model = options.model || envModel || 'gemini-3-flash-preview'
+      this.delegate = new ChatGoogleGenerativeAI({
+        model: model,
+        temperature: 0,
+        apiKey: process.env.GOOGLE_API_KEY
+      })
+    } else {
+      const model = options.model ?? envModel ?? 'qwen3:1.7b'
+      this.delegate = new ChatOllama({
+        baseUrl: "http://127.0.0.1:11434",
+        model: model,
+        temperature: 0,
+      })
+    }
   }
 
-  // Return the stream directly
-  if (options.systemPrompt) {
-    if (options.debug) {
+  private generateSystemPrompt(context: ChatContext): string {
+    return `
+# Role
+You are a precision command line assistant. Your goal is to answer questions
+using the provided <terminal_history> FIRST. Only if the answer is not contained
+in the terminal history should you suggest a command to execute.
+
+# Context
+<terminal_history>
+${context.history || ''}
+</terminal_history>
+
+# Skills
+${context.skills || ''}
+
+# Response Logic
+ 1. If the user asks a question about the history:
+    * Provide a succinct, exact answer (e.g., "42" or "filename.txt").
+ 
+ 2. If the user asks how to perform a task (e.g. "how to", "can you", "how do I"):
+    * You must ONLY return the command line.
+    * Prefix the command with 'EXECUTE: '.
+    * Example: EXECUTE: ls -l
+    * Do NOT provide explanations.
+    * Do NOT use markdown code blocks.
+
+# Response Constraints
+  * Zero conversational prose.
+  * No "Here is the command".
+  * Just the answer.
+  * If asked "how many," provide only the exact number.
+  * If asked "what name," provide only the name.
+  * Response in as succint a manner as possible.
+`
+  }
+
+  async chat(input: string, context: ChatContext = {}, signal?: AbortSignal) {
+    const systemPrompt = this.generateSystemPrompt(context)
+
+    if (this.options.debug) {
       console.log(chalk.gray('--- DEBUG: Sending Prompt ---'))
       console.log(chalk.gray('System System:'))
-      console.log(chalk.gray(options.systemPrompt))
+      console.log(chalk.gray(systemPrompt))
       console.log(chalk.gray('User Input:'))
       console.log(chalk.gray(input))
       console.log(chalk.gray('-----------------------------'))
     }
-    const stream = await chat.stream([
-      new SystemMessage(options.systemPrompt),
-      new HumanMessage(input)
-    ], { signal: options.signal })
 
-    if (options.debug) {
-      return (async function* () {
-        let fullResponse = ''
-        for await (const chunk of stream) {
-          yield chunk
-          const content = Array.isArray(chunk.content)
-            ? chunk.content.map(c => typeof c === 'string' ? c : '').join('')
-            : chunk.content
-          fullResponse += content
-        }
-        console.log(chalk.gray('\n--- DEBUG: Response Received ---'))
-        console.log(chalk.gray(fullResponse))
-        console.log(chalk.gray('--------------------------------'))
-      })()
-    }
+    const stream = await this.delegate.stream([
+      new SystemMessage(systemPrompt),
+      new HumanMessage(input)
+    ], { signal })
+
     return stream
   }
-
-  if (options.debug) {
-    console.log(chalk.gray('--- DEBUG: Sending Prompt ---'))
-    console.log(chalk.gray(input))
-    console.log(chalk.gray('-----------------------------'))
-  }
-
-  const stream = await chat.stream(input, { signal: options.signal })
-
-  if (options.debug) {
-    return (async function* () {
-      let fullResponse = ''
-      for await (const chunk of stream) {
-        yield chunk
-        const content = Array.isArray(chunk.content)
-          ? chunk.content.map(c => typeof c === 'string' ? c : '').join('')
-          : chunk.content
-        fullResponse += content
-      }
-      console.log(chalk.gray('\n--- DEBUG: Response Received ---'))
-      console.log(chalk.gray(fullResponse))
-      console.log(chalk.gray('--------------------------------'))
-    })()
-  }
-  return stream
 }

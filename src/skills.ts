@@ -7,7 +7,7 @@ import YAML from 'yaml'
 export interface Skill {
   name: string;
   instructions: string;
-  triggers?: string[];
+  keywords?: string[];
 }
 
 export class SkillManager {
@@ -16,18 +16,10 @@ export class SkillManager {
 
   constructor(skillsDir?: string) {
     this.skillsDir = skillsDir || path.join(os.homedir(), '.jarvis', 'skills')
+    fs.mkdirSync(this.skillsDir, { recursive: true })
   }
 
   public loadSkills(): void {
-    if (!fs.existsSync(this.skillsDir)) {
-      try {
-        fs.mkdirSync(this.skillsDir, { recursive: true })
-      } catch (error) {
-        console.warn(`Failed to create skills directory at ${this.skillsDir}:`, error)
-        return
-      }
-    }
-
     const files = fs.readdirSync(this.skillsDir)
     this.skills = []
 
@@ -51,14 +43,14 @@ export class SkillManager {
     if (match) {
       const yamlContent = match[1]
       const instructions = match[2].trim()
-      let triggers: string[] | undefined
+      let keywords: string[] | undefined
 
       const parsed = YAML.parse(yamlContent)
-      if (parsed.triggers && Array.isArray(parsed.triggers)) {
-        triggers = parsed.triggers
+      if (parsed.description) {
+        keywords = parsed.description.split(' ')
       }
 
-      return { name, instructions, triggers }
+      return { name, instructions, keywords }
     }
 
     return { name, instructions: content.trim() }
@@ -92,11 +84,11 @@ export class SkillManager {
     const lowerQuery = query.toLowerCase()
 
     for (const skill of this.skills) {
-      if (!skill.triggers || skill.triggers.length === 0) {
+      if (!skill.keywords || skill.keywords.length === 0) {
         relevantSkills.push(skill)
       } else {
-        const isTriggered = skill.triggers.some(trigger =>
-          lowerQuery.includes(trigger.toLowerCase())
+        const isTriggered = skill.keywords.some(keyword =>
+          lowerQuery.includes(keyword.toLowerCase())
         )
         if (isTriggered) {
           relevantSkills.push(skill)
