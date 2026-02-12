@@ -5,7 +5,7 @@ import * as path from 'path'
 import * as os from 'os'
 import { mkdtemp } from 'node:fs/promises'
 
-import { SkillManager } from '../src/skills.js'
+import { SkillManager } from '../src/skills'
 
 describe('SkillManager', () => {
   test('should load skills from directory', async () => {

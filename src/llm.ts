@@ -14,6 +14,7 @@ export interface LLMOptions {
 export interface ChatContext {
   history?: string;
   skills?: string;
+  systemPrompt?: string;
 }
 
 export class LLM {
@@ -43,6 +44,9 @@ export class LLM {
   }
 
   private generateSystemPrompt(context: ChatContext): string {
+    if (context.systemPrompt) {
+      return context.systemPrompt
+    }
     return `
 # Role
 You are a precision command line assistant. Your goal is to answer questions

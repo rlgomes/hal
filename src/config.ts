@@ -3,7 +3,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'
 import * as YAML from 'yaml'
-import { LLMProvider } from './llm.js'
+import { LLMProvider } from './llm'
 
 export interface Config {
   model?: string

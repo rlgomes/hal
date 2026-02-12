@@ -2,12 +2,12 @@
 import { Command } from 'commander'
 import chalk from 'chalk'
 
-import { LLM, LLMProvider } from './llm.js'
-import { loadConfig } from './config.js'
-
-const { ShellSession } = await import('./shell.js')
-const { HistoryManager } = await import('./history.js')
-const { SkillManager } = await import('./skills.js')
+import { PrefrontalCortex } from './agents/prefrontal'
+import { ShellSession } from './shell'
+import { HistoryManager } from './history'
+import { SkillManager } from './skills'
+import { LLM, LLMProvider } from './llm'
+import { loadConfig } from './config'
 import inquirer from 'inquirer'
 import { spawnSync } from 'child_process'
 const program = new Command()
@@ -21,7 +21,6 @@ program
   .command('init')
   .description('Initialize default skills')
   .action(async () => {
-    const { SkillManager } = await import('./skills.js')
     new SkillManager().copyDefaultSkills()
     console.log(chalk.green('Initialized default skills in ~/.jarvis/skills'))
   })
@@ -97,10 +96,15 @@ program
         debug: options.debug
       })
 
-      const stream = await llm.chat(input, {
+      // Use the PrefrontalCortex to orchestrate the response
+      const prefrontal = new PrefrontalCortex(llm)
+
+      const context = {
         history: historyContext,
         skills: skillsMap
-      })
+      }
+
+      const stream = await prefrontal.process(input, context)
 
       let buffer = ''
       let isExecution = false

@@ -4,8 +4,8 @@ import headless from '@xterm/headless'
 
 import type { Terminal as TerminalType } from '@xterm/headless'
 import chalk from 'chalk'
-import { LLMOptions } from './llm.js'
-import { HistoryManager } from './history.js'
+import { LLMOptions } from './llm'
+import { HistoryManager } from './history'
 
 const { Terminal } = headless
 

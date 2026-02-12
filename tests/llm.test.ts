@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest'
-import { LLM } from '../src/llm.js'
+import { LLM } from '../src/llm'
 
 const llm = new LLM({
   provider: 'ollama',
