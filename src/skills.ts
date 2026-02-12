@@ -57,7 +57,7 @@ export class SkillManager {
   }
 
   public copyDefaultSkills(): void {
-    const defaultSkillsDir = path.join(path.dirname(new URL(import.meta.url).pathname), 'default-skills')
+    const defaultSkillsDir = path.join(path.dirname(new URL(import.meta.url).pathname), 'skills')
 
     if (!fs.existsSync(defaultSkillsDir)) {
       return
