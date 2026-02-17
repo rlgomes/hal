@@ -26,6 +26,9 @@ export class LLM {
     const provider = options.provider || process.env.LLM_PROVIDER || 'ollama'
     const envModel = process.env.LLM_MODEL
 
+    // Prioritize options.model, then envModel, then default
+    // This logic was mostly correct but let's be explicit and clean it up
+
     if (provider === 'gemini') {
       const model = options.model || envModel || 'gemini-3-flash-preview'
       this.delegate = new ChatGoogleGenerativeAI({
@@ -34,7 +37,8 @@ export class LLM {
         apiKey: process.env.GOOGLE_API_KEY
       })
     } else {
-      const model = options.model ?? envModel ?? 'qwen3:1.7b'
+      // For ollama
+      const model = options.model || envModel || 'qwen3:1.7b'
       this.delegate = new ChatOllama({
         baseUrl: "http://127.0.0.1:11434",
         model: model,

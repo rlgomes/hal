@@ -2,7 +2,7 @@
 import { Command } from 'commander'
 import chalk from 'chalk'
 
-import { Brain, BrainResponse } from './brain'
+import { Brain } from './brain'
 import { ShellSession } from './shell'
 import { LLMProvider } from './llm'
 import { loadConfig } from './config'
@@ -27,19 +27,13 @@ program
 
 program
   .argument('[prompt...]', 'The prompt to send to the LLM')
-  .option('-p, --provider <type>', 'The LLM provider to use (ollama, gemini)')
-  .option('-m, --model <name>', 'The model name to use')
   .option('-d, --debug', 'Show debug info')
   .action(async (promptParts) => {
     const config = loadConfig()
     const options = program.opts()
-    const provider = (options.provider || process.env.LLM_PROVIDER || config.provider || 'ollama') as LLMProvider
-    const model = options.model || process.env.LLM_MODEL || config.model
 
     if (options.debug) {
       console.log(chalk.gray(`Loaded config:`), config)
-      console.log(chalk.gray('Effective provider:'), provider)
-      console.log(chalk.gray('Effective model:'), model)
     }
     let input = ''
 
@@ -65,8 +59,6 @@ program
         process.exit(1)
       }
       const shellSession = new ShellSession({
-        provider,
-        model,
         debug: options.debug,
         historyLength: config.historyLength
       })
@@ -75,8 +67,6 @@ program
     }
 
     const brain = new Brain({
-      provider,
-      model,
       debug: options.debug,
       historyLength: config.historyLength
     })

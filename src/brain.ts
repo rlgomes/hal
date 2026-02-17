@@ -1,11 +1,10 @@
 import { PrefrontalCortex } from './agents/prefrontal'
 import { HistoryManager } from './history'
 import { SkillManager } from './skills'
-import { LLM, LLMProvider } from './llm'
+import { LLM } from './llm'
+import { AGENT_MODELS } from './config'
 
 export interface BrainOptions {
-  provider: LLMProvider
-  model?: string
   debug?: boolean
   historyLength?: number
 }
@@ -26,12 +25,16 @@ export class Brain {
     this.options = options
     this.historyManager = new HistoryManager(options.historyLength)
     this.skillManager = new SkillManager()
-    this.llm = new LLM({
-      provider: options.provider,
-      model: options.model,
+
+    // Initialize Prefrontal's LLM
+    const prefrontalLLM = new LLM({
+      provider: AGENT_MODELS.prefrontal.provider,
+      model: AGENT_MODELS.prefrontal.model,
       debug: options.debug
     })
-    this.prefrontal = new PrefrontalCortex(this.llm)
+
+    this.llm = prefrontalLLM // Keep this for now if needed, though prefrontal has its own.
+    this.prefrontal = new PrefrontalCortex(prefrontalLLM)
   }
 
   async *think(input: string): AsyncGenerator<BrainResponse> {
@@ -65,7 +68,7 @@ export class Brain {
 
         // If we were streaming content, continue streaming
         if (isStreaming) {
-          yield {type: 'content', value: content as string }
+          yield { type: 'content', value: content as string }
           continue
         }
 
