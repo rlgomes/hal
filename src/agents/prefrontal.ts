@@ -52,7 +52,7 @@ Just one of the following names: Cerebellum, Occipital,  Parietal, Temporal
     if (['Cerebellum', 'Occipital', 'Parietal', 'Temporal'].includes(cleanResponse)) {
       return cleanResponse
     }
-    return 'Cerebellum'
+    throw new Error(`unexpected response from LLM ${cleanResponse}`)
   }
 
   async process(input: string, context: AgentContext = {}): Promise<Agent> {
