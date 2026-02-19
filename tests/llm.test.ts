@@ -1,9 +1,10 @@
 import { test, expect } from 'vitest'
+
 import { LLM } from '../src/llm'
 
 const llm = new LLM({
   provider: 'ollama',
-  model: 'qwen3:1.7b',
+  model: 'qwen3:0.6b'
 })
 
 async function streamToString(stream) {
@@ -19,10 +20,10 @@ async function streamToString(stream) {
 }
 
 test('LLM.chat should return a stream from local Ollama', async () => {
-  const stream = await llm.chat('What is 2 + 2 ?')
+  const stream = await llm.chat('list the first 5 digits of Pi')
   const response = await streamToString(stream)
   expect(response.length).toBeGreaterThan(0)
-  expect(response).toMatch(/4/)
+  expect(response).toMatch('31415')
 }, 30000)
 
 test('LLM.chat respond with counts when prompted', async () => {
@@ -67,9 +68,9 @@ test('LLM.chat can be prompted to identify a name with a list of entries', async
     </entry>
     `
 
-  const stream = await llm.chat('what is the name of the file with the largest size in bytes in the previous ls?', { history })
+  const stream = await llm.chat('what is the name of the markdown file in the previous ls', { history })
   const response = await streamToString(stream)
-  expect(response).toContain('index.js')
+  expect(response).toEqual('readme.md')
 }, 60000)
 
 test('LLM.chat can be aborted with AbortSignal', async () => {

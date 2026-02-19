@@ -8,9 +8,7 @@ export interface Config {
   model?: string
   provider?: LLMProvider
   historyLength?: number
-}
-
-const CONFIG_FILE = process.env.JARVIS_CONFIG_FILE ||
+} const CONFIG_FILE = process.env.JARVIS_CONFIG_FILE ||
   path.join(os.homedir(), '.jarvisrc')
 
 export function loadConfig(): Config {
