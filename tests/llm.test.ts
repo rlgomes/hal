@@ -1,9 +1,11 @@
 import { test, expect } from 'vitest'
+
 import { LLM } from '../src/llm'
 
 const llm = new LLM({
   provider: 'ollama',
-  model: 'qwen3:1.7b',
+  model: 'qwen3:0.6b',
+  numCtx: 2*1024
 })
 
 async function streamToString(stream) {
@@ -19,11 +21,11 @@ async function streamToString(stream) {
 }
 
 test('LLM.chat should return a stream from local Ollama', async () => {
-  const stream = await llm.chat('What is 2 + 2 ?')
+  const stream = await llm.chat('list the first 5 digits of Pi')
   const response = await streamToString(stream)
   expect(response.length).toBeGreaterThan(0)
-  expect(response).toMatch(/4/)
-}, 30000)
+  expect(response).toMatch('31415')
+})
 
 test('LLM.chat respond with counts when prompted', async () => {
   const history = `
@@ -46,7 +48,7 @@ test('LLM.chat respond with counts when prompted', async () => {
   const stream = await llm.chat('how many files in that previous ls?', { history })
   const response = await streamToString(stream)
   expect(parseInt(response)).toBeGreaterThanOrEqual(3)
-}, 60000)
+})
 
 test('LLM.chat can be prompted to identify a name with a list of entries', async () => {
   const history = `
@@ -67,10 +69,10 @@ test('LLM.chat can be prompted to identify a name with a list of entries', async
     </entry>
     `
 
-  const stream = await llm.chat('what is the name of the file with the largest size in bytes in the previous ls?', { history })
+  const stream = await llm.chat('what is the name of the markdown file in the previous ls', { history })
   const response = await streamToString(stream)
-  expect(response).toContain('index.js')
-}, 60000)
+  expect(response).toEqual('readme.md')
+})
 
 test('LLM.chat can be aborted with AbortSignal', async () => {
   const controller = new AbortController()

@@ -9,6 +9,7 @@ export interface LLMOptions {
   provider?: LLMProvider;
   model?: string;
   debug?: boolean;
+  numCtx?: number;
 }
 
 export interface ChatContext {
@@ -23,26 +24,33 @@ export class LLM {
 
   constructor(options: LLMOptions = {}) {
     this.options = options
-    const provider = options.provider || process.env.LLM_PROVIDER || 'ollama'
-    const envModel = process.env.LLM_MODEL
+    const provider = process.env.LLM_PROVIDER ?? options.provider ?? 'ollama'
+    let model
+
+    if (provider === 'ollama') {
+      model = process.env.LLM_MODEL ?? 'qwen3:0.6b'
+    } else if (provider === 'gemini') {
+      model = process.env.LLM_MODEL ?? 'gemini-2.5-flash'
+    } else {
+      throw new Error(`unknown provider "${provider}"`)
+    }
 
     // Prioritize options.model, then envModel, then default
     // This logic was mostly correct but let's be explicit and clean it up
 
     if (provider === 'gemini') {
-      const model = options.model || envModel || 'gemini-3-flash-preview'
       this.delegate = new ChatGoogleGenerativeAI({
-        model: model,
+        model,
         temperature: 0,
         apiKey: process.env.GOOGLE_API_KEY
       })
     } else {
       // For ollama
-      const model = options.model || envModel || 'qwen3:1.7b'
       this.delegate = new ChatOllama({
         baseUrl: "http://127.0.0.1:11434",
-        model: model,
+        model,
         temperature: 0,
+        numCtx: options.numCtx,
       })
     }
   }

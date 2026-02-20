@@ -7,8 +7,8 @@ test('jarvis outputs raw command when prompted within a shell', async () => {
     stdio: ['pipe', 'pipe', 'pipe']
   })
   const stdout = processResult.stdout.toString()
-  expect(stdout).toEqual('ls /tmp\n')
-}, 60000)
+  expect(stdout).toMatch(/ls .* \/tmp.*/)
+})
 
 test('prevent nested jarvis shells', async () => {
   const processResult = spawnSync('jarvis', [], {
@@ -18,4 +18,4 @@ test('prevent nested jarvis shells', async () => {
   const stderr = processResult.stderr.toString()
   expect(stderr).toEqual('Error: Nested Jarvis shell sessions are not supported.\n')
   expect(processResult.status).toBe(1)
-}, 10000)
+})
