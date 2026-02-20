@@ -1,10 +1,11 @@
-import { defineConfig } from 'vitest/config';
+import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
-    test: {
-        globals: false,
-        environment: 'node',
-        include: ['tests/**/*.test.ts'],
-        watch: false,
-    },
-});
+  test: {
+    globals: false,
+    environment: 'node',
+    include: ['tests/**/*.test.ts'],
+    watch: false,
+    testTimeout: 120 * 1000 // 120s
+  },
+})

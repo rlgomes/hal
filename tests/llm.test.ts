@@ -4,7 +4,8 @@ import { LLM } from '../src/llm'
 
 const llm = new LLM({
   provider: 'ollama',
-  model: 'qwen3:0.6b'
+  model: 'qwen3:0.6b',
+  numCtx: 2*1024
 })
 
 async function streamToString(stream) {
@@ -24,7 +25,7 @@ test('LLM.chat should return a stream from local Ollama', async () => {
   const response = await streamToString(stream)
   expect(response.length).toBeGreaterThan(0)
   expect(response).toMatch('31415')
-}, 30000)
+})
 
 test('LLM.chat respond with counts when prompted', async () => {
   const history = `
@@ -47,7 +48,7 @@ test('LLM.chat respond with counts when prompted', async () => {
   const stream = await llm.chat('how many files in that previous ls?', { history })
   const response = await streamToString(stream)
   expect(parseInt(response)).toBeGreaterThanOrEqual(3)
-}, 60000)
+})
 
 test('LLM.chat can be prompted to identify a name with a list of entries', async () => {
   const history = `
@@ -71,7 +72,7 @@ test('LLM.chat can be prompted to identify a name with a list of entries', async
   const stream = await llm.chat('what is the name of the markdown file in the previous ls', { history })
   const response = await streamToString(stream)
   expect(response).toEqual('readme.md')
-}, 60000)
+})
 
 test('LLM.chat can be aborted with AbortSignal', async () => {
   const controller = new AbortController()

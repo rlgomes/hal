@@ -9,6 +9,7 @@ export interface LLMOptions {
   provider?: LLMProvider;
   model?: string;
   debug?: boolean;
+  numCtx?: number;
 }
 
 export interface ChatContext {
@@ -27,7 +28,7 @@ export class LLM {
     let model
 
     if (provider === 'ollama') {
-      model = process.env.LLM_MODEL ?? 'qwen3:1.7b'
+      model = process.env.LLM_MODEL ?? 'qwen3:0.6b'
     } else if (provider === 'gemini') {
       model = process.env.LLM_MODEL ?? 'gemini-2.5-flash'
     } else {
@@ -49,6 +50,7 @@ export class LLM {
         baseUrl: "http://127.0.0.1:11434",
         model,
         temperature: 0,
+        numCtx: options.numCtx,
       })
     }
   }
