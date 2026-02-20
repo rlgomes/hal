@@ -30,7 +30,7 @@ Your goal is to route the user's request to the most appropriate subsystem.
 2. **Occipital**: Handles visual processing.
    - Keywords: image, see, look at, screen, screenshot, visual.
 3. **Parietal**: Handles sensory input and context gathering.
-   - Keywords: read the file, get context, where am I, current location, environment, status.
+   - Keywords: get context, where am I, current location, environment, status.
 4. **Temporal**: Handles memory, history, and conversational retrieval.
    - Keywords: remember, recall, history, what did we talk about, past conversation.
 

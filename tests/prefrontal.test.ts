@@ -21,7 +21,7 @@ test('PrefrontalCortex.classify classiffies parietal prompts correctly', async (
   const cortex = new PrefrontalCortex()
   let response = await cortex.classify('where am I?')
   expect(response).toMatch('Parietal')
-  response = await cortex.classify('read the file at foo.txt')
+  response = await cortex.classify('what is my current location?')
   expect(response).toMatch('Parietal')
 }, 60000)
 
