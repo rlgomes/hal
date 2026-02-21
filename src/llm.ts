@@ -28,7 +28,7 @@ export class LLM {
     let model
 
     if (provider === 'ollama') {
-      model = process.env.LLM_MODEL ?? 'qwen3:0.6b'
+      model = process.env.LLM_MODEL ?? 'qwen3:1.7b'
     } else if (provider === 'gemini') {
       model = process.env.LLM_MODEL ?? 'gemini-2.5-flash'
     } else {
