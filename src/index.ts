@@ -77,6 +77,7 @@ program
       switch (response.type) {
         case 'content':
           process.stdout.write(response.value)
+          process.stdout.write('\n')
           break
 
         case 'command': {

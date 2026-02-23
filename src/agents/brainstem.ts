@@ -3,7 +3,7 @@ import { LLM } from '../llm'
 
 export class Brainstem extends Agent {
   constructor(llm: LLM) {
-    super('Brainstem', llm)
+    super('brainstem', llm)
   }
 
   async process(input: any, context: AgentContext = {}): Promise<any> {

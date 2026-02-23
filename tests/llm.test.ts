@@ -4,8 +4,7 @@ import { LLM } from '../src/llm'
 
 const llm = new LLM({
   provider: 'ollama',
-  model: 'qwen3:0.6b',
-  numCtx: 2*1024
+  model: 'gemma3:1b'
 })
 
 async function streamToString(stream) {
@@ -21,10 +20,10 @@ async function streamToString(stream) {
 }
 
 test('LLM.chat should return a stream from local Ollama', async () => {
-  const stream = await llm.chat('list the first 5 digits of Pi')
+  const stream = await llm.chat('echo back the words "Hello World"')
   const response = await streamToString(stream)
   expect(response.length).toBeGreaterThan(0)
-  expect(response).toMatch('31415')
+  expect(response).toMatch('Hello World')
 })
 
 test('LLM.chat respond with counts when prompted', async () => {

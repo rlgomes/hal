@@ -12,7 +12,8 @@
         "esModuleInterop": true,
         "skipLibCheck": true,
         "forceConsistentCasingInFileNames": true,
-        "isolatedModules": true
+        "isolatedModules": true,
+        "experimentalDecorators": true
     },
     "include": [
         "src/**/*",

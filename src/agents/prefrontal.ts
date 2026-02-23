@@ -5,18 +5,17 @@ import { OccipitalLobe } from './occipital'
 import { ParietalLobe } from './parietal'
 import { TemporalLobe } from './temporal'
 import { AGENT_MODELS } from '../config'
+import { Measure } from '../perf'
 
 type Subsystem = 'Cerebellum' | 'Occipital' | 'Parietal' | 'Temporal'
 
 export class PrefrontalCortex extends Agent {
 
-  constructor() {
-    super('cortex', new LLM({
-      model: AGENT_MODELS.prefrontal.model,
-      provider: AGENT_MODELS.prefrontal.provider,
-    }))
+  constructor(llm: LLM) {
+    super('cortex', llm)
   }
 
+  @Measure()
   public async classify(input: string): Promise<Subsystem> {
     const systemPrompt = `
 # Role
@@ -55,7 +54,7 @@ Just one of the following names: Cerebellum, Occipital,  Parietal, Temporal
     throw new Error(`unexpected response from LLM ${cleanResponse}`)
   }
 
-  async process(input: string, context: AgentContext = {}): Promise<Agent> {
+  async process(input: string, context: AgentContext = {}): Promise<any> {
     const subsystem = await this.classify(input)
 
     switch (subsystem) {

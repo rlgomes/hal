@@ -76,6 +76,27 @@ export class HistoryManager {
     }).join('\n')
   }
 
+  public search(query: string, limit: number = 5): HistoryEntry[] {
+    const lowerQuery = query.toLowerCase()
+    const results: HistoryEntry[] = []
+
+    // Search backwards through history
+    for (let i = this.history.length - 1; i >= 0; i--) {
+      const entry = this.history[i]
+      if (
+        entry.command.toLowerCase().includes(lowerQuery) ||
+        entry.output.toLowerCase().includes(lowerQuery)
+      ) {
+        results.push(entry)
+        if (results.length >= limit) {
+          break
+        }
+      }
+    }
+
+    return results
+  }
+
   private enforceLimit() {
     if (this.history.length > this.maxHistory) {
       this.history.shift()
