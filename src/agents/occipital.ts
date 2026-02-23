@@ -3,7 +3,7 @@ import { LLM } from '../llm'
 
 export class OccipitalLobe extends Agent {
   constructor(llm: LLM) {
-    super('OccipitalLobe', llm)
+    super('occipital', llm)
   }
 
   async process(input: any, context: AgentContext = {}): Promise<any> {

@@ -27,18 +27,18 @@ export const AGENT_MODELS = {
   },
   cerebellum: {
     provider: 'ollama' as LLMProvider,
-    model: 'gemma3:4b'
+    model: 'qwen3:1.7b'
   },
   occipital: {
     provider: 'ollama' as LLMProvider,
-    model: 'qwen2.5vl:3b'
+    model: 'qwen3:1.7b'
   },
   parietal: {
     provider: 'ollama' as LLMProvider,
-    model: 'llama3-groq-tool-use:8b'
+    model: 'qwen3:1.7b'
   },
   temporal: {
     provider: 'ollama' as LLMProvider,
-    model: 'gemma3:4b'
+    model: 'qwen3:1.7b'
   }
 }

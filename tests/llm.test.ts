@@ -4,8 +4,7 @@ import { LLM } from '../src/llm'
 
 const llm = new LLM({
   provider: 'ollama',
-  model: 'qwen3:1.7b',
-  numCtx: 2*1024
+  model: 'gemma3:1b'
 })
 
 async function streamToString(stream) {

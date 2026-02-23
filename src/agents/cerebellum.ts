@@ -3,7 +3,7 @@ import { LLM } from '../llm'
 
 export class Cerebellum extends Agent {
   constructor(llm: LLM) {
-    super('Cerebellum', llm)
+    super('cerebellum', llm)
   }
 
   private generateSystemPrompt(context: AgentContext): string {
