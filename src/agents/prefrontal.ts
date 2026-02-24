@@ -60,24 +60,20 @@ Just one of the following names: Cerebellum, Occipital,  Parietal, Temporal
     switch (subsystem) {
       case 'Occipital':
         return new OccipitalLobe(new LLM({
-          provider: AGENT_MODELS.occipital.provider,
           model: AGENT_MODELS.occipital.model
         })).process(input, context)
       case 'Parietal':
         return new ParietalLobe(new LLM({
-          provider: AGENT_MODELS.parietal.provider,
           model: AGENT_MODELS.parietal.model
         })).process(input, context)
       case 'Temporal':
         return new TemporalLobe(new LLM({
-          provider: AGENT_MODELS.temporal.provider,
           model: AGENT_MODELS.temporal.model
         })).process(input, context)
       case 'Cerebellum':
       default:
         // fallback to Cerebellum (Execution)
         return new Cerebellum(new LLM({
-          provider: AGENT_MODELS.cerebellum.provider,
           model: AGENT_MODELS.cerebellum.model
         })).process(input, context)
     }

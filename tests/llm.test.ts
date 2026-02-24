@@ -4,11 +4,10 @@ import { LLM } from '../src/llm'
 import { Cerebellum } from '../src/agents/cerebellum'
 
 const llm = new LLM({
-  provider: 'ollama',
-  model: 'gemma3:1b'
+  model: 'ollama/qwen3:1.7b'
 })
 
-async function streamToString(stream) {
+async function streamToString(stream: any) {
   let fullResponse = ""
   for await (const chunk of stream) {
     if (typeof chunk === 'string') {
@@ -94,8 +93,8 @@ test('LLM.chat can be aborted with AbortSignal', async () => {
     await streamToString(stream)
     expect.fail('Should have thrown AbortError')
   } catch (e) {
-    if (e.message === 'Should have thrown AbortError') throw e
+    if ((e as Error).message === 'Should have thrown AbortError') throw e
     // It might be AbortError or similar
-    expect(e.name === 'AbortError' || e.message.includes('abort')).toBe(true)
+    expect((e as Error).name === 'AbortError' || (e as Error).message.includes('abort')).toBe(true)
   }
 })

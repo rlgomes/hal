@@ -32,7 +32,6 @@ export class Brain {
 
     // Initialize Prefrontal's LLM
     this.llm = new LLM({
-      provider: AGENT_MODELS.prefrontal.provider,
       model: AGENT_MODELS.prefrontal.model,
       debug: options.debug
     })

@@ -4,8 +4,7 @@ import { PrefrontalCortex } from '../src/agents/prefrontal'
 import { LLM } from '../src/llm'
 
 const llm = new LLM({
-  provider: 'ollama',
-  model: 'qwen3:1.7b'
+  model: 'ollama/qwen3:1.7b'
 })
 
 test('PrefrontalCortex.classify classiffies cerebellum prompts correctly', async () => {

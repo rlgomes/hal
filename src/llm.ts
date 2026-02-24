@@ -3,10 +3,7 @@ import { ChatGoogleGenerativeAI } from "@langchain/google-genai"
 import { SystemMessage, HumanMessage } from "@langchain/core/messages"
 import chalk from 'chalk'
 
-export type LLMProvider = 'ollama' | 'gemini'
-
 export interface LLMOptions {
-  provider?: LLMProvider;
   model?: string;
   debug?: boolean;
   numCtx?: number;
@@ -27,27 +24,27 @@ export class LLM {
   }
 
   public toString(): string {
-    return `${this.options.provider}/${this.options.model}`
+    return process.env.LLM_MODEL ?? this.options.model ?? 'ollama/llama3'
   }
 
   constructor(options: LLMOptions = {}) {
     this.options = options
-    const provider = process.env.LLM_PROVIDER ?? options.provider ?? 'ollama'
-    let model
 
-    if (provider === 'ollama') {
-      model = process.env.LLM_MODEL ?? options.model
-    } else if (provider === 'gemini') {
-      model = process.env.LLM_MODEL ?? options.model
-    } else {
-      throw new Error(`unknown provider "${provider}"`)
+    // priority: environment variable -> options -> default
+    const fullModel = process.env.LLM_MODEL ?? options.model ?? 'ollama/llama3'
+
+    let provider = 'ollama'
+    let modelName = fullModel
+
+    if (fullModel.includes('/')) {
+      const parts = fullModel.split('/', 2)
+      provider = parts[0]
+      modelName = parts[1]
     }
 
-    // Prioritize options.model, then envModel, then default
-    // This logic was mostly correct but let's be explicit and clean it up
     if (provider === 'gemini') {
       this.delegate = new ChatGoogleGenerativeAI({
-        model,
+        model: modelName,
         temperature: 0,
         apiKey: process.env.GOOGLE_API_KEY
       })
@@ -55,7 +52,7 @@ export class LLM {
       // For ollama
       this.delegate = new ChatOllama({
         baseUrl: "http://127.0.0.1:11434",
-        model,
+        model: modelName,
         temperature: 0,
         numCtx: options.numCtx,
       })
