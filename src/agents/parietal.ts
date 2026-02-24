@@ -7,6 +7,7 @@ export class ParietalLobe extends Agent {
   }
 
   async process(input: any, context: AgentContext = {}): Promise<any> {
-    return this.llm.chat(input, { ...context })
+    const systemPrompt = "You are the Parietal Lobe, responsible for sensory input and context gathering. Answer the user's request based on the provided context."
+    return this.llm.chat(input, { ...context, systemPrompt })
   }
 }

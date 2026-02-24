@@ -23,7 +23,7 @@ export function loadConfig(): Config {
 export const AGENT_MODELS = {
   prefrontal: {
     provider: 'ollama' as LLMProvider,
-    model: 'qwen3:0.6b'
+    model: 'qwen3:1.7b'
   },
   cerebellum: {
     provider: 'ollama' as LLMProvider,

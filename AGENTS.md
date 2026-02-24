@@ -1,6 +1,7 @@
 # Jarvis Agent Architecture
 
-Jarvis is designed with a modular architecture inspired by the human brain, where specialized agents handle distinct cognitive functions.
+Jarvis is designed with a modular architecture inspired by the human brain,
+where specialized agents handle distinct cognitive functions.
 
 ## 🧠 Core Agents
 
@@ -9,12 +10,12 @@ Jarvis is designed with a modular architecture inspired by the human brain, wher
 - Acts as the main orchestrator for complex tasks.
 - Decomposes user requests into sub-tasks for other agents.
 - Maintains the persona and tone of the assistant.
+- Processes raw input before routing it to specialized processing centers.
 
 ### Parietal Lobe (Sensory)
 **Role:** Sensory integration and spatial awareness.
 - Manages inputs from various sources (text, file context, system state).
 - Understands the "position" of data within the project structure.
-- Processes raw input before routing it to specialized processing centers.
 
 ### Temporal Lobe (Auditory & Memory)
 **Role:** Auditory processing, language comprehension, and memory encoding.

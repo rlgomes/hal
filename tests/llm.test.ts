@@ -1,6 +1,7 @@
 import { test, expect } from 'vitest'
 
 import { LLM } from '../src/llm'
+import { Cerebellum } from '../src/agents/cerebellum'
 
 const llm = new LLM({
   provider: 'ollama',
@@ -20,7 +21,8 @@ async function streamToString(stream) {
 }
 
 test('LLM.chat should return a stream from local Ollama', async () => {
-  const stream = await llm.chat('echo back the words "Hello World"')
+  const agent = new Cerebellum(llm)
+  const stream = await agent.process('echo back the words "Hello World"')
   const response = await streamToString(stream)
   expect(response.length).toBeGreaterThan(0)
   expect(response).toMatch('Hello World')
@@ -44,7 +46,8 @@ test('LLM.chat respond with counts when prompted', async () => {
     </entry>
     `
 
-  const stream = await llm.chat('how many files in that previous ls?', { history })
+  const agent = new Cerebellum(llm)
+  const stream = await agent.process('how many files in that previous ls?', { history })
   const response = await streamToString(stream)
   expect(parseInt(response)).toBeGreaterThanOrEqual(3)
 })
@@ -68,14 +71,16 @@ test('LLM.chat can be prompted to identify a name with a list of entries', async
     </entry>
     `
 
-  const stream = await llm.chat('what is the name of the markdown file in the previous ls', { history })
+  const agent = new Cerebellum(llm)
+  const stream = await agent.process('what is the name of the file with the .md extension in the previous ls', { history })
   const response = await streamToString(stream)
   expect(response).toEqual('readme.md')
 })
 
 test('LLM.chat can be aborted with AbortSignal', async () => {
   const controller = new AbortController()
-  const promise = llm.chat('write a very long story about dinosaurs', {}, controller.signal)
+  const agent = new Cerebellum(llm)
+  const promise = agent.process('write a very long story about dinosaurs', { signal: controller.signal })
 
   // Abort shortly after starting
   setTimeout(() => {
