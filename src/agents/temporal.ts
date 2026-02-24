@@ -79,7 +79,7 @@ If the user is just chatting, respond conversationally.`
     async function* generateResponse(llm: LLM) {
       for (let i = 0; i < 5; i++) {
         const modelWithTools = llm.getDelegate().bindTools(tools)
-        const response = await modelWithTools.invoke(messages)
+        const response = await modelWithTools.invoke(messages, { signal: context.signal })
         messages.push(response)
 
         if (response.tool_calls && response.tool_calls.length > 0) {

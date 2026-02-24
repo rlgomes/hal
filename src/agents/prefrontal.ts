@@ -16,7 +16,7 @@ export class PrefrontalCortex extends Agent {
   }
 
   @Measure()
-  public async classify(input: string): Promise<Subsystem> {
+  public async classify(input: string, context: AgentContext = {}): Promise<Subsystem> {
     const systemPrompt = `
 # Role
 You are the Prefrontal Cortex, the decision-making center of the brain.
@@ -37,7 +37,7 @@ Your goal is to route the user's request to the most appropriate subsystem.
 Return ONLY the name of the subsystem.
 Just one of the following names: Cerebellum, Occipital,  Parietal, Temporal
 `
-    const responseStream = await this.llm.chat(input, { systemPrompt })
+    const responseStream = await this.llm.chat(input, { systemPrompt }, context.signal)
     let response = ''
     for await (const chunk of responseStream) {
       if (chunk.content) {
@@ -55,7 +55,7 @@ Just one of the following names: Cerebellum, Occipital,  Parietal, Temporal
   }
 
   async process(input: string, context: AgentContext = {}): Promise<any> {
-    const subsystem = await this.classify(input)
+    const subsystem = await this.classify(input, context)
 
     switch (subsystem) {
       case 'Occipital':

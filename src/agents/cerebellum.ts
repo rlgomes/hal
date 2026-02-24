@@ -44,6 +44,6 @@ ${context.skills || ''}
 
   async process(input: string, context: AgentContext = {}): Promise<any> {
     const systemPrompt = this.generateSystemPrompt(context)
-    return this.llm.chat(input, { ...context, systemPrompt })
+    return this.llm.chat(input, { ...context, systemPrompt }, context.signal)
   }
 }

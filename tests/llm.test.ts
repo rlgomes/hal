@@ -85,7 +85,7 @@ test('LLM.chat can be aborted with AbortSignal', async () => {
   // Abort shortly after starting
   setTimeout(() => {
     controller.abort()
-  }, 1)
+  }, 10)
 
   try {
     await promise

@@ -4,7 +4,6 @@ import chalk from 'chalk'
 
 import { Brain } from './brain'
 import { ShellSession } from './shell'
-import { LLMProvider } from './llm'
 import { loadConfig } from './config'
 import inquirer from 'inquirer'
 import { spawnSync } from 'child_process'
@@ -72,12 +71,12 @@ program
     })
 
     const stream = brain.think(input)
+    let failure = false
 
     for await (const response of stream) {
       switch (response.type) {
         case 'content':
           process.stdout.write(response.value)
-          process.stdout.write('\n')
           break
 
         case 'command': {
@@ -103,13 +102,17 @@ program
         }
 
         case 'error':
-          throw response.value
+          failure = true
+          process.stderr.write(response.value)
           break
       }
     }
 
     // Add newline at end if successful content
     process.stdout.write('\n')
+    if (failure) {
+      process.exit(-1)
+    }
   })
 
 program.parse()
