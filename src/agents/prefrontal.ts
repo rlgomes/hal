@@ -19,23 +19,23 @@ export class PrefrontalCortex extends Agent {
   public async classify(input: string, context: AgentContext = {}): Promise<Subsystem> {
     const systemPrompt = `
 # Role
-You are the Prefrontal Cortex, the decision-making center of the brain.
-Your goal is to route the user's request to the most appropriate subsystem.
+You are acting as the brains prefrontal cortex and your main objective is to
+analyze the users prompt and decide which part of the brain is best suited
+for handling that prompt.
 
-# Subsystems
+# Routing options
+- Cerebellum
+    * task execution, coding, math, or "doing" something new
+- Occipital
+    * analyzing images, screenshots, or visual patterns
+- Parietal
+    * situational awareness, system status, or "where" questions
+- Temporal
+    * recalling past interactions, facts from history, or "what happened" questions
 
-1. **Cerebellum**: Handles execution, running commands, writing code, and precise technical tasks.
-   - Keywords: execute, run, code, script, install, update.
-2. **Occipital**: Handles visual processing.
-   - Keywords: image, see, look at, screen, screenshot, visual.
-3. **Parietal**: Handles sensory input and context gathering.
-   - Keywords: get context, where am I, current location, environment, status.
-4. **Temporal**: Handles memory, history, and conversational retrieval.
-   - Keywords: remember, recall, history, what did we talk about, past conversation.
-
-# Output Format
-Return ONLY the name of the subsystem.
-Just one of the following names: Cerebellum, Occipital,  Parietal, Temporal
+# Rules
+ * You MUST return the exactly one of the following names: Cerebellum, Occipital, Parietal or Temporal.
+ * DO NOT respond with any other conversational fillers or formatting.
 `
     const responseStream = await this.llm.chat(input, { systemPrompt }, context.signal)
     let response = ''
@@ -45,12 +45,13 @@ Just one of the following names: Cerebellum, Occipital,  Parietal, Temporal
       }
     }
 
-    const cleanResponse = response.trim().replace(/[^a-zA-Z]/g, '') as Subsystem
+    const cleanResponse = response.trim()
 
     // Fallback to Cerebellum if unknown or empty
     if (['Cerebellum', 'Occipital', 'Parietal', 'Temporal'].includes(cleanResponse)) {
       return cleanResponse
     }
+
     throw new Error(`unexpected response from LLM ${cleanResponse}`)
   }
 

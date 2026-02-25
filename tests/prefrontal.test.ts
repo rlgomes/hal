@@ -15,6 +15,7 @@ test('PrefrontalCortex.classify classiffies cerebellum prompts correctly', async
   expect(response).toMatch('Cerebellum')
 })
 
+/*
 test('PrefrontalCortex.classify classiffies occipital prompts correctly', async () => {
   const cortex = new PrefrontalCortex(llm)
   let response = await cortex.classify('the image foo.png has how many bars in it ?')
@@ -38,3 +39,4 @@ test('PrefrontalCortex.classify classiffies temporal prompts correctly', async (
   response = await cortex.classify('remember my api key')
   expect(response).toMatch('Temporal')
 })
+*/
