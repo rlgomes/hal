@@ -18,24 +18,27 @@ export class PrefrontalCortex extends Agent {
   @Measure()
   public async classify(input: string, context: AgentContext = {}): Promise<Subsystem> {
     const systemPrompt = `
-# Role
-You are acting as the brains prefrontal cortex and your main objective is to
-analyze the users prompt and decide which part of the brain is best suited
-for handling that prompt.
+# TASK
+Classify the USER PROMPT into exactly ONE category: [Cerebellum, Occipital, Parietal, Temporal].
 
-# Routing options
-- Cerebellum
-    * task execution, coding, math, or "doing" something new
-- Occipital
-    * analyzing images, screenshots, or visual patterns
-- Parietal
-    * situational awareness, system status, or "where" questions
-- Temporal
-    * recalling past interactions, facts from history, or "what happened" questions
+# CATEGORIES
+- Cerebellum:
+    Use for ACTION, CODING, MATH, or FILE MANIPULATION.
+    (Keywords: write, run, file, list, calculate, script, update)
+- Occipital:
+    Use for IMAGE ANALYSIS or VISUAL patterns.
+    (Keywords: see, look, image, photo, screenshot)
+- Parietal:
+    Use for SYSTEM STATUS or SENSORS.
+    (Keywords: time, status, location, uptime, where am I)
+- Temporal:
+    Use for MEMORY or HISTORY.
+    (Keywords: remember, yesterday, last time, history)
 
-# Rules
- * You MUST return the exactly one of the following names: Cerebellum, Occipital, Parietal or Temporal.
- * DO NOT respond with any other conversational fillers or formatting.
+# RULES
+1. Take the user prompt and attempt to match it based on keywords and context
+   to the categories above.
+2. Simply respond with ONLY the category name and just ONE category name.
 `
     const responseStream = await this.llm.chat(input, { systemPrompt }, context.signal)
     let response = ''

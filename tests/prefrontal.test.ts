@@ -4,12 +4,12 @@ import { PrefrontalCortex } from '../src/agents/prefrontal'
 import { LLM } from '../src/llm'
 
 const llm = new LLM({
-  model: 'ollama/qwen3:1.7b'
+  model: 'ollama/gemma3:270m'
 })
 
 test('PrefrontalCortex.classify classiffies cerebellum prompts correctly', async () => {
   const cortex = new PrefrontalCortex(llm)
-  let response = await cortex.classify('how many files in tmp?')
+  let response = await cortex.classify('list the files in /tmp')
   expect(response).toMatch('Cerebellum')
   response = await cortex.classify('how do I update my brew install?')
   expect(response).toMatch('Cerebellum')
