@@ -18,28 +18,34 @@ export class PrefrontalCortex extends Agent {
   @Measure()
   public async classify(input: string, context: AgentContext = {}): Promise<Subsystem> {
     const systemPrompt = `
-# Role
-You are the prefrontal cortex and your main objective is to analyze the users
-prompt and decide which area of the brain is best suited for handling that prompt.
+# TASK: Classify the user input into ONE category: Cerebellum, Occipital, Parietal, or Temporal.
 
-# Brain areas
- * Cerebellum:
-   * defition: task execution, coding, math, list files, read a file
-   * examples: list the files at, read the file
- * Occipital:
-   * definition: analyzing images, screenshots
-   * examples: analyze the image at 
- * Parietal:
-   * definition: situational awareness, system status, or "where" questions
-   * examples: what time is it, where am I 
- * Temporal:
-   * definition: recalling past interactions, facts from history, or "what happened" questions
-   * examples: remember the command
+# RULES:
+- Reply with ONLY the category name.
+- NO other text.
 
-# Rules
- * Only respond with one of the following names: Cerebellum, Occipital, Parietal or Temporal.
- * DO NOT respond with any other conversational fillers or formatting.
- * DO NOT attempt to asnwer the prompt.
+# CATEGORIES:
+- Cerebellum: coding, math, files, terminal commands, execution.
+- Occipital: images, screenshots, vision.
+- Parietal: location, time, system status, "where".
+- Temporal: memory, history, past facts.
+
+# EXAMPLES:
+User: "list the files in /tmp"
+Target: Cerebellum
+
+User: "what is my current location" "where am I"
+Target: Parietal
+
+User: "remember my api key" "what did we discuss yesterday"
+Target: Temporal
+
+User: "what is in this screenshot"
+Target: Occipital
+
+# INPUT:
+User: {{user_query}}
+Target:
 `
     const responseStream = await this.llm.chat(input, { systemPrompt }, context.signal)
     let response = ''
