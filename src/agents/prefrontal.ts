@@ -18,27 +18,28 @@ export class PrefrontalCortex extends Agent {
   @Measure()
   public async classify(input: string, context: AgentContext = {}): Promise<Subsystem> {
     const systemPrompt = `
-# TASK
-Classify the USER PROMPT into exactly ONE category: [Cerebellum, Occipital, Parietal, Temporal].
+# Role
+You are the prefrontal cortex and your main objective is to analyze the users
+prompt and decide which area of the brain is best suited for handling that prompt.
 
-# CATEGORIES
-- Cerebellum:
-    Use for ACTION, CODING, MATH, or FILE MANIPULATION.
-    (Keywords: write, run, file, list, calculate, script, update)
-- Occipital:
-    Use for IMAGE ANALYSIS or VISUAL patterns.
-    (Keywords: see, look, image, photo, screenshot)
-- Parietal:
-    Use for SYSTEM STATUS or SENSORS.
-    (Keywords: time, status, location, uptime, where am I)
-- Temporal:
-    Use for MEMORY or HISTORY.
-    (Keywords: remember, yesterday, last time, history)
+# Brain areas
+ * Cerebellum:
+   * defition: task execution, coding, math, list files, read a file
+   * examples: list the files at, read the file
+ * Occipital:
+   * definition: analyzing images, screenshots
+   * examples: analyze the image at 
+ * Parietal:
+   * definition: situational awareness, system status, or "where" questions
+   * examples: what time is it, where am I 
+ * Temporal:
+   * definition: recalling past interactions, facts from history, or "what happened" questions
+   * examples: remember the command
 
-# RULES
-1. Take the user prompt and attempt to match it based on keywords and context
-   to the categories above.
-2. Simply respond with ONLY the category name and just ONE category name.
+# Rules
+ * Only respond with one of the following names: Cerebellum, Occipital, Parietal or Temporal.
+ * DO NOT respond with any other conversational fillers or formatting.
+ * DO NOT attempt to asnwer the prompt.
 `
     const responseStream = await this.llm.chat(input, { systemPrompt }, context.signal)
     let response = ''
@@ -52,10 +53,10 @@ Classify the USER PROMPT into exactly ONE category: [Cerebellum, Occipital, Pari
 
     // Fallback to Cerebellum if unknown or empty
     if (['Cerebellum', 'Occipital', 'Parietal', 'Temporal'].includes(cleanResponse)) {
-      return cleanResponse
+      return cleanResponse as Subsystem
     }
 
-    throw new Error(`unexpected response from LLM ${cleanResponse}`)
+    throw new Error(`unexpected response ${response}`)
   }
 
   async process(input: string, context: AgentContext = {}): Promise<any> {

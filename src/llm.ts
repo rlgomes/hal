@@ -79,65 +79,55 @@ export class LLM {
     }
 
     if (this.provider === 'ollama') {
-      try {
-        const response = await fetch('http://127.0.0.1:11434/api/tags')
-        if (response.ok) {
-          const data = await response.json() as any
-          const models = data.models.map((m: any) => m.name)
-          const targetModel = this.modelName.includes(':') ? this.modelName : `${this.modelName}:latest`
+      const response = await fetch('http://127.0.0.1:11434/api/tags')
+      if (response.ok) {
+        const data = await response.json() as any
+        const models = data.models.map((m: any) => m.name)
+        const targetModel = this.modelName.includes(':') ? this.modelName : `${this.modelName}:latest`
 
-          if (!models.includes(targetModel)) {
-            console.log(chalk.blue(`Model ${this.modelName} not found locally. Downloading via API...`))
+        if (!models.includes(targetModel)) {
+          console.log(chalk.blue(`Model ${this.modelName} not found locally. Downloading via API...`))
 
-            const pullRes = await fetch('http://127.0.0.1:11434/api/pull', {
-              method: 'POST',
-             headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ name: this.modelName }),
-            })
+          const pullRes = await fetch('http://127.0.0.1:11434/api/pull', {
+            method: 'POST',
+           headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: this.modelName }),
+          })
 
-            if (pullRes.ok && pullRes.body) {
-              const reader = pullRes.body.getReader()
-              const decoder = new TextDecoder()
-              while (true) {
-                const { done, value } = await reader.read()
-                if (done) break
+          if (pullRes.ok && pullRes.body) {
+            const reader = pullRes.body.getReader()
+            const decoder = new TextDecoder()
+            while (true) {
+              const { done, value } = await reader.read()
+              if (done) break
 
-                const chunk = decoder.decode(value, { stream: true })
-                const lines = chunk.split('\n').filter((l) => l.trim() !== '')
+              const chunk = decoder.decode(value, { stream: true })
+              const lines = chunk.split('\n').filter((l) => l.trim() !== '')
 
-                for (const line of lines) {
-                  try {
-                    const parsed = JSON.parse(line)
-                    if (parsed.status) {
-                      if (parsed.total && parsed.completed) {
-                        const percent = Math.round((parsed.completed / parsed.total) * 100)
-                        process.stdout.write(`\r${chalk.gray(parsed.status)} ${percent}%`)
-                      } else {
-                        process.stdout.write(`\r${chalk.gray(parsed.status)}...${' '.repeat(20)}`)
-                      }
-                    }
-                  } catch (e) {
-                    // Ignore JSON parse errors from partial lines
+              for (const line of lines) {
+                const parsed = JSON.parse(line)
+                if (parsed.status) {
+                  if (parsed.total && parsed.completed) {
+                    const percent = Math.round((parsed.completed / parsed.total) * 100)
+                    process.stdout.write(`\r${chalk.gray(parsed.status)} ${percent}%`)
+                  } else {
+                    process.stdout.write(`\r${chalk.gray(parsed.status)}...${' '.repeat(20)}`)
                   }
                 }
               }
-              console.log() // Clear the line after completion
-              console.log(chalk.green(`Model ${this.modelName} downloaded successfully.`))
-            } else {
-              console.log(chalk.red(`Failed to download model ${this.modelName}.`))
             }
+            console.log() // Clear the line after completion
+            console.log(chalk.green(`Model ${this.modelName} downloaded successfully.`))
+          } else {
+            console.log(chalk.red(`Failed to download model ${this.modelName}.`))
           }
         }
-      } catch (e) {
-        // Ignore errors, let Langchain throw if something goes wrong
       }
     }
 
-    const stream = await this.delegate.stream([
+    return await this.delegate.stream([
       new SystemMessage(systemPrompt),
       new HumanMessage(input)
     ], { signal })
-
-    return stream
   }
 }
