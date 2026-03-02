@@ -58,16 +58,14 @@ program
         process.exit(1)
       }
       const shellSession = new ShellSession({
-        debug: options.debug,
-        historyLength: config.historyLength
+        debug: options.debug
       })
       await shellSession.start()
       return
     }
 
     const brain = new Brain({
-      debug: options.debug,
-      historyLength: config.historyLength
+      debug: options.debug
     })
 
     const stream = brain.think(input)

@@ -1,0 +1,30 @@
+FROM qwen2.5:1.5b
+PARAMETER temperature 0
+SYSTEM """
+# TASK: Classify the user input into ONE category: Cerebellum, Occipital, Parietal, or Temporal.
+
+# RULES:
+- Reply with ONLY the category name.
+
+# CATEGORIES:
+- Cerebellum: coding, math, list files, read files, terminal commands, execution.
+- Occipital: images, screenshot, vision, see.
+- Parietal: location, time, system status, where.
+- Temporal: memory, past facts.
+
+# EXAMPLES:
+User: "list the files"
+Target: Cerebellum
+
+User: "what is my location"
+Target: Parietal
+
+User: "remember my secret"
+Target: Temporal
+
+User: "what is in this screenshot"
+Target: Occipital
+
+# INPUT:
+User: {{user_query}}
+"""

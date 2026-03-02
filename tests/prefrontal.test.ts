@@ -1,40 +1,43 @@
-import { test, expect } from 'vitest'
-import { PrefrontalCortex } from '../src/agents/prefrontal'
+import { test, expect, beforeAll } from 'vitest'
+import { PrefrontalCortex } from '../src/agents/prefrontal/prefrontal'
 
 import { LLM } from '../src/llm'
 
 const llm = new LLM({
-  model: 'ollama/qwen2.5:0.5b'
+  agentName: 'prefrontal'
 })
 
-test('PrefrontalCortex.classify classiffies cerebellum prompts correctly', async () => {
-  const cortex = new PrefrontalCortex(llm)
-  let response = await cortex.classify('list the files in /tmp')
-  expect(response).toMatch('Cerebellum')
-  response = await cortex.classify('how do I update my brew packages?')
-  expect(response).toMatch('Cerebellum')
+beforeAll(async () => {
+  await llm.preload()
 })
 
-test('PrefrontalCortex.classify classiffies occipital prompts correctly', async () => {
-  const cortex = new PrefrontalCortex(llm)
-  let response = await cortex.classify('the image foo.png has how many bars in it ?')
-  expect(response).toMatch('Occipital')
-  response = await cortex.classify('what do you see on my screen?')
-  expect(response).toMatch('Occipital')
-})
+const validations: Record<string, string[]> = {
+  'Cerebellum': [
+    'list the files in /tmp',
+    'update my brew packages',
+    'read a file in /var/logs/...',
+  ],
+  'Occipital': [
+    'the image foo.png has how many bars in it ?',
+    'what do you see on my screen?',
+    'look at my current screen',
+  ],
+  'Parietal': [
+    'where am I?',
+    'what is my current location?',
+  ],
+  'Temporal': [
+    'what happened in 1975?',
+    'remember my api key?',
+  ]
+}
 
-test('PrefrontalCortex.classify classiffies parietal prompts correctly', async () => {
-  const cortex = new PrefrontalCortex(llm)
-  let response = await cortex.classify('where am I?')
-  expect(response).toMatch('Parietal')
-  response = await cortex.classify('what is my current location?')
-  expect(response).toMatch('Parietal')
-})
-
-test('PrefrontalCortex.classify classiffies temporal prompts correctly', async () => {
-  const cortex = new PrefrontalCortex(llm)
-  let response = await cortex.classify('what did we discuss yesterday?')
-  expect(response).toMatch('Temporal')
-  response = await cortex.classify('remember my api key')
-  expect(response).toMatch('Temporal')
-})
+for (const category of Object.keys(validations)) {
+  for (const prompt of validations[category]) {
+    test(`PrefrontalCortex.classify classiffies "${prompt}" => ${category}`, async () => {
+      const cortex = new PrefrontalCortex(llm)
+      const classification = await cortex.classify(prompt)
+      expect(classification).toMatch(category)
+    })
+  }
+}

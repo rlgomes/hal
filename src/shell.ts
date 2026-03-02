@@ -5,12 +5,10 @@ import headless from '@xterm/headless'
 import type { Terminal as TerminalType } from '@xterm/headless'
 import chalk from 'chalk'
 import { LLMOptions } from './llm'
-import { HistoryManager } from './history'
 
 const { Terminal } = headless
 
 export interface ShellOptions extends LLMOptions {
-  historyLength?: number
 }
 
 export class ShellSession {
@@ -19,12 +17,9 @@ export class ShellSession {
   private inputBuffer: string = '' // Tracks current user input line
   private suppressOutput: boolean = false
   private llmOptions: LLMOptions
-  private historyManager: HistoryManager
 
   constructor(options: ShellOptions = {}) {
     this.llmOptions = options
-    this.historyManager = new HistoryManager(options.historyLength)
-
 
     const shell = process.env.SHELL || 'bash'
 
@@ -65,16 +60,9 @@ export class ShellSession {
 
       process.stdout.write(data)
       this.terminal.write(data)
-
-      // Capture output for history
-      const stripped = stripAnsi(data)
-      this.historyManager.updateLastEntryOutput(stripped)
     })
 
     this.ptyProcess.onExit(() => {
-      if (this.historyManager.getEntries().length > 0) {
-        this.historyManager.saveHistory()
-      }
       process.exit(0)
     })
 
@@ -89,38 +77,7 @@ export class ShellSession {
   }
 
   private async handleInput(chunk: string) {
-    // Iterate over characters to handle pasting/chunks
-    for (const char of chunk) {
-      // Track input locally for history
-      this.trackInput(char)
-
-      // Handle Enter key
-      if (char === '\r' || char === '\n') {
-        if (this.historyManager.getEntries().length > 0) {
-          this.historyManager.saveHistory()
-        }
-
-        // Standard Command: Snapshot input for history
-        this.historyManager.addEntry(this.inputBuffer)
-
-        // Normal Enter: reset buffer for next command
-        this.inputBuffer = ''
-      }
-    }
-
     // Normal Passthrough (write content chunk to PTY)
     this.ptyProcess.write(chunk)
-  }
-
-  private trackInput(key: string) {
-    if (key === '\u007f' || key === '\b') {
-      // Handle backspace
-      if (this.inputBuffer.length > 0) {
-        this.inputBuffer = this.inputBuffer.slice(0, -1)
-      }
-    } else if (key.length === 1 && key.charCodeAt(0) >= 32) {
-      // Printable characters
-      this.inputBuffer += key
-    }
   }
 }

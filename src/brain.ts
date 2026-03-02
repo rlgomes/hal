@@ -1,14 +1,11 @@
-import { PrefrontalCortex } from './agents/prefrontal'
-import { HistoryManager } from './history'
+import { PrefrontalCortex } from './agents/prefrontal/prefrontal'
 import { MemoryManager } from './memory'
 import { SkillManager } from './skills'
 import { LLM } from './llm'
-import { AGENT_MODELS } from './config'
 import { Measure } from './perf'
 
 export interface BrainOptions {
   debug?: boolean
-  historyLength?: number
 }
 
 export type BrainResponse =
@@ -18,7 +15,6 @@ export type BrainResponse =
 
 export class Brain {
   private options: BrainOptions
-  private historyManager: HistoryManager
   private memoryManager: MemoryManager
   private skillManager: SkillManager
   private llm: LLM
@@ -26,13 +22,12 @@ export class Brain {
 
   constructor(options: BrainOptions) {
     this.options = options
-    this.historyManager = new HistoryManager(options.historyLength)
     this.memoryManager = new MemoryManager()
     this.skillManager = new SkillManager()
 
     // Initialize Prefrontal's LLM
     this.llm = new LLM({
-      model: AGENT_MODELS.prefrontal.model,
+      agentName: 'prefrontal',
       debug: options.debug
     })
 
@@ -49,18 +44,14 @@ export class Brain {
         ? skills.map((s: { name: string; instructions: string }) => `## ${s.name}\n${s.instructions}`).join('\n\n')
         : ''
 
-      // 2. Load History
-      const historyContext = this.historyManager.getHistoryContext()
-
       // 3. Construct Context
       const context = {
-        history: historyContext,
         skills: skillsMap,
-        historyManager: this.historyManager,
         memoryManager: this.memoryManager
       }
 
       // 4. Process with Prefrontal Cortex
+      await this.prefrontal.preload()
       const stream = await this.prefrontal.process(input, context)
 
       // 5. Stream and parse response

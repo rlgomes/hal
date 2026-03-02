@@ -1,8 +1,8 @@
-import { Agent, AgentContext } from './base'
-import { LLM } from '../llm'
+import { Agent, AgentContext } from '../base'
+import { LLM } from '../../llm'
 import { tool } from '@langchain/core/tools'
 import { z } from 'zod'
-import { SystemMessage, HumanMessage, ToolMessage } from '@langchain/core/messages'
+import { HumanMessage, ToolMessage } from '@langchain/core/messages'
 
 export class TemporalLobe extends Agent {
   constructor(llm: LLM) {
@@ -11,7 +11,6 @@ export class TemporalLobe extends Agent {
 
   async process(input: string, context: AgentContext = {}): Promise<any> {
     const memoryManager = context.memoryManager
-    const historyManager = context.historyManager
 
     const storeMemoryTool = tool(
       async ({ fact }) => {
@@ -42,36 +41,11 @@ export class TemporalLobe extends Agent {
       }
     )
 
-    const searchHistoryTool = tool(
-      async ({ query }) => {
-        if (!historyManager) return 'History manager not available.'
-        const results = historyManager.search(query)
-        if (results.length === 0) return 'No history found.'
-        return results.map((r: any) => `Command: ${r.command}\nOutput: ${r.output}`).join('\n---\n')
-      },
-      {
-        name: 'search_history',
-        description: 'Search past terminal commands and their outputs.',
-        schema: z.object({
-          query: z.string().describe('The search query')
-        })
-      }
-    )
-
-    const systemPrompt = `
-You are the Temporal Lobe agent, responsible for conversational interactions and memory.
-You can store explicitly stated facts into long-term memory using the store_memory tool.
-You can retrieve past facts or terminal history using the search_memory and search_history tools.
-If the user asks you to remember something, store it and acknowledge it.
-If the user asks a question about the past, search history or memory and provide the answer.
-If the user is just chatting, respond conversationally.`
-
-    const tools = [storeMemoryTool, searchMemoryTool, searchHistoryTool]
+    const tools = [storeMemoryTool, searchMemoryTool]
 
     // Custom tool execution loop
     const toolsByName = Object.fromEntries(tools.map((t) => [t.name, t]))
     const messages: any[] = [
-      new SystemMessage(systemPrompt),
       new HumanMessage(input)
     ]
 

@@ -3,17 +3,23 @@ import { ChatGoogleGenerativeAI } from "@langchain/google-genai"
 import { SystemMessage, HumanMessage } from "@langchain/core/messages"
 import chalk from 'chalk'
 
+import * as fs from 'fs'
+import * as path from 'path'
+import { fileURLToPath } from 'url'
+
 export interface LLMOptions {
-  model?: string;
+  model?: string;       // Fallback raw model
+  agentName?: string;   // The directory name in src/agents
   debug?: boolean;
   numCtx?: number;
 }
 
 export interface ChatContext {
-  history?: string;
   skills?: string;
-  systemPrompt?: string;
+  // systemPrompt removed. Model handles it natively
 }
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 export class LLM {
   private options: LLMOptions
@@ -26,24 +32,29 @@ export class LLM {
   }
 
   public toString(): string {
-    return process.env.LLM_MODEL ?? this.options.model ?? 'ollama/llama3'
+    return this.modelName
   }
 
   constructor(options: LLMOptions = {}) {
     this.options = options
 
-    // priority: environment variable -> options -> default
-    const fullModel = process.env.LLM_MODEL ?? options.model ?? 'ollama/llama3'
-
     let provider = 'ollama'
-    let modelName = fullModel
+    let modelName = 'llama3'
 
-    if (fullModel.startsWith('ollama/')) {
+    if (options.agentName) {
       provider = 'ollama'
-      modelName = fullModel.replace('ollama/', '')
-    } else if (fullModel.startsWith('gemini/')) {
-      provider = 'gemini'
-      modelName = fullModel.replace('gemini/', '')
+      modelName = `jarvis-${options.agentName}`
+    } else {
+      const fullModel = process.env.LLM_MODEL ?? options.model ?? 'ollama/llama3'
+      if (fullModel.startsWith('ollama/')) {
+        provider = 'ollama'
+        modelName = fullModel.replace('ollama/', '')
+      } else if (fullModel.startsWith('gemini/')) {
+        provider = 'gemini'
+        modelName = fullModel.replace('gemini/', '')
+      } else {
+        modelName = fullModel
+      }
     }
 
     this.provider = provider
@@ -52,7 +63,6 @@ export class LLM {
     if (provider === 'gemini') {
       this.delegate = new ChatGoogleGenerativeAI({
         model: modelName,
-        temperature: 0,
         apiKey: process.env.GOOGLE_API_KEY
       })
     } else {
@@ -60,24 +70,12 @@ export class LLM {
       this.delegate = new ChatOllama({
         baseUrl: "http://127.0.0.1:11434",
         model: modelName,
-        temperature: 0,
         numCtx: options.numCtx,
       })
     }
   }
 
-  async chat(input: string, context: ChatContext = {}, signal?: AbortSignal) {
-    const systemPrompt = context.systemPrompt || ''
-
-    if (this.options.debug) {
-      console.log(chalk.gray('--- DEBUG: Sending Prompt ---'))
-      console.log(chalk.gray('System System:'))
-      console.log(chalk.gray(systemPrompt))
-      console.log(chalk.gray('User Input:'))
-      console.log(chalk.gray(input))
-      console.log(chalk.gray('-----------------------------'))
-    }
-
+  async preload(): Promise<void> {
     if (this.provider === 'ollama') {
       const response = await fetch('http://127.0.0.1:11434/api/tags')
       if (response.ok) {
@@ -86,47 +84,142 @@ export class LLM {
         const targetModel = this.modelName.includes(':') ? this.modelName : `${this.modelName}:latest`
 
         if (!models.includes(targetModel)) {
-          console.log(chalk.blue(`Model ${this.modelName} not found locally. Downloading via API...`))
+          if (this.options.agentName) {
+            console.log(chalk.blue(`Building agent model ${this.modelName} from Modelfile...`))
+            // fix path to point from project root since src/llm.ts or dist/llm.js could be different
+            const modelfilePath = path.resolve(__dirname, '..', 'src', 'agents', this.options.agentName, 'Modelfile')
+            if (fs.existsSync(modelfilePath)) {
+              const modelfileContent = fs.readFileSync(modelfilePath, 'utf8')
 
-          const pullRes = await fetch('http://127.0.0.1:11434/api/pull', {
-            method: 'POST',
-           headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ name: this.modelName }),
-          })
+              const fromMatch = modelfileContent.match(/^FROM\s+(.+)$/m)
+              let baseModel = ''
+              if (fromMatch) {
+                baseModel = fromMatch[1].trim()
+                const targetBaseModel = baseModel.includes(':') ? baseModel : `${baseModel}:latest`
+                if (!models.includes(targetBaseModel)) {
+                  console.log(chalk.blue(`Pulling base model ${baseModel} required by agent...`))
+                  const pullRes = await fetch('http://127.0.0.1:11434/api/pull', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name: baseModel, stream: false }),
+                  })
+                  if (!pullRes.ok) console.log(chalk.red(`Failed to pull base model ${baseModel}`))
+                }
+              }
 
-          if (pullRes.ok && pullRes.body) {
-            const reader = pullRes.body.getReader()
-            const decoder = new TextDecoder()
-            while (true) {
-              const { done, value } = await reader.read()
-              if (done) break
+              // Extract SYSTEM and parameters if any
+              const systemMatch = modelfileContent.match(/SYSTEM\s+"""([\s\S]*?)"""/)
+              const systemStr = systemMatch ? systemMatch[1].trim() : undefined
 
-              const chunk = decoder.decode(value, { stream: true })
-              const lines = chunk.split('\n').filter((l) => l.trim() !== '')
+              const paramsMatch = modelfileContent.matchAll(/^PARAMETER\s+([^\s]+)\s+(.+)$/gm)
+              const parameters: Record<string, any> = {}
+              for (const match of paramsMatch) {
+                const key = match[1]
+                const val = match[2].trim()
+                // Convert numerical types
+                if (!isNaN(Number(val))) {
+                  parameters[key] = Number(val)
+                } else if (val === 'true' || val === 'false') {
+                  parameters[key] = val === 'true'
+                } else {
+                  parameters[key] = val
+                }
+              }
 
-              for (const line of lines) {
-                const parsed = JSON.parse(line)
-                if (parsed.status) {
-                  if (parsed.total && parsed.completed) {
-                    const percent = Math.round((parsed.completed / parsed.total) * 100)
-                    process.stdout.write(`\r${chalk.gray(parsed.status)} ${percent}%`)
-                  } else {
-                    process.stdout.write(`\r${chalk.gray(parsed.status)}...${' '.repeat(20)}`)
+              // Create via Ollama API requires using the structured JSON keys in newer versions
+              if (this.options.debug) {
+                console.log(chalk.gray(`Creating model ${this.modelName} from base ${baseModel}`))
+              }
+              const createRes = await fetch('http://127.0.0.1:11434/api/create', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  name: this.modelName,
+                  from: baseModel,
+                  system: systemStr,
+                  parameters: parameters,
+                  stream: false
+                }),
+              })
+
+              if (createRes.ok) {
+                // If stream: false, ok means it built it.
+                console.log(chalk.green(`Model ${this.modelName} built successfully.`))
+              } else {
+                console.log(chalk.red(`Failed to build model ${this.modelName}.`))
+                const errText = await createRes.text()
+                console.error(errText)
+                throw new Error(`Failed to build agent model ${this.modelName}: ${errText}`)
+              }
+            } else {
+              console.log(chalk.red(`Modelfile not found at ${modelfilePath}`))
+            }
+          } else {
+            console.log(chalk.blue(`Model ${this.modelName} not found locally. Downloading via API...`))
+
+            const pullRes = await fetch('http://127.0.0.1:11434/api/pull', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ name: this.modelName }),
+            })
+
+            if (pullRes.ok && pullRes.body) {
+              const reader = pullRes.body.getReader()
+              const decoder = new TextDecoder()
+              while (true) {
+                const { done, value } = await reader.read()
+                if (done) break
+
+                const chunk = decoder.decode(value, { stream: true })
+                const lines = chunk.split('\n').filter((l) => l.trim() !== '')
+
+                for (const line of lines) {
+                  const parsed = JSON.parse(line)
+                  if (parsed.status) {
+                    if (parsed.total && parsed.completed) {
+                      const percent = Math.round((parsed.completed / parsed.total) * 100)
+                      process.stdout.write(`\r${chalk.gray(parsed.status)} ${percent}%`)
+                    } else {
+                      process.stdout.write(`\r${chalk.gray(parsed.status)}...${' '.repeat(20)}`)
+                    }
                   }
                 }
               }
+              console.log() // Clear the line after completion
+              console.log(chalk.green(`Model ${this.modelName} downloaded successfully.`))
+            } else {
+              console.log(chalk.red(`Failed to download model ${this.modelName}.`))
             }
-            console.log() // Clear the line after completion
-            console.log(chalk.green(`Model ${this.modelName} downloaded successfully.`))
-          } else {
-            console.log(chalk.red(`Failed to download model ${this.modelName}.`))
           }
         }
       }
+
+      fetch('http://127.0.0.1:11434/api/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: this.modelName,
+          keep_alive: "-1" // Keeps the model loaded for 5 minutes. Use "-1" to keep it loaded indefinitely.
+        }),
+      })
+    }
+  }
+
+  async chat(input: string, context: ChatContext = {}, signal?: AbortSignal) {
+    if (this.options.debug) {
+      console.log(chalk.gray('--- DEBUG: Sending Prompt ---'))
+      console.log(chalk.gray(`Model: ${this.modelName}`))
+      console.log(chalk.gray('User Input:'))
+      console.log(chalk.gray(input))
+      console.log(chalk.gray('-----------------------------'))
     }
 
+    // The build/pull logic is now handled in preload(),
+    // so we expect the model to exist by the time we call delegate.stream().
+    // If we wanted to be perfectly safe, we could await this.preload() here as a fallback,
+    // but the intention is for preload() to run earlier during startup or agent instantiation.
+
     return await this.delegate.stream([
-      new SystemMessage(systemPrompt),
       new HumanMessage(input)
     ], { signal })
   }

@@ -1,7 +1,6 @@
 import { LLM } from '../llm'
 
 export interface AgentContext {
-  history?: string;
   [key: string]: any;
 }
 
@@ -17,6 +16,10 @@ export abstract class Agent {
   constructor(name: string, llm: LLM) {
     this.name = name
     this.llm = llm
+  }
+
+  async preload(): Promise<void> {
+    await this.llm.preload()
   }
 
   abstract process(input: any, context?: AgentContext): Promise<any>

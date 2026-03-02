@@ -1,5 +1,5 @@
-import { Agent, AgentContext } from './base'
-import { LLM } from '../llm'
+import { Agent, AgentContext } from '../base'
+import { LLM } from '../../llm'
 
 export class OccipitalLobe extends Agent {
   constructor(llm: LLM) {
