@@ -16,6 +16,7 @@ export interface LLMOptions {
 
 export interface ChatContext {
   skills?: string;
+  tools?: any[];
   // systemPrompt removed. Model handles it natively
 }
 
@@ -219,7 +220,12 @@ export class LLM {
     // If we wanted to be perfectly safe, we could await this.preload() here as a fallback,
     // but the intention is for preload() to run earlier during startup or agent instantiation.
 
-    return await this.delegate.stream([
+    let delegate = this.delegate
+    if (context.tools && context.tools.length > 0) {
+      delegate = delegate.bindTools(context.tools)
+    }
+
+    return await delegate.stream([
       new HumanMessage(input)
     ], { signal })
   }

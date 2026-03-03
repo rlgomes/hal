@@ -58,13 +58,24 @@ export class Brain {
       let buffer = ''
       let isExecution = false
       let isStreaming = false
+      let toolCallCommand = ''
 
       for await (const chunk of stream) {
-        const content = chunk.text
+        // Handle tool calls natively (LangChain streams tool arguments)
+        if (chunk.tool_call_chunks && chunk.tool_call_chunks.length > 0) {
+          isExecution = true
+          isStreaming = false
+          for (const tc of chunk.tool_call_chunks) {
+            if (tc.args) toolCallCommand += tc.args
+          }
+          continue
+        }
+
+        const content = typeof chunk.content === 'string' ? chunk.content : (chunk.text || '')
 
         // If we were streaming content, continue streaming
         if (isStreaming) {
-          yield { type: 'content', value: content as string }
+          if (content) yield { type: 'content', value: content as string }
           continue
         }
 
@@ -84,14 +95,27 @@ export class Brain {
         }
 
         // Mismatch, flush buffer and start streaming
-        yield { type: 'content', value: buffer }
-        buffer = ''
+        if (buffer) {
+          yield { type: 'content', value: buffer }
+          buffer = ''
+        }
         isStreaming = true
       }
 
       // 6. Handle final buffer
       if (isExecution) {
-        const command = buffer.replace(/^\s*EXECUTE:\s*/, '').trim()
+        let command = ''
+        if (toolCallCommand) {
+          try {
+            const parsed = JSON.parse(toolCallCommand)
+            command = parsed.command
+          } catch (e) {
+            command = toolCallCommand
+          }
+        } else {
+          command = buffer.replace(/^\s*EXECUTE:\s*/, '').trim()
+        }
+
         if (command) {
           yield { type: 'command', value: command }
         }

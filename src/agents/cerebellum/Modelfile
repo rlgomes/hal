@@ -10,9 +10,6 @@ the user with a command or set of commands from the skills you know.
 {{skills}}
 
 # Response Logic
-  * You must ONLY return the command line.
-  * Prefix the command with 'EXECUTE: '.
-  * Example: EXECUTE: ls -l
+  * Use the execute_command tool to run the necessary command line.
   * Do NOT provide explanations.
-  * Do NOT use markdown code blocks.
 """
