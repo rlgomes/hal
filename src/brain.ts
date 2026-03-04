@@ -6,6 +6,7 @@ import { Measure } from './perf'
 
 export interface BrainOptions {
   debug?: boolean
+  showThinking?: boolean
 }
 
 export type BrainResponse =
@@ -60,6 +61,9 @@ export class Brain {
       let isStreaming = false
       let toolCallCommand = ''
 
+      let isThinking = false
+      let streamBuffer = ''
+
       for await (const chunk of stream) {
         // Handle tool calls natively (LangChain streams tool arguments)
         if (chunk.tool_call_chunks && chunk.tool_call_chunks.length > 0) {
@@ -75,26 +79,65 @@ export class Brain {
 
         // If we were streaming content, continue streaming
         if (isStreaming) {
-          if (content) yield { type: 'content', value: content as string }
+          if (!content) continue
+
+          const text = content as string
+          if (this.options.showThinking === true) {
+            yield { type: 'content', value: text }
+            continue
+          }
+
+          streamBuffer += text
+          // Process streamBuffer to safely extract non-thinking parts
+          while (streamBuffer.length > 0) {
+            if (isThinking) {
+              const endIdx = streamBuffer.indexOf('</think>')
+              if (endIdx !== -1) {
+                isThinking = false
+                streamBuffer = streamBuffer.substring(endIdx + '</think>'.length)
+              } else {
+                // Check if we might be matching '</think>' partially at the end
+                const possibleMatch = streamBuffer.lastIndexOf('<')
+                if (possibleMatch !== -1 && '</think>'.startsWith(streamBuffer.substring(possibleMatch))) {
+                  // wait for more
+                  break
+                }
+                // Safe to drop everything before the last '<' (or everything if no '<')
+                if (possibleMatch !== -1) {
+                  streamBuffer = streamBuffer.substring(possibleMatch)
+                } else {
+                  streamBuffer = ''
+                }
+                break
+              }
+            } else {
+              const startIdx = streamBuffer.indexOf('<think>')
+              if (startIdx !== -1) {
+                const yieldText = streamBuffer.substring(0, startIdx)
+                if (yieldText) yield { type: 'content', value: yieldText }
+                isThinking = true
+                streamBuffer = streamBuffer.substring(startIdx + '<think>'.length)
+              } else {
+                // Check if we might be matching '<think>' partially
+                const possibleMatch = streamBuffer.lastIndexOf('<')
+                if (possibleMatch !== -1 && '<think>'.startsWith(streamBuffer.substring(possibleMatch))) {
+                  const yieldText = streamBuffer.substring(0, possibleMatch)
+                  if (yieldText) yield { type: 'content', value: yieldText }
+                  streamBuffer = streamBuffer.substring(possibleMatch)
+                  break
+                }
+                // Safe to yield everything
+                yield { type: 'content', value: streamBuffer }
+                streamBuffer = ''
+                break
+              }
+            }
+          }
           continue
         }
 
         buffer += content as string
-        const trimmed = buffer.trimStart()
-        const matchPrefix = 'EXECUTE:'
 
-        if (trimmed.startsWith(matchPrefix)) {
-          isExecution = true
-          isStreaming = false // Stop streaming, gather full command
-          continue
-        }
-
-        if (matchPrefix.startsWith(trimmed)) {
-          // Partial match, wait for more
-          continue
-        }
-
-        // Mismatch, flush buffer and start streaming
         if (buffer) {
           yield { type: 'content', value: buffer }
           buffer = ''
@@ -112,8 +155,6 @@ export class Brain {
           } catch (e) {
             command = toolCallCommand
           }
-        } else {
-          command = buffer.replace(/^\s*EXECUTE:\s*/, '').trim()
         }
 
         if (command) {
@@ -123,6 +164,9 @@ export class Brain {
         // Flush any remaining buffer
         if (!isStreaming && buffer.length > 0) {
           yield { type: 'content', value: buffer }
+        }
+        if (this.options.showThinking !== true && streamBuffer.length > 0 && !isThinking) {
+          yield { type: 'content', value: streamBuffer }
         }
       }
     } catch (error) {

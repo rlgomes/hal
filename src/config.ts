@@ -5,7 +5,10 @@ import * as YAML from 'yaml'
 
 export interface Config {
   model?: string
-} const CONFIG_FILE = process.env.JARVIS_CONFIG_FILE ||
+  showThinking?: boolean
+}
+
+const CONFIG_FILE = process.env.JARVIS_CONFIG_FILE ||
   path.join(os.homedir(), '.jarvisrc')
 
 export function loadConfig(): Config {

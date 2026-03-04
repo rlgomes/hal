@@ -27,6 +27,7 @@ program
 program
   .argument('[prompt...]', 'The prompt to send to the LLM')
   .option('-d, --debug', 'Show debug info')
+  .option('--show-thinking', 'Show reasoning think tags from the LLM')
   .action(async (promptParts) => {
     const config = loadConfig()
     const options = program.opts()
@@ -65,7 +66,8 @@ program
     }
 
     const brain = new Brain({
-      debug: options.debug
+      debug: options.debug,
+      showThinking: options.showThinking || config.showThinking
     })
 
     const stream = brain.think(input)

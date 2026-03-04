@@ -1,6 +1,7 @@
 import { ChatOllama } from "@langchain/ollama"
+import { BaseChatModel } from "@langchain/core/language_models/chat_models"
 import { ChatGoogleGenerativeAI } from "@langchain/google-genai"
-import { SystemMessage, HumanMessage } from "@langchain/core/messages"
+import { HumanMessage } from "@langchain/core/messages"
 import chalk from 'chalk'
 
 import * as fs from 'fs'
@@ -17,14 +18,13 @@ export interface LLMOptions {
 export interface ChatContext {
   skills?: string;
   tools?: any[];
-  // systemPrompt removed. Model handles it natively
 }
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 export class LLM {
   private options: LLMOptions
-  private delegate: any
+  private delegate: BaseChatModel
   private provider: string
   private modelName: string
 
@@ -66,13 +66,15 @@ export class LLM {
         model: modelName,
         apiKey: process.env.GOOGLE_API_KEY
       })
-    } else {
+    } else if (provider === 'ollama') {
       // For ollama
       this.delegate = new ChatOllama({
         baseUrl: "http://127.0.0.1:11434",
         model: modelName,
         numCtx: options.numCtx,
       })
+    } else {
+      throw new Error(`unkonwn provider ${provider}`)
     }
   }
 
@@ -215,18 +217,10 @@ export class LLM {
       console.log(chalk.gray('-----------------------------'))
     }
 
-    // The build/pull logic is now handled in preload(),
-    // so we expect the model to exist by the time we call delegate.stream().
-    // If we wanted to be perfectly safe, we could await this.preload() here as a fallback,
-    // but the intention is for preload() to run earlier during startup or agent instantiation.
-
-    let delegate = this.delegate
     if (context.tools && context.tools.length > 0) {
-      delegate = delegate.bindTools(context.tools)
+      this.delegate = this.delegate.?bindTools(context.tools)
     }
 
-    return await delegate.stream([
-      new HumanMessage(input)
-    ], { signal })
+    return await this.delegate.stream([new HumanMessage(input)], { signal })
   }
 }
