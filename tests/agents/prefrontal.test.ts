@@ -1,7 +1,7 @@
 import { test, expect, beforeAll } from 'vitest'
-import { PrefrontalCortex } from '../src/agents/prefrontal/prefrontal'
+import { PrefrontalCortex } from '../../src/agents/prefrontal/prefrontal'
 
-import { LLM } from '../src/llm'
+import { LLM } from '../../src/llm'
 
 const llm = new LLM({
   agentName: 'prefrontal'
