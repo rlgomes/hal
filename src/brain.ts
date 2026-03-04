@@ -152,7 +152,7 @@ export class Brain {
           try {
             const parsed = JSON.parse(toolCallCommand)
             command = parsed.command
-          } catch (e) {
+          } catch {
             command = toolCallCommand
           }
         }

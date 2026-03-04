@@ -18,8 +18,6 @@ test('Cerebellum should invoke execute_command tool for listing files', async ()
   let commandArg = ''
 
   for await (const chunk of stream) {
-    console.log(chunk)
-
     if (chunk.tool_calls && chunk.tool_calls.length > 0) {
       for (const call of chunk.tool_calls) {
         if (call.name === 'execute_command') {

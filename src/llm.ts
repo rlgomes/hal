@@ -218,7 +218,7 @@ export class LLM {
     }
 
     if (context.tools && context.tools.length > 0) {
-      this.delegate = this.delegate.?bindTools(context.tools)
+      this.delegate = this.delegate.bindTools(context.tools)
     }
 
     return await this.delegate.stream([new HumanMessage(input)], { signal })
