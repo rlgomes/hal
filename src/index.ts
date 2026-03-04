@@ -5,7 +5,7 @@ import chalk from 'chalk'
 import { Brain } from './brain'
 import { ShellSession } from './shell'
 import { loadConfig } from './config'
-import inquirer from 'inquirer'
+
 import { spawnSync } from 'child_process'
 
 const program = new Command()
@@ -81,12 +81,24 @@ program
           const command = response.value
           if (process.stdin.isTTY) {
             console.log(chalk.bold.yellow(`\n> Execute: `) + chalk.cyan(command) + chalk.bold.yellow(` ?`))
-            const { confirm } = await inquirer.prompt([{
-              type: 'confirm',
-              name: 'confirm',
-              message: 'Do you want to run this command?',
-              default: true
-            }])
+            process.stdout.write('Do you want to run this command? (Y/n) ')
+            const confirm = await new Promise<boolean>((resolve) => {
+              const wasRaw = process.stdin.isRaw
+              process.stdin.setRawMode(true)
+              process.stdin.resume()
+              process.stdin.once('data', (data) => {
+                process.stdin.setRawMode(wasRaw)
+                process.stdin.pause()
+                const key = data.toString().toLowerCase()
+                if (key === '\u0003') { // Ctrl+C
+                  process.stdout.write('^C\n')
+                  process.exit(0)
+                }
+                const isNo = key === 'n'
+                process.stdout.write(isNo ? 'n\n' : 'y\n')
+                resolve(!isNo)
+              })
+            })
 
             if (confirm) {
               spawnSync(command, { shell: true, stdio: 'inherit' })
