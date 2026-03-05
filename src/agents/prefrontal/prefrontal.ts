@@ -1,12 +1,14 @@
-import { Agent, AgentContext, type IterableAIStream } from '../base'
-import { LLM } from '../../llm'
+import { Agent, type IterableAIStream } from '../base'
+import { LLM, type ChatContext } from '../../llm'
+
 import { Cerebellum } from '../cerebellum/cerebellum'
+import { Brainstem } from '../brainstem/brainstem'
 import { OccipitalLobe } from '../occipital/occipital'
 import { ParietalLobe } from '../parietal/parietal'
 import { TemporalLobe } from '../temporal/temporal'
 import { Measure } from '../../perf'
 
-type Subsystem = 'Cerebellum' | 'Occipital' | 'Parietal' | 'Temporal'
+type Subsystem = 'Cerebellum' | 'Brainstem' | 'Occipital' | 'Parietal' | 'Temporal'
 
 export class PrefrontalCortex extends Agent {
 
@@ -15,7 +17,7 @@ export class PrefrontalCortex extends Agent {
   }
 
   @Measure()
-  public async classify(input: string, context: AgentContext = {}): Promise<Subsystem> {
+  public async classify(input: string): Promise<Subsystem> {
     const responseStream = await this.llm.chat(input, {})
     let response = ''
     for await (const chunk of responseStream) {
@@ -27,18 +29,23 @@ export class PrefrontalCortex extends Agent {
     const cleanResponse = response.trim()
 
     // Fallback to Cerebellum if unknown or empty
-    if (['Cerebellum', 'Occipital', 'Parietal', 'Temporal'].includes(cleanResponse)) {
+    if (['Cerebellum', 'Brainstem', 'Occipital', 'Parietal', 'Temporal'].includes(cleanResponse)) {
       return cleanResponse as Subsystem
     }
 
     throw new Error(`unexpected response ${response}`)
   }
 
-  async process(input: string, context: AgentContext = {}): Promise<IterableAIStream> {
-    const subsystem = await this.classify(input, context)
+  async process(input: string, context: ChatContext = {}): Promise<IterableAIStream> {
+    const subsystem = await this.classify(input)
     
     let agent
     switch (subsystem) {
+      case 'Brainstem':
+        agent = new Brainstem(new LLM({
+          agentName: 'brainstem'
+        }))
+        break
       case 'Occipital':
         agent = new OccipitalLobe(new LLM({
           agentName: 'occipital'

@@ -11,6 +11,7 @@ SYSTEM """
 - Occipital: images, screenshot, vision, see.
 - Parietal: location, time, system status, where.
 - Temporal: memory, past facts.
+- Brainstem: run a background task.
 
 # EXAMPLES:
 User: "list the files"
@@ -24,6 +25,9 @@ Target: Temporal
 
 User: "what is in this screenshot"
 Target: Occipital
+
+User: "run 'brew update' in the background"
+Target: Brainstem
 
 # INPUT:
 User: {{user_query}}

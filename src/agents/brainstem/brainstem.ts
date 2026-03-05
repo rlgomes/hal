@@ -5,7 +5,7 @@ import * as fs from 'fs'
 import chalk from 'chalk'
 import prettyMilliseconds from 'pretty-ms'
 
-export class BrainStem extends Agent {
+export class Brainstem extends Agent {
   constructor(llm: LLM) {
     super('brainstem', llm)
   }

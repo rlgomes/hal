@@ -1,5 +1,5 @@
 import { PrefrontalCortex } from './agents/prefrontal/prefrontal'
-import { BrainStem } from './agents/brainstem/brainstem'
+import { Brainstem } from './agents/brainstem/brainstem'
 import { MemoryManager } from './memory'
 import { SkillManager } from './skills'
 import { LLM } from './llm'
@@ -21,7 +21,7 @@ export class Brain {
   private skillManager: SkillManager
   private llm: LLM
   private prefrontal: PrefrontalCortex
-  private brainstem: BrainStem
+  private brainstem: Brainstem
 
   constructor(options: BrainOptions) {
     this.options = options
@@ -36,7 +36,7 @@ export class Brain {
 
     this.prefrontal = new PrefrontalCortex(this.llm)
 
-    this.brainstem = new BrainStem(new LLM({
+    this.brainstem = new Brainstem(new LLM({
       agentName: 'brainstem',
       debug: options.debug
     }))
