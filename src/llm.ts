@@ -10,6 +10,7 @@ import { MemoryManager } from './memory'
 import * as fs from 'fs'
 import * as path from 'path'
 import { fileURLToPath } from 'url'
+import * as crypto from 'crypto'
 
 export interface LLMOptions {
   model?: string;       // Fallback raw model
@@ -50,7 +51,14 @@ export class LLM {
 
     if (options.agentName) {
       provider = 'ollama'
-      modelName = `jarvis-${options.agentName}`
+      const modelfilePath = path.resolve(__dirname, '..', 'src', 'agents', options.agentName, 'Modelfile')
+      if (fs.existsSync(modelfilePath)) {
+        const content = fs.readFileSync(modelfilePath, 'utf8')
+        const hash = crypto.createHash('md5').update(content).digest('hex').substring(0, 8)
+        modelName = `jarvis-${options.agentName}:${hash}`
+      } else {
+        modelName = `jarvis-${options.agentName}`
+      }
     } else {
       const fullModel = process.env.LLM_MODEL ?? options.model ?? 'ollama/llama3'
       if (fullModel.startsWith('ollama/')) {
