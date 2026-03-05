@@ -27,12 +27,8 @@ export class Brainstem extends Agent {
     child.on('close', (code) => {
       const durationMs = Date.now() - startTime
       const durationStr = prettyMilliseconds(durationMs).replace(/ /g, '')
-
-      if (code === 0) {
-        console.log(chalk.bold.green(`\n> Jarvis (Background): `) + ` '${command}' completed successfully in ${durationStr}\n`)
-      } else {
-        console.log(chalk.bold.red(`\n> Jarvis (Background): `) + ` '${command}' failed with exit code ${code} in ${durationStr}. See ${logFile} for details.\n`)
-      }
+      const status = (code === 0) ? 'successful' : `failed with ${code}`
+      console.log(chalk.bold.green(`\n(jarvis):`) + ` '${command}' ${status} in ${durationStr}\n`)
     })
   }
 }

@@ -11,7 +11,7 @@ SYSTEM """
 - Occipital: images, screenshot, vision, see.
 - Parietal: location, time, system status, where.
 - Temporal: memory, past facts.
-- Brainstem: run a background task.
+- Brainstem: runs backgrouns tasks and explictly requested background tasks by the user.
 
 # EXAMPLES:
 User: "list the files"
@@ -26,7 +26,7 @@ Target: Temporal
 User: "what is in this screenshot"
 Target: Occipital
 
-User: "run 'brew update' in the background"
+User: "run 'blah blah' in the background"
 Target: Brainstem
 
 # INPUT:
