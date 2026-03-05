@@ -40,7 +40,7 @@ test('Cerebellum should invoke execute_command tool for listing files', async ()
   expect(commandArg).toMatch(/\/tmp\b/)
 }, 30000)
 
-test('Cerebellum should invoke execute_background_command tool for long running tasks', async () => {
+test('Cerebellum should invoke execute_background_command tool for background tasks', async () => {
   const cerebellum = new Cerebellum(llm)
   const stream = await cerebellum.process('run sleep 3 in the background')
 
