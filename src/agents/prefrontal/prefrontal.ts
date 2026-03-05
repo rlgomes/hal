@@ -1,4 +1,4 @@
-import { Agent, AgentContext } from '../base'
+import { Agent, AgentContext, type IterableAIStream } from '../base'
 import { LLM } from '../../llm'
 import { Cerebellum } from '../cerebellum/cerebellum'
 import { OccipitalLobe } from '../occipital/occipital'
@@ -16,7 +16,7 @@ export class PrefrontalCortex extends Agent {
 
   @Measure()
   public async classify(input: string, context: AgentContext = {}): Promise<Subsystem> {
-    const responseStream = await this.llm.chat(input, {}, context.signal)
+    const responseStream = await this.llm.chat(input, {})
     let response = ''
     for await (const chunk of responseStream) {
       if (chunk.content) {
@@ -34,7 +34,7 @@ export class PrefrontalCortex extends Agent {
     throw new Error(`unexpected response ${response}`)
   }
 
-  async process(input: string, context: AgentContext = {}): Promise<any> {
+  async process(input: string, context: AgentContext = {}): Promise<IterableAIStream> {
     const subsystem = await this.classify(input, context)
     
     let agent

@@ -1,13 +1,14 @@
-import { LLM } from '../llm'
+import { AIMessageChunk } from '@langchain/core/messages'
+import { IterableReadableStream } from '@langchain/core/utils/stream'
 
-export interface AgentContext {
-  [key: string]: any;
-}
+import { LLM, type ChatContext } from '../llm'
 
 export interface AgentInput {
   role: string;
   content: string;
 }
+
+export type IterableAIStream= IterableReadableStream<AIMessageChunk>
 
 export abstract class Agent {
   protected llm: LLM
@@ -22,5 +23,5 @@ export abstract class Agent {
     await this.llm.preload()
   }
 
-  abstract process(input: any, context?: AgentContext): Promise<any>
+  abstract process(input: string, context?: ChatContext): Promise<IterableAIStream>
 }

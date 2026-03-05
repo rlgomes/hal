@@ -1,4 +1,5 @@
 import { PrefrontalCortex } from './agents/prefrontal/prefrontal'
+import { BrainStem } from './agents/brainstem/brainstem'
 import { MemoryManager } from './memory'
 import { SkillManager } from './skills'
 import { LLM } from './llm'
@@ -20,6 +21,7 @@ export class Brain {
   private skillManager: SkillManager
   private llm: LLM
   private prefrontal: PrefrontalCortex
+  private brainstem: BrainStem
 
   constructor(options: BrainOptions) {
     this.options = options
@@ -33,6 +35,11 @@ export class Brain {
     })
 
     this.prefrontal = new PrefrontalCortex(this.llm)
+
+    this.brainstem = new BrainStem(new LLM({
+      agentName: 'brainstem',
+      debug: options.debug
+    }))
   }
 
   @Measure()
@@ -48,7 +55,8 @@ export class Brain {
       // 3. Construct Context
       const context = {
         skills: skillsMap,
-        memoryManager: this.memoryManager
+        memoryManager: this.memoryManager,
+        brainstem: this.brainstem
       }
 
       // 4. Process with Prefrontal Cortex
@@ -59,6 +67,7 @@ export class Brain {
       let buffer = ''
       let isExecution = false
       let isStreaming = false
+      let toolCallName = ''
       let toolCallCommand = ''
 
       let isThinking = false
@@ -70,6 +79,7 @@ export class Brain {
           isExecution = true
           isStreaming = false
           for (const tc of chunk.tool_call_chunks) {
+            if (tc.name) toolCallName += tc.name
             if (tc.args) toolCallCommand += tc.args
           }
           continue
@@ -158,7 +168,12 @@ export class Brain {
         }
 
         if (command) {
-          yield { type: 'command', value: command }
+          if (toolCallName === 'execute_background_command') {
+            this.brainstem?.executeBackground(command)
+            yield { type: 'content', value: `\n> Background task started: ${command}\n` }
+          } else {
+            yield { type: 'command', value: command }
+          }
         }
       } else {
         // Flush any remaining buffer

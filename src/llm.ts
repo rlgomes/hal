@@ -4,6 +4,9 @@ import { ChatGoogleGenerativeAI } from "@langchain/google-genai"
 import { HumanMessage } from "@langchain/core/messages"
 import chalk from 'chalk'
 
+import { BrainStem } from './agents/brainstem/brainstem'
+import { MemoryManager } from './memory'
+
 import * as fs from 'fs'
 import * as path from 'path'
 import { fileURLToPath } from 'url'
@@ -16,7 +19,10 @@ export interface LLMOptions {
 }
 
 export interface ChatContext {
-  skills?: string;
+  brainstem?: BrainStem;
+  memorymanager?: MemoryManager
+  signal?: AbortController
+  skills?: Record<string, string>
   tools?: any[];
 }
 
@@ -208,7 +214,7 @@ export class LLM {
     }
   }
 
-  async chat(input: string, context: ChatContext = {}, signal?: AbortSignal) {
+  async chat(input: string, context: ChatContext) {
     if (this.options.debug) {
       console.log(chalk.gray('--- DEBUG: Sending Prompt ---'))
       console.log(chalk.gray(`Model: ${this.modelName}`))
@@ -217,10 +223,13 @@ export class LLM {
       console.log(chalk.gray('-----------------------------'))
     }
 
+    let model = this.delegate
     if (context.tools && context.tools.length > 0) {
-      this.delegate = this.delegate.bindTools(context.tools)
+      model = model.bindTools(context.tools)
     }
 
-    return await this.delegate.stream([new HumanMessage(input)], { signal })
+    return await model.stream([new HumanMessage(input)], {
+      signal: context.signal
+    })
   }
 }

@@ -1,4 +1,4 @@
-import { Agent, AgentContext } from '../base'
+import { Agent, AgentContext, type IterableAIStream } from '../base'
 import { LLM } from '../../llm'
 import { tool } from '@langchain/core/tools'
 import { z } from 'zod'
@@ -9,7 +9,7 @@ export class TemporalLobe extends Agent {
     super('temporal', llm)
   }
 
-  async process(input: string, context: AgentContext = {}): Promise<any> {
+  async process(input: string, context: AgentContext = {}): Promise<IterableAIStream> {
     const memoryManager = context.memoryManager
 
     const storeMemoryTool = tool(
