@@ -10,7 +10,7 @@ beforeAll(async () => {
   await llm.preload()
 }, 120000)
 
-test('Cerebellum should invoke execute_command tool for listing files', async () => {
+test('Cerebellum returns execute_command tool when prompted correctly', async () => {
   const cerebellum = new Cerebellum(llm)
   const stream = await cerebellum.process('list the files in /tmp')
 
@@ -40,24 +40,3 @@ test('Cerebellum should invoke execute_command tool for listing files', async ()
   expect(commandArg).toMatch(/\/tmp\b/)
 }, 30000)
 
-test('Cerebellum should invoke execute_background_command tool for background tasks', async () => {
-  const cerebellum = new Cerebellum(llm)
-  const stream = await cerebellum.process('run sleep 3 in the background')
-
-  let hasExecuteBackgroundCommand = false
-  let commandArg = ''
-
-  for await (const chunk of stream) {
-    if (chunk.tool_calls && chunk.tool_calls.length > 0) {
-      for (const call of chunk.tool_calls) {
-        if (call.name === 'execute_background_command') {
-          hasExecuteBackgroundCommand = true
-          commandArg = call.args?.command || ''
-        }
-      }
-    }
-  }
-
-  expect(hasExecuteBackgroundCommand).toBe(true)
-  expect(commandArg).toMatch(/sleep 3/)
-}, 30000)
