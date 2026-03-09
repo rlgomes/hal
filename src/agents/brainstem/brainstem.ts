@@ -9,6 +9,7 @@ import * as crypto from 'crypto'
 import prettyMilliseconds from 'pretty-ms'
 import { tool } from '@langchain/core/tools'
 import { z } from 'zod'
+import Table from 'cli-table3'
 
 const executeBackgroundCommandTool = tool(
   async ({ command }) => {
@@ -66,15 +67,22 @@ export class Brainstem extends Agent {
     if (activeTasks.length === 0) {
       return "No active background tasks."
     }
-    let output = "Active Background Tasks:\n"
-    output += "| PID | Command | Log File | Uptime |\n"
-    output += "|---|---|---|---|\n"
+
+    const table = new Table({
+      head: ['PID', 'Command', 'Log File', 'Uptime'],
+      style: {
+        head: ['cyan'],
+        border: ['gray']
+      }
+    })
+
     const now = Date.now()
     for (const task of activeTasks) {
       const uptime = prettyMilliseconds(now - task.startTime).replace(/ /g, '')
-      output += `| ${task.pid} | ${task.command} | ${task.logFile} | ${uptime} |\n`
+      table.push([task.pid?.toString() || '-', task.command, task.logFile, uptime])
     }
-    return output
+
+    return "Active Background Tasks:\n" + table.toString()
   }
 
   private getListBackgroundTasksTool() {

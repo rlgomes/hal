@@ -37,7 +37,8 @@
         "pretty-ms": "^9.3.0",
         "strip-ansi": "^7.1.2",
         "yaml": "^2.8.2",
-        "zod": "^4.3.6"
+        "zod": "^4.3.6",
+        "cli-table3": "^0.6.5"
     },
     "devDependencies": {
         "@eslint/js": "^9.39.2",
