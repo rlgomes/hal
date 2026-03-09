@@ -4,7 +4,7 @@ import { tool } from '@langchain/core/tools'
 import { z } from 'zod'
 import { HumanMessage, ToolMessage } from '@langchain/core/messages'
 
-export class TemporalLobe extends Agent {
+export class Temporal extends Agent {
   constructor(llm: LLM) {
     super('temporal', llm)
   }

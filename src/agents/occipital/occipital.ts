@@ -1,7 +1,7 @@
 import { Agent, AgentContext, type IterableAIStream } from '../base'
 import { LLM } from '../../llm'
 
-export class OccipitalLobe extends Agent {
+export class Occipital extends Agent {
   constructor(llm: LLM) {
     super('occipital', llm)
   }

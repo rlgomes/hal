@@ -3,9 +3,9 @@ import { LLM, type ChatContext } from '../../llm'
 
 import { Cerebellum } from '../cerebellum/cerebellum'
 import { Brainstem } from '../brainstem/brainstem'
-import { OccipitalLobe } from '../occipital/occipital'
-import { ParietalLobe } from '../parietal/parietal'
-import { TemporalLobe } from '../temporal/temporal'
+import { Occipital } from '../occipital/occipital'
+import { Parietal } from '../parietal/parietal'
+import { Temporal } from '../temporal/temporal'
 import { Measure } from '../../perf'
 
 type Subsystem = 'Cerebellum' | 'Brainstem' | 'Occipital' | 'Parietal' | 'Temporal'
@@ -28,6 +28,10 @@ export class PrefrontalCortex extends Agent {
 
     const cleanResponse = response.trim()
 
+    if (this.llm.options.debug) {
+      console.log(`classified as ${cleanResponse}`)
+    }
+
     // Fallback to Cerebellum if unknown or empty
     if (['Cerebellum', 'Brainstem', 'Occipital', 'Parietal', 'Temporal'].includes(cleanResponse)) {
       return cleanResponse as Subsystem
@@ -38,35 +42,25 @@ export class PrefrontalCortex extends Agent {
 
   async process(input: string, context: ChatContext = {}): Promise<IterableAIStream> {
     const subsystem = await this.classify(input)
-    
+
     let agent
     switch (subsystem) {
       case 'Brainstem':
-        agent = new Brainstem(new LLM({
-          agentName: 'brainstem'
-        }))
+        agent = new Brainstem(new LLM({ agentName: 'brainstem' }))
         break
       case 'Occipital':
-        agent = new OccipitalLobe(new LLM({
-          agentName: 'occipital'
-        }))
+        agent = new Occipital(new LLM({ agentName: 'occipital' }))
         break
       case 'Parietal':
-        agent = new ParietalLobe(new LLM({
-          agentName: 'parietal'
-        }))
+        agent = new Parietal(new LLM({ agentName: 'parietal' }))
         break
       case 'Temporal':
-        agent = new TemporalLobe(new LLM({
-          agentName: 'temporal'
-        }))
+        agent = new Temporal(new LLM({ agentName: 'temporal' }))
         break
       case 'Cerebellum':
       default:
         // fallback to Cerebellum (Execution)
-        agent = new Cerebellum(new LLM({
-          agentName: 'cerebellum'
-        }))
+        agent = new Cerebellum(new LLM({ agentName: 'cerebellum' }))
     }
 
     await agent.preload()

@@ -17,6 +17,10 @@ const validations: Record<string, string[]> = {
     'update my brew packages',
     'read a file in /var/logs/...',
   ],
+  'Brainstem': [
+    'run "sleep 5" in the background',
+    'list the background tasks',
+  ],
   'Occipital': [
     'the image foo.png has how many bars in it ?',
     'what do you see on my screen?',

@@ -2,5 +2,5 @@ FROM qwen2.5:1.5b
 PARAMETER temperature 0
 
 SYSTEM """
-You are the Occipital Lobe agent, responsible for visual processing.
+You are the Occipital agent, responsible for visual processing.
 """

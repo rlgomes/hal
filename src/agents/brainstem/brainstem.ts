@@ -2,6 +2,8 @@ import { Agent, type IterableAIStream } from '../base'
 import { LLM, type ChatContext } from '../../llm'
 import { spawn } from 'child_process'
 import * as fs from 'fs'
+import * as os from 'os'
+import * as path from 'path'
 import chalk from 'chalk'
 import * as crypto from 'crypto'
 import prettyMilliseconds from 'pretty-ms'
@@ -16,39 +18,149 @@ const executeBackgroundCommandTool = tool(
     name: "execute_background_command",
     description: "Executes a command line in the background based on the user request. Best for long-running tasks.",
     schema: z.object({
-      command: z.string().describe("The exact command line string to execute in the background"),
+      command: z.string().describe("Just the exact command line to execute, no explanations required."),
     }),
   }
 )
+
+export interface BackgroundTask {
+  id: string
+  command: string
+  logFile: string
+  startTime: number
+  pid?: number
+}
 
 export class Brainstem extends Agent {
   constructor(llm: LLM) {
     super('brainstem', llm)
   }
 
+  public listBackgroundTasks(): string {
+    const jarvisDir = path.join(os.homedir(), '.jarvis')
+    const ledgerPath = path.join(jarvisDir, 'jobs')
+
+    const activeTasks: BackgroundTask[] = []
+    if (fs.existsSync(ledgerPath)) {
+      const lines = fs.readFileSync(ledgerPath, 'utf8').split('\n').filter(Boolean)
+      for (const line of lines) {
+        const task = JSON.parse(line) as BackgroundTask
+        if (task.pid) {
+          try {
+            process.kill(task.pid, 0)
+            activeTasks.push(task)
+          } catch {
+            // PID no longer alive, ignore (clean up)
+          }
+        }
+      }
+
+      // Write back the cleaned list
+      if (activeTasks.length > 0) {
+        fs.writeFileSync(ledgerPath, activeTasks.map(t => JSON.stringify(t)).join('\n') + '\n')
+      } else {
+        fs.writeFileSync(ledgerPath, '')
+      }
+    }
+
+    if (activeTasks.length === 0) {
+      return "No active background tasks."
+    }
+    let output = "Active Background Tasks:\n"
+    output += "| PID | Command | Log File | Uptime |\n"
+    output += "|---|---|---|---|\n"
+    const now = Date.now()
+    for (const task of activeTasks) {
+      const uptime = prettyMilliseconds(now - task.startTime).replace(/ /g, '')
+      output += `| ${task.pid} | ${task.command} | ${task.logFile} | ${uptime} |\n`
+    }
+    return output
+  }
+
+  private getListBackgroundTasksTool() {
+    return tool(
+      async () => {
+        return this.listBackgroundTasks()
+      },
+      {
+        name: "list_background_tasks",
+        description: "Returns a list of running background tasks, including their command and log file path.",
+        schema: z.object({}),
+      }
+    )
+  }
+
   async process(input: string, context: ChatContext): Promise<IterableAIStream> {
     return this.llm.chat(input, {
       ...context,
-      tools: [executeBackgroundCommandTool]
+      tools: [
+        executeBackgroundCommandTool,
+        this.getListBackgroundTasksTool()
+      ]
     })
   }
 
   executeBackground(command: string): void {
-    const hash = crypto.createHash('md5').update(command).digest('hex').substring(0, 8)
+    if (typeof command !== 'string') {
+      console.log(chalk.bold.red(`\n(jarvis error):`) + ` background task failed to start: command must be a string, received ${typeof command}. LLM may have hallucinated.\n`)
+      return
+    }
+    const idStr = `${command}-${Date.now()}`
+    const hash = crypto.createHash('md5').update(idStr).digest('hex').substring(0, 8)
     const logFile = `/tmp/jarvis-bg-${hash}.log`
-    const outStream = fs.createWriteStream(logFile, { flags: 'a' })
     const startTime = Date.now()
 
-    const child = spawn(command, { shell: true })
+    // Open file descriptors for stdout and stderr
+    const out = fs.openSync(logFile, 'a')
 
-    child.stdout.pipe(outStream)
-    child.stderr.pipe(outStream)
+    const escapedCmdMsg = command.replace(/"/g, '\\"').replace(/'/g, "'\\''")
+    const notifyCmd = os.platform() === 'darwin'
+      ? `osascript -e 'display notification "Finished: ${escapedCmdMsg}" with title "Jarvis Background Task"'`
+      : `notify-send "Jarvis Background Task" "Finished: ${escapedCmdMsg}"`
 
-    child.on('close', (code) => {
-      const durationMs = Date.now() - startTime
-      const durationStr = prettyMilliseconds(durationMs).replace(/ /g, '')
-      const status = (code === 0) ? 'successful' : `failed with ${code}`
-      console.log(chalk.bold.green(`\n(jarvis):`) + ` '${command}' ${status} in ${durationStr}\n`)
+    const wrappedCommand = `(${command}); ${notifyCmd}`
+
+    const child = spawn(wrappedCommand, {
+      shell: true,
+      detached: true,
+      stdio: ['ignore', out, out]
     })
+
+    fs.closeSync(out)
+
+    const pid = child.pid
+    const jarvisDir = path.join(os.homedir(), '.jarvis')
+    const ledgerPath = path.join(jarvisDir, 'jobs')
+
+    if (!fs.existsSync(jarvisDir)) {
+      fs.mkdirSync(jarvisDir, { recursive: true })
+    }
+
+    const taskRecord: BackgroundTask = {
+      id: hash,
+      command,
+      logFile,
+      startTime,
+      pid
+    }
+    fs.appendFileSync(ledgerPath, JSON.stringify(taskRecord) + '\n')
+
+    // Prevent child from holding up the Node.js event loop
+    child.unref()
+
+//    child.on('exit', (code, signal) => {
+      // In-memory process exited; the ledger cleans itself up on next list read
+//     const durationMs = Date.now() - startTime
+//     const durationStr = prettyMilliseconds(durationMs).replace(/ /g, '')
+//     let statusStr = 'successful'
+//     if (code !== 0 && code !== null) statusStr = `failed with ${code}`
+//     else if (signal) statusStr = `killed by ${signal}`
+ 
+//     console.log(chalk.bold.green(`\n(jarvis):`) + ` '${command}' ${statusStr} in ${durationStr}. Output logged to ${logFile}\n`)
+//    })
+
+//    child.on('error', (err) => {
+//      console.log(chalk.bold.red(`\n(jarvis error):`) + ` '${command}' failed to start: ${err.message}\n`)
+//    })
   }
 }

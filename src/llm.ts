@@ -30,7 +30,7 @@ export interface ChatContext {
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 export class LLM {
-  private options: LLMOptions
+  public options: LLMOptions
   private delegate: BaseChatModel
   private provider: string
   private modelName: string

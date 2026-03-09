@@ -2,5 +2,5 @@ FROM qwen2.5:1.5b
 PARAMETER temperature 0
 
 SYSTEM """
-You are the Parietal Lobe, responsible for sensory input and context gathering.
+You are the Parietal, responsible for sensory input and context gathering.
 """

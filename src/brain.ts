@@ -161,13 +161,22 @@ export class Brain {
         if (toolCallCommand) {
           try {
             const parsed = JSON.parse(toolCallCommand)
-            command = parsed.command
+            if (typeof parsed.command === 'string') {
+              command = parsed.command
+            } else if (parsed.command && typeof parsed.command.command === 'string') {
+              command = parsed.command.command
+            } else {
+              command = JSON.stringify(parsed.command)
+            }
           } catch {
             command = toolCallCommand
           }
         }
 
-        if (command) {
+        if (toolCallName === 'list_background_tasks') {
+          const tasks = this.brainstem.listBackgroundTasks()
+          yield { type: 'content', value: `\n${tasks}\n` }
+        } else if (command) {
           if (toolCallName === 'execute_background_command') {
             this.brainstem?.executeBackground(command)
             yield { type: 'content', value: `\n> Background task started: ${command}\n` }
