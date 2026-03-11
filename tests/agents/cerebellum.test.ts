@@ -1,6 +1,7 @@
 import { test, expect, beforeAll } from 'vitest'
 import { Cerebellum } from '../../src/agents/cerebellum/cerebellum'
 import { LLM } from '../../src/llm'
+import { findToolCommands } from './util'
 
 const llm = new LLM({
   agentName: 'cerebellum'
@@ -13,30 +14,10 @@ beforeAll(async () => {
 test('Cerebellum returns execute_command tool when prompted correctly', async () => {
   const cerebellum = new Cerebellum(llm)
   const stream = await cerebellum.process('list the files in /tmp')
+  const tools = await findToolCommands(stream) 
 
-  let hasExecuteCommand = false
-  let commandArg = ''
-
-  for await (const chunk of stream) {
-    if (chunk.tool_calls && chunk.tool_calls.length > 0) {
-      for (const call of chunk.tool_calls) {
-        if (call.name === 'execute_command') {
-          hasExecuteCommand = true
-          commandArg = call.args?.command || ''
-        }
-      }
-    } else if (chunk.content) {
-      commandArg += chunk.content
-    }
-  }
-
-  // If the model didn't use the tool explicitly, check if it generated the command as text
-  if (!hasExecuteCommand && commandArg.includes('ls')) {
-    hasExecuteCommand = true
-  }
-
-  expect(hasExecuteCommand).toBe(true)
-  expect(commandArg).toMatch(/^ls\b/)
-  expect(commandArg).toMatch(/\/tmp\b/)
+  expect(tools.length).toBe(1)
+  expect(tools[0].name).toBe('execute_command')
+  expect(tools[0].args?.command).toMatch(/^ls\b.*\/tmp\b/)
 }, 30000)
 
