@@ -59,7 +59,8 @@ program
         process.exit(1)
       }
       const shellSession = new ShellSession({
-        debug: options.debug
+        debug: options.debug,
+        shortcut: config.shortcut
       })
       await shellSession.start()
       return

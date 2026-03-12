@@ -6,6 +6,7 @@ import * as YAML from 'yaml'
 export interface Config {
   model?: string
   showThinking?: boolean
+  shortcut?: string
 }
 
 const CONFIG_FILE = process.env.JARVIS_CONFIG_FILE ||

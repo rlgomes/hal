@@ -9,6 +9,28 @@ import { LLMOptions } from './llm'
 const { Terminal } = headless
 
 export interface ShellOptions extends LLMOptions {
+  shortcut?: string
+}
+
+function parseShortcutToSequence(shortcut?: string): string | null {
+  if (!shortcut) return null
+
+  const lower = shortcut.toLowerCase()
+  if (lower.startsWith('ctrl+')) {
+    const char = lower.slice(5)
+    if (char.length === 1 && char >= 'a' && char <= 'z') {
+      // ctrl+a maps to \x01, ctrl+z maps to \x1a
+      const code = char.charCodeAt(0) - 'a'.charCodeAt(0) + 1
+      return String.fromCharCode(code)
+    }
+  } else if (lower.startsWith('alt+')) {
+    const char = lower.slice(4)
+    if (char.length === 1) {
+      // alt+a maps to \x1ba
+      return '\x1b' + char
+    }
+  }
+  return null
 }
 
 export class ShellSession {
@@ -17,9 +39,13 @@ export class ShellSession {
   private inputBuffer: string = '' // Tracks current user input line
   private suppressOutput: boolean = false
   private llmOptions: LLMOptions
+  private shortcutSequence: string | null = null
+  private rawShortcut: string | undefined
 
   constructor(options: ShellOptions = {}) {
     this.llmOptions = options
+    this.rawShortcut = options.shortcut
+    this.shortcutSequence = parseShortcutToSequence(options.shortcut)
 
     const shell = process.env.SHELL || 'bash'
 
@@ -52,7 +78,11 @@ export class ShellSession {
   }
 
   async start() {
-    console.log(chalk.green('Starting Jarvis Shell... (Type "jarvis <query>" to ask AI)'))
+    let shortcutMsg = 'type "jarvis <query>"'
+    if (this.rawShortcut && this.shortcutSequence) {
+      shortcutMsg = `press ${this.rawShortcut} or ` + shortcutMsg
+    }
+    console.log(chalk.green(`Starting Jarvis Shell... (${shortcutMsg.charAt(0).toUpperCase() + shortcutMsg.slice(1)} to ask AI)`))
 
     // Pipe PTY output to stdout and headless terminal
     this.ptyProcess.onData((data) => {
@@ -77,6 +107,11 @@ export class ShellSession {
   }
 
   private async handleInput(chunk: string) {
+    if (this.shortcutSequence && chunk === this.shortcutSequence) {
+      this.ptyProcess.write('jarvis ')
+      return
+    }
+
     // Normal Passthrough (write content chunk to PTY)
     this.ptyProcess.write(chunk)
   }
