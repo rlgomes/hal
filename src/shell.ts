@@ -1,4 +1,3 @@
-import stripAnsi from 'strip-ansi'
 import * as pty from 'node-pty'
 import headless from '@xterm/headless'
 
