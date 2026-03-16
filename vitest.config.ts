@@ -4,7 +4,7 @@ export default defineConfig({
   test: {
     globals: false,
     environment: 'node',
-    include: ['tests/**/*.test.ts'],
+    include: ['tests/**/*.test.ts','tests/**/*.spec.ts'],
     watch: false,
     testTimeout: 120 * 1000 // 120s
   },

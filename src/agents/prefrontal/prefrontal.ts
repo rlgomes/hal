@@ -44,15 +44,26 @@ export class PrefrontalCortex extends Agent {
     throw new Error(`unexpected response ${response}`)
   }
 
-  private async identifyRequiredCommandTools(input: string): Promise<string[]> {
-    const prompt = `Analyze the following user request and extract ONLY the primary CLI tool names (like 'ffmpeg', 'git', 'curl', 'jq') that are necessary to fulfill it.
-If multiple tools are needed, list them separated by commas.
-If no specific CLI tools are identifiable or needed, reply with an empty string.
-DO NOT include any explanation, arguments to the tools, or other text. ONLY the tool names.
+  public async identifyTools(input: string): Promise<string[]> {
+    const prompt = `
+Analyze the following user request and extract the tool names you'd use to
+fullfill the user request on the command line.
+
+# Examples
+request: how do I list files in /var/spool
+response: ls find
+
+request: space used by directory /tmp/foo
+response: du
+
+# Response
+ * return the name of each command line tool separated by a space.
+ * no conversational fluff or other commentary.
 
 User Request: ${input}`
 
-    const responseStream = await this.llm.chat(prompt, {})
+    const llm = new LLM({ model: 'ollama/qwen2.5:1.5b' })
+    const responseStream = await llm.chat(prompt, {})
     let response = ''
     for await (const chunk of responseStream) {
       if (chunk.content) {
@@ -63,18 +74,18 @@ User Request: ${input}`
     const toolsStr = response.trim()
     if (!toolsStr) return []
 
-    return toolsStr.split(',').map(t => t.trim()).filter(t => t.length > 0)
+    return toolsStr.split(' ').map(t => t.trim()).filter(t => t.length > 0)
   }
 
   private async fetchCommandHelp(tool: string): Promise<string> {
     try {
       const { stdout } = await execAsync(`${tool} --help`)
       return stdout.slice(0, 1500)
-    } catch (e) {
+    } catch {
       try {
         const { stdout } = await execAsync(`man ${tool} | col -bx`)
         return stdout.slice(0, 1500)
-      } catch (e2) {
+      } catch {
         return ''
       }
     }
@@ -98,12 +109,10 @@ User Request: ${input}`
         agent = new Temporal(new LLM({ agentName: 'temporal' }))
         break
       case 'Cerebellum':
-      default:
+      default: {
         // fallback to Cerebellum (Execution)
         agent = new Cerebellum(new LLM({ agentName: 'cerebellum' }))
-
-        const toolsNeeded = await this.identifyRequiredCommandTools(input)
-        console.log(`toolsNeeded: ${toolsNeeded}`)
+        const toolsNeeded = await this.identifyTools(input)
 
         let toolContext = ''
         for (const tool of toolsNeeded) {
@@ -116,6 +125,7 @@ User Request: ${input}`
         if (toolContext) {
           input = `${toolContext}\nUser Request: ${input}`
         }
+      }
     }
 
     await agent.preload()

@@ -4,7 +4,7 @@ import { ChatGoogleGenerativeAI } from "@langchain/google-genai"
 import { HumanMessage } from "@langchain/core/messages"
 import chalk from 'chalk'
 
-import { BrainStem } from './agents/brainstem/brainstem'
+import { Brainstem } from './agents/brainstem/brainstem'
 import { MemoryManager } from './memory'
 
 import * as fs from 'fs'
@@ -20,7 +20,7 @@ export interface LLMOptions {
 }
 
 export interface ChatContext {
-  brainstem?: BrainStem;
+  brainstem?: Brainstem;
   memorymanager?: MemoryManager
   signal?: AbortController
   skills?: Record<string, string>
@@ -47,7 +47,7 @@ export class LLM {
     this.options = options
 
     let provider = 'ollama'
-    let modelName = 'llama3'
+    let modelName = 'qwen2.5:0.5b'
 
     if (options.agentName) {
       provider = 'ollama'
@@ -60,7 +60,7 @@ export class LLM {
         modelName = `jarvis-${options.agentName}`
       }
     } else {
-      const fullModel = process.env.LLM_MODEL ?? options.model ?? 'ollama/llama3'
+      const fullModel = process.env.LLM_MODEL ?? options.model ?? 'ollama/qwen2.5:0.5b'
       if (fullModel.startsWith('ollama/')) {
         provider = 'ollama'
         modelName = fullModel.replace('ollama/', '')
