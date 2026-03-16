@@ -104,7 +104,27 @@ program
             })
 
             if (confirm) {
-              spawnSync(command, { shell: true, stdio: 'inherit' })
+              const socketPath = process.env.JARVIS_SHELL_SOCKET
+              if (socketPath) {
+                // If running inside jarvis shell, send command to the outer PTY via IPC
+                const net = await import('net')
+                const client = net.createConnection(socketPath, () => {
+                  client.write(command)
+                  client.end()
+                })
+                client.on('error', (err) => {
+                  console.error(chalk.red(`\nFailed to inject command to shell: ${err.message}`))
+                  spawnSync(command, { shell: true, stdio: 'inherit' })
+                })
+                client.on('close', () => {
+                  process.exit(0)
+                })
+                // Wait for close to trigger exit, giving time for the client to write
+                await new Promise(() => { })
+              } else {
+                // Not in shell session, spawn directly
+                spawnSync(command, { shell: true, stdio: 'inherit' })
+              }
             }
           } else {
             // If not TTY (e.g. piped output?), just output command?

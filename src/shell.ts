@@ -1,5 +1,8 @@
 import * as pty from 'node-pty'
 import headless from '@xterm/headless'
+import * as net from 'net'
+import * as os from 'os'
+import * as path from 'path'
 
 import type { Terminal as TerminalType } from '@xterm/headless'
 import chalk from 'chalk'
@@ -40,6 +43,8 @@ export class ShellSession {
   private llmOptions: LLMOptions
   private shortcutSequence: string | null = null
   private rawShortcut: string | undefined
+  private ipcServer: net.Server | null = null
+  private socketPath: string | null = null
 
   constructor(options: ShellOptions = {}) {
     this.llmOptions = options
@@ -55,6 +60,8 @@ export class ShellSession {
       allowProposedApi: true
     })
 
+    this.setupIpcServer()
+
     // Spawn PTY
     this.ptyProcess = pty.spawn(shell, [], {
       name: 'xterm-256color',
@@ -63,7 +70,8 @@ export class ShellSession {
       cwd: process.cwd(),
       env: {
         ...process.env,
-        JARVIS_SHELL: '1'
+        JARVIS_SHELL: '1',
+        JARVIS_SHELL_SOCKET: this.socketPath || ''
       }
     })
 
@@ -74,6 +82,21 @@ export class ShellSession {
       this.ptyProcess.resize(cols, rows)
       this.terminal.resize(cols, rows)
     })
+  }
+
+  private setupIpcServer() {
+    this.socketPath = path.join(os.tmpdir(), `jarvis-shell-${process.pid}.sock`)
+
+    this.ipcServer = net.createServer((client) => {
+      client.on('data', (data) => {
+        // We received a command from the inner jarvis process
+        const command = data.toString()
+        // Write the command directly to the root terminal shell
+        this.ptyProcess.write(command + '\r')
+      })
+    })
+
+    this.ipcServer.listen(this.socketPath, () => { })
   }
 
   async start() {
@@ -92,6 +115,7 @@ export class ShellSession {
     })
 
     this.ptyProcess.onExit(() => {
+      this.cleanup()
       process.exit(0)
     })
 
@@ -113,5 +137,18 @@ export class ShellSession {
 
     // Normal Passthrough (write content chunk to PTY)
     this.ptyProcess.write(chunk)
+  }
+
+  private cleanup() {
+    if (this.ipcServer) {
+      this.ipcServer.close()
+    }
+    if (this.socketPath && require('fs').existsSync(this.socketPath)) {
+      try {
+        require('fs').unlinkSync(this.socketPath)
+      } catch (e) {
+        // Ignore
+      }
+    }
   }
 }
