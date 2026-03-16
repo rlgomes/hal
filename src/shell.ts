@@ -1,5 +1,6 @@
 import * as pty from 'node-pty'
 import headless from '@xterm/headless'
+import { existsSync, unlinkSync } from 'fs'
 import * as net from 'net'
 import * as os from 'os'
 import * as path from 'path'
@@ -143,12 +144,8 @@ export class ShellSession {
     if (this.ipcServer) {
       this.ipcServer.close()
     }
-    if (this.socketPath && require('fs').existsSync(this.socketPath)) {
-      try {
-        require('fs').unlinkSync(this.socketPath)
-      } catch (e) {
-        // Ignore
-      }
+    if (this.socketPath && existsSync(this.socketPath)) {
+      unlinkSync(this.socketPath)
     }
   }
 }
