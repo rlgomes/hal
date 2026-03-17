@@ -117,7 +117,8 @@ export class ShellSession {
 
     this.ptyProcess.onExit(() => {
       this.cleanup()
-      process.exit(0)
+      this.terminal.dispose()
+      setTimeout(() => process.exit(0), 10)
     })
 
     // Setup input handling
