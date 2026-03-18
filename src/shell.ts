@@ -90,10 +90,8 @@ export class ShellSession {
 
     this.ipcServer = net.createServer((client) => {
       client.on('data', (data) => {
-        // We received a command from the inner jarvis process
-        const command = data.toString()
         // Write the command directly to the root terminal shell
-        this.ptyProcess.write(command + '\r')
+        this.ptyProcess.write(data.toString() + '\r')
       })
     })
 
