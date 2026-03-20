@@ -93,7 +93,7 @@ export class Brainstem extends Agent {
       {
         name: "list_background_tasks",
         description: "Returns a list of running background tasks, including their command and log file path.",
-        schema: z.object({}),
+        schema: z.object({ dummy: z.string().optional() }),
       }
     )
   }
@@ -155,20 +155,5 @@ export class Brainstem extends Agent {
 
     // Prevent child from holding up the Node.js event loop
     child.unref()
-
-//    child.on('exit', (code, signal) => {
-      // In-memory process exited; the ledger cleans itself up on next list read
-//     const durationMs = Date.now() - startTime
-//     const durationStr = prettyMilliseconds(durationMs).replace(/ /g, '')
-//     let statusStr = 'successful'
-//     if (code !== 0 && code !== null) statusStr = `failed with ${code}`
-//     else if (signal) statusStr = `killed by ${signal}`
- 
-//     console.log(chalk.bold.green(`\n(jarvis):`) + ` '${command}' ${statusStr} in ${durationStr}. Output logged to ${logFile}\n`)
-//    })
-
-//    child.on('error', (err) => {
-//      console.log(chalk.bold.red(`\n(jarvis error):`) + ` '${command}' failed to start: ${err.message}\n`)
-//    })
   }
 }

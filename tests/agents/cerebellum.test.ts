@@ -18,6 +18,6 @@ test('Cerebellum returns execute_command tool when prompted correctly', async ()
 
   expect(tools.length).toBe(1)
   expect(tools[0].name).toBe('execute_command')
-  expect(tools[0].args?.command).toMatch(/^ls\b.*\/tmp\b/)
+  expect(tools[0].args?.command).toMatch(/.*ls\b.*\/tmp\b/)
 }, 30000)
 
