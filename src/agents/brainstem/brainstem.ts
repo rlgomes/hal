@@ -10,6 +10,7 @@ import prettyMilliseconds from 'pretty-ms'
 import { tool } from '@langchain/core/tools'
 import { z } from 'zod'
 import Table from 'cli-table3'
+import * as yaml from 'yaml'
 
 const executeBackgroundCommandTool = tool(
   async ({ command }) => {
@@ -98,12 +99,64 @@ export class Brainstem extends Agent {
     )
   }
 
+  private getReadScheduleTool() {
+    return tool(
+      async () => {
+        const schedulePath = path.join(os.homedir(), '.jarvis', 'brainstem.yaml')
+        if (!fs.existsSync(schedulePath)) {
+          return "No schedule found. Defaulting to 3600000 ms (1 hour)."
+        }
+        const content = fs.readFileSync(schedulePath, 'utf8')
+        try {
+          const parsed = yaml.parse(content)
+          return `Current schedule:\n${yaml.stringify(parsed)}`
+        } catch {
+          return `Raw schedule content:\n${content}`
+        }
+      },
+      {
+        name: "read_schedule",
+        description: "Reads the current schedule configuration for Brainstem background tasks.",
+        schema: z.object({}),
+      }
+    )
+  }
+
+  private getUpdateScheduleTool() {
+    return tool(
+      async ({ intervalMs }) => {
+        const schedulePath = path.join(os.homedir(), '.jarvis', 'brainstem.yaml')
+        let data: any = {}
+        if (fs.existsSync(schedulePath)) {
+          try {
+            data = yaml.parse(fs.readFileSync(schedulePath, 'utf8')) || {}
+          } catch {
+            data = {}
+          }
+        }
+        data.intervalMs = intervalMs
+        fs.mkdirSync(path.dirname(schedulePath), { recursive: true })
+        fs.writeFileSync(schedulePath, yaml.stringify(data))
+        return `Schedule updated successfully to ${intervalMs} ms.`
+      },
+      {
+        name: "update_schedule",
+        description: "Updates the interval for Brainstem periodic background tasks.",
+        schema: z.object({
+          intervalMs: z.number().describe("The new interval in milliseconds (e.g. 60000 for 1 minute)."),
+        }),
+      }
+    )
+  }
+
   async process(input: string, context: ChatContext): Promise<IterableAIStream> {
     return this.llm.chat(input, {
       ...context,
       tools: [
         executeBackgroundCommandTool,
-        this.getListBackgroundTasksTool()
+        this.getListBackgroundTasksTool(),
+        this.getReadScheduleTool(),
+        this.getUpdateScheduleTool()
       ]
     })
   }
