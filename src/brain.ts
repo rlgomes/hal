@@ -6,7 +6,6 @@ import { LLM } from './llm'
 import { Measure } from './perf'
 
 export interface BrainOptions {
-  debug?: boolean
   showThinking?: boolean
 }
 
@@ -16,29 +15,27 @@ export type BrainResponse =
   | { type: 'error', value: string }
 
 export class Brain {
-  private options: BrainOptions
   private memoryManager: MemoryManager
   private skillManager: SkillManager
+  private showThinking: boolean
   private llm: LLM
   private prefrontal: PrefrontalCortex
   private brainstem: Brainstem
 
-  constructor(options: BrainOptions) {
-    this.options = options
+  constructor() {
     this.memoryManager = new MemoryManager()
     this.skillManager = new SkillManager()
+    this.showThinking = process.env.SHOW_THINKING === 'true'
 
     // Initialize Prefrontal's LLM
     this.llm = new LLM({
-      agentName: 'prefrontal',
-      debug: options.debug
+      agentName: 'prefrontal'
     })
 
     this.prefrontal = new PrefrontalCortex(this.llm)
 
     this.brainstem = new Brainstem(new LLM({
-      agentName: 'brainstem',
-      debug: options.debug
+      agentName: 'brainstem'
     }))
   }
 
@@ -92,7 +89,7 @@ export class Brain {
           if (!content) continue
 
           const text = content as string
-          if (this.options.showThinking === true) {
+          if (this.showThinking) {
             yield { type: 'content', value: text }
             continue
           }
@@ -189,7 +186,7 @@ export class Brain {
         if (!isStreaming && buffer.length > 0) {
           yield { type: 'content', value: buffer }
         }
-        if (this.options.showThinking !== true && streamBuffer.length > 0 && !isThinking) {
+        if (!this.showThinking && streamBuffer.length > 0 && !isThinking) {
           yield { type: 'content', value: streamBuffer }
         }
       }

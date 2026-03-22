@@ -32,7 +32,7 @@ export class PrefrontalCortex extends Agent {
 
     const cleanResponse = response.trim()
 
-    if (this.llm.options.debug) {
+    if (process.env.DEBUG) {
       console.log(`classified as ${cleanResponse}`)
     }
 
@@ -42,39 +42,6 @@ export class PrefrontalCortex extends Agent {
     }
 
     throw new Error(`unexpected response ${response}`)
-  }
-
-  public async identifyTools(input: string): Promise<string[]> {
-    const prompt = `
-Analyze the following user request and extract the tool names you'd use to
-fullfill the user request on the command line.
-
-# Examples
-request: how do I list files in /var/spool
-response: ls find
-
-request: space used by directory /tmp/foo
-response: du
-
-# Response
- * return the name of each command line tool separated by a space.
- * no conversational fluff or other commentary.
-
-User Request: ${input}`
-
-    const llm = new LLM({ model: 'ollama/qwen2.5:1.5b' })
-    const responseStream = await llm.chat(prompt, {})
-    let response = ''
-    for await (const chunk of responseStream) {
-      if (chunk.content) {
-        response += chunk.content
-      }
-    }
-
-    const toolsStr = response.trim()
-    if (!toolsStr) return []
-
-    return toolsStr.split(' ').map(t => t.trim()).filter(t => t.length > 0)
   }
 
   private async fetchCommandHelp(tool: string): Promise<string> {
@@ -112,19 +79,6 @@ User Request: ${input}`
       default: {
         // fallback to Cerebellum (Execution)
         agent = new Cerebellum(new LLM({ agentName: 'cerebellum' }))
-        const toolsNeeded = await this.identifyTools(input)
-
-        let toolContext = ''
-        for (const tool of toolsNeeded) {
-          const helpText = await this.fetchCommandHelp(tool)
-          if (helpText) {
-            toolContext += `\n<tool_help name="${tool}">\n${helpText}\n</tool_help>\n`
-          }
-        }
-
-        if (toolContext) {
-          input = `${toolContext}\nUser Request: ${input}`
-        }
       }
     }
 

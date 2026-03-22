@@ -10,6 +10,8 @@ async function jarvis({
     const proc = pty.spawn('jarvis', args, { name: 'xterm-color', env })
 
     proc.write(input)
+    // EOF to close the stdin
+    proc.write('\x04')
 
     let output = ''
     proc.onData((data) => {
@@ -22,13 +24,13 @@ async function jarvis({
   })
 }
 
-test('jarvis outputs raw command when prompted within a shell', async () => {
+test('jarvis will prompt the user to run a command', async () => {
   const { output } = await jarvis({
-    args: ['list all files in /tmp'],
-    input: 'Y'
+    input: 'Y',
+    args: ['list the files in /tmp/foobar'],
   })
-  console.log(output)
-  expect(output).toMatch(/.*ls.*/)
+  expect(output).toMatch(/.*Execute:.*ls.*\/tmp\/foobar.*/)
+  expect(output).toMatch(/ls: cannot access '\/tmp\/foobar': No such file or directory/)
 })
 
 test.skip('prevent nested jarvis shells', async () => {

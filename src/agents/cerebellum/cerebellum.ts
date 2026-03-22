@@ -1,5 +1,6 @@
 import { Agent, type IterableAIStream } from '../base'
-import { LLM } from '../../llm'
+import { LLM, type ChatContext } from '../../llm'
+import { Measure } from '../../perf'
 import { tool } from '@langchain/core/tools'
 import { z } from 'zod'
 
@@ -16,19 +17,20 @@ const executeCommandTool = tool(
   }
 )
 
-
-
 export class Cerebellum extends Agent {
   constructor(llm: LLM) {
     super('cerebellum', llm)
   }
 
-  async process(input: string, context: any = {}): Promise<IterableAIStream> {
-    const historicalContext = `
+  @Measure()
+  async process(input: string, context: ChatContext = {}): Promise<IterableAIStream> {
+    const prompt = `
     <skills>
     ${context.skills || ''}
-    </skills>`
-    return this.llm.chat(historicalContext + input, {
+    </skills>
+
+    user input: ${input}`
+    return this.llm.chat(prompt, {
       ...context,
       tools: [executeCommandTool],
       signal: context.signal

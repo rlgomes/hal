@@ -32,6 +32,14 @@ program
     const config = loadConfig()
     const options = program.opts()
 
+    // convert options to env variables for all downstream code paths
+    for (const [key, value] of Object.entries(options)) {
+      if (value !== undefined && value !== null) {
+        const envKey = key.replace(/([A-Z])/g, '_$1').toUpperCase()
+        process.env[envKey] = String(value)
+      }
+    }
+
     if (options.debug) {
       console.log(chalk.gray(`Loaded config:`), config)
     }
@@ -59,17 +67,13 @@ program
         process.exit(1)
       }
       const shellSession = new ShellSession({
-        debug: options.debug,
         shortcut: config.shortcut
       })
       await shellSession.start()
       return
     }
 
-    const brain = new Brain({
-      debug: options.debug,
-      showThinking: options.showThinking || config.showThinking
-    })
+    const brain = new Brain()
 
     const stream = brain.think(input)
     let failure = false

@@ -11,6 +11,6 @@ the user with a command or set of commands from the skills you know.
 
 # Response Logic
   * Use the execute_command tool to run the necessary command line.
-  * Response using the JSON tools format.
+  * Responds using the JSON tools format.
   * Do NOT provide explanations.
 """

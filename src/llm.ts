@@ -15,7 +15,6 @@ import * as crypto from 'crypto'
 export interface LLMOptions {
   model?: string;       // Fallback raw model
   agentName?: string;   // The directory name in src/agents
-  debug?: boolean;
   numCtx?: number;
 }
 
@@ -86,6 +85,7 @@ export class LLM {
         baseUrl: "http://127.0.0.1:11434",
         model: modelName,
         numCtx: options.numCtx,
+        keepAlive: '24h',
       })
     } else {
       throw new Error(`unkonwn provider ${provider}`)
@@ -144,7 +144,7 @@ export class LLM {
               }
 
               // Create via Ollama API requires using the structured JSON keys in newer versions
-              if (this.options.debug) {
+              if (process.env.DEBUG) {
                 console.log(chalk.gray(`Creating model ${this.modelName} from base ${baseModel}`))
               }
               const createRes = await fetch('http://127.0.0.1:11434/api/create', {
@@ -223,12 +223,12 @@ export class LLM {
   }
 
   async chat(input: string, context: ChatContext) {
-    if (this.options.debug) {
-      console.log(chalk.gray('--- DEBUG: Sending Prompt ---'))
+    if (process.env.DEBUG) {
+      console.log(chalk.green('--- DEBUG: Sending Prompt ---'))
       console.log(chalk.gray(`Model: ${this.modelName}`))
       console.log(chalk.gray('User Input:'))
       console.log(chalk.gray(input))
-      console.log(chalk.gray('-----------------------------'))
+      console.log(chalk.green('-----------------------------'))
     }
 
     let model = this.delegate

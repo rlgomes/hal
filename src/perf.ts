@@ -7,8 +7,8 @@ export function Measure(name?: string) {
     const label = name || propertyKey
 
     descriptor.value = function (...args: any[]) {
-      // Only measure if --debug is present or process.env.DEBUG is set
-      const isDebug = process.argv.includes('--debug') || !!process.env.DEBUG || (this as any)?.options?.debug
+      // Only measure if process.env.DEBUG is set
+      const isDebug = !!process.env.DEBUG
 
       if (!isDebug) {
         return originalMethod.apply(this, args)
@@ -29,6 +29,7 @@ export function Measure(name?: string) {
         }
         return wrappedGenerator()
       }
+
       // Handle Promise
       else if (result && typeof result.then === 'function') {
         return result.finally(() => {

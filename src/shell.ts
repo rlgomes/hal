@@ -163,45 +163,37 @@ export class ShellSession {
       if (!existsSync(jarvisDir)) mkdirSync(jarvisDir, { recursive: true })
       writeFileSync(schedulePath, yaml.stringify(data))
 
-      try {
-        const brainstemOptions = new LLM({ agentName: 'brainstem', debug: false })
-        const brainstem = new Brainstem(brainstemOptions)
-        const mdContent = readFileSync(mdPath, 'utf8')
-        const input = `Please perform the following periodic background tasks.\n\n${mdContent}`
+      const brainstemOptions = new LLM({ agentName: 'brainstem' })
+      const brainstem = new Brainstem(brainstemOptions)
+      const mdContent = readFileSync(mdPath, 'utf8')
+      const input = `Please perform the following periodic background tasks.\n\n${mdContent}`
 
-        const stream = await brainstem.process(input, { memorymanager: null as any, skills: {}, brainstem })
+      const stream = await brainstem.process(input, { memorymanager: null as any, skills: {}, brainstem })
 
-        let toolCallName = ''
-        let toolCallCommand = ''
+      let toolCallName = ''
+      let toolCallCommand = ''
 
-        for await (const chunk of stream) {
-          if (chunk.tool_call_chunks && chunk.tool_call_chunks.length > 0) {
-            for (const tc of chunk.tool_call_chunks) {
-              if (tc.name) toolCallName += tc.name
-              if (tc.args) toolCallCommand += tc.args
-            }
+      for await (const chunk of stream) {
+        if (chunk.tool_call_chunks && chunk.tool_call_chunks.length > 0) {
+          for (const tc of chunk.tool_call_chunks) {
+            if (tc.name) toolCallName += tc.name
+            if (tc.args) toolCallCommand += tc.args
           }
         }
+      }
 
-        if (toolCallName && toolCallCommand) {
-          try {
-            const parsed = JSON.parse(toolCallCommand)
-            if (toolCallName === 'execute_background_command') {
-              const cmd = typeof parsed.command === 'string' ? parsed.command : (parsed.command?.command || JSON.stringify(parsed.command))
-              if (cmd) brainstem.executeBackground(cmd)
-            } else if (toolCallName === 'update_schedule') {
-              const ms = parsed.intervalMs
-              if (ms) {
-                data.intervalMs = ms
-                writeFileSync(schedulePath, yaml.stringify(data))
-              }
-            }
-          } catch {
-            // silent catch
+      if (toolCallName && toolCallCommand) {
+        const parsed = JSON.parse(toolCallCommand)
+        if (toolCallName === 'execute_background_command') {
+          const cmd = typeof parsed.command === 'string' ? parsed.command : (parsed.command?.command || JSON.stringify(parsed.command))
+          if (cmd) brainstem.executeBackground(cmd)
+        } else if (toolCallName === 'update_schedule') {
+          const ms = parsed.intervalMs
+          if (ms) {
+            data.intervalMs = ms
+            writeFileSync(schedulePath, yaml.stringify(data))
           }
         }
-      } catch (err) {
-        // silently fail background task
       }
     }
   }
