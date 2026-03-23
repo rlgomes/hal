@@ -2,11 +2,24 @@ import { Agent, AgentContext, type IterableAIStream } from '../base'
 import { LLM } from '../../llm'
 import { tool } from '@langchain/core/tools'
 import { z } from 'zod'
+import { existsSync, mkdirSync, appendFileSync, readFileSync } from 'fs'
+import * as os from 'os'
+import * as path from 'path'
+import * as yaml from 'yaml'
 import { HumanMessage, ToolMessage } from '@langchain/core/messages'
 
 export class Temporal extends Agent {
   constructor(llm: LLM) {
     super('temporal', llm)
+  }
+
+  static logCommandHistory(entry: { timestamp: string; input: string; output: string }) {
+    const jarvisDir = path.join(os.homedir(), '.jarvis')
+    if (!existsSync(jarvisDir)) mkdirSync(jarvisDir, { recursive: true })
+    const historyPath = path.join(jarvisDir, 'shell_history.yaml')
+
+    const yamlStr = yaml.stringify([entry])
+    appendFileSync(historyPath, yamlStr)
   }
 
   async process(input: string, context: AgentContext = {}): Promise<IterableAIStream> {
@@ -41,7 +54,34 @@ export class Temporal extends Agent {
       }
     )
 
-    const tools = [storeMemoryTool, searchMemoryTool]
+    const searchCommandHistoryTool = tool(
+      async ({ query, limit }) => {
+        const historyPath = path.join(os.homedir(), '.jarvis', 'shell_history.yaml')
+        if (!existsSync(historyPath)) return 'No command history found.'
+        try {
+          const content = readFileSync(historyPath, 'utf8')
+          const parsed = yaml.parse(content) as Array<{ timestamp: string, input: string, output: string }>
+          if (!parsed || !Array.isArray(parsed)) return 'Failed to parse history.'
+
+          const l = limit || 10
+          const matches = parsed.filter(entry =>
+            entry.input.includes(query) || entry.output.includes(query))
+          return JSON.stringify(matches.slice(-l))
+        } catch (e: any) {
+          return 'Error reading history: ' + e.message
+        }
+      },
+      {
+        name: 'search_command_history',
+        description: 'Search the user shell command history for a specific query.',
+        schema: z.object({
+          query: z.string().describe('The search query (command or output) to find in history'),
+          limit: z.number().optional().describe('Maximum number of results to return (default: 10)')
+        })
+      }
+    )
+
+    const tools = [storeMemoryTool, searchMemoryTool, searchCommandHistoryTool]
 
     // Custom tool execution loop
     const toolsByName = Object.fromEntries(tools.map((t) => [t.name, t]))

@@ -1,14 +1,16 @@
 import * as pty from 'node-pty'
 import headless from '@xterm/headless'
-import { existsSync, unlinkSync, readFileSync, writeFileSync, mkdirSync } from 'fs'
+import { existsSync, unlinkSync, readFileSync, writeFileSync, mkdirSync, appendFileSync } from 'fs'
 import * as net from 'net'
 import * as os from 'os'
 import * as path from 'path'
 import * as yaml from 'yaml'
+import stripAnsi from 'strip-ansi'
 
 import type { Terminal as TerminalType } from '@xterm/headless'
 import chalk from 'chalk'
 import { LLMOptions, LLM } from './llm'
+import { Temporal } from './agents/temporal/temporal'
 import { Brainstem } from './agents/brainstem/brainstem'
 
 const { Terminal } = headless
@@ -42,6 +44,10 @@ export class ShellSession {
   private ptyProcess: pty.IPty
   private terminal: TerminalType
   private inputBuffer: string = '' // Tracks current user input line
+  private outputBuffer: string = ''
+  private commandStartTime = new Date()
+  private pendingInput: string = ''
+  private pendingStartTime = new Date()
   private suppressOutput: boolean = false
   private llmOptions: LLMOptions
   private shortcutSequence: string | null = null
@@ -112,11 +118,18 @@ export class ShellSession {
     this.ptyProcess.onData((data) => {
       if (this.suppressOutput) return
 
+      this.outputBuffer += data
       process.stdout.write(data)
       this.terminal.write(data)
     })
 
     this.ptyProcess.onExit(() => {
+      this.flushHistory()
+      if (this.inputBuffer.replace(/[\x00-\x1F\x7F]/g, '').trim()) {
+        this.pendingInput = this.inputBuffer
+        this.pendingStartTime = this.commandStartTime
+        this.flushHistory()
+      }
       this.cleanup()
       this.terminal.dispose()
       setTimeout(() => process.exit(0), 10)
@@ -198,10 +211,44 @@ export class ShellSession {
     }
   }
 
+  private flushHistory() {
+    const inputCleaned = this.pendingInput.replace(/[\x00-\x1F\x7F]/g, '').trim()
+    if (!inputCleaned) return
+
+    const output = stripAnsi(this.outputBuffer)
+      .split(/[\r\n]/)
+      .filter(line => line.replace(/[\s]+/g, '').trim() !== '')
+      .join('\n')
+
+    const entry = {
+      timestamp: this.pendingStartTime.toISOString(),
+      input: inputCleaned,
+      output,
+    }
+
+    Temporal.logCommandHistory(entry)
+  }
+
   private async handleInput(chunk: string) {
     if (this.shortcutSequence && chunk === this.shortcutSequence) {
       this.ptyProcess.write('jarvis ')
       return
+    }
+
+    if (chunk === '\r') {
+      this.flushHistory()
+      this.pendingInput = this.inputBuffer
+      this.pendingStartTime = this.commandStartTime
+
+      this.inputBuffer = ''
+      this.outputBuffer = ''
+      this.commandStartTime = new Date()
+    } else {
+      if (chunk === '\x7f' || chunk === '\b') {
+        this.inputBuffer = this.inputBuffer.slice(0, -1)
+      } else if (chunk !== '\x1b[A' && chunk !== '\x1b[B' && chunk !== '\x1b[C' && chunk !== '\x1b[D') {
+        this.inputBuffer += chunk
+      }
     }
 
     // Normal Passthrough (write content chunk to PTY)
