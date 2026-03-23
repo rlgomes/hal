@@ -173,6 +173,17 @@ export class Brain {
         if (toolCallName === 'list_background_tasks') {
           const tasks = this.brainstem.listBackgroundTasks()
           yield { type: 'content', value: `\n${tasks}\n` }
+        } else if (toolCallName === 'execute_scheduled_background_task') {
+          try {
+            const parsed = JSON.parse(toolCallCommand)
+            const taskDesc = parsed.taskDescription
+            if (taskDesc) {
+              this.brainstem.addScheduledTask(taskDesc)
+              yield { type: 'content', value: `\n> Scheduled background task added: ${taskDesc}\n` }
+            }
+          } catch (e: any) {
+            yield { type: 'error', value: `Failed to add scheduled task: ${e.message}` }
+          }
         } else if (command) {
           if (toolCallName === 'execute_background_command') {
             this.brainstem?.executeBackground(command)

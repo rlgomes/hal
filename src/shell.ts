@@ -1,6 +1,6 @@
 import * as pty from 'node-pty'
 import headless from '@xterm/headless'
-import { existsSync, unlinkSync, readFileSync, writeFileSync, mkdirSync, appendFileSync } from 'fs'
+import { existsSync, unlinkSync, readFileSync, writeFileSync, mkdirSync } from 'fs'
 import * as net from 'net'
 import * as os from 'os'
 import * as path from 'path'
@@ -145,8 +145,8 @@ export class ShellSession {
     })
 
     // Start background task loop
-    this.backgroundTaskTimer = setInterval(() => this.runBackgroundTasks(), 60000)
-    setTimeout(() => this.runBackgroundTasks(), 5000) // initial run after 5s
+    this.backgroundTaskTimer = setInterval(() => this.runBackgroundTasks(), 10000)
+    setTimeout(() => this.runBackgroundTasks(), 100)
   }
 
   private async runBackgroundTasks() {
@@ -179,32 +179,42 @@ export class ShellSession {
       const brainstemOptions = new LLM({ agentName: 'brainstem' })
       const brainstem = new Brainstem(brainstemOptions)
       const mdContent = readFileSync(mdPath, 'utf8')
-      const input = `Please perform the following periodic background tasks.\n\n${mdContent}`
+      const input = mdContent
 
       const stream = await brainstem.process(input, { memorymanager: null as any, skills: {}, brainstem })
 
-      let toolCallName = ''
-      let toolCallCommand = ''
-
+      const toolCalls: Record<number, { name: string; args: string }> = {}
       for await (const chunk of stream) {
+        console.log(JSON.stringify(chunk))
         if (chunk.tool_call_chunks && chunk.tool_call_chunks.length > 0) {
           for (const tc of chunk.tool_call_chunks) {
-            if (tc.name) toolCallName += tc.name
-            if (tc.args) toolCallCommand += tc.args
+            const index = tc.index || 0
+            if (!toolCalls[index]) {
+              toolCalls[index] = { name: '', args: '' }
+            }
+            if (tc.name) toolCalls[index].name += tc.name
+            if (tc.args) toolCalls[index].args += tc.args
           }
         }
       }
 
-      if (toolCallName && toolCallCommand) {
-        const parsed = JSON.parse(toolCallCommand)
-        if (toolCallName === 'execute_background_command') {
-          const cmd = typeof parsed.command === 'string' ? parsed.command : (parsed.command?.command || JSON.stringify(parsed.command))
-          if (cmd) brainstem.executeBackground(cmd)
-        } else if (toolCallName === 'update_schedule') {
-          const ms = parsed.intervalMs
-          if (ms) {
-            data.intervalMs = ms
-            writeFileSync(schedulePath, yaml.stringify(data))
+      for (const idx of Object.keys(toolCalls)) {
+        const tc = toolCalls[parseInt(idx, 10)]
+        if (tc.name && tc.args) {
+          try {
+            const parsed = JSON.parse(tc.args)
+            if (tc.name === 'execute_background_command') {
+              const cmd = typeof parsed.command === 'string' ? parsed.command : (parsed.command?.command || JSON.stringify(parsed.command))
+              if (cmd) brainstem.executeBackground(cmd)
+            } else if (tc.name === 'update_schedule') {
+              const ms = parsed.intervalMs
+              if (ms) {
+                data.intervalMs = ms
+                writeFileSync(schedulePath, yaml.stringify(data))
+              }
+            }
+          } catch (e) {
+            console.error(`Error parsing tool call ${tc.name}:`, e)
           }
         }
       }

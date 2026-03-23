@@ -156,7 +156,7 @@ export class Brainstem extends Agent {
         executeBackgroundCommandTool,
         this.getListBackgroundTasksTool(),
         this.getReadScheduleTool(),
-        this.getUpdateScheduleTool()
+        this.getUpdateScheduleTool(),
       ]
     })
   }
@@ -208,5 +208,14 @@ export class Brainstem extends Agent {
 
     // Prevent child from holding up the Node.js event loop
     child.unref()
+  }
+
+  addScheduledTask(taskDescription: string): void {
+    if (!taskDescription) return
+    const schedulePath = path.join(os.homedir(), '.jarvis', 'brainstem.md')
+    if (!fs.existsSync(path.dirname(schedulePath))) {
+      fs.mkdirSync(path.dirname(schedulePath), { recursive: true })
+    }
+    fs.appendFileSync(schedulePath, `- ${taskDescription}\n`)
   }
 }
