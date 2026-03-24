@@ -145,8 +145,8 @@ export class ShellSession {
     })
 
     // Start background task loop
-    this.backgroundTaskTimer = setInterval(() => this.runBackgroundTasks(), 10000)
-    setTimeout(() => this.runBackgroundTasks(), 100)
+    this.backgroundTaskTimer = setInterval(() => this.runBackgroundTasks(), 60000)
+    setTimeout(() => this.runBackgroundTasks(), 5000)
   }
 
   private async runBackgroundTasks() {
@@ -177,40 +177,34 @@ export class ShellSession {
       const mdContent = readFileSync(mdPath, 'utf8')
       const input = mdContent
 
-      const stream = await brainstem.process(input, { memorymanager: null as any, skills: {}, brainstem })
+      const stream = await brainstem.process(input, { memorymanager: null as any, skills: {} as any, brainstem })
+      const { parseLLMStream } = await import('./parser')
+      const parsedStream = parseLLMStream(stream, { showThinking: false })
 
-      const toolCalls: Record<number, { name: string; args: string }> = {}
-      for await (const chunk of stream) {
-        console.log(JSON.stringify(chunk))
-        if (chunk.tool_call_chunks && chunk.tool_call_chunks.length > 0) {
-          for (const tc of chunk.tool_call_chunks) {
-            const index = tc.index || 0
-            if (!toolCalls[index]) {
-              toolCalls[index] = { name: '', args: '' }
-            }
-            if (tc.name) toolCalls[index].name += tc.name
-            if (tc.args) toolCalls[index].args += tc.args
-          }
-        }
-      }
-
-      for (const idx of Object.keys(toolCalls)) {
-        const tc = toolCalls[parseInt(idx, 10)]
-        if (tc.name && tc.args) {
-          try {
-            const parsed = JSON.parse(tc.args)
-            if (tc.name === 'execute_background_command') {
-              const cmd = typeof parsed.command === 'string' ? parsed.command : (parsed.command?.command || JSON.stringify(parsed.command))
-              if (cmd) brainstem.executeBackground(cmd)
-            } else if (tc.name === 'update_schedule') {
-              const ms = parsed.intervalMs
-              if (ms) {
-                data.intervalMs = ms
-                writeFileSync(schedulePath, yaml.stringify(data))
+      for await (const response of parsedStream) {
+        if (response.type === 'tool_call') {
+          const tc = response
+          if (tc.name && tc.args) {
+            try {
+              const parsed = JSON.parse(tc.args)
+              if (tc.name === 'execute_background_command') {
+                const cmd = typeof parsed.command === 'string' ? parsed.command : (parsed.command?.command || JSON.stringify(parsed.command))
+                if (cmd) brainstem.executeBackground(cmd)
+              } else if (tc.name === 'update_schedule') {
+                const ms = parsed.intervalMs
+                if (ms) {
+                  data.intervalMs = ms
+                  writeFileSync(schedulePath, yaml.stringify(data))
+                }
               }
+            } catch (e) {
+              console.error(`Error parsing tool call ${tc.name}:`, e)
             }
-          } catch (e) {
-            console.error(`Error parsing tool call ${tc.name}:`, e)
+          }
+        } else {
+          // Log output for debugging if needed, though background tasks usually don't emit content
+          if (response.type === 'content' && response.value.trim()) {
+            console.log(`[Jarvis Background] ${response.value}`)
           }
         }
       }
