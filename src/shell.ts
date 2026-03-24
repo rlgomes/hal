@@ -161,13 +161,9 @@ export class ShellSession {
     let data: any = {}
 
     if (existsSync(schedulePath)) {
-      try {
-        data = yaml.parse(readFileSync(schedulePath, 'utf8')) || {}
-        if (data.intervalMs) intervalMs = data.intervalMs
-        if (data.lastRun) lastRun = data.lastRun
-      } catch {
-        // ignore errors
-      }
+      data = yaml.parse(readFileSync(schedulePath, 'utf8')) || {}
+      if (data.intervalMs) intervalMs = data.intervalMs
+      if (data.lastRun) lastRun = data.lastRun
     }
 
     const now = Date.now()

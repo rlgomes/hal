@@ -84,7 +84,7 @@ program
     // Start Shell Mode if no input provided
     if (!input.trim()) {
       if (process.env.JARVIS_SHELL) {
-        console.error(chalk.red('Error: Nested Jarvis shell sessions are not supported.'))
+        console.error(chalk.red('Nested shell sessions are not supported.'))
         process.exit(1)
       }
       const shellSession = new ShellSession({
