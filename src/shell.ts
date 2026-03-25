@@ -1,6 +1,6 @@
 import * as pty from 'node-pty'
 import headless from '@xterm/headless'
-import { existsSync, unlinkSync, readFileSync, writeFileSync, mkdirSync } from 'fs'
+import { existsSync, unlinkSync, readFileSync, statSync } from 'fs'
 import * as net from 'net'
 import * as os from 'os'
 import * as path from 'path'
@@ -55,6 +55,8 @@ export class ShellSession {
   private ipcServer: net.Server | null = null
   private socketPath: string | null = null
   private backgroundTaskTimer?: NodeJS.Timeout
+  private scheduledTasks: { command: string; intervalMs: number; lastRun: number }[] = []
+  private lastMdMtime: number = 0
 
   constructor(options: ShellOptions = {}) {
     this.llmOptions = options
@@ -145,41 +147,31 @@ export class ShellSession {
     })
 
     // Start background task loop
-    this.backgroundTaskTimer = setInterval(() => this.runBackgroundTasks(), 60000)
+    this.backgroundTaskTimer = setInterval(() => this.runBackgroundTasks(), 10000)
     setTimeout(() => this.runBackgroundTasks(), 5000)
   }
 
   private async runBackgroundTasks() {
     const jarvisDir = path.join(os.homedir(), '.jarvis')
-    const schedulePath = path.join(jarvisDir, 'brainstem.yaml')
     const mdPath = path.join(jarvisDir, 'brainstem.md')
 
     if (!existsSync(mdPath)) return
 
-    let intervalMs = 3600000 // default 1 hour
-    let lastRun = 0
-    let data: any = {}
-
-    if (existsSync(schedulePath)) {
-      data = yaml.parse(readFileSync(schedulePath, 'utf8')) || {}
-      if (data.intervalMs) intervalMs = data.intervalMs
-      if (data.lastRun) lastRun = data.lastRun
-    }
-
-    const now = Date.now()
-    if (now - lastRun >= intervalMs) {
-      data.lastRun = now
-      if (!existsSync(jarvisDir)) mkdirSync(jarvisDir, { recursive: true })
-      writeFileSync(schedulePath, yaml.stringify(data))
+    const stats = statSync(mdPath)
+    if (stats.mtimeMs > this.lastMdMtime) {
+      this.lastMdMtime = stats.mtimeMs
 
       const brainstemOptions = new LLM({ agentName: 'brainstem' })
       const brainstem = new Brainstem(brainstemOptions)
       const mdContent = readFileSync(mdPath, 'utf8')
       const input = mdContent
 
-      const stream = await brainstem.process(input, { memorymanager: null as any, skills: {} as any, brainstem })
+      await brainstem.preload()
+      const stream = await brainstem.process(input, { skills: {}, brainstem })
       const { parseLLMStream } = await import('./parser')
       const parsedStream = parseLLMStream(stream, { showThinking: false })
+
+      let newTasks: { command: string, intervalMs: number }[] = []
 
       for await (const response of parsedStream) {
         if (response.type === 'tool_call') {
@@ -187,26 +179,45 @@ export class ShellSession {
           if (tc.name && tc.args) {
             try {
               const parsed = JSON.parse(tc.args)
-              if (tc.name === 'execute_background_command') {
+              if (tc.name === 'register_background_tasks') {
+                console.log(`parsed: ${JSON.stringify(parsed)}`)
+              } if (tc.name === 'execute_background_command') {
+                newTasks.push(parsed)
                 const cmd = typeof parsed.command === 'string' ? parsed.command : (parsed.command?.command || JSON.stringify(parsed.command))
                 if (cmd) brainstem.executeBackground(cmd)
-              } else if (tc.name === 'update_schedule') {
-                const ms = parsed.intervalMs
-                if (ms) {
-                  data.intervalMs = ms
-                  writeFileSync(schedulePath, yaml.stringify(data))
-                }
               }
             } catch (e) {
-              console.error(`Error parsing tool call ${tc.name}:`, e)
+              console.error(`Error parsing tool call ${JSON.stringify(tc)}`, e)
             }
           }
-        } else {
-          // Log output for debugging if needed, though background tasks usually don't emit content
-          if (response.type === 'content' && response.value.trim()) {
-            console.log(`[Jarvis Background] ${response.value}`)
-          }
+        } else if (response.type === 'content' && response.value.trim()) {
+          console.log(`[Jarvis Background] ${response.value}`)
         }
+      }
+      console.log(`newTasks ${JSON.stringify(newTasks)}`)
+
+      const updatedSchedule: any = []
+      for (const t of newTasks) {
+        const existing = this.scheduledTasks.find(s => s.command === t.command)
+        updatedSchedule.push({
+          command: t.command,
+          intervalMs: t.intervalMs || 300000,
+          lastRun: existing ? existing.lastRun : 0
+        })
+      }
+      this.scheduledTasks = updatedSchedule
+    }
+
+    const now = Date.now()
+    const brainstemOptions = new LLM({ agentName: 'brainstem' })
+    const brainstem = new Brainstem(brainstemOptions)
+
+    console.log(`scheduledTasks ${JSON.stringify(this.scheduledTasks)}`)
+    for (const task of this.scheduledTasks) {
+      console.log(`task ${task}`)
+      if (now - task.lastRun >= task.intervalMs) {
+        task.lastRun = now
+        brainstem.executeBackground(task.command)
       }
     }
   }

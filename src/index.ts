@@ -28,7 +28,6 @@ program
     // Initialize default brainstem files
     const jarvisDir = path.join(os.homedir(), '.jarvis')
     const mdPath = path.join(jarvisDir, 'brainstem.md')
-    const yamlPath = path.join(jarvisDir, 'brainstem.yaml')
 
     if (!fs.existsSync(jarvisDir)) {
       fs.mkdirSync(jarvisDir, { recursive: true })
@@ -36,10 +35,6 @@ program
 
     if (!fs.existsSync(mdPath)) {
       fs.writeFileSync(mdPath, '- Write the current date and time to /tmp/brainstem-bg-test.txt\n')
-    }
-
-    if (!fs.existsSync(yamlPath)) {
-      fs.writeFileSync(yamlPath, 'intervalMs: 10000\n')
     }
 
     console.log(chalk.green('Initialized default skills and configuration in ~/.jarvis/'))
