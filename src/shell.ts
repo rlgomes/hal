@@ -181,10 +181,14 @@ export class ShellSession {
               const parsed = JSON.parse(tc.args)
               if (tc.name === 'register_background_tasks') {
                 console.log(`parsed: ${JSON.stringify(parsed)}`)
-              } if (tc.name === 'execute_background_command') {
-                newTasks.push(parsed)
-                const cmd = typeof parsed.command === 'string' ? parsed.command : (parsed.command?.command || JSON.stringify(parsed.command))
-                if (cmd) brainstem.executeBackground(cmd)
+              } else if (tc.name === 'execute_background_commands') {
+                if (parsed.commands && Array.isArray(parsed.commands)) {
+                  for (const cmdObj of parsed.commands) {
+                    newTasks.push(cmdObj)
+                    const cmd = cmdObj.command
+                    if (cmd) brainstem.executeBackground(cmd)
+                  }
+                }
               }
             } catch (e) {
               console.error(`Error parsing tool call ${JSON.stringify(tc)}`, e)

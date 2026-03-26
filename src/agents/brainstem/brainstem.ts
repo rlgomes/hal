@@ -10,18 +10,27 @@ import prettyMilliseconds from 'pretty-ms'
 import { tool } from '@langchain/core/tools'
 import { z } from 'zod'
 import Table from 'cli-table3'
-import * as yaml from 'yaml'
 
 const executeBackgroundCommandTool = tool(
-  async ({ command }) => {
-    return command
+  async ({ commands }) => {
+    return commands
   },
   {
-    name: "execute_background_command",
-    description: "Executes a command line in the background based on the user request. Best for long-running tasks.",
+    name: 'execute_background_commands',
+    description: 'Executes a list of command lines based on the user request.',
     schema: z.object({
-      command: z.string().describe("Just the exact command line to execute, no explanations required."),
-      intervalMs: z.number().describe("interval in milliseconds of how often to run the command, if specified by user"),
+      commands: z.array(
+        z.object({
+          command: z.string().describe(
+            'Just the exact command line to execute, no explanations required. ' +
+            'If there is any mention of an interval that is handled by returning ' +
+            'the intervalMS field.'
+          ),
+          intervalMs: z.number().optional().describe(
+            'Interval in milliseconds of how often to run the command, if specified by user'
+          )
+        })
+      ).describe('A list of commands to execute')
     }),
   }
 )

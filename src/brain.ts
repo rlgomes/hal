@@ -96,13 +96,23 @@ export class Brain {
             } catch (e: any) {
               yield { type: 'error', value: `Failed to add scheduled task: ${e.message}` }
             }
-          } else if (command) {
-            if (tc.name === 'execute_background_command') {
-              this.brainstem?.executeBackground(command)
-              yield { type: 'content', value: `\n> Background task started: ${command}\n` }
-            } else {
-              yield { type: 'command', value: command }
+          } else if (tc.name === 'execute_background_commands') {
+            try {
+              const parsed = JSON.parse(tc.args)
+              if (parsed.commands && Array.isArray(parsed.commands)) {
+                for (const cmdObj of parsed.commands) {
+                  const cmd = cmdObj.command
+                  if (cmd) {
+                    this.brainstem?.executeBackground(cmd)
+                    yield { type: 'content', value: `\n> Background task started: ${cmd}\n` }
+                  }
+                }
+              }
+            } catch (e) {
+              yield { type: 'error', value: `Failed to execute background commands` }
             }
+          } else if (command) {
+            yield { type: 'command', value: command }
           }
         } else {
           yield response
