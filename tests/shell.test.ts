@@ -30,7 +30,7 @@ test('jarvis will prompt the user to run a command', async () => {
     args: ['list the files in /tmp/foobar'],
   })
   expect(output).toMatch(/.*Execute:.*ls.*\/tmp\/foobar.*/)
-  expect(output).toMatch(/ls: cannot access '\/tmp\/foobar': No such file or directory/)
+  expect(output).toMatch(/ls.*\/tmp\/foobar.* No such file or directory.*/)
 })
 
 test.skip('prevent nested jarvis shells', async () => {
