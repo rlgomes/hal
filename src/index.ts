@@ -44,6 +44,7 @@ program
   .argument('[prompt...]', 'The prompt to send to the LLM')
   .option('-d, --debug', 'Show debug info')
   .option('--show-thinking', 'Show reasoning think tags from the LLM')
+  .option('-m, --model <provider/model>', 'Override model to use (e.g. gemini/gemini-2.5-pro)')
   .action(async (promptParts) => {
     const config = loadConfig()
     const options = program.opts()

@@ -50,17 +50,18 @@ User Input: ${userInput}`
 
     keywordsResult = keywordsResult.trim()
     let keywords: string[] = []
-    if (keywordsResult !== 'NONE' && keywordsResult.length > 0) {
+    if (keywordsResult.toUpperCase() !== 'NONE' && keywordsResult.length > 0) {
       keywords = keywordsResult.split(',').map(k => k.trim().toLowerCase()).filter(k => k.length > 0)
     }
 
-    let filteredHistory = parsed
-    if (keywords.length > 0) {
-      filteredHistory = parsed.filter(entry => {
-        const entryText = (entry.input + ' ' + entry.output).toLowerCase()
-        return keywords.some((kw: string) => entryText.includes(kw))
-      })
+    if (keywords.length === 0) {
+      return ''
     }
+
+    const filteredHistory = parsed.filter(entry => {
+      const entryText = (entry.input + ' ' + entry.output).toLowerCase()
+      return keywords.some((kw: string) => entryText.includes(kw))
+    })
 
     const last3 = filteredHistory.slice(-3)
     let recentHistory = ''

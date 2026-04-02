@@ -1,7 +1,7 @@
 import { ChatOllama } from "@langchain/ollama"
 import { BaseChatModel } from "@langchain/core/language_models/chat_models"
 import { ChatGoogleGenerativeAI } from "@langchain/google-genai"
-import { HumanMessage } from "@langchain/core/messages"
+import { HumanMessage, SystemMessage } from "@langchain/core/messages"
 import chalk from 'chalk'
 
 import { Brainstem } from './agents/brainstem/brainstem'
@@ -33,6 +33,8 @@ export class LLM {
   private delegate: BaseChatModel
   private provider: string
   private modelName: string
+  private systemPrompt?: string
+  private isOverride: boolean
 
   public getDelegate() {
     return this.delegate
@@ -48,7 +50,32 @@ export class LLM {
     let provider = 'ollama'
     let modelName = 'qwen2.5:0.5b'
 
+    const globalModel = process.env.MODEL ?? process.env.LLM_MODEL ?? options.model
+    this.isOverride = !!globalModel
+
     if (options.agentName) {
+      const modelfilePath = path.resolve(__dirname, '..', 'src', 'agents', options.agentName, 'Modelfile')
+      if (fs.existsSync(modelfilePath)) {
+        const content = fs.readFileSync(modelfilePath, 'utf8')
+        const systemMatch = content.match(/SYSTEM\s+"""([\s\S]*?)"""/)
+        if (systemMatch) {
+          this.systemPrompt = systemMatch[1].trim()
+        }
+      }
+    }
+
+    if (this.isOverride && globalModel) {
+      if (globalModel.startsWith('ollama/')) {
+        provider = 'ollama'
+        modelName = globalModel.replace('ollama/', '')
+      } else if (globalModel.startsWith('gemini/')) {
+        provider = 'gemini'
+        modelName = globalModel.replace('gemini/', '')
+      } else {
+        provider = 'ollama'
+        modelName = globalModel
+      }
+    } else if (options.agentName) {
       provider = 'ollama'
       const modelfilePath = path.resolve(__dirname, '..', 'src', 'agents', options.agentName, 'Modelfile')
       if (fs.existsSync(modelfilePath)) {
@@ -59,16 +86,8 @@ export class LLM {
         modelName = `jarvis-${options.agentName}`
       }
     } else {
-      const fullModel = process.env.LLM_MODEL ?? options.model ?? 'ollama/qwen2.5:0.5b'
-      if (fullModel.startsWith('ollama/')) {
-        provider = 'ollama'
-        modelName = fullModel.replace('ollama/', '')
-      } else if (fullModel.startsWith('gemini/')) {
-        provider = 'gemini'
-        modelName = fullModel.replace('gemini/', '')
-      } else {
-        modelName = fullModel
-      }
+      provider = 'ollama'
+      modelName = 'qwen2.5:0.5b'
     }
 
     this.provider = provider
@@ -101,7 +120,7 @@ export class LLM {
         const targetModel = this.modelName.includes(':') ? this.modelName : `${this.modelName}:latest`
 
         if (!models.includes(targetModel)) {
-          if (this.options.agentName) {
+          if (this.options.agentName && !this.isOverride) {
             console.log(chalk.blue(`Building agent model ${this.modelName} from Modelfile...`))
             // fix path to point from project root since src/llm.ts or dist/llm.js could be different
             const modelfilePath = path.resolve(__dirname, '..', 'src', 'agents', this.options.agentName, 'Modelfile')
@@ -231,13 +250,19 @@ export class LLM {
       console.log(chalk.green('-----------------------------'))
     }
 
-    let model = this.delegate
+    let model: any = this.delegate
     if (context.tools && context.tools.length > 0) {
       model = model.bindTools(context.tools)
     }
 
-    return await model.stream([new HumanMessage(input)], {
-      signal: context.signal
+    const messages: any[] = []
+    if (this.systemPrompt && (this.provider === 'gemini' || this.isOverride)) {
+      messages.push(new SystemMessage(this.systemPrompt))
+    }
+    messages.push(new HumanMessage(input))
+
+    return await model.stream(messages, {
+      signal: context.signal?.signal
     })
   }
 }
