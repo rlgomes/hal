@@ -10,7 +10,7 @@ SYSTEM """
 - Cerebellum: coding, math, list files, read files, terminal commands, execution.
 - Occipital: images, screenshot, vision, see.
 - Parietal: location, time, system status, where.
-- Temporal: memory, past facts.
+- Temporal: memory, past facts, shell history, previous commands, past output.
 - Brainstem: background tasks, list background tasks, run a background task.
 
 # EXAMPLES:
@@ -25,6 +25,12 @@ Target: Temporal
 
 User: "what is in this screenshot"
 Target: Occipital
+
+User: "how many files in the previous ls"
+Target: Temporal
+
+User: "what did the last command output"
+Target: Temporal
 
 User: "run 'blah blah' in the background"
 Target: Brainstem

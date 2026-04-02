@@ -1,9 +1,16 @@
 import { PrefrontalCortex } from './agents/prefrontal/prefrontal'
 import { Brainstem } from './agents/brainstem/brainstem'
+import { Parietal } from './agents/parietal/parietal'
 import { MemoryManager } from './memory'
 import { SkillManager } from './skills'
 import { LLM } from './llm'
 import { Measure } from './perf'
+
+import * as fs from 'fs'
+import * as os from 'os'
+import * as path from 'path'
+import * as yaml from 'yaml'
+
 
 export interface BrainOptions {
   showThinking?: boolean
@@ -21,6 +28,7 @@ export class Brain {
   private llm: LLM
   private prefrontal: PrefrontalCortex
   private brainstem: Brainstem
+  public parietal: Parietal
 
   constructor() {
     this.memoryManager = new MemoryManager()
@@ -37,10 +45,16 @@ export class Brain {
     this.brainstem = new Brainstem(new LLM({
       agentName: 'brainstem'
     }))
+
+    this.parietal = new Parietal(new LLM({
+      agentName: 'parietal'
+    }))
   }
 
+
+
   @Measure()
-  async *think(input: string): AsyncGenerator<BrainResponse> {
+  async *think(input: string, contextString?: string): AsyncGenerator<BrainResponse> {
     try {
       // 1. Load Skills
       this.skillManager.loadSkills()
@@ -49,7 +63,22 @@ export class Brain {
         ? skills.map((s: { name: string; instructions: string }) => `## ${s.name}\n${s.instructions}`).join('\n\n')
         : ''
 
-      // 3. Construct Context
+      // 3. Construct Context (History context is now passed in via contextString if provided by ShellHistory)
+      let recentHistory = contextString || ''
+      if (!recentHistory) {
+         // Fallback if not provided, we could instantiate ShellHistory here, but the instruction says it's from the shell.
+         // We will just let it be empty if not provided, or we can import ShellHistory and use it.
+         // Let's import ShellHistory and use it here just in case.
+         const { ShellHistory } = await import('./history')
+         const history = new ShellHistory(this)
+         recentHistory = await history.getContext(input)
+      }
+
+      let finalInput = input
+      if (recentHistory) {
+        finalInput = `Here is the recent shell history for context:\n<recent_shell_history>\n${recentHistory}</recent_shell_history>\n\nUser Input: ${input}`
+      }
+
       const context = {
         skills: skillsMap,
         memoryManager: this.memoryManager,
@@ -58,7 +87,7 @@ export class Brain {
 
       // 4. Process with Prefrontal Cortex
       await this.prefrontal.preload()
-      const stream = await this.prefrontal.process(input, context as any)
+      const stream = await this.prefrontal.process(finalInput, context as any)
 
       const { parseLLMStream } = await import('./parser')
       const parsedStream = parseLLMStream(stream, { showThinking: this.showThinking })

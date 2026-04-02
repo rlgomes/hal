@@ -12,6 +12,8 @@ import chalk from 'chalk'
 import { LLMOptions, LLM } from './llm'
 import { Temporal } from './agents/temporal/temporal'
 import { Brainstem } from './agents/brainstem/brainstem'
+import { Brain } from './brain'
+import { ShellHistory } from './history'
 
 const { Terminal } = headless
 
@@ -57,11 +59,16 @@ export class ShellSession {
   private backgroundTaskTimer?: NodeJS.Timeout
   private scheduledTasks: { command: string; intervalMs: number; lastRun: number }[] = []
   private lastMdMtime: number = 0
+  private brain: Brain
+  private history: ShellHistory
 
   constructor(options: ShellOptions = {}) {
     this.llmOptions = options
     this.rawShortcut = options.shortcut
     this.shortcutSequence = parseShortcutToSequence(options.shortcut)
+    
+    this.brain = new Brain()
+    this.history = new ShellHistory(this.brain)
 
     const shell = process.env.SHELL || 'bash'
 
@@ -177,28 +184,23 @@ export class ShellSession {
         if (response.type === 'tool_call') {
           const tc = response
           if (tc.name && tc.args) {
-            try {
-              const parsed = JSON.parse(tc.args)
-              if (tc.name === 'register_background_tasks') {
-                console.log(`parsed: ${JSON.stringify(parsed)}`)
-              } else if (tc.name === 'execute_background_commands') {
-                if (parsed.commands && Array.isArray(parsed.commands)) {
-                  for (const cmdObj of parsed.commands) {
-                    newTasks.push(cmdObj)
-                    const cmd = cmdObj.command
-                    if (cmd) brainstem.executeBackground(cmd)
-                  }
+            const parsed = JSON.parse(tc.args)
+            if (tc.name === 'register_background_tasks') {
+              console.log(`parsed: ${JSON.stringify(parsed)}`)
+            } else if (tc.name === 'execute_background_commands') {
+              if (parsed.commands && Array.isArray(parsed.commands)) {
+                for (const cmdObj of parsed.commands) {
+                  newTasks.push(cmdObj)
+                  const cmd = cmdObj.command
+                  if (cmd) brainstem.executeBackground(cmd)
                 }
               }
-            } catch (e) {
-              console.error(`Error parsing tool call ${JSON.stringify(tc)}`, e)
             }
           }
         } else if (response.type === 'content' && response.value.trim()) {
           console.log(`[Jarvis Background] ${response.value}`)
         }
       }
-      console.log(`newTasks ${JSON.stringify(newTasks)}`)
 
       const updatedSchedule: any = []
       for (const t of newTasks) {
@@ -216,9 +218,7 @@ export class ShellSession {
     const brainstemOptions = new LLM({ agentName: 'brainstem' })
     const brainstem = new Brainstem(brainstemOptions)
 
-    console.log(`scheduledTasks ${JSON.stringify(this.scheduledTasks)}`)
     for (const task of this.scheduledTasks) {
-      console.log(`task ${task}`)
       if (now - task.lastRun >= task.intervalMs) {
         task.lastRun = now
         brainstem.executeBackground(task.command)
@@ -241,7 +241,7 @@ export class ShellSession {
       output,
     }
 
-    Temporal.logCommandHistory(entry)
+    this.history.logCommandHistory(entry)
   }
 
   private async handleInput(chunk: string) {
