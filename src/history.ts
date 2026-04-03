@@ -36,7 +36,7 @@ export class ShellHistory {
 
     // Rely on Parietal agent from Brain to extract keywords from user input
     await this.brain.parietal.preload()
-    const parietalPrompt = `Analyze the user's input and extract any keywords, commands, or timeframes (e.g., 'yesterday', 'last week', 'git') that could be used to filter shell history. Return ONLY a comma-separated list of keywords. If none are found, return 'NONE'.
+    const parietalPrompt = `Analyze the user's input and extract any literal text that the user wants to search for in their shell command history (e.g., 'git', 'npm', a file name). If the user is just asking for their general recent history (like "what history do you see" or "show last commands") without a specific search term, return 'NONE'. Return ONLY a comma-separated list of keywords. If none are found, return 'NONE'.
 
 User Input: ${userInput}`
 

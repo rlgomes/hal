@@ -33,6 +33,8 @@ const validations: Record<string, string[]> = {
   'Temporal': [
     'what happened in 1975?',
     'remember my api key?',
+    'what do you see in the shell history',
+    'how many files do you see in that previous command'
   ]
 }
 

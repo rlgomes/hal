@@ -64,8 +64,11 @@ export class Temporal extends Agent {
           if (!parsed || !Array.isArray(parsed)) return 'Failed to parse history.'
 
           const l = limit || 10
-          const matches = parsed.filter(entry =>
-            entry.input.includes(query) || entry.output.includes(query))
+          let matches = parsed
+          if (query && query.trim() !== '') {
+            matches = parsed.filter(entry =>
+              entry.input.includes(query) || entry.output.includes(query))
+          }
           return JSON.stringify(matches.slice(-l))
         } catch (e: any) {
           return 'Error reading history: ' + e.message
@@ -73,9 +76,9 @@ export class Temporal extends Agent {
       },
       {
         name: 'search_command_history',
-        description: 'Search the user shell command history for a specific query.',
+        description: 'Search the user shell command history for a specific query. Use an empty query to get the most recent unfiltered history.',
         schema: z.object({
-          query: z.string().describe('The search query (command or output) to find in history'),
+          query: z.string().optional().default('').describe('The search query (command or output) to find in history. Leave empty or omit if user wants general history.'),
           limit: z.number().optional().describe('Maximum number of results to return (default: 10)')
         })
       }

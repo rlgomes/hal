@@ -12,7 +12,7 @@ import { promisify } from 'util'
 
 const execAsync = promisify(exec)
 
-type Subsystem = 'Cerebellum' | 'Brainstem' | 'Occipital' | 'Parietal' | 'Temporal'
+export type Subsystem = 'Cerebellum' | 'Brainstem' | 'Occipital' | 'Parietal' | 'Temporal'
 
 export class PrefrontalCortex extends Agent {
 
@@ -58,8 +58,8 @@ export class PrefrontalCortex extends Agent {
     }
   }
 
-  async process(input: string, context: ChatContext = {}): Promise<IterableAIStream> {
-    const subsystem = await this.classify(input)
+  async process(input: string, context: ChatContext = {}, preclassifiedSubsystem?: Subsystem): Promise<IterableAIStream> {
+    const subsystem = preclassifiedSubsystem || await this.classify(input)
 
     let agent
     switch (subsystem) {

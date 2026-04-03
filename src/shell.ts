@@ -4,13 +4,11 @@ import { existsSync, unlinkSync, readFileSync, statSync } from 'fs'
 import * as net from 'net'
 import * as os from 'os'
 import * as path from 'path'
-import * as yaml from 'yaml'
 import stripAnsi from 'strip-ansi'
 
 import type { Terminal as TerminalType } from '@xterm/headless'
 import chalk from 'chalk'
 import { LLMOptions, LLM } from './llm'
-import { Temporal } from './agents/temporal/temporal'
 import { Brainstem } from './agents/brainstem/brainstem'
 import { Brain } from './brain'
 import { ShellHistory } from './history'
@@ -66,7 +64,7 @@ export class ShellSession {
     this.llmOptions = options
     this.rawShortcut = options.shortcut
     this.shortcutSequence = parseShortcutToSequence(options.shortcut)
-    
+
     this.brain = new Brain()
     this.history = new ShellHistory(this.brain)
 
@@ -178,7 +176,7 @@ export class ShellSession {
       const { parseLLMStream } = await import('./parser')
       const parsedStream = parseLLMStream(stream, { showThinking: false })
 
-      let newTasks: { command: string, intervalMs: number }[] = []
+      const newTasks: { command: string, intervalMs: number }[] = []
 
       for await (const response of parsedStream) {
         if (response.type === 'tool_call') {

@@ -6,12 +6,6 @@ import { SkillManager } from './skills'
 import { LLM } from './llm'
 import { Measure } from './perf'
 
-import * as fs from 'fs'
-import * as os from 'os'
-import * as path from 'path'
-import * as yaml from 'yaml'
-
-
 export interface BrainOptions {
   showThinking?: boolean
 }
@@ -51,8 +45,6 @@ export class Brain {
     }))
   }
 
-
-
   @Measure()
   async *think(input: string, contextString?: string): AsyncGenerator<BrainResponse> {
     try {
@@ -63,15 +55,18 @@ export class Brain {
         ? skills.map((s: { name: string; instructions: string }) => `## ${s.name}\n${s.instructions}`).join('\n\n')
         : ''
 
+      await this.prefrontal.preload()
+      const subsystem = await this.prefrontal.classify(input)
+
       // 3. Construct Context (History context is now passed in via contextString if provided by ShellHistory)
       let recentHistory = contextString || ''
-      if (!recentHistory) {
-         // Fallback if not provided, we could instantiate ShellHistory here, but the instruction says it's from the shell.
-         // We will just let it be empty if not provided, or we can import ShellHistory and use it.
-         // Let's import ShellHistory and use it here just in case.
-         const { ShellHistory } = await import('./history')
-         const history = new ShellHistory(this)
-         recentHistory = await history.getContext(input)
+      if (!recentHistory && (subsystem === 'Parietal' || subsystem === 'Temporal')) {
+        // Fallback if not provided, we could instantiate ShellHistory here, but the instruction says it's from the shell.
+        // We will just let it be empty if not provided, or we can import ShellHistory and use it.
+        // Let's import ShellHistory and use it here just in case.
+        const { ShellHistory } = await import('./history')
+        const history = new ShellHistory(this)
+        recentHistory = await history.getContext(input)
       }
 
       let finalInput = input
@@ -86,8 +81,7 @@ export class Brain {
       }
 
       // 4. Process with Prefrontal Cortex
-      await this.prefrontal.preload()
-      const stream = await this.prefrontal.process(finalInput, context as any)
+      const stream = await this.prefrontal.process(finalInput, context as any, subsystem)
 
       const { parseLLMStream } = await import('./parser')
       const parsedStream = parseLLMStream(stream, { showThinking: this.showThinking })

@@ -50,7 +50,7 @@ export class LLM {
     let provider = 'ollama'
     let modelName = 'qwen2.5:0.5b'
 
-    const globalModel = process.env.MODEL ?? process.env.LLM_MODEL ?? options.model
+    const globalModel = process.env.MODEL_NAME ?? process.env.MODEL ?? process.env.LLM_MODEL ?? options.model
     this.isOverride = !!globalModel
 
     if (options.agentName) {
