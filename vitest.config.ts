@@ -5,6 +5,7 @@ export default defineConfig({
     globals: false,
     environment: 'node',
     include: ['tests/**/*.test.ts','tests/**/*.spec.ts'],
+    reporters: ['verbose'],
     watch: false,
     testTimeout: 120 * 1000 // 120s
   },
