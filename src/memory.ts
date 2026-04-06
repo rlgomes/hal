@@ -2,6 +2,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'
 import * as YAML from 'yaml'
+import { getJarvisDir } from './config'
 
 export interface MemoryEntry {
   fact: string
@@ -11,7 +12,7 @@ export interface MemoryEntry {
 export class MemoryManager {
   private memories: MemoryEntry[] = []
   private readonly MEMORY_FILE = process.env.JARVIS_MEMORY_FILE ??
-        path.join(os.homedir(), '.jarvis.memory.yaml')
+        path.join(getJarvisDir(), 'memory.yaml')
 
   constructor() {
     this.loadMemory()

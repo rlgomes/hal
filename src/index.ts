@@ -17,6 +17,20 @@ program
   .name('jarvis')
   .description('CLI to connect unix tools to LLMs')
   .version('1.0.0')
+  .option('-c, --config <dir>', 'Alternate config directory')
+  .hook('preAction', (thisCommand) => {
+    const options = thisCommand.optsWithGlobals()
+    for (const [key, value] of Object.entries(options)) {
+      if (value !== undefined && value !== null) {
+        if (key === 'config') {
+          process.env.JARVIS_CONFIG = String(value)
+        } else {
+          const envKey = key.replace(/([A-Z])/g, '_$1').toUpperCase()
+          process.env[envKey] = String(value)
+        }
+      }
+    }
+  })
 
 program
   .command('init')
@@ -25,8 +39,8 @@ program
     const { SkillManager } = await import('./skills')
     new SkillManager().copyDefaultSkills()
 
-    // Initialize default brainstem files
-    const jarvisDir = path.join(os.homedir(), '.jarvis')
+    const { getJarvisDir } = await import('./config')
+    const jarvisDir = getJarvisDir()
     const mdPath = path.join(jarvisDir, 'brainstem.md')
 
     if (!fs.existsSync(jarvisDir)) {
@@ -37,7 +51,7 @@ program
       fs.writeFileSync(mdPath, '- Write the current date and time to /tmp/brainstem-bg-test.txt\n')
     }
 
-    console.log(chalk.green('Initialized default skills and configuration in ~/.jarvis/'))
+    console.log(chalk.green(`Initialized default skills and configuration in ${jarvisDir}`))
   })
 
 program
@@ -47,15 +61,7 @@ program
   .option('-m, --model <provider/model>', 'Override model to use (e.g. gemini/gemini-2.5-pro)')
   .action(async (promptParts) => {
     const config = loadConfig()
-    const options = program.opts()
-
-    // convert options to env variables for all downstream code paths
-    for (const [key, value] of Object.entries(options)) {
-      if (value !== undefined && value !== null) {
-        const envKey = key.replace(/([A-Z])/g, '_$1').toUpperCase()
-        process.env[envKey] = String(value)
-      }
-    }
+    const options = program.optsWithGlobals()
 
     if (options.debug) {
       console.log(chalk.gray(`Loaded config:`), config)

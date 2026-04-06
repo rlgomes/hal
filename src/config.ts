@@ -9,6 +9,10 @@ export interface Config {
   shortcut?: string
 }
 
+export function getJarvisDir(): string {
+  return process.env.JARVIS_CONFIG || path.join(os.homedir(), '.jarvis')
+}
+
 const CONFIG_FILE = process.env.JARVIS_CONFIG_FILE ||
   path.join(os.homedir(), '.jarvisrc')
 

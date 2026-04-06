@@ -3,6 +3,7 @@ import fs from 'fs'
 import path from 'path'
 import os from 'os'
 import YAML from 'yaml'
+import { getJarvisDir } from './config'
 
 export interface Skill {
   name: string;
@@ -15,7 +16,7 @@ export class SkillManager {
   private skillsDir: string
 
   constructor(skillsDir?: string) {
-    this.skillsDir = skillsDir || path.join(os.homedir(), '.jarvis', 'skills')
+    this.skillsDir = skillsDir || path.join(getJarvisDir(), 'skills')
     fs.mkdirSync(this.skillsDir, { recursive: true })
   }
 

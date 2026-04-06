@@ -3,6 +3,7 @@ import * as os from 'os'
 import * as path from 'path'
 import * as yaml from 'yaml'
 import { Brain } from './brain'
+import { getJarvisDir } from './config'
 
 export class ShellHistory {
   private brain: Brain
@@ -12,7 +13,7 @@ export class ShellHistory {
   }
 
   logCommandHistory(entry: { timestamp: string; input: string; output: string }) {
-    const jarvisDir = path.join(os.homedir(), '.jarvis')
+    const jarvisDir = getJarvisDir()
     if (!fs.existsSync(jarvisDir)) {
       fs.mkdirSync(jarvisDir, { recursive: true })
     }
@@ -23,7 +24,7 @@ export class ShellHistory {
   }
 
   async getContext(userInput: string): Promise<string> {
-    const historyPath = path.join(os.homedir(), '.jarvis', 'shell_history.yaml')
+    const historyPath = path.join(getJarvisDir(), 'shell_history.yaml')
     if (!fs.existsSync(historyPath)) {
       return ''
     }

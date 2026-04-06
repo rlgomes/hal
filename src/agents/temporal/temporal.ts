@@ -7,6 +7,7 @@ import * as os from 'os'
 import * as path from 'path'
 import * as yaml from 'yaml'
 import { HumanMessage, ToolMessage } from '@langchain/core/messages'
+import { getJarvisDir } from '../../config'
 
 export class Temporal extends Agent {
   constructor(llm: LLM) {
@@ -14,7 +15,7 @@ export class Temporal extends Agent {
   }
 
   static logCommandHistory(entry: { timestamp: string; input: string; output: string }) {
-    const jarvisDir = path.join(os.homedir(), '.jarvis')
+    const jarvisDir = getJarvisDir()
     if (!existsSync(jarvisDir)) mkdirSync(jarvisDir, { recursive: true })
     const historyPath = path.join(jarvisDir, 'shell_history.yaml')
 
@@ -27,13 +28,14 @@ export class Temporal extends Agent {
 
     const storeMemoryTool = tool(
       async ({ fact }) => {
-        return memoryManager ? memoryManager.store(fact) : 'Memory manager not available.'
+        const factStr = typeof fact === 'string' ? fact : JSON.stringify(fact)
+        return memoryManager ? memoryManager.store(factStr) : 'Memory manager not available.'
       },
       {
         name: 'store_memory',
         description: 'Store a fact in long-term memory.',
         schema: z.object({
-          fact: z.string().describe('The fact to remember')
+          fact: z.any().describe('The fact to remember')
         })
       }
     )
@@ -41,7 +43,8 @@ export class Temporal extends Agent {
     const searchMemoryTool = tool(
       async ({ query }) => {
         if (!memoryManager) return 'Memory manager not available.'
-        const results = memoryManager.search(query)
+        const queryStr = typeof query === 'string' ? query : JSON.stringify(query)
+        const results = memoryManager.search(queryStr)
         if (results.length === 0) return 'No memories found.'
         return results.map((r: any) => r.fact).join('\n')
       },
@@ -49,14 +52,14 @@ export class Temporal extends Agent {
         name: 'search_memory',
         description: 'Search long-term memory for a topic or fact.',
         schema: z.object({
-          query: z.string().describe('The search query')
+          query: z.any().describe('The search query')
         })
       }
     )
 
     const searchCommandHistoryTool = tool(
       async ({ query, limit }) => {
-        const historyPath = path.join(os.homedir(), '.jarvis', 'shell_history.yaml')
+        const historyPath = path.join(getJarvisDir(), 'shell_history.yaml')
         if (!existsSync(historyPath)) return 'No command history found.'
         try {
           const content = readFileSync(historyPath, 'utf8')
@@ -115,7 +118,7 @@ export class Temporal extends Agent {
         } else {
           // Yield the final content
           const content = response.content || ''
-          // Return character by character to mimic streaming if needed, 
+          // Return character by character to mimic streaming if needed,
           // or just one chunk
           yield { text: content.toString() }
           break

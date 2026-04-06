@@ -11,7 +11,7 @@ beforeAll(async () => {
   await llm.preload()
 }, 120000)
 
-test.skip('Brainstem handles tasks correctly', async () => {
+test('Brainstem handles tasks correctly', async () => {
   const brainstem = new Brainstem(llm)
   const stream = await brainstem.process('execute the command `sleep 3`', {})
   const tools = await findToolCommands(stream)
@@ -21,7 +21,7 @@ test.skip('Brainstem handles tasks correctly', async () => {
   expect(tools[0].args?.commands[0].command).toMatch('sleep 3')
 }, 30000)
 
-test.skip('Brainstem lists active background tasks', async () => {
+test('Brainstem lists active background tasks', async () => {
   const brainstem = new Brainstem(llm)
 
   await brainstem.executeBackground('sleep 5')
@@ -32,7 +32,7 @@ test.skip('Brainstem lists active background tasks', async () => {
   expect(tools[0].name).toBe('list_background_tasks')
 }, 30000)
 
-test.skip('Brainstem can generate a task with interval information', async () => {
+test('Brainstem can generate a task with interval information', async () => {
   const brainstem = new Brainstem(llm)
   const stream = await brainstem.process(`
     - write the current date to the file /tmp/current_date.log every 30s

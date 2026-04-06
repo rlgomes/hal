@@ -12,6 +12,7 @@ import { LLMOptions, LLM } from './llm'
 import { Brainstem } from './agents/brainstem/brainstem'
 import { Brain } from './brain'
 import { ShellHistory } from './history'
+import { getJarvisDir } from './config'
 
 const { Terminal } = headless
 
@@ -157,7 +158,7 @@ export class ShellSession {
   }
 
   private async runBackgroundTasks() {
-    const jarvisDir = path.join(os.homedir(), '.jarvis')
+    const jarvisDir = getJarvisDir()
     const mdPath = path.join(jarvisDir, 'brainstem.md')
 
     if (!existsSync(mdPath)) return

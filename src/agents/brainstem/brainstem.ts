@@ -10,6 +10,7 @@ import prettyMilliseconds from 'pretty-ms'
 import { tool } from '@langchain/core/tools'
 import { z } from 'zod'
 import Table from 'cli-table3'
+import { getJarvisDir } from '../../config'
 
 const executeBackgroundCommandTool = tool(
   async ({ commands }) => {
@@ -49,7 +50,7 @@ export class Brainstem extends Agent {
   }
 
   public listBackgroundTasks(): string {
-    const jarvisDir = path.join(os.homedir(), '.jarvis')
+    const jarvisDir = getJarvisDir()
     const ledgerPath = path.join(jarvisDir, 'jobs')
 
     const activeTasks: BackgroundTask[] = []
@@ -148,7 +149,7 @@ export class Brainstem extends Agent {
     fs.closeSync(out)
 
     const pid = child.pid
-    const jarvisDir = path.join(os.homedir(), '.jarvis')
+    const jarvisDir = getJarvisDir()
     const ledgerPath = path.join(jarvisDir, 'jobs')
 
     if (!fs.existsSync(jarvisDir)) {
@@ -170,7 +171,7 @@ export class Brainstem extends Agent {
 
   addScheduledTask(taskDescription: string): void {
     if (!taskDescription) return
-    const schedulePath = path.join(os.homedir(), '.jarvis', 'brainstem.md')
+    const schedulePath = path.join(getJarvisDir(), 'brainstem.md')
     if (!fs.existsSync(path.dirname(schedulePath))) {
       fs.mkdirSync(path.dirname(schedulePath), { recursive: true })
     }
