@@ -1,8 +1,3 @@
-
-* I want to record every command that jarvis passes to the underlying shell
-  and the response from the shell in a ~/.jarvis/history.yaml file with the
-  following metadata: date, durationMs, command, output
-
 * part 2 of the above is that I want to use that when questions are asked about
   a previous command or osmething that was done a day ago.
 
