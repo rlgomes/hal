@@ -40,6 +40,10 @@ export class LLM {
     return this.delegate
   }
 
+  public getSystemPrompt() {
+    return this.systemPrompt
+  }
+
   public toString(): string {
     return this.modelName
   }

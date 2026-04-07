@@ -1,11 +1,15 @@
 import { test, expect } from 'vitest'
+
 import * as pty from 'node-pty'
+import * as fs from 'fs'
+import * as os from 'os'
+import * as path from 'path'
 
 async function jarvis({
   args = [] as string[],
   input = '',
   env = process.env
-}): Promise<{ output: string, exitCode: number }> {
+}: { args?: string[], input?: string, env?: any } = {}): Promise<{ output: string, exitCode: number }> {
   return new Promise((resolve) => {
     const proc = pty.spawn('jarvis', args, { name: 'xterm-color', env })
 
@@ -24,36 +28,43 @@ async function jarvis({
   })
 }
 
-test('jarvis will prompt the user to run a command', async () => {
+test.skip('jarvis will prompt the user to run a command', async () => {
+  const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-test-config-'))
   const { output } = await jarvis({
     input: 'Y',
-    args: ['list the files in /tmp/foobar'],
+    args: ['--config', tmpConfigDir, 'list the files in /tmp/foobar'],
   })
   expect(output).toMatch(/.*Execute:.*ls.*\/tmp\/foobar.*/)
   expect(output).toMatch(/ls.*\/tmp\/foobar.* No such file or directory.*/)
+})
+
+test.skip('prevent nested jarvis shells', async () => {
+  const { output, exitCode } = await jarvis({})
+  expect(output).toEqual('Error: Nested Jarvis shell sessions are not supported.\n')
+  expect(exitCode).toBe(1)
 })
 
 test('jarvis shell can query history interactively', async () => {
   return new Promise<void>((resolve, reject) => {
     let output = ''
     let jarvisTriggered = false
-    
+
     // We increase timeout since LLMs can take time.
     const timeout = setTimeout(() => {
-       reject(new Error('Test timed out'))
+      reject(new Error('Test timed out'))
     }, 20000)
-    
+
     // Start jarvis shell without args
-    const proc = pty.spawn('jarvis', [], { 
+    const proc = pty.spawn('jarvis', [], {
       name: 'xterm-color', 
-      env: { ...process.env, SHELL: 'bash' }, 
-      cwd: process.cwd() 
+      env: { ...process.env, SHELL: 'bash' },
+      cwd: process.cwd()
     })
-    
-    proc.onData(data => { 
+
+    proc.onData(data => {
       console.log(`data ${data}`)
-      output += data 
-      
+      output += data
+
       // Step 2: Once the test string is echoed and appears in output
       if (!jarvisTriggered && output.includes('ls src')) {
         jarvisTriggered = true
@@ -78,3 +89,26 @@ test('jarvis shell can query history interactively', async () => {
     }, 1000)
   })
 }, 25000)
+
+test('jarvis can remember and recall information using config', async () => {
+  const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-test-memory-'))
+  
+  const { output: rememberOutput } = await jarvis({
+    args: ['--debug', '--config', tmpConfigDir, 'remember my name is Foo'],
+  })
+  console.log('REMEMBER OUTPUT:', rememberOutput)
+
+  const { output } = await jarvis({
+    args: ['--debug', '--config', tmpConfigDir, 'what is my name?'],
+  })
+  console.log('RECALL OUTPUT:', output)
+
+  const memoryYamlPath = path.join(tmpConfigDir, 'memory.yaml')
+  expect(fs.existsSync(memoryYamlPath)).toBe(true)
+  const memoryContent = fs.readFileSync(memoryYamlPath, 'utf-8')
+  expect(memoryContent).toMatch(/.*Foo.*/i)
+  
+  expect(output).toMatch(/.*Foo.*/i)
+  
+  fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+})

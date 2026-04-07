@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, appendFileSync, readFileSync } from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import * as yaml from 'yaml'
-import { HumanMessage, ToolMessage } from '@langchain/core/messages'
+import { HumanMessage, ToolMessage, SystemMessage } from '@langchain/core/messages'
 import { getJarvisDir } from '../../config'
 
 export class Temporal extends Agent {
@@ -91,9 +91,12 @@ export class Temporal extends Agent {
 
     // Custom tool execution loop
     const toolsByName = Object.fromEntries(tools.map((t) => [t.name, t]))
-    const messages: any[] = [
-      new HumanMessage(input)
-    ]
+    const messages: any[] = []
+    const systemPrompt = this.llm.getSystemPrompt()
+    if (systemPrompt) {
+      messages.push(new SystemMessage(systemPrompt))
+    }
+    messages.push(new HumanMessage(input))
 
     // Create an async generator to yield the chunks
     async function* generateResponse(llm: LLM) {

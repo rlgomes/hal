@@ -7,7 +7,13 @@ const llm = new LLM({
   agentName: 'brainstem'
 })
 
+import * as fs from 'fs'
+import * as path from 'path'
+import * as os from 'os'
+
 beforeAll(async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-brainstem-'))
+  process.env.JARVIS_CONFIG = tmpDir
   await llm.preload()
 }, 120000)
 
