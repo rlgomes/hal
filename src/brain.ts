@@ -70,8 +70,13 @@ export class Brain {
       }
 
       let finalInput = input
+      const memories = this.memoryManager.getAll().map(m => `- ${m.fact}`).join('\n')
+      if (memories) {
+        finalInput = `Background Context:\n<memory>\n${memories}\n</memory>\n\nUser Input: ${finalInput}`
+      }
+
       if (recentHistory) {
-        finalInput = `Here is the recent shell history for context:\n<recent_shell_history>\n${recentHistory}</recent_shell_history>\n\nUser Input: ${input}`
+        finalInput = `Here is the recent shell history for context:\n<recent_shell_history>\n${recentHistory}</recent_shell_history>\n\n${finalInput}`
       }
 
       const context = {

@@ -24,6 +24,9 @@ Target: Parietal
 User: "remember my secret"
 Target: Temporal
 
+User: "what is my name"
+Target: Temporal
+
 User: "what is in this screenshot"
 Target: Occipital
 

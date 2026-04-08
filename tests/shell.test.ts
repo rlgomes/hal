@@ -28,7 +28,7 @@ async function jarvis({
   })
 }
 
-test.skip('jarvis will prompt the user to run a command', async () => {
+test('jarvis will prompt the user to run a command', async () => {
   const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-test-config-'))
   const { output } = await jarvis({
     input: 'Y',
@@ -38,7 +38,7 @@ test.skip('jarvis will prompt the user to run a command', async () => {
   expect(output).toMatch(/ls.*\/tmp\/foobar.* No such file or directory.*/)
 })
 
-test.skip('prevent nested jarvis shells', async () => {
+test('prevent nested jarvis shells', async () => {
   const { output, exitCode } = await jarvis({})
   expect(output).toEqual('Error: Nested Jarvis shell sessions are not supported.\n')
   expect(exitCode).toBe(1)
@@ -107,8 +107,6 @@ test('jarvis can remember and recall information using config', async () => {
   expect(fs.existsSync(memoryYamlPath)).toBe(true)
   const memoryContent = fs.readFileSync(memoryYamlPath, 'utf-8')
   expect(memoryContent).toMatch(/.*Foo.*/i)
-  
   expect(output).toMatch(/.*Foo.*/i)
-  
   fs.rmSync(tmpConfigDir, { recursive: true, force: true })
 })

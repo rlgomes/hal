@@ -35,7 +35,7 @@ export class Temporal extends Agent {
         name: 'store_memory',
         description: 'Store a fact in long-term memory.',
         schema: z.object({
-          fact: z.any().describe('The fact to remember')
+          fact: z.string().describe('The string containing the exact fact or information to remember (e.g. "My name is Foo")')
         })
       }
     )
@@ -52,7 +52,7 @@ export class Temporal extends Agent {
         name: 'search_memory',
         description: 'Search long-term memory for a topic or fact.',
         schema: z.object({
-          query: z.any().describe('The search query')
+          query: z.string().describe('The search query string (e.g. "name", "where is")')
         })
       }
     )
