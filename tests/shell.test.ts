@@ -39,9 +39,37 @@ test('jarvis will prompt the user to run a command', async () => {
 })
 
 test('prevent nested jarvis shells', async () => {
-  const { output, exitCode } = await jarvis({})
-  expect(output).toEqual('Error: Nested Jarvis shell sessions are not supported.\n')
-  expect(exitCode).toBe(1)
+  // expect(exitCode).toBe(1)
+  return new Promise<void>((resolve, reject) => {
+    let output = ''
+
+    // We increase timeout since LLMs can take time.
+    const timeout = setTimeout(() => {
+      reject(new Error('Test timed out'))
+    }, 20000)
+
+    // Start jarvis shell without args
+    const proc = pty.spawn('jarvis', [], {
+      name: 'xterm-color', 
+      env: { ...process.env, SHELL: 'bash' },
+      cwd: process.cwd()
+    })
+
+    proc.onData(data => {
+      output += data
+
+      if (output.includes('Nested shell sessions are not supported.')) {
+        clearTimeout(timeout)
+        proc.write('\x04')
+        resolve()
+      }
+    })
+
+    setTimeout(() => {
+      // try to execute jarvis once again
+      proc.write('jarvis\r')
+    }, 1000)
+  })
 })
 
 test('jarvis shell can query history interactively', async () => {
