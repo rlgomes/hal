@@ -1,4 +1,5 @@
-import { Agent, AgentContext, type IterableAIStream } from '../base'
+import { Agent, type IterableAIStream } from '../base'
+import { type ChatContext } from '../../llm'
 import { LLM } from '../../llm'
 
 export class Parietal extends Agent {
@@ -6,7 +7,7 @@ export class Parietal extends Agent {
     super('parietal', llm)
   }
 
-  async process(input: string, context: AgentContext = {}): Promise<IterableAIStream> {
+  async process(input: string, context: ChatContext = {}): Promise<IterableAIStream> {
     return this.llm.chat(input, context)
   }
 }

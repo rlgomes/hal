@@ -20,7 +20,7 @@ export interface LLMOptions {
 
 export interface ChatContext {
   brainstem?: Brainstem;
-  memorymanager?: MemoryManager
+  memoryManager?: MemoryManager
   signal?: AbortController
   skills?: Record<string, string>
   tools?: any[];

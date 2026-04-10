@@ -1,4 +1,5 @@
-import { Agent, AgentContext, type IterableAIStream } from '../base'
+import { Agent, type IterableAIStream } from '../base'
+import { type ChatContext } from '../../llm'
 import { LLM } from '../../llm'
 import { tool } from '@langchain/core/tools'
 import { z } from 'zod'
@@ -23,7 +24,7 @@ export class Temporal extends Agent {
     appendFileSync(historyPath, yamlStr)
   }
 
-  async process(input: string, context: AgentContext = {}): Promise<IterableAIStream> {
+  async process(input: string, context: ChatContext = {}): Promise<IterableAIStream> {
     const memoryManager = context.memoryManager
 
     const storeMemoryTool = tool(
@@ -35,7 +36,7 @@ export class Temporal extends Agent {
         name: 'store_memory',
         description: 'Store a fact in long-term memory.',
         schema: z.object({
-          fact: z.string().describe('The string containing the exact fact or information to remember (e.g. "My name is Foo")')
+          fact: z.string().describe('The string containing the exact fact or information to remember (e.g. "I am allergic to peanuts")')
         })
       }
     )
@@ -92,11 +93,16 @@ export class Temporal extends Agent {
     // Custom tool execution loop
     const toolsByName = Object.fromEntries(tools.map((t) => [t.name, t]))
     const messages: any[] = []
-    const systemPrompt = this.llm.getSystemPrompt()
+    let systemPrompt = this.llm.getSystemPrompt()
     if (systemPrompt) {
       messages.push(new SystemMessage(systemPrompt))
     }
-    messages.push(new HumanMessage(input))
+    
+    // Explicitly inject tool definitions into the user prompt to help smaller models
+    const toolDescriptions = tools.map(t => `- ${t.name}: ${t.description}`).join('\n')
+    const finalInput = `${input}\n\n[SYSTEM DIRECTIVE: You have the following tools available. If the user asks to remember a fact, you MUST invoke the 'store_memory' tool. If the user asks a question about their past or facts, you MUST invoke the 'search_memory' tool. Options:\n${toolDescriptions}]`
+    
+    messages.push(new HumanMessage(finalInput))
 
     // Create an async generator to yield the chunks
     async function* generateResponse(llm: LLM) {

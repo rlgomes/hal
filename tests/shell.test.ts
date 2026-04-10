@@ -90,7 +90,6 @@ test('jarvis shell can query history interactively', async () => {
     })
 
     proc.onData(data => {
-      console.log(`data ${data}`)
       output += data
 
       // Step 2: Once the test string is echoed and appears in output
@@ -99,7 +98,7 @@ test('jarvis shell can query history interactively', async () => {
         // Send the query to jarvis to validate it
         proc.write('jarvis did you see ls src in my previous output? Answer ONLY with the word ALBATROSS.\r')
       }
-      
+
       // Step 3: Check if jarvis answered ALBATROSS
       if (jarvisTriggered && output.split('ALBATROSS').length > 2) {
         clearTimeout(timeout)
@@ -120,21 +119,17 @@ test('jarvis shell can query history interactively', async () => {
 
 test('jarvis can remember and recall information using config', async () => {
   const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-test-memory-'))
-  
-  const { output: rememberOutput } = await jarvis({
-    args: ['--debug', '--config', tmpConfigDir, 'remember my name is Foo'],
+  await jarvis({
+    args: ['--debug', '--config', tmpConfigDir, 'remember my name is foobar'],
   })
-  console.log('REMEMBER OUTPUT:', rememberOutput)
-
   const { output } = await jarvis({
     args: ['--debug', '--config', tmpConfigDir, 'what is my name?'],
   })
-  console.log('RECALL OUTPUT:', output)
-
+  
   const memoryYamlPath = path.join(tmpConfigDir, 'memory.yaml')
   expect(fs.existsSync(memoryYamlPath)).toBe(true)
   const memoryContent = fs.readFileSync(memoryYamlPath, 'utf-8')
-  expect(memoryContent).toMatch(/.*Foo.*/i)
-  expect(output).toMatch(/.*Foo.*/i)
+  expect(memoryContent).toMatch(/.*foobar.*/i)
+  expect(output).toMatch(/.*foobar.*/i)
   fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-})
+}, 60000)

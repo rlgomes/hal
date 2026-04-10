@@ -11,7 +11,7 @@ export interface MemoryEntry {
 
 export class MemoryManager {
   private memories: MemoryEntry[] = []
-  private readonly MEMORY_FILE = process.env.JARVIS_MEMORY_FILE ??
+  private readonly MEMORY_FILE = process.env.JARVIS_MEMORY_FILE ||
         path.join(getJarvisDir(), 'memory.yaml')
 
   constructor() {
@@ -29,10 +29,15 @@ export class MemoryManager {
   }
 
   public saveMemory() {
+    const dir = path.dirname(this.MEMORY_FILE)
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true })
+    }
     fs.writeFileSync(this.MEMORY_FILE, YAML.stringify(this.memories))
   }
 
   public store(fact: string): string {
+    console.log(`[MemoryManager] store called with: ${fact}`);
     const entry: MemoryEntry = {
       fact,
       timestamp: Date.now()
