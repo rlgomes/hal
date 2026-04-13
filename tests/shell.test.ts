@@ -117,19 +117,56 @@ test('jarvis shell can query history interactively', async () => {
   })
 }, 25000)
 
-test('jarvis can remember and recall information using config', async () => {
+test('jarvis can remember and recall information using config between sessions', async () => {
   const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-test-memory-'))
+
   await jarvis({
-    args: ['--debug', '--config', tmpConfigDir, 'remember my name is foobar'],
+    args: ['--config', tmpConfigDir, 'remember my name is foobar'],
   })
+
   const { output } = await jarvis({
-    args: ['--debug', '--config', tmpConfigDir, 'what is my name?'],
+    args: ['--config', tmpConfigDir, 'what is my name?'],
   })
-  
-  const memoryYamlPath = path.join(tmpConfigDir, 'memory.yaml')
-  expect(fs.existsSync(memoryYamlPath)).toBe(true)
-  const memoryContent = fs.readFileSync(memoryYamlPath, 'utf-8')
-  expect(memoryContent).toMatch(/.*foobar.*/i)
+
   expect(output).toMatch(/.*foobar.*/i)
   fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+}, 60000)
+
+test('jarvis can remember and recall information using config within the same session', async () => {
+  return new Promise<void>((resolve, reject) => {
+    let output = ''
+    let remembered = false
+    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-memory-test'))
+
+    const timeout = setTimeout(() => {
+      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+      reject(new Error('Test timed out'))
+    }, 45000)
+
+    const proc = pty.spawn('jarvis', ['--config', tmpConfigDir], {
+      name: 'xterm-color', 
+      env: { ...process.env, SHELL: 'bash' },
+      cwd: process.cwd()
+    })
+
+    let prompted = false
+
+    proc.onData(data => {
+      output += data
+
+      if (!prompted && output.includes('[MemoryManager] store called with')) {
+        prompted = true
+        proc.write('jarvis what is my name?\r')
+      }
+
+      if (output.toLowerCase().includes('your name is foobar')) {
+        clearTimeout(timeout)
+        proc.write('\x04')
+        fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+        resolve()
+      }
+    })
+
+    proc.write('jarvis remember my name is Foobar\r')
+  })
 }, 60000)

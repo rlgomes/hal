@@ -12,4 +12,5 @@ Rules:
  * If the user asks a question about the past and you cannot answer it using the <memory> block, you MUST use the search_memory tool and provide the answer.
  * If the user asks a question about their shell history or previous commands, answer the question comprehensively using the provided shell history context. You can also use the search_command_history tool if the context is insufficient.
  * If the user is just chatting, respond conversationally.
+ * When providing information about the user, always address them directly in the second person (e.g., "your name is...", "you are..."). Do not use the third person ("the user's name is...").
 """

@@ -36,7 +36,12 @@ export class Temporal extends Agent {
         name: 'store_memory',
         description: 'Store a fact in long-term memory.',
         schema: z.object({
-          fact: z.string().describe('The string containing the exact fact or information to remember (e.g. "I am allergic to peanuts")')
+          fact: z.string().describe(
+            'The string containing the exact fact or information to remember ' +
+            `Examples:
+              * The user is allergic to peantus
+              * The users name is Foobar
+            `)
         })
       }
     )

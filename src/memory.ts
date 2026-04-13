@@ -37,7 +37,7 @@ export class MemoryManager {
   }
 
   public store(fact: string): string {
-    console.log(`[MemoryManager] store called with: ${fact}`);
+    console.log(`[MemoryManager] store called with: ${fact}`)
     const entry: MemoryEntry = {
       fact,
       timestamp: Date.now()
