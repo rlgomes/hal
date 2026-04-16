@@ -5,28 +5,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 
-async function jarvis({
-  args = [] as string[],
-  input = '',
-  env = process.env
-}: { args?: string[], input?: string, env?: any } = {}): Promise<{ output: string, exitCode: number }> {
-  return new Promise((resolve) => {
-    const proc = pty.spawn('jarvis', args, { name: 'xterm-color', env })
-
-    proc.write(input)
-    // EOF to close the stdin
-    proc.write('\x04')
-
-    let output = ''
-    proc.onData((data) => {
-      output += data
-    })
-
-    proc.onExit(({ exitCode }) => {
-      resolve({ output, exitCode })
-    })
-  })
-}
+import { jarvis } from './util'
 
 test('jarvis can remember and recall information using config between sessions', async () => {
   const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-test-memory-'))

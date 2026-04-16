@@ -1,0 +1,25 @@
+import * as pty from 'node-pty'
+
+export async function jarvis({
+  args = [] as string[],
+  input = '',
+  env = process.env
+}: { args?: string[], input?: string, env?: any } = {}): Promise<{ output: string, exitCode: number }> {
+  return new Promise((resolve) => {
+    const proc = pty.spawn('jarvis', args, { name: 'xterm-color', env })
+
+    proc.write(input)
+    // EOF to close the stdin
+    proc.write('\x04')
+
+    let output = ''
+    proc.onData((data) => {
+      output += data
+    })
+
+    proc.onExit(({ exitCode }) => {
+      resolve({ output, exitCode })
+    })
+  })
+}
+

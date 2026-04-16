@@ -2,14 +2,11 @@ FROM qwen2.5:1.5b
 PARAMETER temperature 0
 SYSTEM """
 # TASK
-Classify the user input into ONE category: Cerebellum, Occipital, Parietal, or Temporal.
-
-# RULES
-- Reply with ONLY the category name.
+Classify the user input as ONE of the following: Cerebellum, Occipital, Parietal, or Temporal.
 
 # CATEGORIES
 - Cerebellum: coding, math, list files, read files, terminal commands, execution.
-- Occipital: images, screenshot, vision, see.
+- Occipital: images, screen, screenshot, vision, see.
 - Parietal: location, time, system status, where.
 - Temporal: memory, past facts, shell history, previous/past/above commands, previous/past/above output.
 - Brainstem: background tasks, list background tasks, run a background task.
