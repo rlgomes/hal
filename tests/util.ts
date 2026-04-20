@@ -4,7 +4,11 @@ export async function jarvis({
   args = [] as string[],
   input = '',
   env = process.env
-}: { args?: string[], input?: string, env?: any } = {}): Promise<{ output: string, exitCode: number }> {
+}: {
+  args?: string[],
+  input?: string,
+  env?: any
+} = {}): Promise<{ output: string, exitCode: number }> {
   return new Promise((resolve) => {
     const proc = pty.spawn('jarvis', args, { name: 'xterm-color', env })
 

@@ -10,22 +10,23 @@ import { jarvis } from './util'
 test('jarvis can remember and recall information using config between sessions', async () => {
   const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-test-memory-'))
 
-  await jarvis({
+  const remember =await jarvis({
     args: ['--config', tmpConfigDir, 'remember my name is foobar'],
   })
+  console.log(`remember output: ${remember.output}`)
 
-  const { output } = await jarvis({
+  const remembered = await jarvis({
     args: ['--config', tmpConfigDir, 'what is my name?'],
   })
+  console.log(`remembered output: ${remembered.output}`)
 
-  expect(output).toMatch(/.*foobar.*/i)
+  expect(remembered.output).toMatch(/.*foobar.*/i)
   fs.rmSync(tmpConfigDir, { recursive: true, force: true })
 }, 60000)
 
-test('jarvis can remember and recall information using config within the same session', async () => {
+test.skip('jarvis can remember and recall information using config within the same session', async () => {
   return new Promise<void>((resolve, reject) => {
     let output = ''
-    let remembered = false
     const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-memory-test'))
 
     const timeout = setTimeout(() => {

@@ -8,14 +8,13 @@ describe('MemoryManager', () => {
   beforeEach(() => {
     (fs.existsSync as any).mockReturnValue(false);
     (fs.readFileSync as any).mockReturnValue('');
-    (fs.writeFileSync as any).mockClear()
+    process.env.JARVIS_MEMORY_FILE = ':memory:';
   })
 
-  it('stores a fact and saves to file', () => {
+  it('stores a fact in the database', () => {
     const memory = new MemoryManager()
     memory.store('My favorite color is blue')
 
-    expect(fs.writeFileSync).toHaveBeenCalled()
     const stored = memory.getAll()
     expect(stored).toHaveLength(1)
     expect(stored[0].fact).toBe('My favorite color is blue')
