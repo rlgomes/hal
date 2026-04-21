@@ -8,8 +8,7 @@ import stripAnsi from 'strip-ansi'
 
 import type { Terminal as TerminalType } from '@xterm/headless'
 import chalk from 'chalk'
-import { LLMOptions, LLM } from './llm'
-import { Brainstem } from './agents/brainstem/brainstem'
+import { LLMOptions } from './llm'
 import { Brain } from './brain'
 import { ShellHistory } from './history'
 import { getJarvisDir } from './config'
@@ -56,7 +55,6 @@ export class ShellSession {
   private ipcServer: net.Server | null = null
   private socketPath: string | null = null
   private backgroundTaskTimer?: NodeJS.Timeout
-  private scheduledTasks: { command: string; intervalMs: number; lastRun: number }[] = []
   private lastMdMtime: number = 0
   private brain: Brain
   private history: ShellHistory
@@ -167,60 +165,14 @@ export class ShellSession {
     if (stats.mtimeMs > this.lastMdMtime) {
       this.lastMdMtime = stats.mtimeMs
 
-      const brainstemOptions = new LLM({ agentName: 'brainstem' })
-      const brainstem = new Brainstem(brainstemOptions)
       const mdContent = readFileSync(mdPath, 'utf8')
-      const input = mdContent
+      
+      const stream = this.brain.think(`You are evaluating scheduled background tasks. Parse the following instructions and emit execute_background_commands tool calls to start them. They will handle their own intervals.\n\n${mdContent}`)
 
-      await brainstem.preload()
-      const stream = await brainstem.process(input, { skills: {}, brainstem })
-      const { parseLLMStream } = await import('./parser')
-      const parsedStream = parseLLMStream(stream, { showThinking: false })
-
-      const newTasks: { command: string, intervalMs: number }[] = []
-
-      for await (const response of parsedStream) {
-        if (response.type === 'tool_call') {
-          const tc = response
-          if (tc.name && tc.args) {
-            const parsed = JSON.parse(tc.args)
-            if (tc.name === 'register_background_tasks') {
-              console.log(`parsed: ${JSON.stringify(parsed)}`)
-            } else if (tc.name === 'execute_background_commands') {
-              if (parsed.commands && Array.isArray(parsed.commands)) {
-                for (const cmdObj of parsed.commands) {
-                  newTasks.push(cmdObj)
-                  const cmd = cmdObj.command
-                  if (cmd) brainstem.executeBackground(cmd)
-                }
-              }
-            }
-          }
-        } else if (response.type === 'content' && response.value.trim()) {
+      for await (const response of stream) {
+        if (response.type === 'content' && response.value.trim()) {
           console.log(`[Jarvis Background] ${response.value}`)
         }
-      }
-
-      const updatedSchedule: any = []
-      for (const t of newTasks) {
-        const existing = this.scheduledTasks.find(s => s.command === t.command)
-        updatedSchedule.push({
-          command: t.command,
-          intervalMs: t.intervalMs || 300000,
-          lastRun: existing ? existing.lastRun : 0
-        })
-      }
-      this.scheduledTasks = updatedSchedule
-    }
-
-    const now = Date.now()
-    const brainstemOptions = new LLM({ agentName: 'brainstem' })
-    const brainstem = new Brainstem(brainstemOptions)
-
-    for (const task of this.scheduledTasks) {
-      if (now - task.lastRun >= task.intervalMs) {
-        task.lastRun = now
-        brainstem.executeBackground(task.command)
       }
     }
   }

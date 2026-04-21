@@ -58,7 +58,9 @@ export class LLM {
     this.isOverride = !!globalModel
 
     if (options.agentName) {
-      const modelfilePath = path.resolve(__dirname, '..', 'src', 'agents', options.agentName, 'Modelfile')
+      const modelfilePath = options.agentName === 'core'
+        ? path.resolve(__dirname, '..', 'src', 'Modelfile')
+        : path.resolve(__dirname, '..', 'src', 'agents', options.agentName, 'Modelfile')
       if (fs.existsSync(modelfilePath)) {
         const content = fs.readFileSync(modelfilePath, 'utf8')
         const systemMatch = content.match(/SYSTEM\s+"""([\s\S]*?)"""/)
@@ -81,7 +83,9 @@ export class LLM {
       }
     } else if (options.agentName) {
       provider = 'ollama'
-      const modelfilePath = path.resolve(__dirname, '..', 'src', 'agents', options.agentName, 'Modelfile')
+      const modelfilePath = options.agentName === 'core'
+        ? path.resolve(__dirname, '..', 'src', 'Modelfile')
+        : path.resolve(__dirname, '..', 'src', 'agents', options.agentName, 'Modelfile')
       if (fs.existsSync(modelfilePath)) {
         const content = fs.readFileSync(modelfilePath, 'utf8')
         const hash = crypto.createHash('md5').update(content).digest('hex').substring(0, 8)
@@ -127,7 +131,9 @@ export class LLM {
           if (this.options.agentName && !this.isOverride) {
             console.log(chalk.blue(`Building agent model ${this.modelName} from Modelfile...`))
             // fix path to point from project root since src/llm.ts or dist/llm.js could be different
-            const modelfilePath = path.resolve(__dirname, '..', 'src', 'agents', this.options.agentName, 'Modelfile')
+            const modelfilePath = this.options.agentName === 'core'
+              ? path.resolve(__dirname, '..', 'src', 'Modelfile')
+              : path.resolve(__dirname, '..', 'src', 'agents', this.options.agentName, 'Modelfile')
             if (fs.existsSync(modelfilePath)) {
               const modelfileContent = fs.readFileSync(modelfilePath, 'utf8')
 

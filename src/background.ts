@@ -1,5 +1,3 @@
-import { Agent, type IterableAIStream } from '../base'
-import { LLM, type ChatContext } from '../../llm'
 import { spawn } from 'child_process'
 import * as fs from 'fs'
 import * as os from 'os'
@@ -7,34 +5,8 @@ import * as path from 'path'
 import chalk from 'chalk'
 import * as crypto from 'crypto'
 import prettyMilliseconds from 'pretty-ms'
-import { tool } from '@langchain/core/tools'
-import { z } from 'zod'
 import Table from 'cli-table3'
-import { getJarvisDir } from '../../config'
-
-const executeBackgroundCommandTool = tool(
-  async ({ commands }) => {
-    return commands
-  },
-  {
-    name: 'execute_background_commands',
-    description: 'Executes a list of command lines based on the user request.',
-    schema: z.object({
-      commands: z.array(
-        z.object({
-          command: z.string().describe(
-            'Just the exact command line to execute, no explanations required. ' +
-            'If there is any mention of an interval that is handled by returning ' +
-            'the intervalMS field.'
-          ),
-          intervalMs: z.number().optional().describe(
-            'Interval in milliseconds of how often to run the command, if specified by user'
-          )
-        })
-      ).describe('A list of commands to execute')
-    }),
-  }
-)
+import { getJarvisDir } from './config'
 
 export interface BackgroundTask {
   id: string
@@ -44,11 +16,7 @@ export interface BackgroundTask {
   pid?: number
 }
 
-export class Brainstem extends Agent {
-  constructor(llm: LLM) {
-    super('brainstem', llm)
-  }
-
+export class BackgroundTaskManager {
   public listBackgroundTasks(): string {
     const jarvisDir = getJarvisDir()
     const ledgerPath = path.join(jarvisDir, 'jobs')
@@ -97,35 +65,19 @@ export class Brainstem extends Agent {
     return "Active Background Tasks:\n" + table.toString()
   }
 
-  private getListBackgroundTasksTool() {
-    return tool(
-      async () => {
-        return this.listBackgroundTasks()
-      },
-      {
-        name: "list_background_tasks",
-        description: "Returns a list of running background tasks, including their command and log file path.",
-        schema: z.object({ dummy: z.string().optional() }),
-      }
-    )
-  }
-
-  async process(input: string, context: ChatContext): Promise<IterableAIStream> {
-    return this.llm.chat(input, {
-      ...context,
-      tools: [
-        executeBackgroundCommandTool,
-        this.getListBackgroundTasksTool(),
-      ]
-    })
-  }
-
-  executeBackground(command: string): void {
+  executeBackground(command: string, intervalMs?: number): void {
     if (typeof command !== 'string') {
       console.log(chalk.bold.red(`\n(jarvis error):`) + ` background task failed to start: command must be a string, received ${typeof command}. LLM may have hallucinated.\n`)
       return
     }
-    const idStr = `${command}-${Date.now()}`
+
+    let finalCommand = command
+    if (intervalMs && intervalMs > 0) {
+       const sleepSecs = Math.max(1, Math.floor(intervalMs / 1000))
+       finalCommand = `while true; do ${command}; sleep ${sleepSecs}; done`
+    }
+
+    const idStr = `${finalCommand}-${Date.now()}`
     const hash = crypto.createHash('md5').update(idStr).digest('hex').substring(0, 8)
     const logFile = `/tmp/jarvis-bg-${hash}.log`
     const startTime = Date.now()
