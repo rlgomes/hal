@@ -73,8 +73,8 @@ export class BackgroundTaskManager {
 
     let finalCommand = command
     if (intervalMs && intervalMs > 0) {
-       const sleepSecs = Math.max(1, Math.floor(intervalMs / 1000))
-       finalCommand = `while true; do ${command}; sleep ${sleepSecs}; done`
+      const sleepSecs = Math.max(1, Math.floor(intervalMs / 1000))
+      finalCommand = `while true; do ${command}; sleep ${sleepSecs}; done`
     }
 
     const idStr = `${finalCommand}-${Date.now()}`

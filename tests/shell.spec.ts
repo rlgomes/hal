@@ -95,4 +95,3 @@ test('jarvis shell can query history interactively', async () => {
     }, 1000)
   })
 }, 25000)
-

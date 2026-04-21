@@ -39,12 +39,13 @@ export async function* parseLLMStream(
       if (!content) continue
 
       const text = content as string
+      streamBuffer += text
+
       if (options.showThinking) {
         yield { type: 'content', value: text }
         continue
       }
 
-      streamBuffer += text
       while (streamBuffer.length > 0) {
         if (isThinking) {
           const endIdx = streamBuffer.indexOf('</think>')
@@ -67,20 +68,21 @@ export async function* parseLLMStream(
           const startIdx = streamBuffer.indexOf('<think>')
           if (startIdx !== -1) {
             const yieldText = streamBuffer.substring(0, startIdx)
-            if (yieldText) yield { type: 'content', value: yieldText }
+            // Still yield conversational text before a think block if we aren't showing thinking? 
+            // Actually, if we want to support tool call fallbacks, we should probably buffer everything.
+            // But let's at least handle the think block exclusion.
             isThinking = true
             streamBuffer = streamBuffer.substring(startIdx + '<think>'.length)
           } else {
+            // Check for potential start of think block
             const possibleMatch = streamBuffer.lastIndexOf('<')
             if (possibleMatch !== -1 && '<think>'.startsWith(streamBuffer.substring(possibleMatch))) {
-              const yieldText = streamBuffer.substring(0, possibleMatch)
-              if (yieldText) yield { type: 'content', value: yieldText }
-              streamBuffer = streamBuffer.substring(possibleMatch)
               break
             }
-            yield { type: 'content', value: streamBuffer }
-            streamBuffer = ''
-            break
+            // We are NOT showing thinking, so we buffer the text to check for tool calls at the end.
+            // If we want to support streaming conversational text, we'd need to be more complex.
+            // For now, let's buffer the whole thing to make the fallback reliable.
+            break 
           }
         }
       }
@@ -89,7 +91,11 @@ export async function* parseLLMStream(
 
     buffer += content as string
     if (buffer) {
-      yield { type: 'content', value: buffer }
+      if (options.showThinking) {
+        yield { type: 'content', value: buffer }
+      } else {
+        streamBuffer += buffer
+      }
       buffer = ''
     }
     isStreaming = true
@@ -104,8 +110,28 @@ export async function* parseLLMStream(
     if (!isStreaming && buffer.length > 0) {
       yield { type: 'content', value: buffer }
     }
-    if (!options.showThinking && streamBuffer.length > 0 && !isThinking) {
-      yield { type: 'content', value: streamBuffer }
+    
+    let finalContent = streamBuffer
+    if (!options.showThinking && finalContent.length > 0 && !isThinking) {
+      // Fallback: Check if the content is a raw JSON tool call
+      const jsonMatch = finalContent.match(/\{[\s\S]*\}/)
+      if (jsonMatch) {
+        try {
+          const contentCandidate = jsonMatch[0]
+          const parsed = JSON.parse(contentCandidate)
+          if (parsed.name && (parsed.args || parsed.arguments)) {
+            yield { 
+               type: 'tool_call', 
+               name: parsed.name, 
+               args: JSON.stringify(parsed.args || parsed.arguments) 
+            }
+            return
+          }
+        } catch {
+          // Not valid JSON or doesn't match tool call schema, treat as content
+        }
+      }
+      yield { type: 'content', value: finalContent }
     }
   }
 }

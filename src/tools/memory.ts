@@ -3,24 +3,10 @@ import { z } from 'zod'
 import * as fs from 'fs'
 import * as path from 'path'
 import * as yaml from 'yaml'
-import { getJarvisDir } from './config'
-import { MemoryManager } from './memory'
-import { BackgroundTaskManager } from './background'
+import { getJarvisDir } from '../config'
+import { MemoryManager } from '../memory'
 
-export function getTools(context: { memoryManager: MemoryManager; backgroundTaskMgr: BackgroundTaskManager }) {
-  const executeCommandTool = tool(
-    async ({ command }) => {
-      return command
-    },
-    {
-      name: "execute_command",
-      description: "Executes a one-off synchronous command line based on the user request and available skills.",
-      schema: z.object({
-        command: z.string().describe("The exact command line string to execute"),
-      }),
-    }
-  )
-
+export function getMemoryTools(context: { memoryManager: MemoryManager }) {
   const storeMemoryTool = tool(
     async ({ fact }) => {
       const factStr = typeof fact === 'string' ? fact : JSON.stringify(fact)
@@ -85,61 +71,9 @@ export function getTools(context: { memoryManager: MemoryManager; backgroundTask
     }
   )
 
-  const executeBackgroundCommandTool = tool(
-    async ({ commands }) => {
-      for (const cmdObj of commands) {
-        if (cmdObj.command) {
-          context.backgroundTaskMgr.executeBackground(cmdObj.command, cmdObj.intervalMs)
-        }
-      }
-      return `Started ${commands.length} background tasks.`
-    },
-    {
-      name: 'execute_background_commands',
-      description: 'Executes a list of command lines in the background.',
-      schema: z.object({
-        commands: z.array(
-          z.object({
-            command: z.string().describe('The exact command line to execute.'),
-            intervalMs: z.number().optional().describe('Interval in milliseconds, if specified')
-          })
-        ).describe('A list of commands to execute')
-      }),
-    }
-  )
-
-  const listBackgroundTasksTool = tool(
-    async () => {
-      return context.backgroundTaskMgr.listBackgroundTasks()
-    },
-    {
-      name: "list_background_tasks",
-      description: "Returns a list of running background tasks, including their command and log file path.",
-      schema: z.object({ dummy: z.string().optional() }),
-    }
-  )
-
-  const executeScheduledBackgroundTaskTool = tool(
-    async ({ taskDescription }) => {
-      context.backgroundTaskMgr.addScheduledTask(taskDescription)
-      return `Scheduled background task added: ${taskDescription}`
-    },
-    {
-      name: "execute_scheduled_background_task",
-      description: "Schedules a task to run later or periodically in the background.",
-      schema: z.object({
-        taskDescription: z.string().describe("Description of the scheduled task")
-      }),
-    }
-  )
-
   return [
-    executeCommandTool,
     storeMemoryTool,
     searchMemoryTool,
-    searchCommandHistoryTool,
-    executeBackgroundCommandTool,
-    listBackgroundTasksTool,
-    executeScheduledBackgroundTaskTool
+    searchCommandHistoryTool
   ]
 }

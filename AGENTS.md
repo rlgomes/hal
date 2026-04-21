@@ -51,5 +51,5 @@ where specialized agents handle distinct cognitive functions.
 
 ### Code Style
 - **TypeScript:** Strict mode enabled.
-- **Formatting:** Single quotes, no semicolons.
+- **Formatting:** Single quotes, no semicolons, no trailing whitespace.
 - **Patterns:** Use functional programming patterns where possible.

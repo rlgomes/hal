@@ -1,14 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { MemoryManager } from '../src/memory'
-import * as fs from 'fs'
 
 vi.mock('fs')
 
 describe('MemoryManager', () => {
   beforeEach(() => {
-    (fs.existsSync as any).mockReturnValue(false);
-    (fs.readFileSync as any).mockReturnValue('');
-    process.env.JARVIS_MEMORY_FILE = ':memory:';
+    process.env.JARVIS_MEMORY_FILE = ':memory:'
   })
 
   it('stores a fact in the database', () => {
