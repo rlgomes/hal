@@ -30,7 +30,9 @@ export class PrefrontalCortex extends Agent {
       }
     }
 
-    const cleanResponse = response.trim()
+    let cleanResponse = response.replace(/^Classification:\s*/i, '')
+    cleanResponse = cleanResponse.replace(/[^a-zA-Z]/g, '').trim()
+    cleanResponse = cleanResponse[0].toUpperCase() + cleanResponse.slice(1)
 
     if (process.env.DEBUG) {
       console.log(`classified as ${cleanResponse}`)
