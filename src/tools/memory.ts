@@ -45,21 +45,17 @@ export function getMemoryTools(context: { memoryManager: MemoryManager }) {
     async ({ query, limit }) => {
       const historyPath = path.join(getJarvisDir(), 'shell_history.yaml')
       if (!fs.existsSync(historyPath)) return 'No command history found.'
-      try {
-        const content = fs.readFileSync(historyPath, 'utf8')
-        const parsed = yaml.parse(content) as Array<{ timestamp: string, input: string, output: string }>
-        if (!parsed || !Array.isArray(parsed)) return 'Failed to parse history.'
+      const content = fs.readFileSync(historyPath, 'utf8')
+      const parsed = yaml.parse(content) as Array<{ timestamp: string, input: string, output: string }>
+      if (!parsed || !Array.isArray(parsed)) return 'Failed to parse history.'
 
-        const l = limit || 10
-        let matches = parsed
-        if (query && query.trim() !== '') {
-          matches = parsed.filter(entry =>
-            entry.input.includes(query) || entry.output.includes(query))
-        }
-        return JSON.stringify(matches.slice(-l))
-      } catch (e: any) {
-        return 'Error reading history: ' + e.message
+      const l = limit || 10
+      let matches = parsed
+      if (query && query.trim() !== '') {
+        matches = parsed.filter(entry =>
+          entry.input.includes(query) || entry.output.includes(query))
       }
+      return JSON.stringify(matches.slice(-l))
     },
     {
       name: 'search_command_history',
