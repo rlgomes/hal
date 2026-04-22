@@ -8,10 +8,13 @@ export function getExecutionTools(context: { backgroundTaskMgr: BackgroundTaskMa
       return command
     },
     {
-      name: "execute_command",
-      description: "Executes a one-off synchronous command line in the FOREGROUND. Use this for tasks where the user needs to see the output immediately and might need to interact with the command.",
+      name: 'execute_command',
+      description: `
+Executes a one-off synchronous command line in the FOREGROUND.
+Use this for tasks where the user needs to see the output immediately
+and might need to interact with the command.`,
       schema: z.object({
-        command: z.string().describe("The exact command line string to execute"),
+        command: z.string().describe('The exact command line string to execute'),
       }),
     }
   )
@@ -27,7 +30,10 @@ export function getExecutionTools(context: { backgroundTaskMgr: BackgroundTaskMa
     },
     {
       name: 'run_in_background',
-      description: 'Executes a list of command lines in the BACKGROUND asynchronously. Use this when the user mentions background, periodic, or interval-based execution. Results are logged to a file and not shown in the primary terminal.',
+      description: `
+Executes a list of command lines in the BACKGROUND asynchronously.
+Use this when the user mentions background, periodic, or interval-based
+execution. Results are logged to a file and not shown in the primary terminal.`,
       schema: z.object({
         commands: z.array(
           z.object({
@@ -44,8 +50,8 @@ export function getExecutionTools(context: { backgroundTaskMgr: BackgroundTaskMa
       return context.backgroundTaskMgr.listBackgroundTasks()
     },
     {
-      name: "list_background_tasks",
-      description: "Returns a list of running background tasks, including their command and log file path.",
+      name: 'list_background_tasks',
+      description: 'Returns a list of running background tasks.',
       schema: z.object({ dummy: z.string().optional() }),
     }
   )
@@ -56,10 +62,10 @@ export function getExecutionTools(context: { backgroundTaskMgr: BackgroundTaskMa
       return `Scheduled background task added: ${taskDescription}`
     },
     {
-      name: "execute_scheduled_background_task",
-      description: "Schedules a task to run later or periodically in the background.",
+      name: 'execute_scheduled_background_task',
+      description: 'Schedules a task to run later or periodically in the background.',
       schema: z.object({
-        taskDescription: z.string().describe("Description of the scheduled task")
+        taskDescription: z.string().describe('Description of the scheduled task')
       }),
     }
   )
