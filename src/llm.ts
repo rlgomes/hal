@@ -6,6 +6,7 @@ import chalk from 'chalk'
 
 import { Brainstem } from './agents/brainstem/brainstem'
 import { MemoryManager } from './memory'
+import { Measure } from './perf'
 
 import * as fs from 'fs'
 import * as path from 'path'
@@ -119,6 +120,7 @@ export class LLM {
     }
   }
 
+  @Measure()
   async preload(): Promise<void> {
     if (this.provider === 'ollama') {
       const response = await fetch('http://127.0.0.1:11434/api/tags')
@@ -251,6 +253,7 @@ export class LLM {
     }
   }
 
+  @Measure()
   async chat(input: string, context: ChatContext) {
     if (process.env.DEBUG) {
       console.log(chalk.green('--- DEBUG: Sending Prompt ---'))

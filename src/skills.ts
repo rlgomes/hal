@@ -1,9 +1,9 @@
 
 import fs from 'fs'
 import path from 'path'
-import os from 'os'
 import YAML from 'yaml'
 import { getJarvisDir } from './config'
+import { Measure } from './perf'
 
 export interface Skill {
   name: string;
@@ -20,6 +20,7 @@ export class SkillManager {
     fs.mkdirSync(this.skillsDir, { recursive: true })
   }
 
+  @Measure()
   public loadSkills(): void {
     const files = fs.readdirSync(this.skillsDir)
     this.skills = []
@@ -57,6 +58,7 @@ export class SkillManager {
     return { name, instructions: content.trim() }
   }
 
+  @Measure()
   public copyDefaultSkills(): void {
     const defaultSkillsDir = path.join(path.dirname(new URL(import.meta.url).pathname), 'skills')
 

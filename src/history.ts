@@ -4,6 +4,7 @@ import * as path from 'path'
 import * as yaml from 'yaml'
 import { Brain } from './brain'
 import { getJarvisDir } from './config'
+import { Measure } from './perf'
 
 export class ShellHistory {
   private brain: Brain
@@ -12,6 +13,7 @@ export class ShellHistory {
     this.brain = brain
   }
 
+  @Measure()
   logCommandHistory(entry: { timestamp: string; input: string; output: string }) {
     const jarvisDir = getJarvisDir()
     if (!fs.existsSync(jarvisDir)) {
@@ -23,6 +25,7 @@ export class ShellHistory {
     fs.appendFileSync(historyPath, yamlStr)
   }
 
+  @Measure()
   async getContext(userInput: string): Promise<string> {
     const historyPath = path.join(getJarvisDir(), 'shell_history.yaml')
     if (!fs.existsSync(historyPath)) {
@@ -35,14 +38,17 @@ export class ShellHistory {
       return ''
     }
 
-    // Rely on Parietal agent from Brain to extract keywords from user input
-    await this.brain.parietal.preload()
-    const parietalPrompt = `Analyze the user's input and extract any literal text that the user wants to search for in their shell command history (e.g., 'git', 'npm', a file name). If the user is just asking for their general recent history (like "what history do you see" or "show last commands") without a specific search term, return 'NONE'. Return ONLY a comma-separated list of keywords. If none are found, return 'NONE'.
+    const prompt = `
+Analyze the user's input and extract any literal text that the user wants to
+search for in their shell command history (e.g., 'git', 'npm', a file name).
+If the user is asking for their general recent history (like "what history do you see" or "show last commands") without a
+specific search term, return 'NONE'. Return ONLY a comma-separated list of keywords.
+If none are found, return 'NONE'.
 
 User Input: ${userInput}`
 
     let keywordsResult = ''
-    const pStream = await this.brain.parietal.process(parietalPrompt)
+    const pStream = await this.brain.llm.getDelegate().stream(prompt)
     for await (const chunk of pStream) {
       if (chunk.content && typeof chunk.content === 'string') {
         keywordsResult += chunk.content

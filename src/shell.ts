@@ -167,7 +167,10 @@ export class ShellSession {
 
       const mdContent = readFileSync(mdPath, 'utf8')
       
-      const stream = this.brain.think(`You are evaluating scheduled background tasks. Parse the following instructions and emit execute_background_commands tool calls to start them. They will handle their own intervals.\n\n${mdContent}`)
+      const stream = this.brain.think(`
+You are evaluating scheduled background tasks. Parse the following instructions
+and emit execute_background_commands tool calls to start them. They will handle
+their own intervals.\n\n${mdContent}`)
 
       for await (const response of stream) {
         if (response.type === 'content' && response.value.trim()) {
