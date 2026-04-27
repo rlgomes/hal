@@ -53,7 +53,7 @@ export class Brain {
 
       await this.llm.preload()
 
-      // 3. Construct Context (History context is now passed in via contextString if provided by ShellHistory)
+      // 3. Construct Context
       let recentHistory = contextString || ''
       if (!recentHistory) {
         const { ShellHistory } = await import('./history')
@@ -64,11 +64,24 @@ export class Brain {
       let finalInput = input
       const memories = this.memoryManager.getAll().map(m => `- ${m.fact}`).join('\n')
       if (memories) {
-        finalInput = `Background Context:\n<memory>\n${memories}\n</memory>\n\nUser Input: ${finalInput}`
+        finalInput = `
+Background Context:
+<memory>
+${memories}
+</memory>
+
+
+User Input: ${finalInput}`
       }
 
       if (recentHistory) {
-        finalInput = `Here is the recent shell history for context:\n<recent_shell_history>\n${recentHistory}</recent_shell_history>\n\n${finalInput}`
+        finalInput = `
+Recent Shell History:
+<recent_shell_history>
+${recentHistory}
+</recent_shell_history>
+
+${finalInput}`
       }
 
       if (skillsMap) {
