@@ -9,10 +9,7 @@ export function getExecutionTools(context: { backgroundTaskMgr: BackgroundTaskMa
     },
     {
       name: 'execute_command',
-      description: `
-Executes a one-off synchronous command line in the FOREGROUND.
-Use this for tasks where the user needs to see the output immediately
-and might need to interact with the command.`,
+      description: 'Executes a synchronous command line in the FOREGROUND',
       schema: z.object({
         command: z.string().describe('The exact command line string to execute'),
       }),
@@ -30,10 +27,7 @@ and might need to interact with the command.`,
     },
     {
       name: 'run_in_background',
-      description: `
-Executes a list of command lines in the BACKGROUND asynchronously.
-Use this when the user mentions background, periodic, or interval-based
-execution. Results are logged to a file and not shown in the primary terminal.`,
+      description: 'Executes a list of command lines in the BACKGROUND asynchronously',
       schema: z.object({
         commands: z.array(
           z.object({
