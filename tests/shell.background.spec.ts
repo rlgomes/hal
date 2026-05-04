@@ -8,7 +8,6 @@ import { jarvis } from './util'
 
 test('jarvis can run background tasks and list them', async () => {
   const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-test-bg-'))
-
   await jarvis({
     args: ['--config', tmpConfigDir, 'run "sleep 10" in the background'],
   })

@@ -105,6 +105,7 @@ ${finalInput}`
 
       // Loop to allow model to call tools, receive output, and continue
       for ( ; ; ) {
+        console.log(`messages.stream ${JSON.stringify(messages, null, 2)}`)
         let streamChunkResponse = ''
         const stream = await modelWithTools.stream(messages)
 
@@ -124,6 +125,7 @@ ${finalInput}`
         }
 
         if (toolCallsToExecute.length > 0) {
+          console.log(`toolsCalls: ${JSON.stringify(toolCallsToExecute, null, 2)}`)
           // Model made tool calls
           messages.push({
             role: 'assistant',
