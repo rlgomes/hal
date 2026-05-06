@@ -105,7 +105,9 @@ ${finalInput}`
 
       // Loop to allow model to call tools, receive output, and continue
       for ( ; ; ) {
-        console.log(`messages.stream ${JSON.stringify(messages, null, 2)}`)
+        if (process.env.DEBUG) {
+          console.log(`messages.stream ${JSON.stringify(messages, null, 2)}`)
+        }
         let streamChunkResponse = ''
         const stream = await modelWithTools.stream(messages)
 
@@ -125,7 +127,9 @@ ${finalInput}`
         }
 
         if (toolCallsToExecute.length > 0) {
-          console.log(`toolsCalls: ${JSON.stringify(toolCallsToExecute, null, 2)}`)
+          if (process.env.DEBUG) {
+            console.log(`toolsCalls: ${JSON.stringify(toolCallsToExecute, null, 2)}`)
+          }
           // Model made tool calls
           messages.push({
             role: 'assistant',
@@ -323,6 +327,8 @@ ${finalInput}`
           try {
             const contentCandidate = jsonMatch[0]
             const parsed = JSON.parse(contentCandidate)
+            
+            // If the JSON contains name and args, use them
             if (parsed.name && (parsed.args || parsed.arguments)) {
               yield { 
                  type: 'tool_call', 
@@ -330,6 +336,20 @@ ${finalInput}`
                  args: JSON.stringify(parsed.args || parsed.arguments) 
               }
               return
+            }
+            
+            // Otherwise, check if the text before the JSON looks like a tool name
+            const textBeforeJson = finalContent.substring(0, jsonMatch.index).trim()
+            if (textBeforeJson) {
+              const possibleToolName = textBeforeJson.split(/\s+/).pop() // get the last word
+              if (possibleToolName && /^[a-zA-Z0-9_-]+$/.test(possibleToolName)) {
+                yield {
+                  type: 'tool_call',
+                  name: possibleToolName,
+                  args: JSON.stringify(parsed)
+                }
+                return
+              }
             }
           } catch {
             // Not valid JSON or doesn't match tool call schema, treat as content

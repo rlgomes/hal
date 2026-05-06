@@ -112,7 +112,9 @@ export class LLM {
       this.delegate = new ChatOllama({
         baseUrl: "http://127.0.0.1:11434",
         model: modelName,
-        numCtx: options.numCtx,
+        numCtx: options.numCtx ?? 1024*4,
+        numGpu: 99,
+        temperature: 0,
         keepAlive: '24h',
       })
     } else {
