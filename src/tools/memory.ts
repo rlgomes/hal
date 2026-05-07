@@ -29,7 +29,7 @@ export function getMemoryTools(context: { memoryManager: MemoryManager }) {
       if (!context.memoryManager) return 'Memory manager not available.'
       const queryStr = typeof query === 'string' ? query : JSON.stringify(query)
       const results = context.memoryManager.search(queryStr)
-      if (results.length === 0) return 'No memories found.'
+      if (results.length === 0) return ''
       return results.map((r: any) => r.fact).join('\n')
     },
     {

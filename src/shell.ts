@@ -1,10 +1,11 @@
 import * as pty from 'node-pty'
 import headless from '@xterm/headless'
-import { existsSync, unlinkSync, readFileSync, statSync } from 'fs'
+import { existsSync, unlinkSync, readFileSync, statSync, writeFileSync } from 'fs'
 import * as net from 'net'
 import * as os from 'os'
 import * as path from 'path'
 import stripAnsi from 'strip-ansi'
+import { spawnSync } from 'child_process'
 
 import type { Terminal as TerminalType } from '@xterm/headless'
 import chalk from 'chalk'
@@ -12,6 +13,7 @@ import { LLMOptions } from './llm'
 import { Brain } from './brain'
 import { ShellHistory } from './history'
 import { getJarvisDir } from './config'
+import { Spinner } from './spinner'
 
 const { Terminal } = headless
 
@@ -58,6 +60,14 @@ export class ShellSession {
   private lastMdMtime: number = 0
   private brain: Brain
   private history: ShellHistory
+  private spinner: Spinner
+  private lastKeypressTime = 0
+  private pendingResponse = ''
+  private pendingCommand = ''
+  private responseDeliveryTimer: NodeJS.Timeout | null = null
+  private isProcessing = false
+  private idleTimeoutMs = 800
+  private savedInput = ''
 
   constructor(options: ShellOptions = {}) {
     this.llmOptions = options
@@ -66,6 +76,7 @@ export class ShellSession {
 
     this.brain = new Brain()
     this.history = new ShellHistory(this.brain)
+    this.spinner = new Spinner()
 
     const shell = process.env.SHELL || 'bash'
 
@@ -120,6 +131,16 @@ export class ShellSession {
     }
     console.log(chalk.green(`Starting Jarvis Shell... (${shortcutMsg.charAt(0).toUpperCase() + shortcutMsg.slice(1)} to ask AI)`))
 
+    // Inject no-op jarvis function so shell doesn't try to spawn another process
+    setTimeout(() => {
+      const shell = process.env.SHELL || ''
+      if (shell.includes('fish')) {
+        this.ptyProcess.write('function jarvis; end\n')
+      } else {
+        this.ptyProcess.write('jarvis() { return 0; }\n')
+      }
+    }, 200)
+
     // Pipe PTY output to stdout and headless terminal
     this.ptyProcess.onData((data) => {
       if (this.suppressOutput) return
@@ -163,10 +184,15 @@ export class ShellSession {
 
     const stats = statSync(mdPath)
     if (stats.mtimeMs > this.lastMdMtime) {
-      this.lastMdMtime = stats.mtimeMs
-
       const mdContent = readFileSync(mdPath, 'utf8')
-      
+      if (!mdContent.trim()) {
+        this.lastMdMtime = stats.mtimeMs
+        return
+      }
+
+      writeFileSync(mdPath, '')
+      this.lastMdMtime = statSync(mdPath).mtimeMs
+
       const stream = this.brain.think(`
 You are evaluating scheduled background tasks. Parse the following instructions
 and emit execute_background_commands tool calls to start them. They will handle
@@ -199,7 +225,13 @@ their own intervals.\n\n${mdContent}`)
   }
 
   private async handleInput(chunk: string) {
+    this.lastKeypressTime = Date.now()
+
     if (this.shortcutSequence && chunk === this.shortcutSequence) {
+      if (this.inputBuffer.trim()) {
+        this.savedInput = this.inputBuffer.replace(/[\x00-\x1F\x7F]/g, '')
+        this.ptyProcess.write('\x15')
+      }
       this.ptyProcess.write('jarvis ')
       return
     }
@@ -208,6 +240,16 @@ their own intervals.\n\n${mdContent}`)
       this.flushHistory()
       this.pendingInput = this.inputBuffer
       this.pendingStartTime = this.commandStartTime
+
+      const input = stripAnsi(this.inputBuffer).trim()
+      if (input.startsWith('jarvis ') && !this.isProcessing) {
+        const query = input.slice(7).trim()
+        this.startProcessing(query)
+      }
+
+      if (this.spinner.isActive()) {
+        this.spinner.bumpOffset()
+      }
 
       this.inputBuffer = ''
       this.outputBuffer = ''
@@ -220,11 +262,97 @@ their own intervals.\n\n${mdContent}`)
       }
     }
 
-    // Normal Passthrough (write content chunk to PTY)
     this.ptyProcess.write(chunk)
   }
 
+  private async startProcessing(query: string) {
+    if (this.isProcessing || !query) return
+    this.isProcessing = true
+    this.pendingResponse = ''
+    this.pendingCommand = ''
+    this.spinner.resetOffset()
+    this.spinner.start()
+
+    try {
+      const stream = this.brain.think(query)
+
+      for await (const response of stream) {
+        switch (response.type) {
+          case 'content':
+            this.pendingResponse += response.value
+            break
+          case 'command':
+            this.pendingCommand = response.value
+            break
+          case 'error':
+            this.pendingResponse += chalk.red(response.value)
+            break
+        }
+      }
+
+      this.spinner.stop('✓', 'green')
+
+      if (this.pendingResponse || this.pendingCommand) {
+        if (this.pendingCommand) {
+          this.pendingResponse += chalk.yellow(`\n\n> Execute: ${this.pendingCommand}? (auto-executed)\n`)
+          this.executeCommand(this.pendingCommand)
+        }
+        this.scheduleResponseDelivery()
+      }
+    } catch (err) {
+      this.spinner.stop('✗', 'red')
+      this.pendingResponse = chalk.red(`Error: ${err instanceof Error ? err.message : String(err)}`)
+      this.scheduleResponseDelivery()
+    }
+  }
+
+  private scheduleResponseDelivery() {
+    if (this.responseDeliveryTimer) clearTimeout(this.responseDeliveryTimer)
+    this.responseDeliveryTimer = setTimeout(() => this.checkIdleAndDeliver(), 100)
+  }
+
+  private checkIdleAndDeliver() {
+    const idleTime = Date.now() - this.lastKeypressTime
+    if (idleTime >= this.idleTimeoutMs) {
+      this.deliverResponse()
+    } else {
+      this.responseDeliveryTimer = setTimeout(() => this.checkIdleAndDeliver(), 50)
+    }
+  }
+
+  private deliverResponse() {
+    if (!this.pendingResponse) return
+    process.stdout.write(`\n${this.pendingResponse}\n`)
+    this.pendingResponse = ''
+    this.isProcessing = false
+
+    if (this.savedInput) {
+      this.inputBuffer = this.savedInput
+      this.ptyProcess.write(this.savedInput)
+      this.savedInput = ''
+    }
+  }
+
+  private executeCommand(command: string) {
+    const socketPath = this.socketPath
+    if (socketPath) {
+      const client = net.createConnection(socketPath, () => {
+        client.write(command)
+        client.end()
+      })
+      client.on('error', () => {
+        spawnSync(command, { shell: true, stdio: 'inherit' })
+      })
+    } else {
+      spawnSync(command, { shell: true, stdio: 'inherit' })
+    }
+  }
+
   private cleanup() {
+    if (this.responseDeliveryTimer) {
+      clearTimeout(this.responseDeliveryTimer)
+      this.responseDeliveryTimer = null
+    }
     if (this.ipcServer) {
       this.ipcServer.close()
     }
