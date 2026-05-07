@@ -66,6 +66,7 @@ export class ShellSession {
   private pendingCommand = ''
   private responseDeliveryTimer: NodeJS.Timeout | null = null
   private isProcessing = false
+  private responseReadyForDelivery = false
   private idleTimeoutMs = 800
   private savedInput = ''
 
@@ -89,6 +90,13 @@ export class ShellSession {
 
     this.setupIpcServer()
 
+    const cleanEnv: Record<string, string> = {}
+    for (const [key, value] of Object.entries(process.env)) {
+      if (value !== undefined) {
+        cleanEnv[key] = String(value)
+      }
+    }
+
     // Spawn PTY
     this.ptyProcess = pty.spawn(shell, [], {
       name: 'xterm-256color',
@@ -96,7 +104,7 @@ export class ShellSession {
       rows: process.stdout.rows || 24,
       cwd: process.cwd(),
       env: {
-        ...process.env,
+        ...cleanEnv,
         JARVIS_SHELL: '1',
         JARVIS_SHELL_SOCKET: this.socketPath || ''
       }
@@ -130,16 +138,6 @@ export class ShellSession {
       shortcutMsg = `press ${this.rawShortcut} or ` + shortcutMsg
     }
     console.log(chalk.green(`Starting Jarvis Shell... (${shortcutMsg.charAt(0).toUpperCase() + shortcutMsg.slice(1)} to ask AI)`))
-
-    // Inject no-op jarvis function so shell doesn't try to spawn another process
-    setTimeout(() => {
-      const shell = process.env.SHELL || ''
-      if (shell.includes('fish')) {
-        this.ptyProcess.write('function jarvis; end\n')
-      } else {
-        this.ptyProcess.write('jarvis() { return 0; }\n')
-      }
-    }, 200)
 
     // Pipe PTY output to stdout and headless terminal
     this.ptyProcess.onData((data) => {
@@ -227,11 +225,18 @@ their own intervals.\n\n${mdContent}`)
   private async handleInput(chunk: string) {
     this.lastKeypressTime = Date.now()
 
-    if (this.shortcutSequence && chunk === this.shortcutSequence) {
+    if (this.responseReadyForDelivery && chunk === '\n') {
+      this.responseReadyForDelivery = false
+      this.deliverResponse()
+      return
+    }
+
+    if ((this.shortcutSequence && chunk === this.shortcutSequence) || chunk === '\n') {
       if (this.inputBuffer.trim()) {
         this.savedInput = this.inputBuffer.replace(/[\x00-\x1F\x7F]/g, '')
         this.ptyProcess.write('\x15')
       }
+      this.inputBuffer = 'jarvis '
       this.ptyProcess.write('jarvis ')
       return
     }
@@ -244,7 +249,20 @@ their own intervals.\n\n${mdContent}`)
       const input = stripAnsi(this.inputBuffer).trim()
       if (input.startsWith('jarvis ') && !this.isProcessing) {
         const query = input.slice(7).trim()
-        this.startProcessing(query)
+        
+        this.suppressOutput = true
+        this.ptyProcess.write('\x15') // Ctrl-U to clear the line
+        
+        setTimeout(() => {
+          this.suppressOutput = false
+          process.stdout.write('\r\n')
+          this.startProcessing(query)
+        }, 50)
+        
+        this.inputBuffer = ''
+        this.outputBuffer = ''
+        this.commandStartTime = new Date()
+        return // skip sending '\r' to pty
       }
 
       if (this.spinner.isActive()) {
@@ -290,33 +308,18 @@ their own intervals.\n\n${mdContent}`)
         }
       }
 
-      this.spinner.stop('✓', 'green')
+      this.spinner.stop('✓', 'green', 'Response ready. Press Ctrl+J to view.')
 
       if (this.pendingResponse || this.pendingCommand) {
         if (this.pendingCommand) {
           this.pendingResponse += chalk.yellow(`\n\n> Execute: ${this.pendingCommand}? (auto-executed)\n`)
-          this.executeCommand(this.pendingCommand)
         }
-        this.scheduleResponseDelivery()
+        this.responseReadyForDelivery = true
       }
     } catch (err) {
-      this.spinner.stop('✗', 'red')
+      this.spinner.stop('✗', 'red', 'Error ready. Press Ctrl+J to view.')
       this.pendingResponse = chalk.red(`Error: ${err instanceof Error ? err.message : String(err)}`)
-      this.scheduleResponseDelivery()
-    }
-  }
-
-  private scheduleResponseDelivery() {
-    if (this.responseDeliveryTimer) clearTimeout(this.responseDeliveryTimer)
-    this.responseDeliveryTimer = setTimeout(() => this.checkIdleAndDeliver(), 100)
-  }
-
-  private checkIdleAndDeliver() {
-    const idleTime = Date.now() - this.lastKeypressTime
-    if (idleTime >= this.idleTimeoutMs) {
-      this.deliverResponse()
-    } else {
-      this.responseDeliveryTimer = setTimeout(() => this.checkIdleAndDeliver(), 50)
+      this.responseReadyForDelivery = true
     }
   }
 
@@ -325,6 +328,13 @@ their own intervals.\n\n${mdContent}`)
     process.stdout.write(`\n${this.pendingResponse}\n`)
     this.pendingResponse = ''
     this.isProcessing = false
+
+    if (this.pendingCommand) {
+      this.executeCommand(this.pendingCommand)
+      this.pendingCommand = ''
+    } else {
+      this.ptyProcess.write('\r') // send Enter to get a new prompt
+    }
 
     if (this.savedInput) {
       this.inputBuffer = this.savedInput

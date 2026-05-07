@@ -9,6 +9,7 @@
     },
     "scripts": {
         "build": "cpx 'src/default-skills/*' dist/default-skills --clean && tsup src/index.ts --format esm --clean && chmod +x dist/index.js && mkdir -p node_modules/.bin && ln -sf ../../dist/index.js node_modules/.bin/jarvis",
+        "postinstall": "chmod +x node_modules/node-pty/prebuilds/darwin-*/spawn-helper 2>/dev/null || true",
         "start": "node --loader ts-node/esm --experimental-specifier-resolution=node src/index.ts",
         "dev": "node --loader ts-node/esm --experimental-specifier-resolution=node src/index.ts",
         "test": "vitest",

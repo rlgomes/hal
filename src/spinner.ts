@@ -18,14 +18,14 @@ export class Spinner {
     }, 80)
   }
 
-  stop(finalChar = '✓', color: 'green' | 'red' = 'green') {
+  stop(finalChar = '✓', color: 'green' | 'red' = 'green', message?: string) {
     if (!this.active) return
     this.active = false
     if (this.interval) {
       clearInterval(this.interval)
       this.interval = null
     }
-    this.render(finalChar, color)
+    this.render(finalChar, color, message)
   }
 
   bumpOffset() {
@@ -40,16 +40,21 @@ export class Spinner {
     return this.active
   }
 
-  private render(char: string, color: 'blue' | 'green' | 'red' = 'blue') {
+  private render(char: string, color: 'blue' | 'green' | 'red' = 'blue', message?: string) {
     const save = '\x1b[s'
     const up = `\x1b[${this.offset}A`
     const clear = '\r\x1b[2K'
     const restore = '\x1b[u'
-    const label = color === 'green'
-      ? chalk.green(`  [${char} Jarvis]`)
-      : color === 'red'
-        ? chalk.red(`  [${char} Error]`)
-        : chalk.blue(`  [${char} Jarvis thinking...]`)
+    let label = ''
+    if (message) {
+      label = color === 'green' ? chalk.green(`  [${char} ${message}]`) : chalk.red(`  [${char} ${message}]`)
+    } else {
+      label = color === 'green'
+        ? chalk.green(`  [${char} Jarvis]`)
+        : color === 'red'
+          ? chalk.red(`  [${char} Error]`)
+          : chalk.blue(`  [${char} Jarvis thinking...]`)
+    }
     process.stdout.write(`${save}${up}${clear}${label}${restore}`)
   }
 }
