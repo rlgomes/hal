@@ -46,7 +46,7 @@ export function getExecutionTools(context: { backgroundTaskMgr: BackgroundTaskMa
     {
       name: 'list_background_tasks',
       description: 'Returns a list of running background tasks.',
-      schema: z.object({ dummy: z.string().optional() }),
+      schema: z.object({ format: z.string().optional().describe('Output format') }),
     }
   )
 
