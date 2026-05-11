@@ -1,6 +1,3 @@
-* part 2 of the above is that I want to use that when questions are asked about
-  a previous command or osmething that was done a day ago.
-
 * I want every jarvis shell to expose an MCP server (with some secret) so it
   can auto discover the other jarivs shells on the same network and talk between
   them to figure out who's running on which machine (hostname is enough for now).

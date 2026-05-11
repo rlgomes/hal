@@ -67,6 +67,7 @@ export class ShellSession {
   private responseDeliveryTimer: NodeJS.Timeout | null = null
   private isProcessing = false
   private responseReadyForDelivery = false
+  private waitingForCommandConfirm = false
   private idleTimeoutMs = 800
   private savedInput = ''
 
@@ -146,6 +147,7 @@ export class ShellSession {
       this.outputBuffer += data
       process.stdout.write(data)
       this.terminal.write(data)
+      this.spinner.refresh()
     })
 
     this.ptyProcess.onExit(() => {
@@ -168,6 +170,9 @@ export class ShellSession {
     process.stdin.on('data', async (chunk: string) => {
       await this.handleInput(chunk)
     })
+
+    // Show watching status after shell prompt appears
+    setTimeout(() => this.spinner.idle(), 0)
 
     // Start background task loop
     this.backgroundTaskTimer = setInterval(() => this.runBackgroundTasks(), 10000)
@@ -225,6 +230,26 @@ their own intervals.\n\n${mdContent}`)
   private async handleInput(chunk: string) {
     this.lastKeypressTime = Date.now()
 
+    if (this.waitingForCommandConfirm) {
+      const key = chunk.toLowerCase()
+      if (key === 'y' || key === '\r' || key === '\n') {
+        process.stdout.write('y')
+        this.executeCommand(this.pendingCommand)
+      } else {
+        process.stdout.write(key === '\x03' ? '^C\n' : 'n\n')
+        this.ptyProcess.write('\r') // send Enter to get a new prompt
+      }
+      this.waitingForCommandConfirm = false
+      this.pendingCommand = ''
+
+      if (this.savedInput) {
+        this.inputBuffer = this.savedInput
+        this.ptyProcess.write(this.savedInput)
+        this.savedInput = ''
+      }
+      return
+    }
+
     if (this.responseReadyForDelivery && chunk === '\n') {
       this.responseReadyForDelivery = false
       this.deliverResponse()
@@ -249,30 +274,39 @@ their own intervals.\n\n${mdContent}`)
       const input = stripAnsi(this.inputBuffer).trim()
       if (input.startsWith('jarvis ') && !this.isProcessing) {
         const query = input.slice(7).trim()
-        
+
+        this.isProcessing = true
+        this.pendingResponse = ''
+        this.pendingCommand = ''
+        this.spinner.start()
+
         this.suppressOutput = true
-        this.ptyProcess.write('\x15') // Ctrl-U to clear the line
-        
+        this.ptyProcess.write('\x15')
+
         setTimeout(() => {
           this.suppressOutput = false
-          process.stdout.write('\r\n')
-          this.startProcessing(query)
+          this.ptyProcess.write('\r')
+          setTimeout(() => {
+            this.processQuery(query)
+          }, 50)
         }, 50)
-        
+
         this.inputBuffer = ''
         this.outputBuffer = ''
         this.commandStartTime = new Date()
-        return // skip sending '\r' to pty
+        return
       }
 
-      if (this.spinner.isActive()) {
-        this.spinner.bumpOffset()
+      // Show the command running in the status bar
+      if (input) {
+        this.spinner.running(input)
       }
 
       this.inputBuffer = ''
       this.outputBuffer = ''
       this.commandStartTime = new Date()
     } else {
+      this.spinner.idle()
       if (chunk === '\x7f' || chunk === '\b') {
         this.inputBuffer = this.inputBuffer.slice(0, -1)
       } else if (chunk !== '\x1b[A' && chunk !== '\x1b[B' && chunk !== '\x1b[C' && chunk !== '\x1b[D') {
@@ -283,13 +317,12 @@ their own intervals.\n\n${mdContent}`)
     this.ptyProcess.write(chunk)
   }
 
-  private async startProcessing(query: string) {
-    if (this.isProcessing || !query) return
-    this.isProcessing = true
-    this.pendingResponse = ''
-    this.pendingCommand = ''
-    this.spinner.resetOffset()
-    this.spinner.start()
+  private async processQuery(query: string) {
+    if (!query) {
+      this.isProcessing = false
+      this.spinner.idle(true)
+      return
+    }
 
     try {
       const stream = this.brain.think(query)
@@ -308,38 +341,37 @@ their own intervals.\n\n${mdContent}`)
         }
       }
 
-      this.spinner.stop('✓', 'green', 'Response ready. Press Ctrl+J to view.')
+      this.spinner.stop('✓', 'green', 'Response ready (Ctrl+J to view)')
 
-      if (this.pendingResponse || this.pendingCommand) {
-        if (this.pendingCommand) {
-          this.pendingResponse += chalk.yellow(`\n\n> Execute: ${this.pendingCommand}? (auto-executed)\n`)
-        }
-        this.responseReadyForDelivery = true
+      if (this.pendingCommand) {
+        this.pendingResponse += chalk.yellow(`> Execute: ${this.pendingCommand}? (Y/n) `)
       }
+      this.responseReadyForDelivery = true
     } catch (err) {
-      this.spinner.stop('✗', 'red', 'Error ready. Press Ctrl+J to view.')
+      this.spinner.stop('✗', 'red', 'error (Ctrl+J to view)')
       this.pendingResponse = chalk.red(`Error: ${err instanceof Error ? err.message : String(err)}`)
       this.responseReadyForDelivery = true
     }
   }
 
   private deliverResponse() {
-    if (!this.pendingResponse) return
-    process.stdout.write(`\n${this.pendingResponse}\n`)
+    if (this.pendingResponse) {
+      process.stdout.write(`\n${this.pendingResponse}`)
+    }
     this.pendingResponse = ''
     this.isProcessing = false
 
+    this.spinner.idle(true)
+
     if (this.pendingCommand) {
-      this.executeCommand(this.pendingCommand)
-      this.pendingCommand = ''
+      this.waitingForCommandConfirm = true
     } else {
       this.ptyProcess.write('\r') // send Enter to get a new prompt
-    }
-
-    if (this.savedInput) {
-      this.inputBuffer = this.savedInput
-      this.ptyProcess.write(this.savedInput)
-      this.savedInput = ''
+      if (this.savedInput) {
+        this.inputBuffer = this.savedInput
+        this.ptyProcess.write(this.savedInput)
+        this.savedInput = ''
+      }
     }
   }
 

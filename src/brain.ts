@@ -91,7 +91,7 @@ ${finalInput}`
       const tools = getTools({ memoryManager: this.memoryManager, backgroundTaskMgr: this.backgroundTaskMgr })
 
       const toolDescriptions = tools.map(t => `- ${t.name}: ${t.description}`).join('\n')
-      finalInput = `${finalInput}\n\n[SYSTEM DIRECTIVE: You have the following tools available. Determine which to use based on the user's intent. Options:\n${toolDescriptions}]`
+      finalInput = `${finalInput}\n\n[SYSTEM DIRECTIVE: Only use tools when the user asks to execute a command, manage tasks, or store/recall information. If the user is just chatting (greetings, casual conversation), respond conversationally WITHOUT using any tools. Options:\n${toolDescriptions}]`
 
       const messages: any[] = []
       const systemPrompt = this.llm.getSystemPrompt()
@@ -104,7 +104,7 @@ ${finalInput}`
       const modelWithTools = this.llm.getDelegate().bindTools(tools)
 
       // Loop to allow model to call tools, receive output, and continue
-      for ( ; ; ) {
+      for (; ;) {
         if (process.env.DEBUG) {
           //console.log(`messages.stream ${JSON.stringify(messages, null, 2)}`)
         }
@@ -147,7 +147,7 @@ ${finalInput}`
           for (const toolCall of toolCallsToExecute) {
             let parsedArgs: any = {}
             if (typeof toolCall.args === 'string') {
-              try { parsedArgs = JSON.parse(toolCall.args) } catch {}
+              try { parsedArgs = JSON.parse(toolCall.args) } catch { }
             } else {
               parsedArgs = toolCall.args
             }
@@ -171,11 +171,11 @@ ${finalInput}`
                     tool_call_id: callId
                   }))
                   // If the tool produces content for the UI directly (like list_background_tasks):
-                  if (toolCall.name === 'list_background_tasks' || 
-                      toolCall.name === 'execute_scheduled_background_task' || 
-                      toolCall.name === 'run_in_background' ||
-                      toolCall.name === 'search_memory' ||
-                      toolCall.name === 'search_command_history') {
+                  if (toolCall.name === 'list_background_tasks' ||
+                    toolCall.name === 'execute_scheduled_background_task' ||
+                    toolCall.name === 'run_in_background' ||
+                    toolCall.name === 'search_memory' ||
+                    toolCall.name === 'search_command_history') {
                     yield { type: 'content', value: `\n> ${result}\n` }
                   }
                 } catch (e: any) {
@@ -290,7 +290,7 @@ ${finalInput}`
               // We are NOT showing thinking, so we buffer the text to check for tool calls at the end.
               // If we want to support streaming conversational text, we'd need to be more complex.
               // For now, let's buffer the whole thing to make the fallback reliable.
-              break 
+              break
             }
           }
         }
@@ -318,7 +318,7 @@ ${finalInput}`
       if (!isStreaming && buffer.length > 0) {
         yield { type: 'content', value: buffer }
       }
-      
+
       let finalContent = streamBuffer
       if (!options.showThinking && finalContent.length > 0 && !isThinking) {
         // Fallback: Check if the content is a raw JSON tool call
@@ -327,22 +327,23 @@ ${finalInput}`
           try {
             const contentCandidate = jsonMatch[0]
             const parsed = JSON.parse(contentCandidate)
-            
+
             // If the JSON contains name and args, use them
             if (parsed.name && (parsed.args || parsed.arguments)) {
-              yield { 
-                 type: 'tool_call', 
-                 name: parsed.name, 
-                 args: JSON.stringify(parsed.args || parsed.arguments) 
+              yield {
+                type: 'tool_call',
+                name: parsed.name,
+                args: JSON.stringify(parsed.args || parsed.arguments)
               }
               return
             }
-            
+
             // Otherwise, check if the text before the JSON looks like a tool name
             const textBeforeJson = finalContent.substring(0, jsonMatch.index).trim()
             if (textBeforeJson) {
-              const possibleToolName = textBeforeJson.split(/\s+/).pop() // get the last word
-              if (possibleToolName && /^[a-zA-Z0-9_-]+$/.test(possibleToolName)) {
+              const possibleToolNameMatch = textBeforeJson.match(/([a-zA-Z0-9_-]+)[^a-zA-Z0-9_-]*$/)
+              const possibleToolName = possibleToolNameMatch ? possibleToolNameMatch[1] : null
+              if (possibleToolName) {
                 yield {
                   type: 'tool_call',
                   name: possibleToolName,

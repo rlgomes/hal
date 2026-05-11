@@ -9,7 +9,7 @@ export function getExecutionTools(context: { backgroundTaskMgr: BackgroundTaskMa
     },
     {
       name: 'execute_command',
-      description: 'Executes a synchronous command line in the FOREGROUND',
+      description: 'Executes a synchronous shell command in the FOREGROUND (use this to run standard unix tools like ls, grep, etc.)',
       schema: z.object({
         command: z.string().describe('The exact command line string to execute'),
       }),

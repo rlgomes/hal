@@ -17,8 +17,10 @@ export function getMemoryTools(context: { memoryManager: MemoryManager }) {
       description: 'Store a fact in long-term memory.',
       schema: z.object({
         fact: z.string().describe(
-          'The string containing the exact fact or information to remember ' +
-          `Examples:\n* The user is allergic to peantus\n* The users name is Foobar`
+          `The string containing the exact fact or information to remember 
+           Examples:
+            * The user is allergic to peantus
+            * The users name is Foobar`
         )
       })
     }
