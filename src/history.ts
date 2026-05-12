@@ -2,39 +2,78 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import * as yaml from 'yaml'
-import { Brain } from './brain'
+import { LLM } from './llm'
 import { getJarvisDir } from './config'
 import { Measure } from './perf'
+import chalk from 'chalk'
+
+export interface HistoryEntry {
+  timestamp: string
+  input: string
+  output: string
+}
 
 export class ShellHistory {
-  private brain: Brain
+  private llm: LLM
 
-  constructor(brain: Brain) {
-    this.brain = brain
+  constructor(llm: LLM) {
+    this.llm = llm
+  }
+
+  private getHistoryPath(): string {
+    return path.join(getJarvisDir(), 'shell_history.yaml')
   }
 
   @Measure()
-  logCommandHistory(entry: { timestamp: string; input: string; output: string }) {
+  logCommandHistory(entry: HistoryEntry) {
     const jarvisDir = getJarvisDir()
     if (!fs.existsSync(jarvisDir)) {
       fs.mkdirSync(jarvisDir, { recursive: true })
     }
-    const historyPath = path.join(jarvisDir, 'shell_history.yaml')
+    const historyPath = this.getHistoryPath()
 
     const yamlStr = yaml.stringify([entry])
     fs.appendFileSync(historyPath, yamlStr)
   }
 
   @Measure()
-  async getContext(userInput: string): Promise<string> {
-    const historyPath = path.join(getJarvisDir(), 'shell_history.yaml')
+  getAllHistory(): HistoryEntry[] {
+    const historyPath = this.getHistoryPath()
     if (!fs.existsSync(historyPath)) {
-      return ''
+      return []
     }
 
-    const content = fs.readFileSync(historyPath, 'utf8')
-    const parsed = yaml.parse(content) as Array<{ timestamp: string, input: string, output: string }>
-    if (!parsed || !Array.isArray(parsed) || parsed.length === 0) {
+    try {
+      const content = fs.readFileSync(historyPath, 'utf8')
+      const parsed = yaml.parse(content) as HistoryEntry[]
+      return Array.isArray(parsed) ? parsed : []
+    } catch (error) {
+      console.error(chalk.red(`Failed to parse history: ${error instanceof Error ? error.message : String(error)}`))
+      return []
+    }
+  }
+
+  @Measure()
+  searchHistory(query?: string, limit: number = 10): HistoryEntry[] {
+    const history = this.getAllHistory()
+    if (!history.length) return []
+
+    let matches = history
+    if (query && query.trim() !== '') {
+      const lowerQuery = query.toLowerCase()
+      matches = history.filter(entry =>
+        entry.input.toLowerCase().includes(lowerQuery) ||
+        entry.output.toLowerCase().includes(lowerQuery)
+      )
+    }
+
+    return matches.slice(-limit)
+  }
+
+  @Measure()
+  async getContext(userInput: string): Promise<string> {
+    const parsed = this.getAllHistory()
+    if (parsed.length === 0) {
       return ''
     }
 
@@ -57,7 +96,7 @@ If none are found, return 'NONE'.
 User Input: ${userInput}`
 
     let keywordsResult = ''
-    const pStream = await this.brain.llm.getDelegate().stream(prompt)
+    const pStream = await this.llm.getDelegate().stream(prompt)
     for await (const chunk of pStream) {
       if (chunk.content && typeof chunk.content === 'string') {
         keywordsResult += chunk.content

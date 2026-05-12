@@ -4,6 +4,7 @@ import { LLM } from './llm'
 import { Measure } from './perf'
 import { BackgroundTaskManager } from './background'
 import { getTools } from './tools/index'
+import { ShellHistory } from './history'
 import { HumanMessage, ToolMessage, SystemMessage } from '@langchain/core/messages'
 import { v4 as uuidv4 } from 'uuid'
 
@@ -26,8 +27,9 @@ export class Brain {
   private memoryManager: MemoryManager
   private skillManager: SkillManager
   private backgroundTaskMgr: BackgroundTaskManager
+  private history: ShellHistory
   private showThinking: boolean
-  private llm: LLM
+  public llm: LLM
 
   constructor() {
     this.memoryManager = new MemoryManager()
@@ -39,6 +41,8 @@ export class Brain {
     this.llm = new LLM({
       agentName: 'core' // We will map this in llm.ts to src/Modelfile
     })
+
+    this.history = new ShellHistory(this.llm)
   }
 
   @Measure()
@@ -56,9 +60,7 @@ export class Brain {
       // 3. Construct Context
       let recentHistory = contextString || ''
       if (!recentHistory) {
-        const { ShellHistory } = await import('./history')
-        const history = new ShellHistory(this)
-        recentHistory = await history.getContext(input)
+        recentHistory = await this.history.getContext(input)
       }
 
       let finalInput = input
@@ -88,7 +90,11 @@ ${finalInput}`
         finalInput = `Relevant Skills:\n<skills>\n${skillsMap}\n</skills>\n\n${finalInput}`
       }
 
-      const tools = getTools({ memoryManager: this.memoryManager, backgroundTaskMgr: this.backgroundTaskMgr })
+      const tools = getTools({ 
+        memoryManager: this.memoryManager, 
+        backgroundTaskMgr: this.backgroundTaskMgr,
+        shellHistory: this.history
+      })
 
       const toolDescriptions = tools.map(t => `- ${t.name}: ${t.description}`).join('\n')
       finalInput = `${finalInput}\n\n[SYSTEM DIRECTIVE: Only use tools when the user asks to execute a command, manage tasks, or store/recall information. If the user is just chatting (greetings, casual conversation), respond conversationally WITHOUT using any tools. Options:\n${toolDescriptions}]`

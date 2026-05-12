@@ -77,7 +77,7 @@ export class ShellSession {
     this.shortcutSequence = parseShortcutToSequence(options.shortcut)
 
     this.brain = new Brain()
-    this.history = new ShellHistory(this.brain)
+    this.history = new ShellHistory(this.brain.llm)
     this.spinner = new Spinner()
 
     const shell = process.env.SHELL || 'bash'

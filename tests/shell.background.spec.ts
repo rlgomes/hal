@@ -16,7 +16,7 @@ test('jarvis can run background tasks and list them', async () => {
     args: ['--config', tmpConfigDir, 'list background tasks'],
   })
 
-  expect(list.output).toMatch(/sleep 15/)
+  expect(list.output).toMatch(/sleep 10/)
 
   fs.rmSync(tmpConfigDir, { recursive: true, force: true })
 }, 45000)

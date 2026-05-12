@@ -4,7 +4,7 @@ import chalk from 'chalk'
 
 import { Brain } from './brain'
 import { ShellSession } from './shell'
-import { loadConfig } from './config'
+import { loadConfig, setJarvisDir } from './config'
 
 import * as fs from 'fs'
 import * as path from 'path'
@@ -21,7 +21,7 @@ program
     for (const [key, value] of Object.entries(options)) {
       if (value !== undefined && value !== null) {
         if (key === 'config') {
-          process.env.JARVIS_CONFIG = String(value)
+          setJarvisDir(String(value))
         } else {
           const envKey = key.replace(/([A-Z])/g, '_$1').toUpperCase()
           process.env[envKey] = String(value)

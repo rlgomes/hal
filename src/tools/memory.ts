@@ -1,12 +1,9 @@
 import { tool } from '@langchain/core/tools'
 import { z } from 'zod'
-import * as fs from 'fs'
-import * as path from 'path'
-import * as yaml from 'yaml'
-import { getJarvisDir } from '../config'
 import { MemoryManager } from '../memory'
+import { ShellHistory } from '../history'
 
-export function getMemoryTools(context: { memoryManager: MemoryManager }) {
+export function getMemoryTools(context: { memoryManager: MemoryManager, shellHistory: ShellHistory }) {
   const storeMemoryTool = tool(
     async ({ fact }) => {
       const factStr = typeof fact === 'string' ? fact : JSON.stringify(fact)
@@ -45,19 +42,9 @@ export function getMemoryTools(context: { memoryManager: MemoryManager }) {
 
   const searchCommandHistoryTool = tool(
     async ({ query, limit }) => {
-      const historyPath = path.join(getJarvisDir(), 'shell_history.yaml')
-      if (!fs.existsSync(historyPath)) return 'No command history found.'
-      const content = fs.readFileSync(historyPath, 'utf8')
-      const parsed = yaml.parse(content) as Array<{ timestamp: string, input: string, output: string }>
-      if (!parsed || !Array.isArray(parsed)) return 'Failed to parse history.'
-
-      const l = limit || 10
-      let matches = parsed
-      if (query && query.trim() !== '') {
-        matches = parsed.filter(entry =>
-          entry.input.includes(query) || entry.output.includes(query))
-      }
-      return JSON.stringify(matches.slice(-l))
+      const matches = context.shellHistory.searchHistory(query, limit)
+      if (matches.length === 0) return 'No command history found matching query.'
+      return JSON.stringify(matches)
     },
     {
       name: 'search_command_history',
