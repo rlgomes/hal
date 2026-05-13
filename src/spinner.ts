@@ -1,104 +1,75 @@
 import chalk from 'chalk'
 import stripAnsi from 'strip-ansi'
+import ora, { type Ora } from 'ora'
 
 export class Spinner {
-  private interval: NodeJS.Timeout | null = null
-  private frame = 0
-  private frames = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
-  private active = false
+  private spinner: Ora
   private state: 'idle' | 'thinking' | 'done' = 'idle'
   private message = ''
   private context = ''
-  private redrawTimer: NodeJS.Timeout | null = null
-  private rendered = false
+  private interval: NodeJS.Timeout | null = null
 
-  private ansiMoveToTop() {
-    return '\x1b[1;1H'
-  }
-
-  private ansiClearLine() {
-    return '\r\x1b[2K'
+  constructor() {
+    // We use ora only for the 'dots' frames, we don't let it start its own timer
+    this.spinner = ora({
+      spinner: 'dots',
+      isEnabled: false, // Keep it disabled so it doesn't hook into the process
+    })
   }
 
   idle(force = false) {
     if (this.state === 'done' && !force) return
     if (this.state === 'thinking' && !force) return
-    if (this.rendered && this.state === 'idle' && !this.context) return
-    this.rendered = true
     this.stopTimer()
-    this.active = false
     this.state = 'idle'
     this.message = ''
     this.context = ''
-    this.render('■', 'green', 'Idle')
+    this.refresh()
   }
 
   running(cmd: string, force = false) {
     if (this.state === 'done' && !force) return
     if (this.state === 'thinking' && !force) return
-    this.rendered = true
     this.stopTimer()
-    this.active = false
     this.state = 'idle'
     this.message = ''
     this.context = `▶ ${cmd}`
-    this.render('■', 'green', 'Idle')
+    this.refresh()
   }
 
   start() {
-    if (this.active && this.state === 'thinking') return
-    this.rendered = true
-    this.stopTimer()
-    this.active = true
+    if (this.state === 'thinking') return
     this.state = 'thinking'
-    this.frame = 0
-    this.render(this.frames[0])
+    this.stopTimer()
+    
+    // Manage our own animation loop to keep it perfectly controlled
     this.interval = setInterval(() => {
-      if (this.state !== 'thinking') {
-        this.stopTimer()
-        return
-      }
-      this.frame = (this.frame + 1) % this.frames.length
-      this.render(this.frames[this.frame])
+      this.refresh()
     }, 80)
+    this.refresh()
   }
 
   stop(finalChar = '✓', color: 'green' | 'red' = 'green', message?: string) {
     if (this.state !== 'thinking') return
-    this.rendered = true
-    this.active = false
     this.stopTimer()
     this.state = 'done'
     this.message = message || ''
     this.context = ''
-    this.render(finalChar, color, this.message)
+    this.refresh(finalChar, color, this.message)
   }
 
   hide() {
     this.stopTimer()
-    this.active = false
     this.state = 'idle'
-    const save = '\x1b[s'
-    const restore = '\x1b[u'
-    const bottom = this.ansiMoveToTop()
-    const clear = this.ansiClearLine()
-    process.stdout.write(`${save}${bottom}${clear}${restore}`)
+    const save = '\x1b7'
+    const restore = '\x1b8'
+    const top = '\x1b[1;1H'
+    const clear = '\x1b[2K'
+    process.stdout.write(`${save}${top}${clear}${restore}`)
   }
 
   isActive() {
-    return this.active
-  }
-
-  /** Redraw the status bar immediately after terminal output */
-  refresh() {
-    this.rendered = true
-      if (this.state === 'idle') {
-        this.render('■', 'green', 'Idle')
-      } else if (this.state === 'thinking') {
-      this.render(this.frames[this.frame])
-    } else if (this.state === 'done') {
-      this.render('✓', 'green', this.message)
-    }
+    return this.state === 'thinking'
   }
 
   private stopTimer() {
@@ -106,49 +77,48 @@ export class Spinner {
       clearInterval(this.interval)
       this.interval = null
     }
-    if (this.redrawTimer) {
-      clearTimeout(this.redrawTimer)
-      this.redrawTimer = null
-    }
   }
 
-  private render(char: string, color: 'blue' | 'green' | 'red' = 'blue', message?: string) {
+  /** Redraw the status bar immediately after terminal output */
+  refresh(char?: string, color: 'blue' | 'green' | 'red' = 'blue', message?: string) {
+    // ora.frame() cycles the animation and returns the string
+    const frame = char || (this.state === 'thinking' ? this.spinner.frame() : (this.state === 'done' ? '✓' : '■'))
+    const finalColor = color || (this.state === 'thinking' ? 'blue' : 'green')
+    const finalMessage = message || (this.state === 'thinking' ? 'thinking...' : (this.state === 'done' ? this.message : 'Idle'))
+    
+    this.renderTopBar(frame, finalColor, finalMessage)
+  }
+
+  private renderTopBar(char: string, color: 'blue' | 'green' | 'red' = 'blue', message?: string) {
     const cols = process.stdout.columns || 80
-    const save = '\x1b[s'
-    const bottom = this.ansiMoveToTop()
-    const clear = this.ansiClearLine()
-    const restore = '\x1b[u'
+    const save = '\x1b7'
+    const top = '\x1b[1;1H'
+    const clear = '\x1b[2K'
+    const restore = '\x1b8'
 
     const leftContent = this.buildStatusContent(char, color, message)
     const leftVisible = stripAnsi(leftContent).length
     const rightVisible = this.context ? stripAnsi(this.context).length : 0
 
+    let bar = ''
     if (rightVisible > 0) {
       const fill = Math.max(0, cols - leftVisible - rightVisible - 10)
-      const bar = `${chalk.dim('·-─')} ${leftContent} ${chalk.dim('─').repeat(fill)} ${chalk.dim(this.context)} ${chalk.dim('─-·')}`
-      process.stdout.write(`${save}${bottom}${clear}${bar}${restore}`)
+      bar = `${chalk.dim('·-─')} ${leftContent} ${chalk.dim('─').repeat(fill)} ${chalk.dim(this.context)} ${chalk.dim('─-·')}`
     } else {
       const fill = Math.max(0, cols - leftVisible - 8)
-      const bar = `${chalk.dim('·-─')} ${leftContent} ${chalk.dim('─').repeat(fill)}${chalk.dim('─-·')}`
-      process.stdout.write(`${save}${bottom}${clear}${bar}${restore}`)
+      bar = `${chalk.dim('·-─')} ${leftContent} ${chalk.dim('─').repeat(fill)}${chalk.dim('─-·')}`
     }
+    
+    // Scoped write: Save -> Move -> Clear -> Write -> Restore
+    // Using \r to be extra safe about the start of line 1
+    process.stdout.write(`${save}${top}\r${clear}${bar}${restore}`)
   }
 
   private buildStatusContent(char: string, color: 'blue' | 'green' | 'red' = 'blue', message?: string): string {
     if (message) {
-      return color === 'green'
-        ? chalk.green(`${char} ${message}`)
-        : color === 'red'
-          ? `  ${chalk.red(`${char} ${message}`)}`
-          : `${char} ${message}`
+      const coloredMsg = color === 'green' ? chalk.green(message) : (color === 'red' ? chalk.red(message) : message)
+      return `${char} ${coloredMsg}`
     }
-    switch (color) {
-      case 'green':
-        return chalk.green(`${char}`)
-      case 'red':
-        return chalk.red(`${char} Error`)
-      default:
-        return chalk.blue(`${char} thinking...`)
-    }
+    return `${char}`
   }
 }
