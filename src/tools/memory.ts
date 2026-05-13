@@ -29,7 +29,7 @@ export function getMemoryTools(context: { memoryManager: MemoryManager, shellHis
       const queryStr = typeof query === 'string' ? query : JSON.stringify(query)
       const results = context.memoryManager.search(queryStr)
       if (results.length === 0) return ''
-      return results.map((r: any) => r.fact).join('\n')
+      return results.map((r: MemoryEntry) => r.fact).join('\n')
     },
     {
       name: 'search_memory',

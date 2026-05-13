@@ -1,7 +1,7 @@
 import { ChatOllama } from "@langchain/ollama"
 import { BaseChatModel } from "@langchain/core/language_models/chat_models"
 import { ChatGoogleGenerativeAI } from "@langchain/google-genai"
-import { HumanMessage, SystemMessage } from "@langchain/core/messages"
+import { HumanMessage, SystemMessage, BaseMessage } from "@langchain/core/messages"
 import chalk from 'chalk'
 
 import { Brainstem } from './agents/brainstem/brainstem'
@@ -24,7 +24,7 @@ export interface ChatContext {
   memoryManager?: MemoryManager
   signal?: AbortController
   skills?: Record<string, string>
-  tools?: any[];
+  tools?: unknown[];
 }
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -129,8 +129,8 @@ export class LLM {
     if (this.provider === 'ollama') {
       const response = await fetch('http://127.0.0.1:11434/api/tags')
       if (response.ok) {
-        const data = await response.json() as any
-        const models = data.models.map((m: any) => m.name)
+        const data = await response.json() as { models: { name: string }[] }
+        const models = data.models.map((m) => m.name)
         const targetModel = this.modelName.includes(':') ? this.modelName : `${this.modelName}:latest`
 
         if (!models.includes(targetModel)) {
@@ -162,7 +162,7 @@ export class LLM {
               const systemStr = systemMatch ? systemMatch[1].trim() : undefined
 
               const paramsMatch = modelfileContent.matchAll(/^PARAMETER\s+([^\s]+)\s+(.+)$/gm)
-              const parameters: Record<string, any> = {}
+              const parameters: Record<string, string | number | boolean> = {}
               for (const match of paramsMatch) {
                 const key = match[1]
                 const val = match[2].trim()
@@ -265,12 +265,13 @@ export class LLM {
       console.log(chalk.green('-----------------------------'))
     }
 
-    let model: any = this.delegate
+    let model: BaseChatModel = this.delegate
     if (context.tools && context.tools.length > 0) {
-      model = model.bindTools(context.tools)
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      model = model.bindTools(context.tools as any)
     }
 
-    const messages: any[] = []
+    const messages: BaseMessage[] = []
     if (this.systemPrompt && (this.provider === 'gemini' || this.isOverride)) {
       messages.push(new SystemMessage(this.systemPrompt))
     }

@@ -152,6 +152,7 @@ export class ShellSession {
 
     this.ptyProcess.onExit(() => {
       this.flushHistory()
+      // eslint-disable-next-line no-control-regex
       if (this.inputBuffer.replace(/[\x00-\x1F\x7F]/g, '').trim()) {
         this.pendingInput = this.inputBuffer
         this.pendingStartTime = this.commandStartTime
@@ -210,6 +211,7 @@ their own intervals.\n\n${mdContent}`)
   }
 
   private flushHistory() {
+    // eslint-disable-next-line no-control-regex
     const inputCleaned = this.pendingInput.replace(/[\x00-\x1F\x7F]/g, '').trim()
     if (!inputCleaned) return
 
@@ -258,6 +260,7 @@ their own intervals.\n\n${mdContent}`)
 
     if ((this.shortcutSequence && chunk === this.shortcutSequence) || chunk === '\n') {
       if (this.inputBuffer.trim()) {
+        // eslint-disable-next-line no-control-regex
         this.savedInput = this.inputBuffer.replace(/[\x00-\x1F\x7F]/g, '')
         this.ptyProcess.write('\x15')
       }

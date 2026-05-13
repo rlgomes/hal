@@ -2,11 +2,11 @@ import { performance } from 'perf_hooks'
 import chalk from 'chalk'
 
 export function Measure(name?: string) {
-  return function (target: any, propertyKey: string, descriptor: PropertyDescriptor) {
+  return function (target: object, propertyKey: string, descriptor: PropertyDescriptor) {
     const originalMethod = descriptor.value
     const label = name || propertyKey
 
-    descriptor.value = function (...args: any[]) {
+    descriptor.value = function (...args: unknown[]) {
       // Only measure if process.env.DEBUG is set
       const isDebug = !!process.env.DEBUG
 

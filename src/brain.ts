@@ -5,7 +5,7 @@ import { Measure } from './perf'
 import { BackgroundTaskManager } from './background'
 import { getTools } from './tools/index'
 import { ShellHistory } from './history'
-import { HumanMessage, ToolMessage, SystemMessage } from '@langchain/core/messages'
+import { HumanMessage, ToolMessage, SystemMessage, BaseMessage, BaseMessageChunk } from '@langchain/core/messages'
 import { v4 as uuidv4 } from 'uuid'
 
 export interface BrainOptions {
@@ -21,7 +21,7 @@ export interface ParseOptions {
   showThinking: boolean
 }
 
-export type ParsedResponse = BrainResponse | { type: 'tool_call', name: string, args: string }
+export type ParsedResponse = BrainResponse | { type: 'tool_call', name: string, args: string, id?: string }
 
 export class Brain {
   private memoryManager: MemoryManager
@@ -99,7 +99,7 @@ ${finalInput}`
       const toolDescriptions = tools.map(t => `- ${t.name}: ${t.description}`).join('\n')
       finalInput = `${finalInput}\n\n[SYSTEM DIRECTIVE: Only use tools when the user asks to execute a command, manage tasks, or store/recall information. If the user is just chatting (greetings, casual conversation), respond conversationally WITHOUT using any tools. Options:\n${toolDescriptions}]`
 
-      const messages: any[] = []
+      const messages: BaseMessage[] = []
       const systemPrompt = this.llm.getSystemPrompt()
       if (systemPrompt) {
         messages.push(new SystemMessage(systemPrompt))
@@ -119,7 +119,7 @@ ${finalInput}`
 
         // We need to parse the stream while yielding content and handling tool calls
         const parsedStream = this.parseLLMStream(stream, { showThinking: this.showThinking })
-        const toolCallsToExecute: any[] = []
+        const toolCallsToExecute: ParsedResponse[] = []
 
         for await (const response of parsedStream) {
           if (response.type === 'tool_call') {
@@ -137,28 +137,41 @@ ${finalInput}`
             //console.log(`toolsCalls: ${JSON.stringify(toolCallsToExecute, null, 2)}`)
           }
           // Model made tool calls
+          /* eslint-disable @typescript-eslint/no-explicit-any */
           messages.push({
-            role: 'assistant',
+            role: 'assistant' as any,
             content: streamChunkResponse,
             tool_calls: toolCallsToExecute.map(tc => {
+              if (tc.type !== 'tool_call') return null
               let args = tc.args
               if (typeof args === 'string') {
-                try { args = JSON.parse(args) } catch { args = {} }
+                try { 
+                  args = JSON.parse(args) 
+                } catch { 
+                  args = {} 
+                }
               }
               return { name: tc.name, args, id: tc.id || uuidv4() }
-            })
-          })
+            }).filter(Boolean) as any
+          } as any)
+          /* eslint-enable @typescript-eslint/no-explicit-any */
 
           const terminalCommandsToYield = []
           for (const toolCall of toolCallsToExecute) {
-            let parsedArgs: any = {}
+            if (toolCall.type !== 'tool_call') continue
+
+            let parsedArgs: Record<string, unknown> = {}
             if (typeof toolCall.args === 'string') {
-              try { parsedArgs = JSON.parse(toolCall.args) } catch { }
+              try { 
+                parsedArgs = JSON.parse(toolCall.args) 
+              } catch { 
+                // Ignore parse errors
+              }
             } else {
-              parsedArgs = toolCall.args
+              parsedArgs = toolCall.args as unknown as Record<string, unknown>
             }
 
-            const selectedTool: any = toolsByName[toolCall.name]
+            const selectedTool = toolsByName[toolCall.name]
             const callId = toolCall.id || uuidv4()
 
             if (selectedTool) {
@@ -184,8 +197,9 @@ ${finalInput}`
                     toolCall.name === 'search_command_history') {
                     yield { type: 'content', value: `\n> ${result}\n` }
                   }
-                } catch (e: any) {
-                  messages.push(new ToolMessage({ content: `Error: ${e.message}`, tool_call_id: callId }))
+                } catch (e: unknown) {
+                  const errorMessage = e instanceof Error ? e.message : String(e)
+                  messages.push(new ToolMessage({ content: `Error: ${errorMessage}`, tool_call_id: callId }))
                 }
               }
             } else {
@@ -203,7 +217,7 @@ ${finalInput}`
 
           // If the only tools called were execute_command, we can break as the
           // shell will evaluate and run it
-          if (toolCallsToExecute.every(tc => tc.name === 'execute_command')) {
+          if (toolCallsToExecute.every(tc => tc.type === 'tool_call' && tc.name === 'execute_command')) {
             break
           }
 
@@ -221,7 +235,7 @@ ${finalInput}`
 
   @Measure()
   private async *parseLLMStream(
-    stream: AsyncIterableIterator<any>,
+    stream: AsyncIterableIterator<BaseMessageChunk>,
     options: ParseOptions
   ): AsyncGenerator<ParsedResponse> {
     let buffer = ''
@@ -281,10 +295,8 @@ ${finalInput}`
           } else {
             const startIdx = streamBuffer.indexOf('<think>')
             if (startIdx !== -1) {
-              const yieldText = streamBuffer.substring(0, startIdx)
+              // const yieldText = streamBuffer.substring(0, startIdx)
               // Still yield conversational text before a think block if we aren't showing thinking? 
-              // Actually, if we want to support tool call fallbacks, we should probably buffer everything.
-              // But let's at least handle the think block exclusion.
               isThinking = true
               streamBuffer = streamBuffer.substring(startIdx + '<think>'.length)
             } else {
@@ -325,7 +337,7 @@ ${finalInput}`
         yield { type: 'content', value: buffer }
       }
 
-      let finalContent = streamBuffer
+      const finalContent = streamBuffer
       if (!options.showThinking && finalContent.length > 0 && !isThinking) {
         // Fallback: Check if the content is a raw JSON tool call
         const jsonMatch = finalContent.match(/\{[\s\S]*\}/)

@@ -7,7 +7,7 @@ export async function jarvis({
 }: {
   args?: string[],
   input?: string,
-  env?: any
+  env?: NodeJS.ProcessEnv
 } = {}): Promise<{ output: string, exitCode: number }> {
   return new Promise((resolve) => {
     const proc = pty.spawn('jarvis', args, { name: 'xterm-color', env })

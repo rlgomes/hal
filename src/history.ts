@@ -1,5 +1,4 @@
 import * as fs from 'fs'
-import * as os from 'os'
 import * as path from 'path'
 import * as yaml from 'yaml'
 import { LLM } from './llm'
@@ -79,7 +78,7 @@ export class ShellHistory {
 
     // Skip LLM call for obviously conversational input
     const words = userInput.toLowerCase().trim().split(/\s+/)
-    if (words.length <= 3 && !/[\/\-_\.]/.test(userInput)) {
+    if (words.length <= 3 && !/[/-_.]/.test(userInput)) {
       const conversational = ['hi', 'hello', 'hey', 'how', 'what', 'who', 'why', 'thanks', 'thank', 'bye', 'good', 'yes', 'no', 'ok', 'okay']
       if (words.every(w => conversational.includes(w))) {
         return ''
