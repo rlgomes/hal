@@ -11,4 +11,5 @@ with some simple guidelines on best practices when doing so.
 
 # Coding Conventions
 
- * DO NOT swallow exceptions and simply log the error when doing anything. I would appreciate the errors bubble up and are dealt with in a better way.
+ * DO NOT swallow exceptions and simply log the error when an error is thrown.
+ * keep the variable defintiions at the top and grouped so they appear before any code sections.

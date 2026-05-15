@@ -20,8 +20,8 @@ export class BackgroundTaskManager {
   public listBackgroundTasks(): string {
     const jarvisDir = getJarvisDir()
     const ledgerPath = path.join(jarvisDir, 'jobs')
-
     const activeTasks: BackgroundTask[] = []
+
     if (fs.existsSync(ledgerPath)) {
       const lines = fs.readFileSync(ledgerPath, 'utf8').split('\n').filter(Boolean)
       for (const line of lines) {
@@ -37,11 +37,7 @@ export class BackgroundTaskManager {
       }
 
       // Write back the cleaned list
-      if (activeTasks.length > 0) {
-        fs.writeFileSync(ledgerPath, activeTasks.map(t => JSON.stringify(t)).join('\n') + '\n')
-      } else {
-        fs.writeFileSync(ledgerPath, '')
-      }
+      fs.writeFileSync(ledgerPath, activeTasks.map(t => JSON.stringify(t)).join('\n'))
     }
 
     if (activeTasks.length === 0) {

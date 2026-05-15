@@ -5,6 +5,7 @@ import { LLM } from './llm'
 import { getJarvisDir } from './config'
 import { Measure } from './perf'
 import chalk from 'chalk'
+import Database from 'better-sqlite3'
 
 export interface HistoryEntry {
   timestamp: string
@@ -14,65 +15,101 @@ export interface HistoryEntry {
 
 export class ShellHistory {
   private llm: LLM
+  private db: Database.Database
+  private readonly HISTORY_DB = process.env.JARVIS_HISTORY_FILE ||
+        path.join(getJarvisDir(), 'history.db')
+  private readonly LEGACY_HISTORY_FILE = path.join(getJarvisDir(), 'shell_history.yaml')
 
   constructor(llm: LLM) {
     this.llm = llm
+    this.initDb()
+  }
+
+  private initDb() {
+    const dir = path.dirname(this.HISTORY_DB)
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true })
+    }
+
+    this.db = new Database(this.HISTORY_DB)
+
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        timestamp TEXT NOT NULL,
+        input TEXT NOT NULL,
+        output TEXT NOT NULL
+      )
+    `)
+
+    // Migrate from legacy yaml if found and db is empty
+    const countQuery = this.db.prepare('SELECT count(*) as count FROM history').get() as { count: number }
+    if (countQuery.count === 0 && fs.existsSync(this.LEGACY_HISTORY_FILE)) {
+      this.migrateLegacy()
+    }
+  }
+
+  private migrateLegacy() {
+    try {
+      const fileContent = fs.readFileSync(this.LEGACY_HISTORY_FILE, 'utf-8')
+      const parsed = yaml.parse(fileContent)
+      if (Array.isArray(parsed)) {
+        const insert = this.db.prepare('INSERT INTO history (timestamp, input, output) VALUES (?, ?, ?)')
+        const transaction = this.db.transaction((entries: HistoryEntry[]) => {
+          for (const entry of entries) {
+            insert.run(entry.timestamp, entry.input, entry.output)
+          }
+        })
+        transaction(parsed)
+      }
+    } catch (e) {
+      console.error(chalk.red(`[ShellHistory] Failed to migrate legacy history: ${e instanceof Error ? e.message : String(e)}`))
+    }
   }
 
   private getHistoryPath(): string {
-    return path.join(getJarvisDir(), 'shell_history.yaml')
+    return this.LEGACY_HISTORY_FILE
   }
 
   @Measure()
   logCommandHistory(entry: HistoryEntry) {
-    const jarvisDir = getJarvisDir()
-    if (!fs.existsSync(jarvisDir)) {
-      fs.mkdirSync(jarvisDir, { recursive: true })
-    }
-    const historyPath = this.getHistoryPath()
-
-    const yamlStr = yaml.stringify([entry])
-    fs.appendFileSync(historyPath, yamlStr)
+    const insert = this.db.prepare('INSERT INTO history (timestamp, input, output) VALUES (?, ?, ?)')
+    insert.run(entry.timestamp, entry.input, entry.output)
   }
 
   @Measure()
   getAllHistory(): HistoryEntry[] {
-    const historyPath = this.getHistoryPath()
-    if (!fs.existsSync(historyPath)) {
-      return []
-    }
-
-    try {
-      const content = fs.readFileSync(historyPath, 'utf8')
-      const parsed = yaml.parse(content) as HistoryEntry[]
-      return Array.isArray(parsed) ? parsed : []
-    } catch (error) {
-      console.error(chalk.red(`Failed to parse history: ${error instanceof Error ? error.message : String(error)}`))
-      return []
-    }
+    const stmt = this.db.prepare('SELECT timestamp, input, output FROM history ORDER BY id ASC')
+    return stmt.all() as HistoryEntry[]
   }
 
   @Measure()
   searchHistory(query?: string, limit: number = 10): HistoryEntry[] {
-    const history = this.getAllHistory()
-    if (!history.length) return []
-
-    let matches = history
     if (query && query.trim() !== '') {
-      const lowerQuery = query.toLowerCase()
-      matches = history.filter(entry =>
-        entry.input.toLowerCase().includes(lowerQuery) ||
-        entry.output.toLowerCase().includes(lowerQuery)
-      )
+      const lowerQuery = `%${query.toLowerCase()}%`
+      const stmt = this.db.prepare(`
+        SELECT timestamp, input, output 
+        FROM history 
+        WHERE LOWER(input) LIKE ? OR LOWER(output) LIKE ? 
+        ORDER BY id DESC 
+        LIMIT ?
+      `)
+      // results are ordered DESC but we want them ASC for context usually, 
+      // though slice(-limit) in original code took the *last* matches.
+      // So DESC LIMIT ? will give us the most recent matches.
+      const results = stmt.all(lowerQuery, lowerQuery, limit) as HistoryEntry[]
+      return results.reverse() // Reverse to return in chronological order
     }
 
-    return matches.slice(-limit)
+    const stmt = this.db.prepare('SELECT timestamp, input, output FROM history ORDER BY id DESC LIMIT ?')
+    const results = stmt.all(limit) as HistoryEntry[]
+    return results.reverse()
   }
 
   @Measure()
   async getContext(userInput: string): Promise<string> {
-    const parsed = this.getAllHistory()
-    if (parsed.length === 0) {
+    const historyCount = (this.db.prepare('SELECT count(*) as count FROM history').get() as { count: number }).count
+    if (historyCount === 0) {
       return ''
     }
 
@@ -112,12 +149,20 @@ User Input: ${userInput}`
       return ''
     }
 
-    const filteredHistory = parsed.filter(entry => {
-      const entryText = (entry.input + ' ' + entry.output).toLowerCase()
-      return keywords.some((kw: string) => entryText.includes(kw))
-    })
+    // Use SQL for keyword search instead of in-memory filter
+    const searchConditions = keywords.map(() => '(LOWER(input) LIKE ? OR LOWER(output) LIKE ?)').join(' OR ')
+    const searchParams = keywords.flatMap(kw => [`%${kw}%`, `%${kw}%`])
 
-    const last3 = filteredHistory.slice(-3)
+    const stmt = this.db.prepare(`
+      SELECT timestamp, input, output 
+      FROM history 
+      WHERE ${searchConditions} 
+      ORDER BY id DESC 
+      LIMIT 3
+    `)
+    const filteredHistory = stmt.all(...searchParams) as HistoryEntry[]
+    const last3 = filteredHistory.reverse()
+
     let recentHistory = ''
     if (last3.length > 0) {
       recentHistory = last3.map((entry, idx) => `<command index="${idx + 1}">\n  <input>${entry.input}</input>\n  <output>\n${entry.output}\n  </output>\n</command>`).join('\n')
@@ -126,4 +171,3 @@ User Input: ${userInput}`
     return recentHistory
   }
 }
-
