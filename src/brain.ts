@@ -45,6 +45,10 @@ export class Brain {
     this.history = new ShellHistory(this.llm)
   }
 
+  async init(): Promise<void> {
+    await this.llm.preload()
+  }
+
   @Measure()
   async *think(input: string, contextString?: string): AsyncGenerator<BrainResponse> {
     try {
@@ -55,7 +59,7 @@ export class Brain {
         ? skills.map((s: { name: string; instructions: string }) => `## ${s.name}\n${s.instructions}`).join('\n\n')
         : ''
 
-      await this.llm.preload()
+      await this.init()
 
       // 3. Construct Context
       let recentHistory = contextString || ''
