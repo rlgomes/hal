@@ -98,11 +98,14 @@ export class ShellSession {
       }
     }
 
+    const cols = process.stdout.columns || 80
+    const rows = process.stdout.rows || 24
+
     // Spawn PTY
     this.ptyProcess = pty.spawn(shell, [], {
       name: 'xterm-256color',
-      cols: process.stdout.columns || 80,
-      rows: process.stdout.rows || 24,
+      cols,
+      rows,
       cwd: process.cwd(),
       env: {
         ...cleanEnv,
@@ -110,6 +113,8 @@ export class ShellSession {
         JARVIS_SHELL_SOCKET: this.socketPath || ''
       }
     })
+
+    this.terminal.resize(cols, rows)
 
     // Setup resize handling
     process.stdout.on('resize', () => {
@@ -134,6 +139,8 @@ export class ShellSession {
   }
 
   async start() {
+    await this.brain.init()
+
     let shortcutMsg = 'type "jarvis <query>"'
     if (this.rawShortcut && this.shortcutSequence) {
       shortcutMsg = `press ${this.rawShortcut} or ` + shortcutMsg
@@ -235,7 +242,7 @@ their own intervals.\n\n${mdContent}`)
     if (this.waitingForCommandConfirm) {
       const key = chunk.toLowerCase()
       if (key === 'y' || key === '\r' || key === '\n') {
-        process.stdout.write('y')
+        process.stdout.write('y\n')
         this.executeCommand(this.pendingCommand)
       } else {
         process.stdout.write(key === '\x03' ? '^C\n' : 'n\n')

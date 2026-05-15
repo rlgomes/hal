@@ -109,7 +109,7 @@ export class Spinner {
       bar = `${chalk.dim('·-─')} ${leftContent} ${chalk.dim('─').repeat(fill)}${chalk.dim('─-·')}`
     }
     
-    // Scoped write: Save -> Move -> Clear -> Write -> Restore
+    // Scoped write: Save -> Move to top -> Clear -> Write -> Restore
     // Using \r to be extra safe about the start of line 1
     process.stdout.write(`${save}${top}\r${clear}${bar}${restore}`)
   }
