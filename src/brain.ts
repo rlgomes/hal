@@ -50,7 +50,7 @@ export class Brain {
   }
 
   @Measure()
-  async *think(input: string, contextString?: string): AsyncGenerator<BrainResponse> {
+  async *think(input: string): AsyncGenerator<BrainResponse> {
     try {
       // 1. Load Skills
       this.skillManager.loadSkills()
@@ -62,11 +62,6 @@ export class Brain {
       await this.init()
 
       // 3. Construct Context
-      let recentHistory = contextString || ''
-      if (!recentHistory) {
-        recentHistory = await this.history.getContext(input)
-      }
-
       let finalInput = input
       const memories = this.memoryManager.getAll().map(m => `- ${m.fact}`).join('\n')
       if (memories) {
@@ -78,16 +73,6 @@ ${memories}
 
 
 User Input: ${finalInput}`
-      }
-
-      if (recentHistory) {
-        finalInput = `
-Recent Shell History:
-<recent_shell_history>
-${recentHistory}
-</recent_shell_history>
-
-${finalInput}`
       }
 
       if (skillsMap) {

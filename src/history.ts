@@ -94,80 +94,12 @@ export class ShellHistory {
         ORDER BY id DESC 
         LIMIT ?
       `)
-      // results are ordered DESC but we want them ASC for context usually, 
-      // though slice(-limit) in original code took the *last* matches.
-      // So DESC LIMIT ? will give us the most recent matches.
       const results = stmt.all(lowerQuery, lowerQuery, limit) as HistoryEntry[]
-      return results.reverse() // Reverse to return in chronological order
+      return results.reverse()
     }
 
     const stmt = this.db.prepare('SELECT timestamp, input, output FROM history ORDER BY id DESC LIMIT ?')
     const results = stmt.all(limit) as HistoryEntry[]
     return results.reverse()
-  }
-
-  @Measure()
-  async getContext(userInput: string): Promise<string> {
-    const historyCount = (this.db.prepare('SELECT count(*) as count FROM history').get() as { count: number }).count
-    if (historyCount === 0) {
-      return ''
-    }
-
-    // Skip LLM call for obviously conversational input
-    const words = userInput.toLowerCase().trim().split(/\s+/)
-    if (words.length <= 3 && !/[/-_.]/.test(userInput)) {
-      const conversational = ['hi', 'hello', 'hey', 'how', 'what', 'who', 'why', 'thanks', 'thank', 'bye', 'good', 'yes', 'no', 'ok', 'okay']
-      if (words.every(w => conversational.includes(w))) {
-        return ''
-      }
-    }
-
-    const prompt = `
-Analyze the user's input and extract any literal text that the user wants to
-search for in their shell command history (e.g., 'git', 'npm', a file name).
-If the user is asking for their general recent history (like "what history do you see" or "show last commands") without a
-specific search term, return 'NONE'. Return ONLY a comma-separated list of keywords.
-If none are found, return 'NONE'.
-
-User Input: ${userInput}`
-
-    let keywordsResult = ''
-    const pStream = await this.llm.getDelegate().stream(prompt)
-    for await (const chunk of pStream) {
-      if (chunk.content && typeof chunk.content === 'string') {
-        keywordsResult += chunk.content
-      }
-    }
-
-    keywordsResult = keywordsResult.trim()
-    let keywords: string[] = []
-    if (keywordsResult.toUpperCase() !== 'NONE' && keywordsResult.length > 0) {
-      keywords = keywordsResult.split(',').map(k => k.trim().toLowerCase()).filter(k => k.length > 0)
-    }
-
-    if (keywords.length === 0) {
-      return ''
-    }
-
-    // Use SQL for keyword search instead of in-memory filter
-    const searchConditions = keywords.map(() => '(LOWER(input) LIKE ? OR LOWER(output) LIKE ?)').join(' OR ')
-    const searchParams = keywords.flatMap(kw => [`%${kw}%`, `%${kw}%`])
-
-    const stmt = this.db.prepare(`
-      SELECT timestamp, input, output 
-      FROM history 
-      WHERE ${searchConditions} 
-      ORDER BY id DESC 
-      LIMIT 3
-    `)
-    const filteredHistory = stmt.all(...searchParams) as HistoryEntry[]
-    const last3 = filteredHistory.reverse()
-
-    let recentHistory = ''
-    if (last3.length > 0) {
-      recentHistory = last3.map((entry, idx) => `<command index="${idx + 1}">\n  <input>${entry.input}</input>\n  <output>\n${entry.output}\n  </output>\n</command>`).join('\n')
-    }
-
-    return recentHistory
   }
 }
