@@ -101,7 +101,12 @@ ${finalInput}`
       })
 
       const toolDescriptions = tools.map(t => `- ${t.name}: ${t.description}`).join('\n')
-      finalInput = `${finalInput}\n\n[SYSTEM DIRECTIVE: Only use tools when the user asks to execute a command, manage tasks, or store/recall information. If the user is just chatting (greetings, casual conversation), respond conversationally WITHOUT using any tools. Options:\n${toolDescriptions}]`
+      finalInput = `${finalInput}
+[SYSTEM DIRECTIVE:
+Use tools when the user asks to execute a command, manage tasks, or store/recall information.
+If the user is just chatting, respond conversationally WITHOUT using any tools.
+Options:
+${toolDescriptions}]`
 
       const messages: BaseMessage[] = []
       const systemPrompt = this.llm.getSystemPrompt()
