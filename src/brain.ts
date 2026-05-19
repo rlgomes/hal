@@ -85,7 +85,12 @@ User Input: ${finalInput}`
         shellHistory: this.history
       })
 
-      const toolDescriptions = tools.map(t => `- ${t.name}: ${t.description}`).join('\n')
+      const toolDescriptions = tools.map(t => {
+        const schema = (t as any).schema
+        const shape = schema?.shape || {}
+        const params = Object.keys(shape).join(', ')
+        return `- ${t.name}${params ? `(${params})` : ''}: ${t.description}`
+      }).join('\n')
       finalInput = `${finalInput}
 [SYSTEM DIRECTIVE:
 Use tools when the user asks to execute a command, manage tasks, or store/recall information.
@@ -106,7 +111,7 @@ ${toolDescriptions}]`
       // Loop to allow model to call tools, receive output, and continue
       for (; ;) {
         if (process.env.DEBUG) {
-          //console.log(`messages.stream ${JSON.stringify(messages, null, 2)}`)
+          console.log(`messages.stream ${JSON.stringify(messages, null, 2)}`)
         }
         let streamChunkResponse = ''
         const stream = await modelWithTools.stream(messages)
@@ -128,7 +133,7 @@ ${toolDescriptions}]`
 
         if (toolCallsToExecute.length > 0) {
           if (process.env.DEBUG) {
-            //console.log(`toolsCalls: ${JSON.stringify(toolCallsToExecute, null, 2)}`)
+            console.log(`toolsCalls: ${JSON.stringify(toolCallsToExecute, null, 2)}`)
           }
           // Model made tool calls
           /* eslint-disable @typescript-eslint/no-explicit-any */

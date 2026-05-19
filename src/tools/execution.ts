@@ -17,7 +17,21 @@ export function getExecutionTools(context: { backgroundTaskMgr: BackgroundTaskMa
   )
 
   const runInBackgroundTool = tool(
-    async ({ commands }) => {
+    async (args) => {
+      const commands: { command: string; intervalMs?: number }[] = []
+      
+      if (args.commands && Array.isArray(args.commands)) {
+        commands.push(...args.commands)
+      }
+      
+      if (args.command) {
+        commands.push({ command: args.command, intervalMs: args.intervalMs })
+      }
+
+      if (commands.length === 0) {
+        return "No commands provided to run in background."
+      }
+
       for (const cmdObj of commands) {
         if (cmdObj.command) {
           context.backgroundTaskMgr.executeBackground(cmdObj.command, cmdObj.intervalMs)
@@ -27,14 +41,16 @@ export function getExecutionTools(context: { backgroundTaskMgr: BackgroundTaskMa
     },
     {
       name: 'run_in_background',
-      description: 'Executes a list of command lines in the BACKGROUND asynchronously',
+      description: 'Executes command(s) in the BACKGROUND asynchronously. Can take a single "command" string or a list of "commands" objects.',
       schema: z.object({
         commands: z.array(
           z.object({
             command: z.string().describe('The exact command line to execute.'),
             intervalMs: z.number().optional().describe('Interval in milliseconds, if specified')
           })
-        ).describe('A list of commands to execute')
+        ).optional().describe('A list of commands to execute'),
+        command: z.string().optional().describe('The exact command line to execute (for a single command).'),
+        intervalMs: z.number().optional().describe('Interval in milliseconds, if specified (for a single command)')
       }),
     }
   )
@@ -51,15 +67,18 @@ export function getExecutionTools(context: { backgroundTaskMgr: BackgroundTaskMa
   )
 
   const executeScheduledBackgroundTaskTool = tool(
-    async ({ taskDescription }) => {
-      context.backgroundTaskMgr.addScheduledTask(taskDescription)
-      return `Scheduled background task added: ${taskDescription}`
+    async (args) => {
+      const task = args.taskDescription || args.command
+      if (!task) return 'No task description or command provided.'
+      context.backgroundTaskMgr.addScheduledTask(task)
+      return `Scheduled background task added: ${task}`
     },
     {
       name: 'execute_scheduled_background_task',
-      description: 'Schedules a task to run later or periodically in the background.',
+      description: 'Schedules a task or command to run later or periodically in the background. Use "command" or "taskDescription".',
       schema: z.object({
-        taskDescription: z.string().describe('Description of the scheduled task')
+        taskDescription: z.string().optional().describe('Description of the scheduled task'),
+        command: z.string().optional().describe('The command or task to schedule')
       }),
     }
   )
