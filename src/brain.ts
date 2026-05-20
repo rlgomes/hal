@@ -337,6 +337,9 @@ ${toolDescriptions}]`
       }
 
       const finalContent = streamBuffer
+      if (process.env.DEBUG) {
+        console.log('DEBUG FINAL CONTENT:', JSON.stringify(finalContent))
+      }
       if (!options.showThinking && finalContent.length > 0 && !isThinking) {
         // Fallback: Check if the content is a raw JSON tool call
         const jsonMatch = finalContent.match(/\{[\s\S]*\}/)
