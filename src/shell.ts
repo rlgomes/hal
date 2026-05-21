@@ -70,6 +70,17 @@ export class ShellSession {
   private waitingForCommandConfirm = false
   private idleTimeoutMs = 800
   private savedInput = ''
+  private wasRaw = false
+  private stdinListener?: (chunk: string | Buffer) => void
+
+  private exitHandler = () => {
+    this.cleanup()
+  }
+
+  private signalHandler = () => {
+    this.cleanup()
+    process.exit(0)
+  }
 
   constructor(options: ShellOptions = {}) {
     this.llmOptions = options
@@ -171,13 +182,15 @@ export class ShellSession {
     })
 
     // Setup input handling
+    this.wasRaw = process.stdin.isRaw
     process.stdin.setRawMode(true)
     process.stdin.resume()
     process.stdin.setEncoding('utf8')
 
-    process.stdin.on('data', async (chunk: string) => {
-      await this.handleInput(chunk)
-    })
+    this.stdinListener = async (chunk: string | Buffer) => {
+      await this.handleInput(chunk.toString())
+    }
+    process.stdin.on('data', this.stdinListener)
 
     // Show watching status after shell prompt appears
     setTimeout(() => this.spinner.idle(), 0)
@@ -185,6 +198,11 @@ export class ShellSession {
     // Start background task loop
     this.backgroundTaskTimer = setInterval(() => this.runBackgroundTasks(), 10000)
     setTimeout(() => this.runBackgroundTasks(), 5000)
+
+    // Clean up terminal settings on process exit/signals
+    process.on('exit', this.exitHandler)
+    process.on('SIGINT', this.signalHandler)
+    process.on('SIGTERM', this.signalHandler)
   }
 
   private async runBackgroundTasks() {
@@ -401,6 +419,26 @@ their own intervals.\n\n${mdContent}`)
   }
 
   private cleanup() {
+    this.spinner.hide()
+
+    if (this.stdinListener) {
+      process.stdin.off('data', this.stdinListener)
+      this.stdinListener = undefined
+    }
+
+    try {
+      if (process.stdin.isTTY) {
+        process.stdin.setRawMode(this.wasRaw)
+        process.stdin.pause()
+      }
+    } catch (e) {
+      // ignore
+    }
+
+    process.off('exit', this.exitHandler)
+    process.off('SIGINT', this.signalHandler)
+    process.off('SIGTERM', this.signalHandler)
+
     if (this.responseDeliveryTimer) {
       clearTimeout(this.responseDeliveryTimer)
       this.responseDeliveryTimer = null

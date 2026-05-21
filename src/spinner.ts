@@ -24,7 +24,7 @@ export class Spinner {
     this.state = 'idle'
     this.message = ''
     this.context = ''
-    this.refresh()
+    this.hide()
   }
 
   running(cmd: string, force = false) {
@@ -34,7 +34,7 @@ export class Spinner {
     this.state = 'idle'
     this.message = ''
     this.context = `▶ ${cmd}`
-    this.refresh()
+    this.hide()
   }
 
   start() {
@@ -81,6 +81,9 @@ export class Spinner {
 
   /** Redraw the status bar immediately after terminal output */
   refresh(char?: string, color: 'blue' | 'green' | 'red' = 'blue', message?: string) {
+    if (this.state === 'idle') {
+      return
+    }
     // ora.frame() cycles the animation and returns the string
     const frame = char || (this.state === 'thinking' ? this.spinner.frame() : (this.state === 'done' ? '✓' : '■'))
     const finalColor = color || (this.state === 'thinking' ? 'blue' : 'green')
