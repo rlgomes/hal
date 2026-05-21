@@ -5,7 +5,7 @@ import { LLM } from './llm'
 import { getJarvisDir } from './config'
 import { Measure } from './perf'
 import chalk from 'chalk'
-import Database from 'better-sqlite3'
+import { getDatabaseSync, type DatabaseSync } from './sqlite'
 
 export interface HistoryEntry {
   timestamp: string
@@ -15,7 +15,7 @@ export interface HistoryEntry {
 
 export class ShellHistory {
   private llm: LLM
-  private db: Database.Database
+  private db: DatabaseSync
   private readonly HISTORY_DB = process.env.JARVIS_HISTORY_FILE ||
         path.join(getJarvisDir(), 'history.db')
   private readonly LEGACY_HISTORY_FILE = path.join(getJarvisDir(), 'shell_history.yaml')
@@ -31,7 +31,8 @@ export class ShellHistory {
       fs.mkdirSync(dir, { recursive: true })
     }
 
-    this.db = new Database(this.HISTORY_DB)
+    const DatabaseSync = getDatabaseSync()
+    this.db = new DatabaseSync(this.HISTORY_DB)
 
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS history (
@@ -55,12 +56,16 @@ export class ShellHistory {
       const parsed = yaml.parse(fileContent)
       if (Array.isArray(parsed)) {
         const insert = this.db.prepare('INSERT INTO history (timestamp, input, output) VALUES (?, ?, ?)')
-        const transaction = this.db.transaction((entries: HistoryEntry[]) => {
-          for (const entry of entries) {
+        this.db.exec('BEGIN TRANSACTION')
+        try {
+          for (const entry of parsed) {
             insert.run(entry.timestamp, entry.input, entry.output)
           }
-        })
-        transaction(parsed)
+          this.db.exec('COMMIT')
+        } catch (error) {
+          this.db.exec('ROLLBACK')
+          throw error
+        }
       }
     } catch (e) {
       console.error(chalk.red(`[ShellHistory] Failed to migrate legacy history: ${e instanceof Error ? e.message : String(e)}`))

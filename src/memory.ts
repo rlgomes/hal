@@ -2,7 +2,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import * as YAML from 'yaml'
 import { getJarvisDir } from './config'
-import Database from 'better-sqlite3'
+import { getDatabaseSync, type DatabaseSync } from './sqlite'
 
 export interface MemoryEntry {
   fact: string
@@ -10,7 +10,7 @@ export interface MemoryEntry {
 }
 
 export class MemoryManager {
-  private db: Database.Database
+  private db: DatabaseSync
   private readonly MEMORY_DB = process.env.JARVIS_MEMORY_FILE ||
         path.join(getJarvisDir(), 'memory.db')
   private readonly LEGACY_MEMORY_FILE = path.join(getJarvisDir(), 'memory.yaml')
@@ -27,7 +27,8 @@ export class MemoryManager {
       }
     }
 
-    this.db = new Database(this.MEMORY_DB)
+    const DatabaseSync = getDatabaseSync()
+    this.db = new DatabaseSync(this.MEMORY_DB)
     
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS memories (
@@ -50,12 +51,16 @@ export class MemoryManager {
       const parsed = YAML.parse(fileContent)
       if (Array.isArray(parsed)) {
         const insert = this.db.prepare('INSERT INTO memories (fact, timestamp) VALUES (?, ?)')
-        const transaction = this.db.transaction((memories: MemoryEntry[]) => {
-          for (const mem of memories) {
+        this.db.exec('BEGIN TRANSACTION')
+        try {
+          for (const mem of parsed) {
             insert.run(mem.fact, mem.timestamp)
           }
-        })
-        transaction(parsed)
+          this.db.exec('COMMIT')
+        } catch (error) {
+          this.db.exec('ROLLBACK')
+          throw error
+        }
       }
     } catch (e) {
       console.error('[MemoryManager] Failed to migrate legacy memory:', e)
