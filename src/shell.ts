@@ -61,7 +61,8 @@ export class ShellSession {
   private brain: Brain
   private history: ShellHistory
   private spinner: Spinner
-  private lastKeypressTime = 0
+  private lastKeypressTime = Date.now()
+  private deliveryTimeout: NodeJS.Timeout | null = null
   private pendingResponse = ''
   private pendingCommand = ''
   private responseDeliveryTimer: NodeJS.Timeout | null = null
@@ -159,13 +160,18 @@ export class ShellSession {
     console.log(chalk.green(`Starting Jarvis Shell... (${shortcutMsg.charAt(0).toUpperCase() + shortcutMsg.slice(1)} to ask AI)`))
 
     // Pipe PTY output to stdout and headless terminal
+    let debounceRefresh: NodeJS.Timeout | null = null
     this.ptyProcess.onData((data) => {
       if (this.suppressOutput) return
 
       this.outputBuffer += data
       process.stdout.write(data)
       this.terminal.write(data)
-      this.spinner.refresh()
+      
+      if (debounceRefresh) clearTimeout(debounceRefresh)
+      debounceRefresh = setTimeout(() => {
+        this.spinner.refresh()
+      }, 50)
     })
 
     this.ptyProcess.onExit(() => {
@@ -256,6 +262,9 @@ their own intervals.\n\n${mdContent}`)
 
   private async handleInput(chunk: string) {
     this.lastKeypressTime = Date.now()
+    if (this.responseReadyForDelivery && chunk !== '\n') {
+      this.scheduleDelivery()
+    }
 
     if (this.waitingForCommandConfirm) {
       const key = chunk.toLowerCase()
@@ -375,14 +384,38 @@ their own intervals.\n\n${mdContent}`)
         this.pendingResponse += chalk.yellow(`> Execute: ${this.pendingCommand}? (Y/n) `)
       }
       this.responseReadyForDelivery = true
+      this.scheduleDelivery()
     } catch (err) {
       this.spinner.stop('✗', 'red', 'error (Ctrl+J to view)')
       this.pendingResponse = chalk.red(`Error: ${err instanceof Error ? err.message : String(err)}`)
       this.responseReadyForDelivery = true
+      this.scheduleDelivery()
+    }
+  }
+
+  private scheduleDelivery() {
+    if (this.deliveryTimeout) {
+      clearTimeout(this.deliveryTimeout)
+      this.deliveryTimeout = null
+    }
+
+    if (!this.responseReadyForDelivery) return
+
+    const idleTime = Date.now() - this.lastKeypressTime
+    if (idleTime >= 500) {
+      this.responseReadyForDelivery = false
+      this.deliverResponse()
+    } else {
+      this.deliveryTimeout = setTimeout(() => this.scheduleDelivery(), 500 - idleTime)
     }
   }
 
   private deliverResponse() {
+    if (this.deliveryTimeout) {
+      clearTimeout(this.deliveryTimeout)
+      this.deliveryTimeout = null
+    }
+
     if (this.pendingResponse) {
       process.stdout.write(`\n${this.pendingResponse}`)
     }
