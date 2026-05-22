@@ -4,6 +4,7 @@ import path from 'path'
 import YAML from 'yaml'
 import { getJarvisDir } from './config'
 import { Measure } from './perf'
+import * as os from 'os'
 
 export interface Skill {
   name: string;
@@ -16,22 +17,27 @@ export class SkillManager {
   private skillsDir: string
 
   constructor(skillsDir?: string) {
-    this.skillsDir = skillsDir || path.join(getJarvisDir(), 'skills')
-    fs.mkdirSync(this.skillsDir, { recursive: true })
+    this.skillsDir = skillsDir || path.join(os.homedir(), '.agents', 'skills')
+    if (!fs.existsSync(this.skillsDir)) {
+      fs.mkdirSync(this.skillsDir, { recursive: true })
+    }
   }
 
   @Measure()
   public loadSkills(): void {
-    const files = fs.readdirSync(this.skillsDir)
+    if (!fs.existsSync(this.skillsDir)) return
+    
+    const entries = fs.readdirSync(this.skillsDir, { withFileTypes: true })
     this.skills = []
 
-    for (const file of files) {
-      if (path.extname(file) !== '.md') continue
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue
 
-      const filePath = path.join(this.skillsDir, file)
-      const content = fs.readFileSync(filePath, 'utf-8')
+      const skillFilePath = path.join(this.skillsDir, entry.name, 'SKILL.md')
+      if (!fs.existsSync(skillFilePath)) continue
 
-      const skill = this.parseSkill(file, content)
+      const content = fs.readFileSync(skillFilePath, 'utf-8')
+      const skill = this.parseSkill(entry.name, content)
       this.skills.push(skill)
     }
   }
@@ -56,30 +62,6 @@ export class SkillManager {
     }
 
     return { name, instructions: content.trim() }
-  }
-
-  @Measure()
-  public copyDefaultSkills(): void {
-    const defaultSkillsDir = path.join(path.dirname(new URL(import.meta.url).pathname), 'skills')
-
-    if (!fs.existsSync(defaultSkillsDir)) {
-      return
-    }
-
-    const files = fs.readdirSync(defaultSkillsDir)
-
-    for (const file of files) {
-      if (path.extname(file) !== '.md') continue
-
-      const sourcePath = path.join(defaultSkillsDir, file)
-      const targetPath = path.join(this.skillsDir, file)
-
-      try {
-        fs.copyFileSync(sourcePath, targetPath)
-      } catch (error) {
-        console.warn(`Failed to copy default skill ${file} to ${targetPath}:`, error)
-      }
-    }
   }
 
   public getRelevantSkills(query: string): Skill[] {

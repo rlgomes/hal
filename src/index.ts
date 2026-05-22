@@ -34,9 +34,6 @@ program
   .command('init')
   .description('Initialize default skills')
   .action(async () => {
-    const { SkillManager } = await import('./skills')
-    new SkillManager().copyDefaultSkills()
-
     const { getJarvisDir } = await import('./config')
     const jarvisDir = getJarvisDir()
     const mdPath = path.join(jarvisDir, 'brainstem.md')

@@ -82,7 +82,8 @@ User Input: ${finalInput}`
       const tools = getTools({ 
         memoryManager: this.memoryManager, 
         backgroundTaskMgr: this.backgroundTaskMgr,
-        shellHistory: this.history
+        shellHistory: this.history,
+        skillManager: this.skillManager,
       })
 
       const toolDescriptions = tools.map(t => {
@@ -91,9 +92,9 @@ User Input: ${finalInput}`
         const params = Object.keys(shape).join(', ')
         return `- ${t.name}${params ? `(${params})` : ''}: ${t.description}`
       }).join('\n')
-      finalInput = `${finalInput}
-[SYSTEM DIRECTIVE:
-Use tools when the user asks to execute a command, manage tasks, or store/recall information.
+      finalInput = `${finalInput}\n[SYSTEM DIRECTIVE:
+Use tools when the user asks to execute a command, manage tasks, store/recall information, or manage/search for skills.
+If the user asks to find, install, list, or update skills, you MUST use the corresponding skills tools (search_skills, install_skill, list_skills, update_skills). You must use these tools to fulfill their request.
 If the user is just chatting, respond conversationally WITHOUT using any tools.
 Options:
 ${toolDescriptions}]`
@@ -193,7 +194,11 @@ ${toolDescriptions}]`
                     toolCall.name === 'execute_scheduled_background_task' ||
                     toolCall.name === 'run_in_background' ||
                     toolCall.name === 'search_memory' ||
-                    toolCall.name === 'search_command_history') {
+                    toolCall.name === 'search_command_history' ||
+                    toolCall.name === 'search_skills' ||
+                    toolCall.name === 'install_skill' ||
+                    toolCall.name === 'update_skills' ||
+                    toolCall.name === 'list_skills') {
                     yield { type: 'content', value: `\n> ${result}\n` }
                   }
                 } catch (e: unknown) {
@@ -327,6 +332,11 @@ ${toolDescriptions}]`
     }
 
     if (isExecution) {
+      if (!isStreaming && buffer.length > 0) {
+        yield { type: 'content', value: buffer }
+      } else if (streamBuffer.length > 0) {
+        yield { type: 'content', value: streamBuffer }
+      }
       for (const idx of Object.keys(toolCalls)) {
         const tc = toolCalls[parseInt(idx, 10)]
         yield { type: 'tool_call', name: tc.name, args: tc.args }
@@ -376,6 +386,36 @@ ${toolDescriptions}]`
             // Not valid JSON or doesn't match tool call schema, treat as content
           }
         }
+        
+        // Fallback for markdown-styled function calls like **search_skills "query"** or search_skills("query")
+        const markdownMatch = finalContent.match(/(?:\*\*|`|)?([a-zA-Z0-9_-]+)(?:\*\*|`|)?\s*\(?\s*(["'])(.*?)\2\s*\)?/)
+        if (markdownMatch) {
+          const possibleToolName = markdownMatch[1]
+          const possibleQuery = markdownMatch[3]
+          
+          const toolArgKeys: Record<string, string> = {
+            'search_skills': 'query',
+            'install_skill': 'name',
+            'list_skills': 'query',
+            'update_skills': 'name',
+            'execute_command': 'command',
+            'run_in_background': 'command',
+            'search_memory': 'query',
+            'search_command_history': 'query',
+          }
+
+          if (toolArgKeys[possibleToolName]) {
+            const argsObj: Record<string, string> = {}
+            argsObj[toolArgKeys[possibleToolName]] = possibleQuery
+            yield {
+              type: 'tool_call',
+              name: possibleToolName,
+              args: JSON.stringify(argsObj)
+            }
+            return
+          }
+        }
+
         yield { type: 'content', value: finalContent }
       }
     }
