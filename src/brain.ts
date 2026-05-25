@@ -92,10 +92,16 @@ User Input: ${finalInput}`
         const params = Object.keys(shape).join(', ')
         return `- ${t.name}${params ? `(${params})` : ''}: ${t.description}`
       }).join('\n')
-      finalInput = `${finalInput}\n[SYSTEM DIRECTIVE:
-Use tools when the user asks to execute a command, manage tasks, store/recall information, or manage/search for skills.
-If the user asks to find, install, list, or update skills, you MUST use the corresponding skills tools (search_skills, install_skill, list_skills, update_skills). You must use these tools to fulfill their request.
-If the user is just chatting, respond conversationally WITHOUT using any tools.
+      finalInput = `${finalInput}
+[SYSTEM DIRECTIVE:
+Use tools when the user asks to execute a command, manage tasks, store/recall
+information, or manage/search for skills.
+
+If the user asks to find/seach, install, list, or update skills, you MUST use the corresponding skills tools (search_skills, install_skill, list_skills, update_skills). You must use these tools to fulfill their request.
+
+When presenting skills search results to the user, you MUST include the full valid
+identifier (e.g., owner/repo@skill) so it can be used for installation,
+and provide a detailed description for each skill of at least 20-30 words based on its name and context.
 Options:
 ${toolDescriptions}]`
 
@@ -195,10 +201,8 @@ ${toolDescriptions}]`
                     toolCall.name === 'run_in_background' ||
                     toolCall.name === 'search_memory' ||
                     toolCall.name === 'search_command_history' ||
-                    toolCall.name === 'search_skills' ||
                     toolCall.name === 'install_skill' ||
-                    toolCall.name === 'update_skills' ||
-                    toolCall.name === 'list_skills') {
+                    toolCall.name === 'update_skills') {
                     yield { type: 'content', value: `\n> ${result}\n` }
                   }
                 } catch (e: unknown) {

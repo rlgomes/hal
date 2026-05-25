@@ -17,7 +17,7 @@ export function getSkillTools() {
     },
     {
       name: 'search_skills',
-      description: 'Search or find a skills from the skills.sh directory, such as "find me a skill ...", "search for a skill"',
+      description: 'Search or find a skills from the skills.sh directory. When presenting results to the user, you MUST include the full valid identifier (e.g. owner/repo@skill) for each skill so the user can install it, along with a description of at least 20-30 words based on its context.',
       schema: z.object({
         query: z.string().describe('The search query or keyword.')
       })
@@ -28,7 +28,7 @@ export function getSkillTools() {
     async ({ skill }) => {
       try {
         // -g to install globally, -y to skip prompts
-        const { stdout } = await execPromise(`npx skills add ${skill} -g -y`)
+        const { stdout } = await execPromise(`npx skills add ${skill} -g -y`, { cwd: require('os').tmpdir() })
         return `Successfully installed skill: ${skill}\n\n${stdout}`
       } catch (e: any) {
         return `Error installing skill: ${e.message}\n${e.stdout || ''}`
@@ -47,7 +47,7 @@ export function getSkillTools() {
     async ({ skill }) => {
       try {
         const cmd = skill ? `npx skills update ${skill} -g -y` : `npx skills update -g -y`
-        const { stdout } = await execPromise(cmd)
+        const { stdout } = await execPromise(cmd, { cwd: require('os').tmpdir() })
         return `Update successful.\n\n${stdout}`
       } catch (e: any) {
         return `Error updating skills: ${e.message}\n${e.stdout || ''}`
