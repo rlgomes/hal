@@ -8,16 +8,12 @@ const execPromise = promisify(exec)
 export function getSkillTools() {
   const searchSkillsTool = tool(
     async ({ query }) => {
-      try {
-        const { stdout } = await execPromise(`npx skills find "${query}"`)
-        return stdout
-      } catch (e: any) {
-        return `Error searching skills: ${e.message}`
-      }
+      const { stdout } = await execPromise(`npx skills find "${query}"`)
+      return stdout
     },
     {
       name: 'search_skills',
-      description: 'Search or find a skills from the skills.sh directory. When presenting results to the user, you MUST include the full valid identifier (e.g. owner/repo@skill) for each skill so the user can install it, along with a description of at least 20-30 words based on its context.',
+      description: 'Search or find a skills from the skills.sh directory.',
       schema: z.object({
         query: z.string().describe('The search query or keyword.')
       })

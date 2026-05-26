@@ -97,11 +97,9 @@ User Input: ${finalInput}`
 Use tools when the user asks to execute a command, manage tasks, store/recall
 information, or manage/search for skills.
 
-If the user asks to find/seach, install, list, or update skills, you MUST use the corresponding skills tools (search_skills, install_skill, list_skills, update_skills). You must use these tools to fulfill their request.
+If the user asks to find/seach, install, list, or update skills, you MUST use
+the corresponding skills tools (search_skills, install_skill, list_skills, update_skills). You must use these tools to fulfill their request.
 
-When presenting skills search results to the user, you MUST include the full valid
-identifier (e.g., owner/repo@skill) so it can be used for installation,
-and provide a detailed description for each skill of at least 20-30 words based on its name and context.
 Options:
 ${toolDescriptions}]`
 
@@ -117,9 +115,6 @@ ${toolDescriptions}]`
 
       // Loop to allow model to call tools, receive output, and continue
       for (; ;) {
-        if (process.env.DEBUG) {
-          console.log(`messages.stream ${JSON.stringify(messages, null, 2)}`)
-        }
         let streamChunkResponse = ''
         const stream = await modelWithTools.stream(messages)
 
@@ -139,9 +134,6 @@ ${toolDescriptions}]`
         }
 
         if (toolCallsToExecute.length > 0) {
-          if (process.env.DEBUG) {
-            console.log(`toolsCalls: ${JSON.stringify(toolCallsToExecute, null, 2)}`)
-          }
           // Model made tool calls
           /* eslint-disable @typescript-eslint/no-explicit-any */
           messages.push({
@@ -351,9 +343,6 @@ ${toolDescriptions}]`
       }
 
       const finalContent = streamBuffer
-      if (process.env.DEBUG) {
-        console.log('DEBUG FINAL CONTENT:', JSON.stringify(finalContent))
-      }
       if (!options.showThinking && finalContent.length > 0 && !isThinking) {
         // Fallback: Check if the content is a raw JSON tool call
         const jsonMatch = finalContent.match(/\{[\s\S]*\}/)
