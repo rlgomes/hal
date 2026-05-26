@@ -2,6 +2,7 @@ import { tool } from '@langchain/core/tools'
 import { z } from 'zod'
 import { exec } from 'child_process'
 import { promisify } from 'util'
+import { tmpdir } from 'os'
 
 const execPromise = promisify(exec)
 
@@ -27,7 +28,7 @@ export function getSkillTools() {
     async ({ skill }) => {
       try {
         // -g to install globally, -y to skip prompts
-        const { stdout } = await execPromise(`npx skills add ${skill} -g -y`, { cwd: require('os').tmpdir() })
+        const { stdout } = await execPromise(`npx skills add ${skill} -g -y`, { cwd: tmpdir() })
         return `Successfully installed skill: ${skill}\n\n${stdout}`
       } catch (e: any) {
         return `Error installing skill: ${e.message}\n${e.stdout || ''}`
