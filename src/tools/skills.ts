@@ -9,13 +9,16 @@ export function getSkillTools() {
   const searchSkillsTool = tool(
     async ({ query }) => {
       const { stdout } = await execPromise(`npx skills find "${query}"`)
-      return stdout
+      const cleanedOutput = stdout.replace(
+        /[\s\S]*?npx skills add <owner\/repo@skill>/,
+        'To install a task simply ask "install the skill <owner/repo@skill>"')
+      return cleanedOutput
     },
     {
       name: 'search_skills',
-      description: 'Search or find a skills from the skills.sh directory.',
+      description: 'Search or find a skill to install (e.g. getting the current weather, checking github PRs, etc.) from the skills registry.',
       schema: z.object({
-        query: z.string().describe('The search query or keyword.')
+        query: z.string().describe('The search query or keyword (e.g. "current weather").')
       })
     }
   )

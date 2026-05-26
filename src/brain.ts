@@ -194,7 +194,9 @@ ${toolDescriptions}]`
                     toolCall.name === 'search_memory' ||
                     toolCall.name === 'search_command_history' ||
                     toolCall.name === 'install_skill' ||
-                    toolCall.name === 'update_skills') {
+                    toolCall.name === 'update_skills' ||
+                    toolCall.name === 'search_skills' ||
+                    toolCall.name === 'list_skills') {
                     yield { type: 'content', value: `\n> ${result}\n` }
                   }
                 } catch (e: unknown) {
@@ -215,9 +217,10 @@ ${toolDescriptions}]`
             yield { type: 'command', value: cmd }
           }
 
-          // If the only tools called were execute_command, we can break as the
-          // shell will evaluate and run it
-          if (toolCallsToExecute.every(tc => tc.type === 'tool_call' && tc.name === 'execute_command')) {
+          // If the only tools called were execute_command or skills tools, we can break as the
+          // shell will evaluate and run it, or the UI has already printed the exact output.
+          const toolsThatBreak = ['execute_command', 'search_skills', 'list_skills', 'install_skill', 'update_skills']
+          if (toolCallsToExecute.every(tc => tc.type === 'tool_call' && toolsThatBreak.includes(tc.name))) {
             break
           }
 
