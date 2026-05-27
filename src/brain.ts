@@ -354,12 +354,12 @@ ${toolDescriptions}]`
             const contentCandidate = jsonMatch[0]
             const parsed = JSON.parse(contentCandidate)
 
-            // If the JSON contains name and args, use them
-            if (parsed.name && (parsed.args || parsed.arguments)) {
+            // If the JSON contains name, use it (args can be optional for some tools like list_skills)
+            if (parsed.name) {
               yield {
                 type: 'tool_call',
                 name: parsed.name,
-                args: JSON.stringify(parsed.args || parsed.arguments)
+                args: JSON.stringify(parsed.args || parsed.arguments || {})
               }
               return
             }
@@ -385,9 +385,11 @@ ${toolDescriptions}]`
         
         // Fallback for markdown-styled function calls like **search_skills "query"** or search_skills("query")
         const markdownMatch = finalContent.match(/(?:\*\*|`|)?([a-zA-Z0-9_-]+)(?:\*\*|`|)?\s*\(?\s*(["'])(.*?)\2\s*\)?/)
-        if (markdownMatch) {
-          const possibleToolName = markdownMatch[1]
-          const possibleQuery = markdownMatch[3]
+        const noArgMatch = finalContent.match(/(?:\*\*|`|)?([a-zA-Z0-9_-]+)(?:\*\*|`|)?\s*\(\s*\)/)
+        
+        if (markdownMatch || noArgMatch) {
+          const possibleToolName = markdownMatch ? markdownMatch[1] : (noArgMatch ? noArgMatch[1] : '')
+          const possibleQuery = markdownMatch ? markdownMatch[3] : ''
           
           const toolArgKeys: Record<string, string> = {
             'search_skills': 'query',
@@ -402,7 +404,9 @@ ${toolDescriptions}]`
 
           if (toolArgKeys[possibleToolName]) {
             const argsObj: Record<string, string> = {}
-            argsObj[toolArgKeys[possibleToolName]] = possibleQuery
+            if (possibleQuery) {
+              argsObj[toolArgKeys[possibleToolName]] = possibleQuery
+            }
             yield {
               type: 'tool_call',
               name: possibleToolName,
