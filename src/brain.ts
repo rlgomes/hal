@@ -94,11 +94,10 @@ User Input: ${finalInput}`
       }).join('\n')
       finalInput = `${finalInput}
 [SYSTEM DIRECTIVE:
-Use tools when the user asks to execute a command, manage tasks, store/recall
-information, or manage/search for skills.
-
-If the user asks to find/seach, install, list, or update skills, you MUST use
-the corresponding skills tools (search_skills, install_skill, list_skills, update_skills). You must use these tools to fulfill their request.
+You have a specific set of tools and skills available. You MUST prioritize your actions in the following order:
+1. SPECIFIC TOOLS: If there is a specific tool for the task (like search_skills, install_skill, list_skills, update_skills, remember, search_memory, etc.), you MUST use it. DO NOT use execute_command to run commands if a specific tool exists.
+2. SKILLS: If the user asks for something that matches an available skill, follow the skill instructions.
+3. EXECUTE COMMAND: ONLY use execute_command as a last resort when no specific tool or skill can fulfill the user's request.
 
 Options:
 ${toolDescriptions}]`
