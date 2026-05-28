@@ -29,7 +29,7 @@ export function getExecutionTools(context: { backgroundTaskMgr: BackgroundTaskMa
       description: 'Executes a command in the BACKGROUND asynchronously.',
       schema: z.object({
         command: z.string().describe('The exact command line string to execute in the background (e.g., "sleep 10")'),
-        intervalMs: z.number().optional().describe('Interval in milliseconds, if specified to run the command periodically')
+        intervalMs: z.coerce.number().optional().describe('Interval in milliseconds, if specified to run the command periodically')
       }),
     }
   )

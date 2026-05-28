@@ -94,9 +94,10 @@ User Input: ${finalInput}`
       }).join('\n')
       finalInput = `${finalInput}
 [SYSTEM DIRECTIVE:
-You have a specific set of tools and skills available.
-You MUST prioritize your actions in the following order:
-1. SPECIFIC TOOLS: If there is a specific tool for the task (like search_skills, install_skill, list_skills, update_skills, remember, search_memory, etc.), you MUST use it. DO NOT use execute_command to run commands if a specific tool exists.
+You have a specific set of tools and skills available. You MUST prioritize your actions in the following order:
+1. SPECIFIC TOOLS: If there is a specific tool for the task, you MUST use it. DO NOT use execute_command if a specific tool exists.
+   - If the user asks to find/search, install, list, or update skills, you MUST use the corresponding skills tools (search_skills, install_skill, list_skills, update_skills).
+   - If the user asks to remember or recall information, use store_memory or search_memory.
 2. SKILLS: If the user asks for something that matches an available skill, follow the skill instructions.
 3. EXECUTE COMMAND: ONLY use execute_command as a last resort when no specific tool or skill can fulfill the user's request.
 
@@ -382,42 +383,63 @@ ${toolDescriptions}]`
             // Not valid JSON or doesn't match tool call schema, treat as content
           }
         }
-        
-        // Fallback for markdown-styled function calls like **search_skills "query"** or search_skills("query")
-        const markdownMatch = finalContent.match(/(?:\*\*|`|)?([a-zA-Z0-9_-]+)(?:\*\*|`|)?\s*\(?\s*(["'])(.*?)\2\s*\)?/)
-        const noArgMatch = finalContent.match(/(?:\*\*|`|)?([a-zA-Z0-9_-]+)(?:\*\*|`|)?\s*\(\s*\)/)
-        
-        if (markdownMatch || noArgMatch) {
-          const possibleToolName = markdownMatch ? markdownMatch[1] : (noArgMatch ? noArgMatch[1] : '')
-          const possibleQuery = markdownMatch ? markdownMatch[3] : ''
-          
-          const toolArgKeys: Record<string, string> = {
-            'search_skills': 'query',
-            'install_skill': 'skill',
-            'list_skills': 'all',
-            'update_skills': 'skill',
-            'execute_command': 'command',
-            'run_in_background': 'command',
-            'search_memory': 'query',
-            'search_command_history': 'query',
+        const toolArgKeys: Record<string, string | null> = {
+          'search_skills': 'query',
+          'install_skill': 'skill',
+          'list_skills': 'query',
+          'update_skills': 'skill',
+          'execute_command': 'command',
+          'run_in_background': 'command',
+          'search_memory': 'query',
+          'store_memory': 'fact',
+          'search_command_history': 'query',
+          'list_background_tasks': null,
+        }
+
+        let matchedToolName = ''
+        let matchedArgs = ''
+
+        for (const toolName of Object.keys(toolArgKeys)) {
+          // 1. Matches: toolName("arg") or toolName(arg) or toolName()
+          const parenRegex = new RegExp(`(?:\\*\\*|\`|)?${toolName}(?:\\*\\*|\`|)?\\s*\\((.*?)\\)`)
+          const parenMatch = finalContent.match(parenRegex)
+          if (parenMatch) {
+            matchedToolName = toolName
+            matchedArgs = parenMatch[1].trim().replace(/^["']|["']$/g, '')
+            break
           }
 
-          if (toolArgKeys[possibleToolName]) {
-            const argsObj: Record<string, any> = {}
-            if (possibleQuery) {
-              if (possibleToolName === 'list_skills') {
-                argsObj[toolArgKeys[possibleToolName]] = possibleQuery === 'true' || possibleQuery === 'all'
-              } else {
-                argsObj[toolArgKeys[possibleToolName]] = possibleQuery
-              }
-            }
-            yield {
-              type: 'tool_call',
-              name: possibleToolName,
-              args: JSON.stringify(argsObj)
-            }
-            return
+          // 2. Matches: toolName "arg" or toolName 'arg'
+          const quoteRegex = new RegExp(`(?:\\*\\*|\`|)?${toolName}(?:\\*\\*|\`|)?\\s+(["'])(.*?)\\1`)
+          const quoteMatch = finalContent.match(quoteRegex)
+          if (quoteMatch) {
+            matchedToolName = toolName
+            matchedArgs = quoteMatch[2].trim()
+            break
           }
+
+          // 3. Matches: toolName (if it is by itself on a line)
+          const bareRegex = new RegExp(`^\\s*(?:\\*\\*|\`|)?${toolName}(?:\\*\\*|\`|)?\\s*$`, 'm')
+          const bareMatch = finalContent.match(bareRegex)
+          if (bareMatch) {
+            matchedToolName = toolName
+            matchedArgs = ''
+            break
+          }
+        }
+
+        if (matchedToolName) {
+          const argsObj: Record<string, any> = {}
+          const key = toolArgKeys[matchedToolName]
+          if (key && matchedArgs) {
+            argsObj[key] = matchedArgs
+          }
+          yield {
+            type: 'tool_call',
+            name: matchedToolName,
+            args: JSON.stringify(argsObj)
+          }
+          return
         }
 
         yield { type: 'content', value: finalContent }

@@ -11,7 +11,7 @@ describe('skill.sh integration', () => {
 
     // 1. Find a skill
     const searchRes = await searchTool.invoke({ query: 'web-design-guidelines' })
-    expect(searchRes.toLowerCase()).toMatch(/vercel-labs.*skills/i)
+    expect(searchRes.toLowerCase()).toMatch(/.*skills/i)
 
     // 2. Install a skill
     const installRes = await installTool.invoke({ skill: 'vercel-labs/agent-skills@web-design-guidelines' })

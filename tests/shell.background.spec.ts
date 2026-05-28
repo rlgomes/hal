@@ -12,6 +12,7 @@ test('jarvis can run background tasks and list them', async () => {
     args: ['--config', tmpConfigDir, 'run "sleep 10" in the background'],
   })
 
+
   const list = await jarvis({
     args: ['--config', tmpConfigDir, 'list background tasks'],
   })
