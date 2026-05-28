@@ -36,7 +36,8 @@ export function getMemoryTools(context: { memoryManager: MemoryManager, shellHis
       description: 'Search long-term memory for a topic or fact.',
       schema: z.object({
         query: z.string().describe('The search query string (e.g. "name", "where is")')
-      })
+      }),
+      metadata: { directUIOutput: true }
     }
   )
 
@@ -52,7 +53,8 @@ export function getMemoryTools(context: { memoryManager: MemoryManager, shellHis
       schema: z.object({
         query: z.string().optional().default('').describe('The search query (command or output) to find in history.'),
         limit: z.number().optional().describe('Maximum number of results to return (default: 10)')
-      })
+      }),
+      metadata: { directUIOutput: true }
     }
   )
 

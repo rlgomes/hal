@@ -20,7 +20,8 @@ export function getSkillTools() {
       description: 'Search or find a skill to install (e.g. getting the current weather, checking github PRs, etc.) from the skills registry.',
       schema: z.object({
         query: z.string().describe('The search query or keyword (e.g. "current weather").')
-      })
+      }),
+      metadata: { directUIOutput: true, breaksLoop: true }
     }
   )
 
@@ -39,7 +40,8 @@ export function getSkillTools() {
       description: 'Install a skill from the skills.sh registry using its package identifier (e.g. vercel-labs/agent-skills@pr-review).',
       schema: z.object({
         skill: z.string().describe('The skill identifier (owner/repo@skill or owner/repo)')
-      })
+      }),
+      metadata: { directUIOutput: true, breaksLoop: true }
     }
   )
 
@@ -58,7 +60,8 @@ export function getSkillTools() {
       description: 'Update one or all installed skills to their latest versions.',
       schema: z.object({
         skill: z.string().optional().describe('Specific skill identifier to update. Leave empty to update all.')
-      })
+      }),
+      metadata: { directUIOutput: true, breaksLoop: true }
     }
   )
 
@@ -76,7 +79,8 @@ export function getSkillTools() {
       description: 'List all currently available/installed skills. Use this when asked what skills you have or to see installed skills.',
       schema: z.object({
         query: z.string().optional().describe('Optional query to filter skills')
-      })
+      }),
+      metadata: { directUIOutput: true, breaksLoop: true }
     }
   )
 

@@ -31,6 +31,7 @@ export function getExecutionTools(context: { backgroundTaskMgr: BackgroundTaskMa
         command: z.string().describe('The exact command line string to execute in the background (e.g., "sleep 10")'),
         intervalMs: z.coerce.number().optional().describe('Interval in milliseconds, if specified to run the command periodically')
       }),
+      metadata: { directUIOutput: true }
     }
   )
 
@@ -42,6 +43,7 @@ export function getExecutionTools(context: { backgroundTaskMgr: BackgroundTaskMa
       name: 'list_background_tasks',
       description: 'Returns a list of running background tasks. Do NOT use this to list files or directories.',
       schema: z.object({ format: z.string().optional().describe('Output format') }),
+      metadata: { directUIOutput: true }
     }
   )
 
@@ -57,6 +59,7 @@ export function getExecutionTools(context: { backgroundTaskMgr: BackgroundTaskMa
       schema: z.object({
         task: z.string().describe('Description of the scheduled task or command (e.g. "backup files hourly")')
       }),
+      metadata: { directUIOutput: true }
     }
   )
 

@@ -189,15 +189,7 @@ ${toolDescriptions}]`
                     tool_call_id: callId
                   }))
                   // If the tool produces content for the UI directly (like list_background_tasks):
-                  if (toolCall.name === 'list_background_tasks' ||
-                    toolCall.name === 'execute_scheduled_background_task' ||
-                    toolCall.name === 'run_in_background' ||
-                    toolCall.name === 'search_memory' ||
-                    toolCall.name === 'search_command_history' ||
-                    toolCall.name === 'install_skill' ||
-                    toolCall.name === 'update_skills' ||
-                    toolCall.name === 'search_skills' ||
-                    toolCall.name === 'list_skills') {
+                  if (selectedTool?.metadata?.directUIOutput) {
                     yield { type: 'content', value: `\n> ${result}\n` }
                   }
                 } catch (e: unknown) {
@@ -218,10 +210,14 @@ ${toolDescriptions}]`
             yield { type: 'command', value: cmd }
           }
 
-          // If the only tools called were execute_command or skills tools, we can break as the
+          // If the only tools called were execute_command or tools that break, we can break as the
           // shell will evaluate and run it, or the UI has already printed the exact output.
-          const toolsThatBreak = ['execute_command', 'search_skills', 'list_skills', 'install_skill', 'update_skills']
-          if (toolCallsToExecute.every(tc => tc.type === 'tool_call' && toolsThatBreak.includes(tc.name))) {
+          if (toolCallsToExecute.every(tc => {
+            if (tc.type !== 'tool_call') return false;
+            if (tc.name === 'execute_command') return true;
+            const tool = toolsByName[tc.name];
+            return tool?.metadata?.breaksLoop;
+          })) {
             break
           }
 
