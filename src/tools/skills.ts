@@ -73,7 +73,7 @@ export function getSkillTools() {
     },
     {
       name: 'list_skills',
-      description: 'List all currently installed skills. Use this tool when questioned: "what skills do you have", "which skills are installed", etc.',
+      description: 'List all currently available/installed skills.',
       schema: z.object({
         all: z.boolean().optional().describe('Whether to list all skills (true).')
       })

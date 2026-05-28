@@ -94,7 +94,8 @@ User Input: ${finalInput}`
       }).join('\n')
       finalInput = `${finalInput}
 [SYSTEM DIRECTIVE:
-You have a specific set of tools and skills available. You MUST prioritize your actions in the following order:
+You have a specific set of tools and skills available.
+You MUST prioritize your actions in the following order:
 1. SPECIFIC TOOLS: If there is a specific tool for the task (like search_skills, install_skill, list_skills, update_skills, remember, search_memory, etc.), you MUST use it. DO NOT use execute_command to run commands if a specific tool exists.
 2. SKILLS: If the user asks for something that matches an available skill, follow the skill instructions.
 3. EXECUTE COMMAND: ONLY use execute_command as a last resort when no specific tool or skill can fulfill the user's request.
@@ -392,9 +393,9 @@ ${toolDescriptions}]`
           
           const toolArgKeys: Record<string, string> = {
             'search_skills': 'query',
-            'install_skill': 'name',
-            'list_skills': 'query',
-            'update_skills': 'name',
+            'install_skill': 'skill',
+            'list_skills': 'all',
+            'update_skills': 'skill',
             'execute_command': 'command',
             'run_in_background': 'command',
             'search_memory': 'query',
@@ -402,9 +403,13 @@ ${toolDescriptions}]`
           }
 
           if (toolArgKeys[possibleToolName]) {
-            const argsObj: Record<string, string> = {}
+            const argsObj: Record<string, any> = {}
             if (possibleQuery) {
-              argsObj[toolArgKeys[possibleToolName]] = possibleQuery
+              if (possibleToolName === 'list_skills') {
+                argsObj[toolArgKeys[possibleToolName]] = possibleQuery === 'true' || possibleQuery === 'all'
+              } else {
+                argsObj[toolArgKeys[possibleToolName]] = possibleQuery
+              }
             }
             yield {
               type: 'tool_call',
