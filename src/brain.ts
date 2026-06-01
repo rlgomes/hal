@@ -81,12 +81,7 @@ Background Context:
 ${memories}
 </memory>
 
-
 User Input: ${finalInput}`
-      }
-
-      if (skillsMap) {
-        finalInput = `Available Skills:\n<skills>\n${skillsMap}\n</skills>\nIf you need to use a skill, you MUST first read its instructions using the read_skill_instructions tool.\n\n${finalInput}`
       }
 
       const tools = getTools({ 
@@ -103,18 +98,32 @@ User Input: ${finalInput}`
         return `- ${t.name}${params ? `(${params})` : ''}: ${t.description}`
       }).join('\n')
       finalInput = `${finalInput}
+
 [SYSTEM DIRECTIVE:
 You have a specific set of tools and skills available.
 You MUST prioritize your actions in the following order:
-1. SPECIFIC TOOLS: If there is a specific tool for the task, you MUST use it. DO NOT use execute_command if a specific tool exists.
-   - If the user asks to find/search, install, list, or update skills, you MUST use the corresponding skills tools (search_skills, install_skill, list_skills, update_skills).
+1. SPECIFIC TOOLS: If there is a specific tool for the task, you MUST invoke it directly by its name.DO NOT use execute_command if a specific tool exists.
+   - If the user asks to find/search, install, list, or update skills, you MUST invoke the corresponding skills tools directly (e.g. output exactly: search_skills("your query")).
    - If the user asks to remember or recall information, use store_memory or search_memory.
    - If the user asks to run commands in the background or list background tasks, use run_in_background or list_background_tasks.
 2. SKILLS: If the user asks for something that matches an available skill, follow the skill instructions.
 3. EXECUTE COMMAND: ONLY use execute_command as a last resort when no specific tool or skill can fulfill the user's request.
 
-Tools Options:
-${toolDescriptions}]`
+Available Tools:
+${toolDescriptions}`
+
+      if (skillsMap) {
+        finalInput = `
+${finalInput}
+
+Available Skills:
+<skills>
+${skillsMap}
+</skills>
+If you need to use a skill, you MUST read its instructions using the read_skill_instructions tool.`
+      }
+
+      finalInput += ']'
 
       const baseMessages: BaseMessage[] = []
       const systemPrompt = this.llm.getSystemPrompt()
@@ -254,7 +263,7 @@ ${toolDescriptions}]`
           }
           
           // Reset messages to only keep base messages and the latest turn's messages
-          messages = latestTurnMessages
+          messages = latestTurnMessages //[...baseMessages, ...latestTurnMessages]
 
         } else {
           // No tool calls, finish

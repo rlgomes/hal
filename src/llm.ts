@@ -59,7 +59,7 @@ export class LLM {
     this.options = options
 
     let provider = 'ollama'
-    let modelName = 'qwen2.5:0.5b'
+    let modelName = 'qwen2.5:1.5b'
 
     const globalModel = process.env.MODEL_NAME ?? process.env.MODEL ?? process.env.LLM_MODEL ?? options.model
     this.isOverride = !!globalModel
@@ -98,7 +98,7 @@ export class LLM {
       }
     } else {
       provider = 'ollama'
-      modelName = 'qwen2.5:0.5b'
+      modelName = 'qwen2.5:1.5b'
     }
 
     this.provider = provider
