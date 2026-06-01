@@ -1,11 +1,18 @@
 import { MemoryManager } from './memory'
 import { SkillManager } from './skills'
 import { LLM } from './llm'
+import chalk from 'chalk'
 import { Measure } from './perf'
 import { BackgroundTaskManager } from './background'
 import { getTools } from './tools/index'
 import { ShellHistory } from './history'
-import { HumanMessage, ToolMessage, SystemMessage, BaseMessage, BaseMessageChunk } from '@langchain/core/messages'
+import {
+  HumanMessage,
+  ToolMessage,
+  SystemMessage,
+  BaseMessage,
+  BaseMessageChunk
+} from '@langchain/core/messages'
 import { v4 as uuidv4 } from 'uuid'
 
 export interface BrainOptions {
@@ -21,7 +28,8 @@ export interface ParseOptions {
   showThinking: boolean
 }
 
-export type ParsedResponse = BrainResponse | { type: 'tool_call', name: string, args: string, id?: string }
+export type ToolCall = { type: 'tool_call', name: string, args: string, id?: string }
+export type ParsedResponse = BrainResponse | ToolCall
 
 export class Brain {
   private memoryManager: MemoryManager
@@ -55,9 +63,11 @@ export class Brain {
       // 1. Load Skills
       this.skillManager.loadSkills()
       const skills = this.skillManager.getRelevantSkills(input)
-      const skillsMap = skills.length > 0
-        ? skills.map((s: { name: string; instructions: string }) => `## ${s.name}\n${s.instructions}`).join('\n\n')
-        : ''
+      const skillsMap = skills.map(
+        (skill: { name: string; description?: string }) => {
+          return `- ${skill.name}: ${skill.description || 'No description available'}`
+        }
+      ).join('\n')
 
       await this.init()
 
@@ -76,7 +86,7 @@ User Input: ${finalInput}`
       }
 
       if (skillsMap) {
-        finalInput = `Relevant Skills:\n<skills>\n${skillsMap}\n</skills>\n\n${finalInput}`
+        finalInput = `Available Skills:\n<skills>\n${skillsMap}\n</skills>\nIf you need to use a skill, you MUST first read its instructions using the read_skill_instructions tool.\n\n${finalInput}`
       }
 
       const tools = getTools({ 
@@ -94,28 +104,43 @@ User Input: ${finalInput}`
       }).join('\n')
       finalInput = `${finalInput}
 [SYSTEM DIRECTIVE:
-You have a specific set of tools and skills available. You MUST prioritize your actions in the following order:
+You have a specific set of tools and skills available.
+You MUST prioritize your actions in the following order:
 1. SPECIFIC TOOLS: If there is a specific tool for the task, you MUST use it. DO NOT use execute_command if a specific tool exists.
    - If the user asks to find/search, install, list, or update skills, you MUST use the corresponding skills tools (search_skills, install_skill, list_skills, update_skills).
    - If the user asks to remember or recall information, use store_memory or search_memory.
+   - If the user asks to run commands in the background or list background tasks, use run_in_background or list_background_tasks.
 2. SKILLS: If the user asks for something that matches an available skill, follow the skill instructions.
 3. EXECUTE COMMAND: ONLY use execute_command as a last resort when no specific tool or skill can fulfill the user's request.
 
-Options:
+Tools Options:
 ${toolDescriptions}]`
 
-      const messages: BaseMessage[] = []
+      const baseMessages: BaseMessage[] = []
       const systemPrompt = this.llm.getSystemPrompt()
       if (systemPrompt) {
-        messages.push(new SystemMessage(systemPrompt))
+        baseMessages.push(new SystemMessage(systemPrompt))
       }
-      messages.push(new HumanMessage(finalInput))
+      baseMessages.push(new HumanMessage(finalInput))
+      let messages = [...baseMessages]
 
       const toolsByName = Object.fromEntries(tools.map((t) => [t.name, t]))
       const modelWithTools = this.llm.getDelegate().bindTools(tools)
 
       // Loop to allow model to call tools, receive output, and continue
       for (; ;) {
+        if (process.env.DEBUG) {
+          console.log(chalk.green('--- DEBUG: Sending Messages to LLM ---'))
+          messages.forEach((m, i) => {
+            console.log(chalk.green(`[Message ${i} - ${m.constructor.name}]:`))
+            console.log(chalk.gray(typeof m.content === 'string' ? m.content : JSON.stringify(m.content, null, 2)))
+            if (m.name) console.log(chalk.blue(`Name: ${m.name}`))
+            /* eslint-disable @typescript-eslint/no-explicit-any */
+            if ((m as any).tool_calls) console.log(chalk.gray(`Tool Calls: ${JSON.stringify((m as any).tool_calls)}`))
+            /* eslint-enable @typescript-eslint/no-explicit-any */
+          })
+          console.log(chalk.green('--------------------------------------'))
+        }
         let streamChunkResponse = ''
         const stream = await modelWithTools.stream(messages)
 
@@ -136,8 +161,9 @@ ${toolDescriptions}]`
 
         if (toolCallsToExecute.length > 0) {
           // Model made tool calls
+          const latestTurnMessages: any[] = []
           /* eslint-disable @typescript-eslint/no-explicit-any */
-          messages.push({
+          const assistantMessage = {
             role: 'assistant' as any,
             content: streamChunkResponse,
             tool_calls: toolCallsToExecute.map(tc => {
@@ -152,7 +178,9 @@ ${toolDescriptions}]`
               }
               return { name: tc.name, args, id: tc.id || uuidv4() }
             }).filter(Boolean) as any
-          } as any)
+          } as any
+          
+          latestTurnMessages.push(assistantMessage)
           /* eslint-enable @typescript-eslint/no-explicit-any */
 
           const terminalCommandsToYield = []
@@ -179,29 +207,33 @@ ${toolDescriptions}]`
                 let cmd = typeof parsedArgs.command === 'string' ? parsedArgs.command : JSON.stringify(parsedArgs)
                 if (!cmd && typeof parsedArgs === 'string') cmd = parsedArgs
                 terminalCommandsToYield.push(cmd)
-                messages.push(new ToolMessage({ content: `Command yielded to user shell: ${cmd}`, tool_call_id: callId }))
+                const tm = new ToolMessage({ content: `Command yielded to user shell: ${cmd}`, tool_call_id: callId })
+                latestTurnMessages.push(tm)
               } else {
                 // Execute other background/memory tools without blocking
                 try {
                   const result = await selectedTool.invoke(parsedArgs)
-                  messages.push(new ToolMessage({
+                  const tm = new ToolMessage({
                     content: typeof result === 'string' ? result : JSON.stringify(result),
                     tool_call_id: callId
-                  }))
+                  })
+                  latestTurnMessages.push(tm)
                   // If the tool produces content for the UI directly (like list_background_tasks):
                   if (selectedTool?.metadata?.directUIOutput) {
                     yield { type: 'content', value: `\n> ${result}\n` }
                   }
                 } catch (e: unknown) {
                   const errorMessage = e instanceof Error ? e.message : String(e)
-                  messages.push(new ToolMessage({ content: `Error: ${errorMessage}`, tool_call_id: callId }))
+                  const tm = new ToolMessage({ content: `Error: ${errorMessage}`, tool_call_id: callId })
+                  latestTurnMessages.push(tm)
                 }
               }
             } else {
-              messages.push(new ToolMessage({
+              const tm = new ToolMessage({
                 content: `Tool ${toolCall.name} not found`,
                 tool_call_id: callId
-              }))
+              })
+              latestTurnMessages.push(tm)
             }
           }
 
@@ -213,13 +245,16 @@ ${toolDescriptions}]`
           // If the only tools called were execute_command or tools that break, we can break as the
           // shell will evaluate and run it, or the UI has already printed the exact output.
           if (toolCallsToExecute.every(tc => {
-            if (tc.type !== 'tool_call') return false;
-            if (tc.name === 'execute_command') return true;
-            const tool = toolsByName[tc.name];
-            return tool?.metadata?.breaksLoop;
+            if (tc.type !== 'tool_call') return false
+            if (tc.name === 'execute_command') return true
+            const tool = toolsByName[tc.name]
+            return tool?.metadata?.breaksLoop
           })) {
             break
           }
+          
+          // Reset messages to only keep base messages and the latest turn's messages
+          messages = latestTurnMessages
 
         } else {
           // No tool calls, finish

@@ -6,7 +6,9 @@ import { tmpdir } from 'os'
 
 const execPromise = promisify(exec)
 
-export function getSkillTools() {
+import { SkillManager } from '../skills'
+
+export function getSkillTools(context: { skillManager: SkillManager }) {
   const searchSkillsTool = tool(
     async ({ query }) => {
       const { stdout } = await execPromise(`npx skills find "${query}"`)
@@ -17,7 +19,7 @@ export function getSkillTools() {
     },
     {
       name: 'search_skills',
-      description: 'Search or find a skill to install (e.g. getting the current weather, checking github PRs, etc.) from the skills registry.',
+      description: 'search/find a skill to install (e.g. search for <prompt>, find a skill to <prompt>).',
       schema: z.object({
         query: z.string().describe('The search query or keyword (e.g. "current weather").')
       }),
@@ -84,10 +86,30 @@ export function getSkillTools() {
     }
   )
 
+  const readSkillInstructionsTool = tool(
+    async ({ skill_name }) => {
+      const skills = context.skillManager.getSkills()
+      const skill = skills.find(s => s.name === skill_name)
+      if (skill) {
+        return `Instructions for ${skill_name}:\n${skill.instructions}`
+      }
+      return `Skill ${skill_name} not found.`
+    },
+    {
+      name: 'read_skill_instructions',
+      description: 'Read the full instructions for a specific skill. You MUST do this before attempting to use a skill.',
+      schema: z.object({
+        skill_name: z.string().describe('The name of the skill to read instructions for')
+      }),
+      metadata: { directUIOutput: false, breaksLoop: false }
+    }
+  )
+
   return [
     searchSkillsTool,
     installSkillTool,
     updateSkillsTool,
-    listSkillsTool
+    listSkillsTool,
+    readSkillInstructionsTool
   ]
 }

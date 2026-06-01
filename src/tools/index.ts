@@ -17,6 +17,6 @@ export function getTools(context: {
   return [
     ...getExecutionTools(context),
     ...getMemoryTools(context),
-    ...getSkillTools()
+    ...getSkillTools(context)
   ]
 }

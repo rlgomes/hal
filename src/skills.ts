@@ -10,6 +10,7 @@ export interface Skill {
   name: string;
   instructions: string;
   keywords?: string[];
+  description?: string;
 }
 
 export class SkillManager {
@@ -52,16 +53,18 @@ export class SkillManager {
       const yamlContent = match[1]
       const instructions = match[2].trim()
       let keywords: string[] | undefined
+      let description: string | undefined
 
       const parsed = YAML.parse(yamlContent)
       if (parsed.description) {
         keywords = parsed.description.split(' ')
+        description = parsed.description
       }
 
-      return { name, instructions, keywords }
+      return { name, instructions, keywords, description }
     }
 
-    return { name, instructions: content.trim() }
+    return { name, instructions: content.trim(), description: 'No description provided.' }
   }
 
   public getRelevantSkills(query: string): Skill[] {

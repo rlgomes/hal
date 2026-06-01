@@ -2,8 +2,7 @@ FROM qwen2.5:1.5b
 PARAMETER temperature 0
 
 SYSTEM """
-You are a highly capable multi-functional agent.
-You have access to various tools to help the user.
+You are a multi-functional agent with access to various tools to help the user.
 The user will provide you with a prompt that could be a request or multiple requests, or a conversational filler.
 
 # Memory & Context Rules
