@@ -19,7 +19,7 @@ export function getSkillTools(context: { skillManager: SkillManager }) {
     },
     {
       name: 'search_skills',
-      description: 'search/find a skill to install (e.g. search for <prompt>, find a skill to <prompt>).',
+      description: 'Search the global skills registry when the user asks you to find or search for a skill (e.g., \'find a skill for weather\'). ALWAYS use this tool first when a user asks to find a skill.',
       schema: z.object({
         query: z.string().describe('The search query or keyword (e.g. "current weather").')
       }),
