@@ -67,6 +67,25 @@ export function getSkillTools(context: { skillManager: SkillManager }) {
     }
   )
 
+  const removeSkillTool = tool(
+    async ({ skill }) => {
+      try {
+        const { stdout } = await execPromise(`npx skills remove ${skill} -g -y`, { cwd: tmpdir() })
+        return `Successfully removed skill: ${skill}\n\n${stdout}`
+      } catch (e: any) {
+        return `Error removing skill: ${e.message}\n${e.stdout || ''}`
+      }
+    },
+    {
+      name: 'remove_skill',
+      description: 'Remove a skill from the skills.sh registry using its package identifier (e.g. vercel-labs/agent-skills@pr-review) or name.',
+      schema: z.object({
+        skill: z.string().describe('The skill identifier to remove')
+      }),
+      metadata: { directUIOutput: true, breaksLoop: true }
+    }
+  )
+
   const listSkillsTool = tool(
     async () => {
       try {
@@ -109,6 +128,7 @@ export function getSkillTools(context: { skillManager: SkillManager }) {
     searchSkillsTool,
     installSkillTool,
     updateSkillsTool,
+    removeSkillTool,
     listSkillsTool,
     readSkillInstructionsTool
   ]

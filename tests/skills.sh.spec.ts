@@ -8,10 +8,11 @@ describe('skill.sh integration', () => {
     const searchTool = tools.find(t => t.name === 'search_skills')!
     const installTool = tools.find(t => t.name === 'install_skill')!
     const updateTool = tools.find(t => t.name === 'update_skills')!
+    const removeTool = tools.find(t => t.name === 'remove_skill')!
 
     // 1. Find a skill
     const searchRes = await searchTool.invoke({ query: 'web-design-guidelines' })
-    expect(searchRes.toLowerCase()).toMatch(/.*skills/i)
+    expect(searchRes.toLowerCase()).toMatch(/.*vercel-labs\/agent-skills/i)
 
     // 2. Install a skill
     const installRes = await installTool.invoke({ skill: 'vercel-labs/agent-skills@web-design-guidelines' })
@@ -20,5 +21,9 @@ describe('skill.sh integration', () => {
     // 3. Update the skill
     const updateRes = await updateTool.invoke({ skill: 'vercel-labs/agent-skills@web-design-guidelines' })
     expect(updateRes.toLowerCase()).toContain('update')
+
+    // 4. Remove the skill (cleanup)
+    const removeRes = await removeTool.invoke({ skill: 'vercel-labs/agent-skills@web-design-guidelines' })
+    expect(removeRes.toLowerCase()).toContain('removed')
   }, 120000)
 })

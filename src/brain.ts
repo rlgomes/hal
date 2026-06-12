@@ -179,11 +179,7 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
               if (tc.type !== 'tool_call') return null
               let args = tc.args
               if (typeof args === 'string') {
-                try { 
-                  args = JSON.parse(args) 
-                } catch { 
-                  args = {} 
-                }
+                args = JSON.parse(args) 
               }
               return { name: tc.name, args, id: tc.id || uuidv4() }
             }).filter(Boolean) as any
@@ -198,11 +194,7 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
 
             let parsedArgs: Record<string, unknown> = {}
             if (typeof toolCall.args === 'string') {
-              try { 
-                parsedArgs = JSON.parse(toolCall.args) 
-              } catch { 
-                // Ignore parse errors
-              }
+              parsedArgs = JSON.parse(toolCall.args) 
             } else {
               parsedArgs = toolCall.args as unknown as Record<string, unknown>
             }
