@@ -3,10 +3,12 @@ import { Command } from 'commander'
 import chalk from 'chalk'
 
 import { Brain } from './brain'
-import { ShellSession } from './shell'
 import { loadConfig, setJarvisDir } from './config'
+import { executeBrainStream } from './executor'
+import { ShellSession } from './shell'
 
 import * as fs from 'fs'
+import * as net from 'net'
 import * as path from 'path'
 
 const program = new Command()
@@ -91,10 +93,24 @@ program
       return
     }
 
+    if (process.env.JARVIS_SHELL_SOCKET) {
+      const client = net.createConnection(process.env.JARVIS_SHELL_SOCKET, () => {
+        client.write(JSON.stringify({ type: 'query', query: input.trim() }))
+        client.end()
+      })
+      await new Promise<void>((resolve) => {
+        client.on('close', () => resolve())
+        client.on('error', (err) => {
+          console.error(chalk.red(`Failed to delegate to Jarvis shell: ${err.message}`))
+          resolve()
+        })
+      })
+      return
+    }
+
     const brain = new Brain()
 
     const stream = brain.think(input)
-    const { executeBrainStream } = await import('./executor')
     const success = await executeBrainStream(stream, { interactive: true })
 
     if (!success) {

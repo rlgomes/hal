@@ -142,8 +142,26 @@ export class ShellSession {
 
     this.ipcServer = net.createServer((client) => {
       client.on('data', (data) => {
-        // Write the command directly to the root terminal shell
-        this.ptyProcess.write(data.toString() + '\r')
+        const str = data.toString()
+        try {
+          const payload = JSON.parse(str)
+          if (payload.type === 'query') {
+            if (!this.isProcessing) {
+              this.isProcessing = true
+              this.pendingResponse = ''
+              this.pendingCommand = ''
+              this.spinner.start()
+              this.processQuery(payload.query)
+            }
+          } else if (payload.type === 'command') {
+            this.ptyProcess.write(payload.command + '\r')
+          } else {
+            this.ptyProcess.write(str + '\r')
+          }
+        } catch {
+          // Fallback for raw command string from older executor/scripts
+          this.ptyProcess.write(str + '\r')
+        }
       })
     })
 
