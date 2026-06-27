@@ -79,6 +79,13 @@ export async function executeBrainStream(
         break
       }
 
+      case 'stats':
+        if (options.interactive && process.env.DEBUG) {
+          const timeSec = (response.timeMs / 1000).toFixed(1)
+          console.log(chalk.gray(`\n[ jarvis spent ${response.tokensIn} tokens in, ${response.tokensOut} tokens out and took ${timeSec}s to respond ]`))
+        }
+        break
+
       case 'error':
         failure = true
         if (options.interactive) {

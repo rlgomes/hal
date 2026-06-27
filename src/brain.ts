@@ -23,6 +23,7 @@ export type BrainResponse =
   | { type: 'content', value: string }
   | { type: 'command', value: string }
   | { type: 'error', value: string }
+  | { type: 'stats', tokensIn: number, tokensOut: number, timeMs: number }
 
 export interface ParseOptions {
   showThinking: boolean
@@ -136,6 +137,10 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
       const toolsByName = Object.fromEntries(tools.map((t) => [t.name, t]))
       const modelWithTools = this.llm.getDelegate().bindTools(tools)
 
+      let totalTokensIn = 0
+      let totalTokensOut = 0
+      const startTime = Date.now()
+
       // Loop to allow model to call tools, receive output, and continue
       for (; ;) {
         if (process.env.DEBUG) {
@@ -160,6 +165,9 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
         for await (const response of parsedStream) {
           if (response.type === 'tool_call') {
             toolCallsToExecute.push(response)
+          } else if (response.type === 'stats') {
+            totalTokensIn += response.tokensIn
+            totalTokensOut += response.tokensOut
           } else if (response.type === 'content') {
             streamChunkResponse += response.value
             yield response
@@ -263,6 +271,10 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
         }
       }
 
+      if (totalTokensIn > 0 || totalTokensOut > 0) {
+        yield { type: 'stats', tokensIn: totalTokensIn, tokensOut: totalTokensOut, timeMs: Date.now() - startTime }
+      }
+
     } catch (error) {
       const err = error as Error
       yield { type: 'error', value: err.message }
@@ -281,8 +293,15 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
 
     let isThinking = false
     let streamBuffer = ''
+    let tokensIn = 0
+    let tokensOut = 0
 
     for await (const chunk of stream) {
+      if (chunk.usage_metadata) {
+        tokensIn += chunk.usage_metadata.input_tokens || 0
+        tokensOut += chunk.usage_metadata.output_tokens || 0
+      }
+
       if (chunk.tool_call_chunks && chunk.tool_call_chunks.length > 0) {
         isExecution = true
         isStreaming = false
@@ -476,6 +495,10 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
 
         yield { type: 'content', value: finalContent }
       }
+    }
+
+    if (tokensIn > 0 || tokensOut > 0) {
+      yield { type: 'stats', tokensIn, tokensOut, timeMs: 0 }
     }
   }
 }

@@ -393,6 +393,13 @@ their own intervals.\n\n${mdContent}`)
           case 'error':
             this.pendingResponse += chalk.red(response.value)
             break
+          case 'stats': {
+            if (process.env.DEBUG) {
+              const timeSec = (response.timeMs / 1000).toFixed(1)
+              this.pendingResponse += chalk.gray(`\n\n[ jarvis spent ${response.tokensIn} tokens in, ${response.tokensOut} tokens out and took ${timeSec}s to respond ]`)
+            }
+            break
+          }
         }
       }
 
