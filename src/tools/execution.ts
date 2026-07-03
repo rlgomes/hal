@@ -2,6 +2,8 @@ import { tool } from '@langchain/core/tools'
 import { z } from 'zod'
 import { BackgroundTaskManager } from '../background'
 
+import { execSync } from 'child_process'
+
 export function getExecutionTools(context: { backgroundTaskMgr: BackgroundTaskManager }) {
   const executeCommandTool = tool(
     async ({ command }) => {
