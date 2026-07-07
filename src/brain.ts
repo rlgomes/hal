@@ -103,13 +103,9 @@ User Input: ${finalInput}`
 [SYSTEM DIRECTIVE:
 You have a specific set of tools and skills available.
 You MUST prioritize your actions in the following order:
-1. SPECIFIC TOOLS: If there is a specific tool for the task, you MUST invoke it directly by its name.DO NOT use execute_command if a specific tool exists.
-   - If the user asks to find/search, install, list, or update skills, you MUST invoke the corresponding skills tools directly (e.g. output exactly: search_skills("your query")).
-   - If the user asks to remember or store information, use store_memory.
-   - If the user asks to recall information and the answer is explicitly in the Background Context, DO NOT use a tool. Just respond directly. Otherwise use search_memory.
-   - If the user asks to run commands in the background or list background tasks, use run_in_background or list_background_tasks.
-2. SKILLS: If the user asks for something that matches an available skill, follow the skill instructions.
-3. EXECUTE COMMAND: ONLY use execute_command as a last resort when no specific tool or skill can fulfill the user's request.
+ 1. SPECIFIC TOOLS: If there is a specific tool for the task, you MUST invoke it directly by its name.
+ 2. SKILLS: If the user asks for something that matches an available skill, follow the skill instructions.
+ 3. EXECUTE COMMAND: ONLY use execute_command as a last resort when no specific tool or skill can fulfill the user's request.
 
 Available Tools:
 ${toolDescriptions}`
