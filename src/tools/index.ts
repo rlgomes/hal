@@ -7,11 +7,10 @@ import { getExecutionTools } from './execution'
 import { getMemoryTools } from './memory'
 import { getSkillTools } from './skills'
 
-export function getTools(context: { 
-  memoryManager: MemoryManager; 
+export function getTools(context: {
+  memoryManager: MemoryManager;
   backgroundTaskMgr: BackgroundTaskManager;
   skillManager:  SkillManager;
-  
   shellHistory: ShellHistory;
 }) {
   return [

@@ -51,7 +51,7 @@ export function getSkillTools(context: { skillManager: SkillManager }) {
     async ({ skill }) => {
       try {
         const cmd = skill ? `npx skills update ${skill} -g -y` : `npx skills update -g -y`
-        const { stdout } = await execPromise(cmd, { cwd: require('os').tmpdir() })
+        const { stdout } = await execPromise(cmd, { cwd: tmpdir() })
         return `Update successful.\n\n${stdout}`
       } catch (e: any) {
         return `Error updating skills: ${e.message}\n${e.stdout || ''}`
