@@ -8,8 +8,6 @@ describe('Skills CLI Integration', () => {
       args: ['find a skill to get the current weather']
     })
 
-    console.log(output)
-
     expect(exitCode).toBe(0)
     expect(output).toContain('To install a task simply ask "install the skill <owner/repo@skill>"')
     expect(output).toContain('weather')
@@ -36,7 +34,7 @@ describe('Skills CLI Integration', () => {
 
     expect(listExitCode).toBe(0)
     expect(listOutput).toContain('find-skills')
-    
+
     fs.rmSync(tmpConfigDir, { recursive: true, force: true })
   }, 120000)
 })

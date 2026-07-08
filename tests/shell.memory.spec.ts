@@ -9,16 +9,13 @@ import { jarvis } from './util'
 
 test('jarvis can remember and recall information using config between sessions', async () => {
   const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-test-memory-'))
-
-  const remember =await jarvis({
+  await jarvis({
     args: ['--config', tmpConfigDir, 'remember my name is foobar'],
   })
-  console.log(`remember output: ${remember.output}`)
 
   const remembered = await jarvis({
     args: ['--config', tmpConfigDir, 'what is my name?'],
   })
-  console.log(`remembered output: ${remembered.output}`)
 
   expect(remembered.output).toMatch(/.*foobar.*/i)
   fs.rmSync(tmpConfigDir, { recursive: true, force: true })
@@ -35,7 +32,7 @@ test.skip('jarvis can remember and recall information using config within the sa
     }, 45000)
 
     const proc = pty.spawn('jarvis', ['--config', tmpConfigDir], {
-      name: 'xterm-color', 
+      name: 'xterm-color',
       env: { ...process.env, SHELL: 'bash' },
       cwd: process.cwd()
     })
