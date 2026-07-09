@@ -5,7 +5,7 @@ describe('Skills CLI Integration', () => {
     const { jarvis } = await import('./util')
     // We pass the prompt to jarvis and let the LLM use the tool
     const { output, exitCode } = await jarvis({
-      args: ['find a skill to get the current weather']
+      args: ['search the skills registry for a weather skill']
     })
 
     expect(exitCode).toBe(0)
@@ -13,7 +13,7 @@ describe('Skills CLI Integration', () => {
     expect(output).toContain('weather')
   }, 60000)
 
-  test.skip('install and list skills tool end-to-end', async () => {
+  test('install and list skills tool end-to-end', async () => {
     const { jarvis } = await import('./util')
     const fs = await import('fs')
     const path = await import('path')
@@ -29,7 +29,7 @@ describe('Skills CLI Integration', () => {
     expect(installOutput.toLowerCase()).toContain('install')
 
     const { output: listOutput, exitCode: listExitCode } = await jarvis({
-      args: ['--config', tmpConfigDir, 'what skills do you have?']
+      args: ['--config', tmpConfigDir, 'list installed skills']
     })
 
     expect(listExitCode).toBe(0)
