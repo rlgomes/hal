@@ -74,7 +74,6 @@ export class MemoryManager {
   }
 
   public store(fact: string): string {
-    console.log(`[MemoryManager] store called with: ${fact}`)
     this.db.addRow('memories', {
       fact: fact,
       timestamp: Date.now()
