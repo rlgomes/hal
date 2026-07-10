@@ -73,6 +73,7 @@ export class ShellSession {
   private savedInput = ''
   private wasRaw = false
   private stdinListener?: (chunk: string | Buffer) => void
+  private queryQueue: string[] = []
 
   private exitHandler = () => {
     this.cleanup()
@@ -146,13 +147,8 @@ export class ShellSession {
         try {
           const payload = JSON.parse(str)
           if (payload.type === 'query') {
-            if (!this.isProcessing) {
-              this.isProcessing = true
-              this.pendingResponse = ''
-              this.pendingCommand = ''
-              this.spinner.start()
-              this.processQuery(payload.query)
-            }
+            this.queryQueue.push(payload.query)
+            this.processNextQuery()
           } else if (payload.type === 'command') {
             this.ptyProcess.write(payload.command + '\r')
           } else {
@@ -301,6 +297,7 @@ their own intervals.\n\n${mdContent}`)
         this.ptyProcess.write(this.savedInput)
         this.savedInput = ''
       }
+      setTimeout(() => this.processNextQuery(), 10)
       return
     }
 
@@ -327,24 +324,28 @@ their own intervals.\n\n${mdContent}`)
       this.pendingStartTime = this.commandStartTime
 
       const input = stripAnsi(this.inputBuffer).trim()
-      if (input.startsWith('jarvis ') && !this.isProcessing) {
+      if (input.startsWith('jarvis ')) {
         const query = input.slice(7).trim()
 
-        this.isProcessing = true
-        this.pendingResponse = ''
-        this.pendingCommand = ''
-        this.spinner.start()
+        if (this.isProcessing) {
+          this.queryQueue.push(query)
+        } else {
+          this.isProcessing = true
+          this.pendingResponse = ''
+          this.pendingCommand = ''
+          this.spinner.start()
 
-        this.suppressOutput = true
-        this.ptyProcess.write('\x15')
+          this.suppressOutput = true
+          this.ptyProcess.write('\x15')
 
-        setTimeout(() => {
-          this.suppressOutput = false
-          this.ptyProcess.write('\r')
           setTimeout(() => {
-            this.processQuery(query)
+            this.suppressOutput = false
+            this.ptyProcess.write('\r')
+            setTimeout(() => {
+              this.processQuery(query)
+            }, 50)
           }, 50)
-        }, 50)
+        }
 
         this.inputBuffer = ''
         this.outputBuffer = ''
@@ -371,11 +372,21 @@ their own intervals.\n\n${mdContent}`)
 
     this.ptyProcess.write(chunk)
   }
+  private processNextQuery() {
+    if (this.isProcessing || this.queryQueue.length === 0) return
+    const query = this.queryQueue.shift()!
+    this.isProcessing = true
+    this.pendingResponse = ''
+    this.pendingCommand = ''
+    this.spinner.start()
+    this.processQuery(query)
+  }
 
   private async processQuery(query: string) {
     if (!query) {
       this.isProcessing = false
       this.spinner.idle(true)
+      this.processNextQuery()
       return
     }
 
@@ -458,6 +469,7 @@ their own intervals.\n\n${mdContent}`)
         this.ptyProcess.write(this.savedInput)
         this.savedInput = ''
       }
+      setTimeout(() => this.processNextQuery(), 10)
     }
   }
 

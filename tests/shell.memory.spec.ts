@@ -21,13 +21,14 @@ test('jarvis can remember and recall information using config between sessions',
   fs.rmSync(tmpConfigDir, { recursive: true, force: true })
 }, 60000)
 
-test.skip('jarvis can remember and recall information using config within the same session', async () => {
+test('jarvis can remember and recall information using config within the same session', async () => {
   return new Promise<void>((resolve, reject) => {
     let output = ''
     const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-memory-test'))
 
     const timeout = setTimeout(() => {
       fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+      console.error('Test Output at Timeout:\\n', output)
       reject(new Error('Test timed out'))
     }, 45000)
 
@@ -38,13 +39,12 @@ test.skip('jarvis can remember and recall information using config within the sa
     })
 
     let prompted = false
-
     proc.onData(data => {
       output += data
 
       if (!prompted && output.includes('[MemoryManager] store called with')) {
         prompted = true
-        proc.write('jarvis what is my name?\r')
+        proc.write('jarvis search memory for my name\r')
       }
 
       if (output.toLowerCase().includes('your name is foobar')) {
@@ -55,6 +55,6 @@ test.skip('jarvis can remember and recall information using config within the sa
       }
     })
 
-    proc.write('jarvis remember my name is Foobar\r')
+    proc.write("jarvis store in memory exactly 'My name is foobar'\r")
   })
 }, 60000)
