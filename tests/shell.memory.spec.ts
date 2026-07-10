@@ -42,7 +42,7 @@ test('jarvis can remember and recall information using config within the same se
     proc.onData(data => {
       output += data
 
-      if (!prompted && output.includes('[MemoryManager] store called with')) {
+      if (!prompted && output.includes('Your memory has been updated')) {
         prompted = true
         proc.write('jarvis search memory for my name\r')
       }
