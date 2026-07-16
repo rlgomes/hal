@@ -28,7 +28,7 @@ export function getMemoryTools(context: { memoryManager: MemoryManager, shellHis
     },
     {
       name: 'search_memory',
-      description: 'Search long-term memory for a topic or fact.',
+      description: 'Search memory for any previous fact the user asked you to remember',
       schema: z.object({
         query: z.string().describe('The search query string (e.g. "name", "where is")')
       }),
