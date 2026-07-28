@@ -73,17 +73,8 @@ export class Brain {
       await this.init()
 
       // 3. Construct Context
-      let finalInput = input
-      const memories = this.memoryManager.getAll().map(m => `- ${m.fact}`).join('\n')
-      if (memories) {
-        finalInput = `
-Background Context:
-<memory>
-${memories}
-</memory>
-
-User Input: ${finalInput}`
-      }
+      let finalInput: string = `
+User Input: ${input}`
 
       const tools = getTools({ 
         memoryManager: this.memoryManager, 
@@ -100,13 +91,6 @@ User Input: ${finalInput}`
       }).join('\n')
       finalInput = `${finalInput}
 
-[SYSTEM DIRECTIVE:
-You have a specific set of tools and skills available.
-You MUST prioritize your actions in the following order:
- 1. SPECIFIC TOOLS: If there is a specific tool for the task, you MUST invoke it directly by its name.
- 2. SKILLS: If the user asks for something that matches an available skill, follow the skill instructions.
- 3. EXECUTE COMMAND: ONLY use execute_command as a last resort when no specific tool or skill can fulfill the user's request.
-
 Available Tools:
 ${toolDescriptions}`
 
@@ -118,10 +102,15 @@ Available Skills:
 <skills>
 ${skillsMap}
 </skills>
-If you need to use a skill, you MUST read its instructions using the read_skill_instructions tool.`
-      }
+If you need to use a skill, you MUST read its instructions using the read_skill_instructions tool.
 
-      finalInput += ']'
+SYSTEM DIRECTIVE:
+You MUST prioritize your actions in the following order:
+ 1. TOOLS: always try to find a specific tool to satisfy the user prompt.
+ 2. SKILLS: attempt to find a skill locally or search for one that can satisfy the user prompt.
+ 3. MEMORY: LASTLY, use the search memory tool to attempt to satisfy the user prompt.
+`
+      }
 
       const baseMessages: BaseMessage[] = []
       const systemPrompt = this.llm.getSystemPrompt()

@@ -5,7 +5,7 @@ describe('Skills CLI Integration', () => {
     const { jarvis } = await import('./util')
     // We pass the prompt to jarvis and let the LLM use the tool
     const { output, exitCode } = await jarvis({
-      args: ['find me a weather skill']
+      args: ['find a weather skill']
     })
 
     expect(exitCode).toBe(0)

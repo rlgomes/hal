@@ -3,9 +3,6 @@ import * as path from 'path'
 import * as YAML from 'yaml'
 import { getJarvisDir } from './config'
 import { createStore, Store } from 'tinybase'
-import { createRequire } from 'module'
-
-const require = createRequire(import.meta.url)
 
 export interface MemoryEntry {
   fact: string
@@ -83,8 +80,12 @@ export class MemoryManager {
 
   public search(query: string): MemoryEntry[] {
     const lowerQuery = query.toLowerCase()
+    const words = lowerQuery.split(' ')
     const all = this.getAll()
-    return all.filter(entry => entry.fact.toLowerCase().includes(lowerQuery))
+    return all.filter(entry => {
+      return entry.fact.toLowerCase().includes(lowerQuery) ||
+             words.some((word: string) => entry.fact.includes(word))
+    })
   }
 
   public getAll(): MemoryEntry[] {

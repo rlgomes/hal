@@ -42,9 +42,9 @@ test('jarvis can remember and recall information using config within the same se
     proc.onData(data => {
       output += data
 
-      if (!prompted && output.includes('Your memory has been updated')) {
+      if (!prompted && output.includes('Memory updated')) {
         prompted = true
-        proc.write('jarvis search memory for my name\r')
+        proc.write('jarvis what is my name\r')
       }
 
       if (output.toLowerCase().includes('your name is foobar')) {

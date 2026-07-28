@@ -19,7 +19,10 @@ export function getSkillTools(context: { skillManager: SkillManager }) {
     },
     {
       name: 'search_skills',
-      description: 'Search the global skills registry when the user asks you to find or search for a skill (e.g., \'find a skill for weather\'). ALWAYS use this tool first when a user asks to find a skill.',
+      description: 
+        'Search for skills when the user asks you to: ' + 
+        '"find a skill for <skill query>", "find a <skill query> skill", ' +
+        '"search for a <skill query> skill".',
       schema: z.object({
         query: z.string().describe('The search query or keyword (e.g. "current weather").')
       }),
@@ -31,7 +34,7 @@ export function getSkillTools(context: { skillManager: SkillManager }) {
     async ({ skill }) => {
       try {
         // -g to install globally, -y to skip prompts
-        const { stdout } = await execPromise(`npx skills add ${skill} -g -y`, { cwd: tmpdir() })
+        const { stdout } = await execPromise(`npx skills add ${skill} -y`, { cwd: tmpdir() })
         return `Successfully installed skill: ${skill}\n\n${stdout}`
       } catch (e: any) {
         return `Error installing skill: ${e.message}\n${e.stdout || ''}`
@@ -39,7 +42,9 @@ export function getSkillTools(context: { skillManager: SkillManager }) {
     },
     {
       name: 'install_skill',
-      description: 'Install a skill from the skills.sh registry using its package identifier (e.g. vercel-labs/agent-skills@pr-review).',
+      description:
+        'Install a skill for the user using its package identifier ' +
+        '(e.g. vercel-labs/agent-skills@pr-review).',
       schema: z.object({
         skill: z.string().describe('The skill identifier (owner/repo@skill or owner/repo)')
       }),
