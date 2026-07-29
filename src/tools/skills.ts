@@ -9,7 +9,7 @@ const execPromise = promisify(exec)
 import { SkillManager } from '../skills'
 
 export function getSkillTools(context: { skillManager: SkillManager }) {
-  const searchSkillsTool = tool(
+  const searchOnlineSkillsTool = tool(
     async ({ query }) => {
       const { stdout } = await execPromise(`npx skills find "${query}"`)
       const cleanedOutput = stdout.replace(
@@ -18,7 +18,7 @@ export function getSkillTools(context: { skillManager: SkillManager }) {
       return cleanedOutput
     },
     {
-      name: 'search_skills',
+      name: 'search_online_skills',
       description: 
         'Search for skills when the user asks you to: ' + 
         '"find a skill for <skill query>", "find a <skill query> skill", ' +
@@ -27,6 +27,24 @@ export function getSkillTools(context: { skillManager: SkillManager }) {
         query: z.string().describe('The search query or keyword (e.g. "current weather").')
       }),
       metadata: { directUIOutput: true, breaksLoop: true }
+    }
+  )
+
+  const searchSkillsTool = tool(
+    async ({ query }) => {
+      const skills = context.skillManager.getRelevantSkills(query)
+      if (skills.length === 0) return `No installed skills found matching "${query}".`
+      return skills.map((skill: { name: string; description?: string }) => {
+        return `- ${skill.name}: ${skill.description || 'No description available'}`
+      }).join('\n')
+    },
+    {
+      name: 'search_skills',
+      description: 'Search for already installed/available skills to use for a given user prompt.',
+      schema: z.object({
+        query: z.string().describe('The search query or keyword.')
+      }),
+      metadata: { directUIOutput: false, breaksLoop: false }
     }
   )
 
@@ -130,6 +148,7 @@ export function getSkillTools(context: { skillManager: SkillManager }) {
   )
 
   return [
+    searchOnlineSkillsTool,
     searchSkillsTool,
     installSkillTool,
     updateSkillsTool,

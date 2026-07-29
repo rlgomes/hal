@@ -14,6 +14,7 @@ import {
   BaseMessageChunk
 } from '@langchain/core/messages'
 import { v4 as uuidv4 } from 'uuid'
+import { extractKeywords } from './utils'
 
 export interface BrainOptions {
   showThinking?: boolean
@@ -63,18 +64,30 @@ export class Brain {
     try {
       // 1. Load Skills
       this.skillManager.loadSkills()
-      const skills = this.skillManager.getRelevantSkills(input)
-      const skillsMap = skills.map(
-        (skill: { name: string; description?: string }) => {
+      const matchingSkills = this.skillManager.getRelevantSkills(input)
+      let skillsMap = ''
+      if (matchingSkills.length > 0) {
+        skillsMap = matchingSkills.map((skill: { name: string; description?: string }) => {
           return `- ${skill.name}: ${skill.description || 'No description available'}`
-        }
-      ).join('\n')
+        }).join('\n')
+      }
+
+      // 2. Fetch Memories
+      const memories = this.memoryManager.search(input)
+      const memoriesMap = memories.map((m) => `- ${m.fact}`).join('\n')
 
       await this.init()
 
       // 3. Construct Context
       let finalInput: string = `
-User Input: ${input}`
+User Prompt: ${input}`
+
+      if (memoriesMap) {
+        finalInput = `${finalInput}
+        
+Relevant Memories:
+${memoriesMap}`
+      }
 
       const tools = getTools({ 
         memoryManager: this.memoryManager, 
@@ -83,34 +96,52 @@ User Input: ${input}`
         skillManager: this.skillManager,
       })
 
-      const toolDescriptions = tools.map(t => {
-        const schema = (t as any).schema
-        const shape = schema?.shape || {}
-        const params = Object.keys(shape).join(', ')
-        return `- ${t.name}${params ? `(${params})` : ''}: ${t.description}`
-      }).join('\n')
-      finalInput = `${finalInput}
+      const queryWords = extractKeywords(input)
+      const relevantTools = tools.filter(t => {
+        const nameKeywords = t.name.toLowerCase().split('_')
+        return nameKeywords.some(kw => queryWords.includes(kw))
+      })
 
-Available Tools:
-${toolDescriptions}`
+      let toolsMap = ''
+      if (relevantTools.length > 0) {
+        toolsMap = relevantTools.map(t => {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const schema = (t as any).schema
+          const shape = schema?.shape || {}
+          const params = Object.keys(shape).join(', ')
+          return `- ${t.name}${params ? `(${params})` : ''}: ${t.description}`
+        }).join('\n')
+      }
+
+      if (toolsMap) {
+        finalInput = `${finalInput}
+        
+Relevant Tools:
+${toolsMap}`
+      }
 
       if (skillsMap) {
-        finalInput = `
-${finalInput}
+        finalInput = `${finalInput}
 
-Available Skills:
+Relevant Skills:
 <skills>
 ${skillsMap}
-</skills>
-If you need to use a skill, you MUST read its instructions using the read_skill_instructions tool.
+</skills>`
+      }
+
+      finalInput = `${finalInput}
 
 SYSTEM DIRECTIVE:
+You have access to a variety of tools and skills.
+Use the \`search_tools\` tool to find available tools to satisfy the user prompt.
+Use the \`search_skills\` tool to find existing skills that can satisfy the user prompt.
+
 You MUST prioritize your actions in the following order:
  1. TOOLS: always try to find a specific tool to satisfy the user prompt.
- 2. SKILLS: attempt to find a skill locally or search for one that can satisfy the user prompt.
+ 2. SKILLS: attempt to find a skill locally or search for one that can satisfy the user prompt. If you need to use a skill, you MUST read its instructions using the read_skill_instructions tool.
  3. MEMORY: LASTLY, use the search memory tool to attempt to satisfy the user prompt.
+ 4. If all else false respond conversationally.
 `
-      }
 
       const baseMessages: BaseMessage[] = []
       const systemPrompt = this.llm.getSystemPrompt()
@@ -433,7 +464,9 @@ You MUST prioritize your actions in the following order:
           }
         }
         const toolArgKeys: Record<string, string | null> = {
+          'search_tools': 'query',
           'search_skills': 'query',
+          'search_online_skills': 'query',
           'install_skill': 'skill',
           'list_skills': 'query',
           'update_skills': 'skill',
