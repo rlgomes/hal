@@ -5,7 +5,6 @@ import YAML from 'yaml'
 import { getJarvisDir } from './config'
 import { Measure } from './perf'
 import * as os from 'os'
-import { extractKeywords } from './utils'
 
 export interface Skill {
   name: string;
@@ -58,7 +57,7 @@ export class SkillManager {
 
       const parsed = YAML.parse(yamlContent)
       if (parsed.description) {
-        keywords = extractKeywords(parsed.description)
+        keywords = parsed.description.split(' ')
         description = parsed.description
       }
 
@@ -70,14 +69,14 @@ export class SkillManager {
 
   public getRelevantSkills(query: string): Skill[] {
     const relevantSkills: Skill[] = []
-    const queryWords = extractKeywords(query)
+    const lowerQuery = query.toLowerCase()
 
     for (const skill of this.skills) {
       if (!skill.keywords || skill.keywords.length === 0) {
         relevantSkills.push(skill)
       } else {
         const isTriggered = skill.keywords.some(keyword =>
-          queryWords.includes(keyword)
+          lowerQuery.includes(keyword.toLowerCase())
         )
         if (isTriggered) {
           relevantSkills.push(skill)
