@@ -98,11 +98,6 @@ ${memoriesMap}`
 
       const queryWords = extractKeywords(input)
       const relevantTools = tools.filter(t => {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const meta = (t as any).metadata || {}
-        if (meta.standard) {
-          return true
-        }
         const nameKeywords = t.name.toLowerCase().split('_')
         return nameKeywords.some(kw => queryWords.includes(kw))
       })
