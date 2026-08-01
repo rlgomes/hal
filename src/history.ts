@@ -1,7 +1,7 @@
 import * as fs from 'fs'
 import * as path from 'path'
 import * as yaml from 'yaml'
-import { LLM } from './llm'
+
 import { getJarvisDir } from './config'
 import { Measure } from './perf'
 import chalk from 'chalk'
@@ -17,15 +17,13 @@ export interface HistoryEntry {
 }
 
 export class ShellHistory {
-  private llm: LLM
   private store: Store
   private readonly HISTORY_DB = process.env.JARVIS_HISTORY_FILE ||
         path.join(getJarvisDir(), 'history.json')
   private readonly LEGACY_SQLITE_FILE = path.join(getJarvisDir(), 'history.db')
   private readonly LEGACY_HISTORY_FILE = path.join(getJarvisDir(), 'shell_history.yaml')
 
-  constructor(llm: LLM) {
-    this.llm = llm
+  constructor() {
     this.initDb()
   }
 

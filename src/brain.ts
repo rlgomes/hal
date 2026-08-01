@@ -45,37 +45,21 @@ export class Brain {
     this.skillManager = new SkillManager()
     this.backgroundTaskMgr = new BackgroundTaskManager()
     this.showThinking = process.env.SHOW_THINKING === 'true'
-
-    // Initialize single Core LLM
-    this.llm = new LLM({
-      agentName: 'core' // We will map this in llm.ts to src/Modelfile
-    })
-
-    this.history = new ShellHistory(this.llm)
+    this.history = new ShellHistory()
   }
 
   async init(): Promise<void> {
-    await this.llm.preload()
-  }
-
-  @Measure()
-  async *think(input: string): AsyncGenerator<BrainResponse> {
-    try {
+    if (!this.llm) {
       // 1. Load Skills
       this.skillManager.loadSkills()
-      const skills = this.skillManager.getRelevantSkills(input)
+      const skills = this.skillManager.getSkills()
       const skillsMap = skills.map(
         (skill: { name: string; description?: string }) => {
           return `- ${skill.name}: ${skill.description || 'No description available'}`
         }
       ).join('\n')
 
-      await this.init()
-
-      // 3. Construct Context
-      let finalInput: string = `
-User Input: ${input}`
-
+      // 2. Load Tools
       const tools = getTools({ 
         memoryManager: this.memoryManager, 
         backgroundTaskMgr: this.backgroundTaskMgr,
@@ -89,14 +73,13 @@ User Input: ${input}`
         const params = Object.keys(shape).join(', ')
         return `- ${t.name}${params ? `(${params})` : ''}: ${t.description}`
       }).join('\n')
-      finalInput = `${finalInput}
 
+      let systemPromptSuffix = `
 Available Tools:
 ${toolDescriptions}`
 
       if (skillsMap) {
-        finalInput = `
-${finalInput}
+        systemPromptSuffix += `
 
 Available Skills:
 <skills>
@@ -108,13 +91,44 @@ SYSTEM DIRECTIVE:
 You MUST prioritize your actions in the following order:
  1. TOOLS: always try to find a specific tool to satisfy the user prompt.
  2. SKILLS: attempt to find a skill locally or search for one that can satisfy the user prompt.
- 3. MEMORY: LASTLY, use the search memory tool to attempt to satisfy the user prompt.
-`
+ 3. MEMORY: LASTLY, use the search memory tool to attempt to satisfy the user prompt.`
       }
 
+      this.llm = new LLM({
+        agentName: 'core',
+        systemPromptSuffix
+      })
+    }
+    await this.llm.preload()
+  }
+
+  @Measure()
+  async *think(input: string): AsyncGenerator<BrainResponse> {
+    try {
+      await this.init()
+
+      // 3. Construct Context
+      let finalInput: string = `User Input: ${input}`
+
+      const relevantMemories = this.memoryManager.search(input)
+      if (relevantMemories.length > 0) {
+        // deduplicate and filter
+        const uniqueFacts = Array.from(new Set(relevantMemories.map(m => m.fact)))
+        finalInput += `\n\nRelevant Context from Memory:\n${uniqueFacts.map(fact => `- ${fact}`).join('\n')}`
+      }
+
+      const tools = getTools({ 
+        memoryManager: this.memoryManager, 
+        backgroundTaskMgr: this.backgroundTaskMgr,
+        shellHistory: this.history,
+        skillManager: this.skillManager,
+      })
+
       const baseMessages: BaseMessage[] = []
+      // The system prompt is now entirely handled by Ollama Modelfile (including tools and skills)
+      // We still append it here if the provider is gemini or it's an override, which LLM class handles.
       const systemPrompt = this.llm.getSystemPrompt()
-      if (systemPrompt) {
+      if (systemPrompt && (this.llm as any).provider === 'gemini' || (this.llm as any).isOverride) {
         baseMessages.push(new SystemMessage(systemPrompt))
       }
       baseMessages.push(new HumanMessage(finalInput))

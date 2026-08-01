@@ -7,6 +7,7 @@ export default defineConfig({
     include: ['tests/**/*.test.ts','tests/**/*.spec.ts'],
     reporters: ['verbose'],
     watch: false,
+    fileParallelism: false,
     testTimeout: 120 * 1000 // 120s
   },
 })

@@ -17,6 +17,7 @@ export interface LLMOptions {
   model?: string;       // Fallback raw model
   agentName?: string;   // The directory name in src/agents
   numCtx?: number;
+  systemPromptSuffix?: string;
 }
 
 export interface ChatContext {
@@ -63,16 +64,21 @@ export class LLM {
 
     const globalModel = process.env.MODEL_NAME ?? process.env.MODEL ?? process.env.LLM_MODEL ?? options.model
     this.isOverride = !!globalModel
+    let modelfileContent = ''
 
     if (options.agentName) {
       const modelfilePath = this.getModelfilePath(options.agentName)
       if (fs.existsSync(modelfilePath)) {
-        const content = fs.readFileSync(modelfilePath, 'utf8')
-        const systemMatch = content.match(/SYSTEM\s+"""([\s\S]*?)"""/)
+        modelfileContent = fs.readFileSync(modelfilePath, 'utf8')
+        const systemMatch = modelfileContent.match(/SYSTEM\s+"""([\s\S]*?)"""/)
         if (systemMatch) {
           this.systemPrompt = systemMatch[1].trim()
         }
       }
+    }
+
+    if (options.systemPromptSuffix) {
+      this.systemPrompt = this.systemPrompt ? `${this.systemPrompt}\n\n${options.systemPromptSuffix}` : options.systemPromptSuffix
     }
 
     if (this.isOverride && globalModel) {
@@ -90,8 +96,9 @@ export class LLM {
       provider = 'ollama'
       const modelfilePath = this.getModelfilePath(options.agentName)
       if (fs.existsSync(modelfilePath)) {
-        const content = fs.readFileSync(modelfilePath, 'utf8')
-        const hash = crypto.createHash('md5').update(content).digest('hex').substring(0, 8)
+        // Compute hash including systemPromptSuffix
+        const contentToHash = modelfileContent + (options.systemPromptSuffix || '')
+        const hash = crypto.createHash('md5').update(contentToHash).digest('hex').substring(0, 8)
         modelName = `jarvis-${options.agentName}:${hash}`
       } else {
         modelName = `jarvis-${options.agentName}`
@@ -157,10 +164,6 @@ export class LLM {
                 }
               }
 
-              // Extract SYSTEM and parameters if any
-              const systemMatch = modelfileContent.match(/SYSTEM\s+"""([\s\S]*?)"""/)
-              const systemStr = systemMatch ? systemMatch[1].trim() : undefined
-
               const paramsMatch = modelfileContent.matchAll(/^PARAMETER\s+([^\s]+)\s+(.+)$/gm)
               const parameters: Record<string, string | number | boolean> = {}
               for (const match of paramsMatch) {
@@ -186,7 +189,7 @@ export class LLM {
                 body: JSON.stringify({
                   name: this.modelName,
                   from: baseModel,
-                  system: systemStr,
+                  system: this.systemPrompt,
                   parameters: parameters,
                   stream: false
                 }),
