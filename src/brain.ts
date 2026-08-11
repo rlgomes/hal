@@ -135,7 +135,10 @@ You MUST prioritize your actions in the following order:
       let messages = [...baseMessages]
 
       const toolsByName = Object.fromEntries(tools.map((t) => [t.name, t]))
+      console.log(chalk.green('--- DEBUG: bind tools to LLM ---'))
+      const bindToolStart = Date.now()
       const modelWithTools = this.llm.getDelegate().bindTools(tools)
+      console.log(chalk.gray(`--- PERF: [LLM.getDelegate().bindTools] took ${Date.now() - bindToolStart}ms ---`))
 
       let totalTokensIn = 0
       let totalTokensOut = 0
@@ -156,7 +159,11 @@ You MUST prioritize your actions in the following order:
           console.log(chalk.green('--------------------------------------'))
         }
         let streamChunkResponse = ''
+        const streamSetupStart = Date.now()
         const stream = await modelWithTools.stream(messages)
+        if (process.env.DEBUG) {
+          console.log(chalk.gray(`--- PERF: [LLM.stream] took ${Date.now() - streamSetupStart}ms ---`))
+        }
 
         // We need to parse the stream while yielding content and handling tool calls
         const parsedStream = this.parseLLMStream(stream, { showThinking: this.showThinking })
@@ -211,6 +218,11 @@ You MUST prioritize your actions in the following order:
             const callId = toolCall.id || uuidv4()
 
             if (selectedTool) {
+              if (process.env.DEBUG) {
+                console.log(chalk.gray(`[DEBUG] Executing tool: ${toolCall.name} with args: ${JSON.stringify(parsedArgs)}`))
+              }
+              const toolStartTime = Date.now()
+              
               // Special case: if it's execute_command, we yield it back to the shell and don't continue the LLM loop
               if (toolCall.name === 'execute_command') {
                 let cmd = typeof parsedArgs.command === 'string' ? parsedArgs.command : JSON.stringify(parsedArgs)
@@ -218,10 +230,20 @@ You MUST prioritize your actions in the following order:
                 terminalCommandsToYield.push(cmd)
                 const tm = new ToolMessage({ content: `Command yielded to user shell: ${cmd}`, tool_call_id: callId })
                 latestTurnMessages.push(tm)
+                
+                if (process.env.DEBUG) {
+                  const duration = Date.now() - toolStartTime
+                  console.log(chalk.gray(`[DEBUG] Tool ${toolCall.name} execution time: ${duration}ms (yielded to shell)`))
+                }
               } else {
                 // Execute other background/memory tools without blocking
                 try {
                   const result = await selectedTool.invoke(parsedArgs)
+                  if (process.env.DEBUG) {
+                    const duration = Date.now() - toolStartTime
+                    console.log(chalk.gray(`[DEBUG] Tool ${toolCall.name} execution time: ${duration}ms`))
+                  }
+                  
                   const tm = new ToolMessage({
                     content: typeof result === 'string' ? result : JSON.stringify(result),
                     tool_call_id: callId
@@ -232,6 +254,10 @@ You MUST prioritize your actions in the following order:
                     yield { type: 'content', value: `\n> ${result}\n` }
                   }
                 } catch (e: unknown) {
+                  if (process.env.DEBUG) {
+                    const duration = Date.now() - toolStartTime
+                    console.log(chalk.red(`[DEBUG] Tool ${toolCall.name} failed after ${duration}ms`))
+                  }
                   const errorMessage = e instanceof Error ? e.message : String(e)
                   const tm = new ToolMessage({ content: `Error: ${errorMessage}`, tool_call_id: callId })
                   latestTurnMessages.push(tm)

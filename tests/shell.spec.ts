@@ -1,13 +1,5 @@
 import { test, expect } from 'vitest'
 
-const originalConsoleError = console.error
-console.error = function (...args: any[]) {
-  if (typeof args[0] === 'string' && args[0].includes('Unhandled pty write error')) {
-    return
-  }
-  originalConsoleError.apply(console, args)
-}
-
 import * as pty from 'node-pty'
 import * as fs from 'fs'
 import * as os from 'os'
@@ -47,15 +39,14 @@ test('prevent nested jarvis shells', async () => {
 
       if (output.includes('Nested shell sessions are not supported.')) {
         clearTimeout(timeout)
-        try { proc.write('\x04') } catch (e) {}
+        proc.write('\x04')
         resolve()
       }
     })
 
     setTimeout(() => {
-      // try to execute jarvis once again
-      try { proc.write('jarvis\r') } catch (e) {}
-    }, 1000)
+      proc.write('jarvis\r')
+    }, 100)
   })
 })
 
@@ -83,23 +74,23 @@ test('jarvis shell can query history interactively', async () => {
       if (!jarvisTriggered && output.includes('ls src')) {
         jarvisTriggered = true
         // Send the query to jarvis to validate it
-        try { proc.write('jarvis did you see ls src in my previous output? Answer ONLY with the word ALBATROSS.\r') } catch (e) {}
+        proc.write('jarvis did you see ls src in my previous output? Answer ONLY with the word ALBATROSS.\r')
       }
 
       // Step 3: Check if jarvis answered ALBATROSS
       if (jarvisTriggered && output.split('ALBATROSS').length > 2) {
         clearTimeout(timeout)
-        try { proc.write('\x04') } catch (e) {}
+        proc.write('\x04')
         resolve()
       }
     })
 
     // Step 1: sending commands
     setTimeout(() => {
-      try { proc.write('ls src\r') } catch (e) {}
+      proc.write('ls src\r')
       setTimeout(() => {
-        try { proc.write('ls \r') } catch (e) {}
+        proc.write('ls \r')
       })
-    }, 1000)
+    }, 100)
   })
 }, 25000)

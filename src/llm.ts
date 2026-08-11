@@ -4,8 +4,7 @@ import { ChatGoogleGenerativeAI } from "@langchain/google-genai"
 import { HumanMessage, SystemMessage, BaseMessage } from "@langchain/core/messages"
 import chalk from 'chalk'
 
-import { Brainstem } from './agents/brainstem/brainstem'
-import { MemoryManager } from './memory'
+
 import { Measure } from './perf'
 
 import * as fs from 'fs'
@@ -20,13 +19,7 @@ export interface LLMOptions {
   systemPromptSuffix?: string;
 }
 
-export interface ChatContext {
-  brainstem?: Brainstem;
-  memoryManager?: MemoryManager
-  signal?: AbortController
-  skills?: Record<string, string>
-  tools?: unknown[];
-}
+
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -122,9 +115,8 @@ export class LLM {
         baseUrl: "http://127.0.0.1:11434",
         model: modelName,
         numCtx: options.numCtx ?? 1024*4,
-        numGpu: 99,
         temperature: 0,
-        keepAlive: '24h',
+        keepAlive: '1h',
       })
     } else {
       throw new Error(`unkonwn provider ${provider}`)
@@ -256,32 +248,5 @@ export class LLM {
         }),
       })
     }
-  }
-
-  @Measure()
-  async chat(input: string, context: ChatContext) {
-    if (process.env.DEBUG) {
-      console.log(chalk.green('--- DEBUG: Sending Prompt ---'))
-      console.log(chalk.gray(`Model: ${this.modelName}`))
-      console.log(chalk.gray('User Input:'))
-      console.log(chalk.gray(input))
-      console.log(chalk.green('-----------------------------'))
-    }
-
-    let model: BaseChatModel = this.delegate
-    if (context.tools && context.tools.length > 0) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      model = model.bindTools(context.tools as any)
-    }
-
-    const messages: BaseMessage[] = []
-    if (this.systemPrompt && (this.provider === 'gemini' || this.isOverride)) {
-      messages.push(new SystemMessage(this.systemPrompt))
-    }
-    messages.push(new HumanMessage(input))
-
-    return await model.stream(messages, {
-      signal: context.signal?.signal
-    })
   }
 }

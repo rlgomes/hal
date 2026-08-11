@@ -21,16 +21,14 @@ export class MemoryManager {
   }
 
   private initDb() {
-    if (this.MEMORY_DB !== ':memory:') {
-      const dir = path.dirname(this.MEMORY_DB)
-      if (!fs.existsSync(dir)) {
-        fs.mkdirSync(dir, { recursive: true })
-      }
+    const dir = path.dirname(this.MEMORY_DB)
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true })
     }
 
     this.db = createStore()
 
-    if (this.MEMORY_DB !== ':memory:' && fs.existsSync(this.MEMORY_DB)) {
+    if (fs.existsSync(this.MEMORY_DB)) {
       const content = fs.readFileSync(this.MEMORY_DB, 'utf-8')
       if (content.trim()) {
         this.db.setJson(content)
@@ -39,17 +37,15 @@ export class MemoryManager {
 
     const hasData = Object.keys(this.db.getTable('memories') || {}).length > 0
 
-    if (!hasData && this.MEMORY_DB !== ':memory:') {
+    if (!hasData) {
       if (fs.existsSync(this.LEGACY_MEMORY_FILE)) {
         this.migrateLegacyYaml()
       }
     }
 
-    if (this.MEMORY_DB !== ':memory:') {
-      this.db.addTableListener('memories', () => {
-        fs.writeFileSync(this.MEMORY_DB, this.db.getJson())
-      })
-    }
+    this.db.addTableListener('memories', () => {
+      fs.writeFileSync(this.MEMORY_DB, this.db.getJson())
+    })
   }
 
   private migrateLegacyYaml() {

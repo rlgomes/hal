@@ -1,11 +1,19 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { MemoryManager } from '../src/memory'
-
-vi.mock('fs')
+import * as fs from 'fs'
+import * as path from 'path'
+import * as os from 'os'
 
 describe('MemoryManager', () => {
+  let tmpDir: string
+
   beforeEach(() => {
-    process.env.JARVIS_MEMORY_FILE = ':memory:'
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-memory-test-'))
+    process.env.JARVIS_MEMORY_FILE = path.join(tmpDir, 'memory.json')
+  })
+
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true })
   })
 
   it('stores a fact in the database', () => {
