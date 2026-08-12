@@ -1,6 +1,16 @@
 import { performance } from 'perf_hooks'
 import chalk from 'chalk'
 
+export function logPerf(text: string, durationMs: number) {
+  let formattedText = text
+  if (formattedText.length > 60) {
+    formattedText = formattedText.substring(0, 57) + '...'
+  } else {
+    formattedText = formattedText.padEnd(60, ' ')
+  }
+  console.log(`${chalk.blue(formattedText)} ${chalk.green(durationMs.toFixed(2) + 'ms')}`)
+}
+
 export function Measure(name?: string) {
   return function (target: object, propertyKey: string, descriptor: PropertyDescriptor) {
     const originalMethod = descriptor.value
@@ -24,7 +34,7 @@ export function Measure(name?: string) {
             yield* result
           } finally {
             const end = performance.now()
-            console.log(chalk.gray(`--- PERF: [${target.constructor.name}.${label}] completed in ${(end - start).toFixed(2)}ms ---`))
+            logPerf(`--- PERF: [${target.constructor.name}.${label}]`, end - start)
           }
         }
         return wrappedGenerator()
@@ -34,13 +44,13 @@ export function Measure(name?: string) {
       else if (result && typeof result.then === 'function') {
         return result.finally(() => {
           const end = performance.now()
-          console.log(chalk.gray(`--- PERF: [${target.constructor.name}.${label}] completed in ${(end - start).toFixed(2)}ms ---`))
+          logPerf(`--- PERF: [${target.constructor.name}.${label}]`, end - start)
         })
       }
 
       // Handle Sync
       const end = performance.now()
-      console.log(chalk.gray(`--- PERF: [${target.constructor.name}.${label}] completed in ${(end - start).toFixed(2)}ms ---`))
+      logPerf(`--- PERF: [${target.constructor.name}.${label}]`, end - start)
       return result
     }
 

@@ -2,7 +2,7 @@ import { MemoryManager } from './memory'
 import { SkillManager } from './skills'
 import { LLM } from './llm'
 import chalk from 'chalk'
-import { Measure } from './perf'
+import { Measure, logPerf } from './perf'
 import { BackgroundTaskManager } from './background'
 import { getTools } from './tools/index'
 import { ShellHistory } from './history'
@@ -138,7 +138,7 @@ You MUST prioritize your actions in the following order:
       console.log(chalk.green('--- DEBUG: bind tools to LLM ---'))
       const bindToolStart = Date.now()
       const modelWithTools = this.llm.getDelegate().bindTools(tools)
-      console.log(chalk.gray(`--- PERF: [LLM.getDelegate().bindTools] took ${Date.now() - bindToolStart}ms ---`))
+      logPerf('--- PERF: [LLM.getDelegate().bindTools]', Date.now() - bindToolStart)
 
       let totalTokensIn = 0
       let totalTokensOut = 0
@@ -162,7 +162,7 @@ You MUST prioritize your actions in the following order:
         const streamSetupStart = Date.now()
         const stream = await modelWithTools.stream(messages)
         if (process.env.DEBUG) {
-          console.log(chalk.gray(`--- PERF: [LLM.stream] took ${Date.now() - streamSetupStart}ms ---`))
+          logPerf('--- PERF: [LLM.stream]', Date.now() - streamSetupStart)
         }
 
         // We need to parse the stream while yielding content and handling tool calls
