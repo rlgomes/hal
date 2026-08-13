@@ -8,10 +8,10 @@ import { getMemoryTools } from './memory'
 import { getSkillTools } from './skills'
 
 export function getTools(context: {
-  memoryManager: MemoryManager;
-  backgroundTaskMgr: BackgroundTaskManager;
-  skillManager:  SkillManager;
-  shellHistory: ShellHistory;
+  memoryManager: MemoryManager
+  backgroundTaskMgr: BackgroundTaskManager
+  skillManager:  SkillManager
+  shellHistory: ShellHistory
 }) {
   return [
     ...getExecutionTools(context),

@@ -7,10 +7,10 @@ import { Measure } from './perf'
 import * as os from 'os'
 
 export interface Skill {
-  name: string;
-  instructions: string;
-  keywords?: string[];
-  description?: string;
+  name: string
+  instructions: string
+  keywords?: string[]
+  description?: string
 }
 
 export class SkillManager {

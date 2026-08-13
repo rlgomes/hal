@@ -1,7 +1,7 @@
-import { ChatOllama } from "@langchain/ollama"
-import { BaseChatModel } from "@langchain/core/language_models/chat_models"
-import { ChatGoogleGenerativeAI } from "@langchain/google-genai"
-import { HumanMessage, SystemMessage, BaseMessage } from "@langchain/core/messages"
+import { ChatOllama } from '@langchain/ollama'
+import { BaseChatModel } from '@langchain/core/language_models/chat_models'
+import { ChatGoogleGenerativeAI } from '@langchain/google-genai'
+import { HumanMessage, SystemMessage, BaseMessage } from '@langchain/core/messages'
 import chalk from 'chalk'
 
 
@@ -13,10 +13,10 @@ import { fileURLToPath } from 'url'
 import * as crypto from 'crypto'
 
 export interface LLMOptions {
-  model?: string;       // Fallback raw model
-  agentName?: string;   // The directory name in src/agents
-  numCtx?: number;
-  systemPromptSuffix?: string;
+  model?: string       // Fallback raw model
+  agentName?: string   // The directory name in src/agents
+  numCtx?: number
+  systemPromptSuffix?: string
 }
 
 
@@ -112,7 +112,7 @@ export class LLM {
     } else if (provider === 'ollama') {
       // For ollama
       this.delegate = new ChatOllama({
-        baseUrl: "http://127.0.0.1:11434",
+        baseUrl: 'http://127.0.0.1:11434',
         model: modelName,
         numCtx: options.numCtx ?? 1024*4,
         temperature: 0,
@@ -244,7 +244,7 @@ export class LLM {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           model: this.modelName,
-          keep_alive: "-1" // Keeps the model loaded for 5 minutes. Use "-1" to keep it loaded indefinitely.
+          keep_alive: '-1' // Keeps the model loaded for 5 minutes. Use "-1" to keep it loaded indefinitely.
         }),
       })
     }

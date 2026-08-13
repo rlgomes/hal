@@ -41,7 +41,7 @@ export class BackgroundTaskManager {
     }
 
     if (activeTasks.length === 0) {
-      return "No active background tasks."
+      return 'No active background tasks.'
     }
 
     const table = new Table({
@@ -58,12 +58,12 @@ export class BackgroundTaskManager {
       table.push([task.pid?.toString() || '-', task.command, task.logFile, uptime])
     }
 
-    return "Active Background Tasks:\n" + table.toString()
+    return 'Active Background Tasks:\n' + table.toString()
   }
 
   executeBackground(command: string, intervalMs?: number): void {
     if (typeof command !== 'string') {
-      console.log(chalk.bold.red(`\n(jarvis error):`) + ` background task failed to start: command must be a string, received ${typeof command}. LLM may have hallucinated.\n`)
+      console.log(chalk.bold.red('\n(jarvis error):') + ` background task failed to start: command must be a string, received ${typeof command}. LLM may have hallucinated.\n`)
       return
     }
 

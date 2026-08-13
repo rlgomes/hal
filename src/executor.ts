@@ -24,7 +24,7 @@ export async function executeBrainStream(
       case 'command': {
         const command = response.value
         if (options.interactive && process.stdin.isTTY) {
-          console.log(chalk.bold.yellow(`\n> Execute: `) + chalk.cyan(command) + chalk.bold.yellow(` ?`))
+          console.log(chalk.bold.yellow('\n> Execute: ') + chalk.cyan(command) + chalk.bold.yellow(' ?'))
           process.stdout.write('Do you want to run this command? (Y/n) ')
           const confirm = await new Promise<boolean>((resolve) => {
             const wasRaw = process.stdin.isRaw

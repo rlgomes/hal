@@ -63,6 +63,7 @@ export class MemoryManager {
       }
     } catch (e) {
       console.error('[MemoryManager] Failed to migrate legacy memory:', e)
+      throw e
     }
   }
 

@@ -19,7 +19,7 @@ export function getExecutionTools(context: { backgroundTaskMgr: BackgroundTaskMa
   const runInBackgroundTool = tool(
     async ({ command, intervalMs }) => {
       if (!command) {
-        return "No command provided to run in background."
+        return 'No command provided to run in background.'
       }
       context.backgroundTaskMgr.executeBackground(command, intervalMs)
       return `Started background task: ${command}`

@@ -55,7 +55,7 @@ export function getSkillTools(context: { skillManager: SkillManager }) {
   const updateSkillsTool = tool(
     async ({ skill }) => {
       try {
-        const cmd = skill ? `npx skills update ${skill} -g -y` : `npx skills update -g -y`
+        const cmd = skill ? `npx skills update ${skill} -g -y` : 'npx skills update -g -y'
         const { stdout } = await execPromise(cmd, { cwd: tmpdir() })
         return `Update successful.\n\n${stdout}`
       } catch (e: any) {
@@ -94,7 +94,7 @@ export function getSkillTools(context: { skillManager: SkillManager }) {
   const listSkillsTool = tool(
     async () => {
       try {
-        const { stdout } = await execPromise(`npx skills ls -g`)
+        const { stdout } = await execPromise('npx skills ls -g')
         return stdout || 'No skills found.'
       } catch (e: any) {
         return `Error listing skills: ${e.message}`

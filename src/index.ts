@@ -61,7 +61,7 @@ program
     const options = program.optsWithGlobals()
 
     if (options.debug) {
-      console.log(chalk.gray(`Loaded config:`), config)
+      console.log(chalk.gray('Loaded config:'), config)
     }
     let input = ''
 

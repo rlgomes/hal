@@ -72,6 +72,7 @@ export class ShellHistory {
       }
     } catch (e) {
       console.error(chalk.red(`[ShellHistory] Failed to migrate legacy history: ${e instanceof Error ? e.message : String(e)}`))
+      throw e
     }
   }
 
