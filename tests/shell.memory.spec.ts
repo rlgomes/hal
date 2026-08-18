@@ -47,7 +47,8 @@ test('jarvis can remember and recall information using config within the same se
         proc.write('jarvis what is my name\r')
       }
 
-      if (output.toLowerCase().includes('your name is foobar')) {
+      const secondQueryIdx = output.indexOf('what is my name')
+      if (secondQueryIdx !== -1 && /foobar/i.test(output.slice(secondQueryIdx + 'what is my name'.length))) {
         clearTimeout(timeout)
         proc.write('\x04')
         fs.rmSync(tmpConfigDir, { recursive: true, force: true })

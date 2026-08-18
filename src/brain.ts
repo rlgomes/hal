@@ -288,8 +288,8 @@ You MUST prioritize your actions in the following order:
             break
           }
           
-          // Reset messages to only keep base messages and the latest turn's messages
-          messages = latestTurnMessages //[...baseMessages, ...latestTurnMessages]
+          // Reset messages to keep base messages and the latest turn's messages
+          messages = [...baseMessages, ...latestTurnMessages]
 
         } else {
           // No tool calls, finish

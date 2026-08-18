@@ -19,10 +19,10 @@ export function getMemoryTools(context: { memoryManager: MemoryManager, shellHis
     {
       name: 'store_memory',
       description:
-        'Store a fact in memory. The fact to store should be the exact statement from ' + 
-        'the user, example: "remember <fact to remember>"',
+        'Store a fact in memory. The fact to store should be the statement or fact to remember, ' +
+        'example: "User\'s name is foobar" or "My name is foobar"',
       schema: z.object({
-        fact: z.string().describe('The string containing the EXACT statement the user asked to remember.')
+        fact: z.string().describe('The statement or fact to remember.')
       })
     }
   )
