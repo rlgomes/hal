@@ -100,6 +100,9 @@ You MUST prioritize your actions in the following order:
       })
     }
     await this.llm.preload()
+    if (this.memoryManager.getAll().length > 1) {
+      this.memoryManager.consolidateInBackground(this.llm)
+    }
   }
 
   @Measure()
@@ -249,6 +252,9 @@ You MUST prioritize your actions in the following order:
                     tool_call_id: callId
                   })
                   latestTurnMessages.push(tm)
+                  if (toolCall.name === 'store_memory') {
+                    this.memoryManager.consolidateInBackground(this.llm)
+                  }
                   // If the tool produces content for the UI directly (like list_background_tasks):
                   if (selectedTool?.metadata?.directUIOutput) {
                     yield { type: 'content', value: `\n> ${result}\n` }
