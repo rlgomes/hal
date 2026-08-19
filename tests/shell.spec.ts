@@ -39,7 +39,6 @@ test('prevent nested jarvis shells', async () => {
 
       if (output.includes('Nested shell sessions are not supported.')) {
         clearTimeout(timeout)
-        proc.write('\x04')
         resolve()
       }
     })
