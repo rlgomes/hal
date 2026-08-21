@@ -1,7 +1,6 @@
 import { ChatOllama } from '@langchain/ollama'
 import { BaseChatModel } from '@langchain/core/language_models/chat_models'
 import { ChatGoogleGenerativeAI } from '@langchain/google-genai'
-import { HumanMessage, SystemMessage, BaseMessage } from '@langchain/core/messages'
 import chalk from 'chalk'
 
 
@@ -30,6 +29,7 @@ export class LLM {
   private modelName: string
   private systemPrompt?: string
   private isOverride: boolean
+  private numCtx: number
 
   private getModelfilePath(agentName: string): string {
     return agentName === 'core'
@@ -45,6 +45,10 @@ export class LLM {
     return this.systemPrompt
   }
 
+  public getNumCtx(): number {
+    return this.numCtx
+  }
+
   public toString(): string {
     return this.modelName
   }
@@ -54,6 +58,16 @@ export class LLM {
 
     let provider = 'ollama'
     let modelName = 'qwen2.5:1.5b'
+
+    let ctxFromEnv: number | undefined
+    if (process.env.LLM_CTX_KB) {
+      const parsed = parseInt(process.env.LLM_CTX_KB, 10)
+      if (!isNaN(parsed) && parsed > 0) {
+        ctxFromEnv = parsed * 1024
+      }
+    }
+
+    this.numCtx = options.numCtx ?? ctxFromEnv ?? 1024 * 8
 
     const globalModel = process.env.MODEL_NAME ?? process.env.MODEL ?? process.env.LLM_MODEL ?? options.model
     this.isOverride = !!globalModel
@@ -114,7 +128,7 @@ export class LLM {
       this.delegate = new ChatOllama({
         baseUrl: 'http://127.0.0.1:11434',
         model: modelName,
-        numCtx: options.numCtx ?? 1024*4,
+        numCtx: this.numCtx,
         temperature: 0,
         keepAlive: '1h',
       })
@@ -169,6 +183,10 @@ export class LLM {
                 } else {
                   parameters[key] = val
                 }
+              }
+
+              if (!parameters.num_ctx && this.numCtx) {
+                parameters.num_ctx = this.numCtx
               }
 
               // Create via Ollama API requires using the structured JSON keys in newer versions
