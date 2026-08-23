@@ -423,7 +423,7 @@ their own intervals.\n\n${mdContent}`)
       this.scheduleDelivery()
     } catch (err) {
       this.spinner.stop('✗', 'red', 'error (Ctrl+J to view)')
-      this.pendingResponse = chalk.red(`Error: ${err instanceof Error ? err.message : String(err)}`)
+      this.pendingResponse = chalk.red(`Error: ${err instanceof Error ? (process.env.DEBUG && err.stack ? err.stack : err.message) : String(err)}`)
       this.responseReadyForDelivery = true
       this.scheduleDelivery()
     }

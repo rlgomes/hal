@@ -37,7 +37,8 @@ export class BackgroundTaskManager {
       }
 
       // Write back the cleaned list
-      fs.writeFileSync(ledgerPath, activeTasks.map(t => JSON.stringify(t)).join('\n'))
+      const outData = activeTasks.length > 0 ? activeTasks.map(t => JSON.stringify(t)).join('\n') + '\n' : ''
+      fs.writeFileSync(ledgerPath, outData)
     }
 
     if (activeTasks.length === 0) {

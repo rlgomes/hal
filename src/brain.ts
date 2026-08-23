@@ -263,6 +263,11 @@ You MUST prioritize your actions in the following order:
                   if (process.env.DEBUG) {
                     const duration = Date.now() - toolStartTime
                     console.log(chalk.red(`[DEBUG] Tool ${toolCall.name} failed after ${duration}ms`))
+                    if (e instanceof Error && e.stack) {
+                      console.log(chalk.red(e.stack))
+                    } else {
+                      console.log(chalk.red(String(e)))
+                    }
                   }
                   const errorMessage = e instanceof Error ? e.message : String(e)
                   const tm = new ToolMessage({ content: `Error: ${errorMessage}`, tool_call_id: callId })
@@ -309,7 +314,8 @@ You MUST prioritize your actions in the following order:
 
     } catch (error) {
       const err = error as Error
-      yield { type: 'error', value: err.message }
+      const value = process.env.DEBUG && err.stack ? err.stack : err.message
+      yield { type: 'error', value }
     }
   }
 
