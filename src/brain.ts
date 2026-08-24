@@ -138,7 +138,9 @@ You MUST prioritize your actions in the following order:
       let messages = [...baseMessages]
 
       const toolsByName = Object.fromEntries(tools.map((t) => [t.name, t]))
-      console.log(chalk.green('--- DEBUG: bind tools to LLM ---'))
+      if (process.env.DEBUG) {
+        console.log(chalk.green('--- DEBUG: bind tools to LLM ---'))
+      }
       const bindToolStart = Date.now()
       const modelWithTools = this.llm.getDelegate().bindTools(tools)
       logPerf('--- PERF: [LLM.getDelegate().bindTools]', Date.now() - bindToolStart)

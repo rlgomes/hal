@@ -17,21 +17,31 @@ export interface BackgroundTask {
 }
 
 export class BackgroundTaskManager {
-  public listBackgroundTasks(): string {
+  public listBackgroundTasks(statusFilter: 'running' | 'stopped' | 'all' = 'all'): string {
     const jarvisDir = getJarvisDir()
     const ledgerPath = path.join(jarvisDir, 'jobs')
     const activeTasks: BackgroundTask[] = []
+    const displayTasks: { task: BackgroundTask; status: string }[] = []
 
     if (fs.existsSync(ledgerPath)) {
       const lines = fs.readFileSync(ledgerPath, 'utf8').split('\n').filter(Boolean)
       for (const line of lines) {
         const task = JSON.parse(line) as BackgroundTask
+        let isAlive = false
         if (task.pid) {
           try {
             process.kill(task.pid, 0)
-            activeTasks.push(task)
+            isAlive = true
           } catch {
-            // PID no longer alive, ignore (clean up)
+            // PID no longer alive
+          }
+        }
+
+        if (isAlive || (task.logFile && fs.existsSync(task.logFile))) {
+          activeTasks.push(task)
+          const status = isAlive ? 'running' : 'stopped'
+          if (statusFilter === 'all' || statusFilter === status) {
+            displayTasks.push({ task, status })
           }
         }
       }
@@ -41,12 +51,14 @@ export class BackgroundTaskManager {
       fs.writeFileSync(ledgerPath, outData)
     }
 
-    if (activeTasks.length === 0) {
-      return 'No active background tasks.'
+    if (displayTasks.length === 0) {
+      if (statusFilter === 'running') return 'No running background tasks.'
+      if (statusFilter === 'stopped') return 'No stopped background tasks.'
+      return 'No background tasks.'
     }
 
     const table = new Table({
-      head: ['PID', 'Command', 'Log File', 'Uptime'],
+      head: ['PID', 'Status', 'Command', 'Log File', 'Time'],
       style: {
         head: ['cyan'],
         border: ['gray']
@@ -54,12 +66,12 @@ export class BackgroundTaskManager {
     })
 
     const now = Date.now()
-    for (const task of activeTasks) {
-      const uptime = prettyMilliseconds(now - task.startTime).replace(/ /g, '')
-      table.push([task.pid?.toString() || '-', task.command, task.logFile, uptime])
+    for (const { task, status } of displayTasks) {
+      const time = prettyMilliseconds(now - task.startTime).replace(/ /g, '')
+      table.push([task.pid?.toString() || '-', status, task.command, task.logFile, time])
     }
 
-    return 'Active Background Tasks:\n' + table.toString()
+    return 'Background Tasks:\n' + table.toString()
   }
 
   executeBackground(command: string, intervalMs?: number): void {

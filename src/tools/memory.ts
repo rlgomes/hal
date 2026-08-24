@@ -10,7 +10,7 @@ export function getMemoryTools(context: { memoryManager: MemoryManager, shellHis
       let returnStr
       if (context.memoryManager) {
         returnStr = context.memoryManager.store(factStr)
-        console.log('Memory updated') 
+        console.log('Memory updated')
       } else {
         returnStr = 'Memory manager not available.'
       }

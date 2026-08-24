@@ -2,6 +2,7 @@ import { performance } from 'perf_hooks'
 import chalk from 'chalk'
 
 export function logPerf(text: string, durationMs: number) {
+  if (!process.env.DEBUG) return
   let formattedText = text
   if (formattedText.length > 60) {
     formattedText = formattedText.substring(0, 57) + '...'

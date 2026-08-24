@@ -36,13 +36,16 @@ export function getExecutionTools(context: { backgroundTaskMgr: BackgroundTaskMa
   )
 
   const listBackgroundTasksTool = tool(
-    async () => {
-      return context.backgroundTaskMgr.listBackgroundTasks()
+    async ({ status }) => {
+      const filter = (status as 'running' | 'stopped' | 'all') || 'all'
+      return context.backgroundTaskMgr.listBackgroundTasks(filter)
     },
     {
       name: 'list_background_tasks',
-      description: 'Returns a list of running background tasks. Use this specifically when the user asks to "list background tasks". Do NOT use this to list files or directories.',
-      schema: z.object({ format: z.string().optional().describe('Output format') }),
+      description: 'Returns a list of background tasks. Use this specifically when the user asks to "list background tasks", check for running tasks, or stopped tasks.',
+      schema: z.object({ 
+        status: z.enum(['running', 'stopped', 'all']).optional().describe('Filter by status: running, stopped, or all')
+      }),
       metadata: { directUIOutput: true }
     }
   )
