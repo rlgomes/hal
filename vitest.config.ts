@@ -8,6 +8,15 @@ export default defineConfig({
     reporters: ['verbose'],
     watch: false,
     fileParallelism: false,
-    testTimeout: 120 * 1000 // 120s
+    testTimeout: 120 * 1000, // 120s
+    coverage: {
+      provider: 'v8',
+      thresholds: {
+        lines: 90,
+        functions: 90,
+        branches: 90,
+        statements: 90
+      }
+    }
   },
 })

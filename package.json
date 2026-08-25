@@ -13,7 +13,8 @@
         "start": "node --loader ts-node/esm --experimental-specifier-resolution=node src/index.ts",
         "dev": "node --loader ts-node/esm --experimental-specifier-resolution=node src/index.ts",
         "test": "vitest",
-        "test:watch": "vitest --watch"
+        "test:watch": "vitest --watch",
+        "test:coverage": "vitest run --coverage"
     },
     "keywords": [
         "cli",
@@ -49,6 +50,7 @@
         "@stylistic/eslint-plugin": "2.13.0",
         "@types/inquirer": "^9.0.7",
         "@types/node": "^22.19.19",
+        "@vitest/coverage-v8": "^4.1.11",
         "cpx": "^1.5.0",
         "eslint": "^9.39.2",
         "globals": "^17.0.0",
