@@ -49,10 +49,6 @@ export class LLM {
     return this.numCtx
   }
 
-  public toString(): string {
-    return this.modelName
-  }
-
   constructor(options: LLMOptions = {}) {
     this.options = options
 
