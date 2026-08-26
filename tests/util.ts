@@ -10,7 +10,12 @@ export async function jarvis({
   env?: NodeJS.ProcessEnv
 } = {}): Promise<{ output: string, exitCode: number }> {
   return new Promise((resolve) => {
-    const proc = pty.spawn('jarvis', args, { name: 'xterm-color', env })
+    const testEnv = {
+      ...env, 
+      NODE_V8_COVERAGE: env.NODE_V8_COVERAGE || './coverage/tmp'
+    }
+
+    const proc = pty.spawn('jarvis', args, { name: 'xterm-color', env: testEnv })
 
     proc.write(input)
     // EOF to close the stdin

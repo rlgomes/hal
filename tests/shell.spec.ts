@@ -61,7 +61,7 @@ test('jarvis shell can query history interactively', async () => {
 
     // Start jarvis shell without args
     const proc = pty.spawn('jarvis', [], {
-      name: 'xterm-color', 
+      name: 'xterm-color',
       env: { ...process.env, SHELL: 'bash' },
       cwd: process.cwd()
     })
