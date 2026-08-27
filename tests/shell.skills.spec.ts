@@ -28,13 +28,16 @@ describe('Skills CLI Integration', () => {
     expect(installExitCode).toBe(0)
     expect(installOutput.toLowerCase()).toContain('install')
 
+    const tmpConfigDir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-test-skills-2-'))
+
     const { output: listOutput, exitCode: listExitCode } = await jarvis({
-      args: ['--config', tmpConfigDir, 'list installed skills']
+      args: ['--config', tmpConfigDir2, 'list installed skills']
     })
 
     expect(listExitCode).toBe(0)
     expect(listOutput).toContain('find-skills')
 
     fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+    fs.rmSync(tmpConfigDir2, { recursive: true, force: true })
   }, 120000)
 })
