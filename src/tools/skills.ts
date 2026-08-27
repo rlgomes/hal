@@ -34,7 +34,7 @@ export function getSkillTools(context: { skillManager: SkillManager }) {
     async ({ skill }) => {
       try {
         // -g to install globally, -y to skip prompts
-        const { stdout } = await execPromise(`npx skills add ${skill} -y`, { cwd: tmpdir() })
+        const { stdout } = await execPromise(`npx skills add -g ${skill} -y`, { cwd: tmpdir() })
         return `Successfully installed skill: ${skill}\n\n${stdout}`
       } catch (e: any) {
         return `Error installing skill: ${e.message}\n${e.stdout || ''}`
