@@ -4,7 +4,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 
-import { jarvis } from './util'
+import { jarvis, TEST_TIMEOUT } from './util'
 
 test('jarvis can run background tasks and list them', async () => {
   const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-test-bg-'))
@@ -18,4 +18,4 @@ test('jarvis can run background tasks and list them', async () => {
   expect(list.output).toMatch(/sleep 10/)
 
   fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-}, 45000)
+}, TEST_TIMEOUT)

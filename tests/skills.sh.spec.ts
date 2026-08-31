@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest'
-
+import { TEST_TIMEOUT } from './util'
 import { getSkillTools } from '../src/tools/skills'
 
 describe('skill.sh integration', () => {
@@ -43,5 +43,5 @@ describe('skill.sh integration', () => {
     // 6. Remove the skill (cleanup)
     const removeRes = await removeTool.invoke({ skill: 'vercel-labs/skills@find-skills' })
     expect(removeRes.toLowerCase()).toContain('removed')
-  }, 120000)
+  }, TEST_TIMEOUT)
 })

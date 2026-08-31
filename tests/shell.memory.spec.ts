@@ -5,7 +5,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 
-import { jarvis } from './util'
+import { jarvis, TEST_TIMEOUT } from './util'
 
 test('jarvis can remember and recall information using config between sessions', async () => {
   const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-test-memory-'))
@@ -19,7 +19,7 @@ test('jarvis can remember and recall information using config between sessions',
 
   expect(remembered.output).toMatch(/.*foobar.*/i)
   fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-}, 60000)
+}, TEST_TIMEOUT)
 
 test('jarvis can remember and recall information using config within the same session', async () => {
   return new Promise<void>((resolve, reject) => {
@@ -28,9 +28,9 @@ test('jarvis can remember and recall information using config within the same se
 
     const timeout = setTimeout(() => {
       fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-      console.error('Test Output at Timeout:\\n', output)
+      console.error('Test Output at Timeout:\n', output)
       reject(new Error('Test timed out'))
-    }, 45000)
+    }, TEST_TIMEOUT)
 
     const proc = pty.spawn('jarvis', ['--config', tmpConfigDir], {
       name: 'xterm-color',
@@ -60,4 +60,4 @@ test('jarvis can remember and recall information using config within the same se
       proc.write('jarvis remember my name is foobar\r')
     }, 500)
   })
-}, 60000)
+}, TEST_TIMEOUT)

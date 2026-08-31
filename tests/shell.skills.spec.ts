@@ -1,8 +1,8 @@
 import { describe, test, expect } from 'vitest'
+import { jarvis, TEST_TIMEOUT } from './util'
 
 describe('Skills CLI Integration', () => {
   test('search_skills tool end-to-end', async () => {
-    const { jarvis } = await import('./util')
     // We pass the prompt to jarvis and let the LLM use the tool
     const { output, exitCode } = await jarvis({
       args: ['find a weather skill']
@@ -11,10 +11,9 @@ describe('Skills CLI Integration', () => {
     expect(exitCode).toBe(0)
     expect(output).toContain('To install a task simply ask "install the skill <owner/repo@skill>"')
     expect(output).toContain('weather')
-  }, 60000)
+  }, TEST_TIMEOUT)
 
   test('install and list skills tool end-to-end', async () => {
-    const { jarvis } = await import('./util')
     const fs = await import('fs')
     const path = await import('path')
     const os = await import('os')
@@ -39,5 +38,5 @@ describe('Skills CLI Integration', () => {
 
     fs.rmSync(tmpConfigDir, { recursive: true, force: true })
     fs.rmSync(tmpConfigDir2, { recursive: true, force: true })
-  }, 120000)
+  }, TEST_TIMEOUT)
 })

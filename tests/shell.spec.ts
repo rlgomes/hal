@@ -5,7 +5,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 
-import { jarvis } from './util'
+import { jarvis, TEST_TIMEOUT } from './util'
 
 test('jarvis will prompt the user to run a command', async () => {
   const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-test-config-'))
@@ -25,7 +25,7 @@ test('prevent nested jarvis shells', async () => {
     // We increase timeout since LLMs can take time.
     const timeout = setTimeout(() => {
       reject(new Error('Test timed out'))
-    }, 20000)
+    }, TEST_TIMEOUT)
 
     // Start jarvis shell without args
     const proc = pty.spawn('jarvis', [], {
@@ -47,7 +47,7 @@ test('prevent nested jarvis shells', async () => {
       proc.write('jarvis\r')
     }, 100)
   })
-})
+}, TEST_TIMEOUT)
 
 test('jarvis shell can query history interactively', async () => {
   return new Promise<void>((resolve, reject) => {
@@ -57,11 +57,11 @@ test('jarvis shell can query history interactively', async () => {
     // We increase timeout since LLMs can take time.
     const timeout = setTimeout(() => {
       reject(new Error('Test timed out'))
-    }, 20000)
+    }, TEST_TIMEOUT)
 
     // Start jarvis shell without args
     const proc = pty.spawn('jarvis', [], {
-      name: 'xterm-color',
+      name: 'xterm-color', 
       env: { ...process.env, SHELL: 'bash' },
       cwd: process.cwd()
     })
@@ -92,4 +92,4 @@ test('jarvis shell can query history interactively', async () => {
       })
     }, 100)
   })
-}, 25000)
+}, TEST_TIMEOUT)

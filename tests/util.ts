@@ -1,5 +1,9 @@
 import * as pty from 'node-pty'
 
+export const TEST_TIMEOUT = process.env.TEST_TIMEOUT
+  ? parseInt(process.env.TEST_TIMEOUT, 10)
+  : (process.env.CI ? 300000 : 120000)
+
 export async function jarvis({
   args = [] as string[],
   input = '',
