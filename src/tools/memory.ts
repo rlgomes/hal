@@ -50,17 +50,18 @@ export function getMemoryTools(context: { memoryManager: MemoryManager, shellHis
   )
 
   const searchCommandHistoryTool = tool(
-    async ({ query, limit }) => {
-      const matches = context.shellHistory.searchHistory(query, limit)
+    async ({ query, limit, date }) => {
+      const matches = context.shellHistory.searchHistory(query, limit, date)
       if (matches.length === 0) return 'No command history found matching query.'
       return JSON.stringify(matches)
     },
     {
       name: 'search_command_history',
-      description: 'Search the user shell command history for a specific query. Use an empty query to get the most recent unfiltered history.',
+      description: 'Search the user shell command history for a specific query. Defaults to searching today\'s history unless a specific date is provided.',
       schema: z.object({
         query: z.string().optional().default('').describe('The search query (command or output) to find in history.'),
-        limit: z.number().optional().describe('Maximum number of results to return (default: 10)')
+        limit: z.number().optional().describe('Maximum number of results to return (default: 10)'),
+        date: z.string().optional().describe('The date to search history for, in YYYY-MM-DD format (e.g. 2026-08-30). If omitted, defaults to today.')
       }),
       metadata: { directUIOutput: true }
     }
