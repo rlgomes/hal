@@ -56,6 +56,8 @@ test('jarvis can remember and recall information using config within the same se
       }
     })
 
-    proc.write("jarvis store in memory exactly 'My name is foobar'\r")
+    setTimeout(() => {
+      proc.write('jarvis remember my name is foobar\r')
+    }, 500)
   })
 }, 60000)
