@@ -57,7 +57,7 @@ export class LLM {
 
     let ctxFromEnv: number | undefined
     if (process.env.LLM_CTX_KB) {
-      const parsed = parseInt(process.env.LLM_CTX_KB, 10)
+      const parsed = parseInt(process.env.LLM_CTX_KB, 4)
       if (!isNaN(parsed) && parsed > 0) {
         ctxFromEnv = parsed * 1024
       }
