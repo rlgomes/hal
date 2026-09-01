@@ -21,6 +21,7 @@ test('prevent nested jarvis shells', async () => {
   // expect(exitCode).toBe(1)
   return new Promise<void>((resolve, reject) => {
     let output = ''
+    let initialized = false
 
     // We increase timeout since LLMs can take time.
     const timeout = setTimeout(() => {
@@ -37,21 +38,25 @@ test('prevent nested jarvis shells', async () => {
     proc.onData(data => {
       output += data
 
+      if (!initialized && (output.includes('Starting Jarvis Shell') || output.includes('Idle'))) {
+        initialized = true
+        setTimeout(() => {
+          proc.write('jarvis\r')
+        }, 100)
+      }
+
       if (output.includes('Nested shell sessions are not supported.')) {
         clearTimeout(timeout)
         resolve()
       }
     })
-
-    setTimeout(() => {
-      proc.write('jarvis\r')
-    }, 100)
   })
 }, TEST_TIMEOUT)
 
 test('jarvis shell can query history interactively', async () => {
   return new Promise<void>((resolve, reject) => {
     let output = ''
+    let initialized = false
     let jarvisTriggered = false
 
     // We increase timeout since LLMs can take time.
@@ -69,6 +74,16 @@ test('jarvis shell can query history interactively', async () => {
     proc.onData(data => {
       output += data
 
+      if (!initialized && (output.includes('Starting Jarvis Shell') || output.includes('Idle'))) {
+        initialized = true
+        setTimeout(() => {
+          proc.write('ls src\r')
+          setTimeout(() => {
+            proc.write('ls \r')
+          }, 100)
+        }, 100)
+      }
+
       // Step 2: Once the test string is echoed and appears in output
       if (!jarvisTriggered && output.includes('ls src')) {
         jarvisTriggered = true
@@ -83,13 +98,5 @@ test('jarvis shell can query history interactively', async () => {
         resolve()
       }
     })
-
-    // Step 1: sending commands
-    setTimeout(() => {
-      proc.write('ls src\r')
-      setTimeout(() => {
-        proc.write('ls \r')
-      })
-    }, 100)
   })
 }, TEST_TIMEOUT)

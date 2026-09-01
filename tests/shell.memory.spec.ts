@@ -38,13 +38,23 @@ test('jarvis can remember and recall information using config within the same se
       cwd: process.cwd()
     })
 
+    let initialized = false
     let prompted = false
     proc.onData(data => {
       output += data
 
-      if (!prompted && output.includes('Memory updated')) {
+      if (!initialized && (output.includes('Starting Jarvis Shell') || output.includes('Idle'))) {
+        initialized = true
+        setTimeout(() => {
+          proc.write('jarvis remember my name is foobar\r')
+        }, 100)
+      }
+
+      if (initialized && !prompted && output.includes('Memory updated')) {
         prompted = true
-        proc.write('jarvis what is my name\r')
+        setTimeout(() => {
+          proc.write('jarvis what is my name\r')
+        }, 100)
       }
 
       const secondQueryIdx = output.indexOf('what is my name')
@@ -55,9 +65,5 @@ test('jarvis can remember and recall information using config within the same se
         resolve()
       }
     })
-
-    setTimeout(() => {
-      proc.write('jarvis remember my name is foobar\r')
-    }, 500)
   })
 }, TEST_TIMEOUT)
