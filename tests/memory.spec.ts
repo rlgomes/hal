@@ -46,29 +46,6 @@ describe('MemoryManager', () => {
       expect(all[0].timestamp).toBe(1000)
     })
 
-    it('migrates legacy YAML file when JSON file is empty', () => {
-      const yamlFile = path.join(tmpDir, 'memory.yaml')
-      const yamlContent = `- fact: Legacy fact 1\n  timestamp: 100\n- fact: Legacy fact 2\n  timestamp: 200\n`
-      fs.writeFileSync(yamlFile, yamlContent)
-
-      const memory = new MemoryManager()
-      const all = memory.getAll()
-      expect(all).toHaveLength(2)
-      expect(all[0].fact).toBe('Legacy fact 1')
-      expect(all[1].fact).toBe('Legacy fact 2')
-
-      // Verifies JSON file was written
-      const memoryFile = path.join(tmpDir, 'memory.json')
-      expect(fs.existsSync(memoryFile)).toBe(true)
-    })
-
-    it('throws error when legacy YAML is malformed', () => {
-      const yamlFile = path.join(tmpDir, 'memory.yaml')
-      fs.writeFileSync(yamlFile, 'INVALID: YAML: [')
-
-      expect(() => new MemoryManager()).toThrow()
-    })
-
     it('persists changes to disk when new facts are added', () => {
       const memory = new MemoryManager()
       memory.store('Persisted fact')

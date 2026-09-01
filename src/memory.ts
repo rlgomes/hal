@@ -23,14 +23,8 @@ export class MemoryManager {
   private db: Store
   private readonly MEMORY_DB = process.env.JARVIS_MEMORY_FILE ||
         path.join(getJarvisDir(), 'memory.json')
-  private readonly LEGACY_SQLITE_FILE = path.join(getJarvisDir(), 'memory.db')
-  private readonly LEGACY_MEMORY_FILE = path.join(getJarvisDir(), 'memory.yaml')
 
   constructor() {
-    this.initDb()
-  }
-
-  private initDb() {
     const dir = path.dirname(this.MEMORY_DB)
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true })
@@ -45,36 +39,9 @@ export class MemoryManager {
       }
     }
 
-    const hasData = Object.keys(this.db.getTable('memories') || {}).length > 0
-
-    if (!hasData) {
-      if (fs.existsSync(this.LEGACY_MEMORY_FILE)) {
-        this.migrateLegacyYaml()
-      }
-    }
-
     this.db.addTableListener('memories', () => {
       fs.writeFileSync(this.MEMORY_DB, this.db.getJson())
     })
-  }
-
-  private migrateLegacyYaml() {
-    try {
-      const fileContent = fs.readFileSync(this.LEGACY_MEMORY_FILE, 'utf-8')
-      const parsed = YAML.parse(fileContent)
-      if (Array.isArray(parsed)) {
-        for (const mem of parsed) {
-          this.db.addRow('memories', {
-            fact: mem.fact,
-            timestamp: mem.timestamp
-          })
-        }
-        fs.writeFileSync(this.MEMORY_DB, this.db.getJson())
-      }
-    } catch (e) {
-      console.error('[MemoryManager] Failed to migrate legacy memory:', e)
-      throw e
-    }
   }
 
   public store(fact: string): string {

@@ -99,6 +99,9 @@ describe('LLM preload', () => {
     originalFetch = global.fetch
     global.fetch = vi.fn()
     vi.clearAllMocks()
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
   })
 
   afterEach(() => {
@@ -205,6 +208,9 @@ describe('LLM error handling', () => {
     originalFetch = global.fetch
     global.fetch = vi.fn()
     vi.clearAllMocks()
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
   })
 
   afterEach(() => {
