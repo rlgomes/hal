@@ -28,6 +28,7 @@ jobs:
       - name: Install and start Ollama
         run: |
           curl -fsSL https://ollama.com/install.sh | sh
+          ollama serve &
           until curl -s http://localhost:11434/api/tags > /dev/null; do
             sleep 1
           done
