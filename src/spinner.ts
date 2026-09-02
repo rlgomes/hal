@@ -1,124 +1,98 @@
 import chalk from 'chalk'
 import stripAnsi from 'strip-ansi'
-import ora, { type Ora } from 'ora'
 
 export class Spinner {
-  private spinner: Ora
-  private state: 'idle' | 'thinking' | 'done' = 'idle'
+  private state: 'idle' | 'busy' | 'done' = 'idle'
   private message = ''
   private context = ''
-  private interval: NodeJS.Timeout | null = null
-
-  constructor() {
-    // We use ora only for the 'dots' frames, we don't let it start its own timer
-    this.spinner = ora({
-      spinner: 'dots',
-      isEnabled: false, // Keep it disabled so it doesn't hook into the process
-    })
-  }
+  private color: 'green' | 'yellow' | 'red' = 'green'
 
   idle(force = false) {
     if (this.state === 'done' && !force) return
-    if (this.state === 'thinking' && !force) return
-    this.stopTimer()
+    if (this.state === 'busy' && !force) return
     this.state = 'idle'
     this.message = ''
     this.context = ''
+    this.color = 'green'
     this.refresh()
   }
 
   running(cmd: string, force = false) {
     if (this.state === 'done' && !force) return
-    if (this.state === 'thinking' && !force) return
-    this.stopTimer()
-    this.state = 'idle'
-    this.message = ''
-    this.context = `▶ ${cmd}`
+    if (this.state === 'busy' && !force) return
+    this.state = 'busy'
+    const trimmed = cmd.trim()
+    const shortCmd = trimmed.length > 20 ? `${trimmed.slice(0, 17)}...` : trimmed
+    this.message = shortCmd || 'busy'
+    this.context = ''
+    this.color = 'yellow'
     this.refresh()
   }
 
   start() {
-    if (this.state === 'thinking') return
-    this.state = 'thinking'
-    this.stopTimer()
-    
-    // Manage our own animation loop to keep it perfectly controlled
-    this.interval = setInterval(() => {
-      this.refresh()
-    }, 80)
+    if (this.state === 'busy') return
+    this.state = 'busy'
+    this.message = 'busy'
+    this.context = ''
+    this.color = 'yellow'
     this.refresh()
   }
 
-  stop(finalChar = '✓', color: 'green' | 'red' = 'green', message?: string) {
-    if (this.state !== 'thinking') return
-    this.stopTimer()
+  stop(_finalChar = '●', color: 'green' | 'red' | 'yellow' = 'green', message?: string) {
+    if (this.state !== 'busy') return
     this.state = 'done'
-    this.message = message || ''
+    this.color = color
+    this.message = message || (color === 'red' ? 'error' : 'ready')
     this.context = ''
-    this.refresh(finalChar, color, this.message)
+    this.refresh()
   }
 
   hide() {
-    this.stopTimer()
     this.state = 'idle'
     const save = '\x1b7'
     const restore = '\x1b8'
     const top = '\x1b[1;1H'
     const clear = '\x1b[2K'
-    process.stdout.write(`${save}${top}${clear}${restore}`)
+    process.stdout.write(`${save}${top}\r${clear}${restore}`)
   }
 
   isActive() {
-    return this.state === 'thinking'
+    return this.state === 'busy'
   }
 
-  private stopTimer() {
-    if (this.interval) {
-      clearInterval(this.interval)
-      this.interval = null
+  refresh(_char?: string, color?: 'green' | 'red' | 'yellow', message?: string) {
+    const activeColor = color || this.color
+    const activeMsg = message || this.message || (activeColor === 'green' ? 'idle' : (activeColor === 'red' ? 'error' : 'busy'))
+
+    let dot = ''
+    let msg = ''
+
+    if (activeColor === 'green') {
+      dot = chalk.green('●')
+      msg = chalk.dim(activeMsg)
+    } else if (activeColor === 'yellow') {
+      dot = chalk.yellow('●')
+      msg = chalk.yellow(activeMsg)
+    } else {
+      dot = chalk.red('●')
+      msg = chalk.red(activeMsg)
     }
+
+    const content = `${msg} ${dot}`
+    this.renderTopBar(content)
   }
 
-  /** Redraw the status bar immediately after terminal output */
-  refresh(char?: string, color: 'blue' | 'green' | 'red' = 'blue', message?: string) {
-    // ora.frame() cycles the animation and returns the string
-    const frame = char || (this.state === 'thinking' ? this.spinner.frame() : (this.state === 'done' ? '✓' : '■'))
-    const finalColor = color || (this.state === 'thinking' ? 'blue' : 'green')
-    const finalMessage = message || (this.state === 'thinking' ? 'thinking...' : (this.state === 'done' ? this.message : 'Idle'))
-    
-    this.renderTopBar(frame, finalColor, finalMessage)
-  }
-
-  private renderTopBar(char: string, color: 'blue' | 'green' | 'red' = 'blue', message?: string) {
+  private renderTopBar(content: string) {
     const cols = process.stdout.columns || 80
     const save = '\x1b7'
     const top = '\x1b[1;1H'
     const clear = '\x1b[2K'
     const restore = '\x1b8'
 
-    const leftContent = this.buildStatusContent(char, color, message)
-    const leftVisible = stripAnsi(leftContent).length
-    const rightVisible = this.context ? stripAnsi(this.context).length : 0
+    const visibleLen = stripAnsi(content).length
+    const padLen = Math.max(0, cols - visibleLen - 1)
+    const bar = ' '.repeat(padLen) + content
 
-    let bar = ''
-    if (rightVisible > 0) {
-      const fill = Math.max(0, cols - leftVisible - rightVisible - 10)
-      bar = `${chalk.dim('·-─')} ${leftContent} ${chalk.dim('─').repeat(fill)} ${chalk.dim(this.context)} ${chalk.dim('─-·')}`
-    } else {
-      const fill = Math.max(0, cols - leftVisible - 8)
-      bar = `${chalk.dim('·-─')} ${leftContent} ${chalk.dim('─').repeat(fill)}${chalk.dim('─-·')}`
-    }
-    
-    // Scoped write: Save -> Move to top -> Clear -> Write -> Restore
-    // Using \r to be extra safe about the start of line 1
     process.stdout.write(`${save}${top}\r${clear}${bar}${restore}`)
-  }
-
-  private buildStatusContent(char: string, color: 'blue' | 'green' | 'red' = 'blue', message?: string): string {
-    if (message) {
-      const coloredMsg = color === 'green' ? chalk.green(message) : (color === 'red' ? chalk.red(message) : message)
-      return `${char} ${coloredMsg}`
-    }
-    return `${char}`
   }
 }

@@ -414,7 +414,7 @@ their own intervals.\n\n${mdContent}`)
         }
       }
 
-      this.spinner.stop('✓', 'green', 'Response ready (Ctrl+J to view)')
+      this.spinner.stop('●', 'green', 'ready')
 
       if (this.pendingCommand) {
         this.pendingResponse += chalk.yellow(`> Execute: ${this.pendingCommand}? (Y/n) `)
@@ -422,7 +422,7 @@ their own intervals.\n\n${mdContent}`)
       this.responseReadyForDelivery = true
       this.scheduleDelivery()
     } catch (err) {
-      this.spinner.stop('✗', 'red', 'error (Ctrl+J to view)')
+      this.spinner.stop('●', 'red', 'error')
       this.pendingResponse = chalk.red(`Error: ${err instanceof Error ? (process.env.DEBUG && err.stack ? err.stack : err.message) : String(err)}`)
       this.responseReadyForDelivery = true
       this.scheduleDelivery()
