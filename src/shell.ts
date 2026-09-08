@@ -74,6 +74,7 @@ export class ShellSession {
   private wasRaw = false
   private stdinListener?: (chunk: string | Buffer) => void
   private queryQueue: string[] = []
+  private commandPollTimer: NodeJS.Timeout | null = null
 
   private exitHandler = () => {
     this.cleanup()
@@ -175,6 +176,7 @@ export class ShellSession {
 
     // Pipe PTY output to stdout and headless terminal
     let debounceRefresh: NodeJS.Timeout | null = null
+    let idleTimer: NodeJS.Timeout | null = null
     this.ptyProcess.onData((data) => {
       if (this.suppressOutput) return
 
@@ -186,6 +188,13 @@ export class ShellSession {
       debounceRefresh = setTimeout(() => {
         this.spinner.refresh()
       }, 50)
+
+      if (idleTimer) clearTimeout(idleTimer)
+      idleTimer = setTimeout(() => {
+        if (!this.isCommandRunning()) {
+          this.spinner.idle(true)
+        }
+      }, process.platform === 'linux' ? 50 : this.idleTimeoutMs)
     })
 
     this.ptyProcess.onExit(() => {
@@ -382,6 +391,20 @@ their own intervals.\n\n${mdContent}`)
     this.processQuery(query)
   }
 
+  private isCommandRunning(): boolean {
+    if (process.platform !== 'linux') return false;
+    try {
+      const statStr = readFileSync(`/proc/${this.ptyProcess.pid}/stat`, 'utf8')
+      const closeParen = statStr.lastIndexOf(')')
+      const rest = statStr.slice(closeParen + 2).split(' ')
+      const pgrp = rest[2]
+      const tpgid = rest[5]
+      return pgrp !== tpgid
+    } catch {
+      return false
+    }
+  }
+
   private async processQuery(query: string) {
     if (!query) {
       this.isProcessing = false
@@ -414,7 +437,7 @@ their own intervals.\n\n${mdContent}`)
         }
       }
 
-      this.spinner.stop('●', 'green', 'ready')
+      this.spinner.stop('●', 'green', 'Idle')
 
       if (this.pendingCommand) {
         this.pendingResponse += chalk.yellow(`> Execute: ${this.pendingCommand}? (Y/n) `)
@@ -422,7 +445,7 @@ their own intervals.\n\n${mdContent}`)
       this.responseReadyForDelivery = true
       this.scheduleDelivery()
     } catch (err) {
-      this.spinner.stop('●', 'red', 'error')
+      this.spinner.stop('●', 'red', 'Error')
       this.pendingResponse = chalk.red(`Error: ${err instanceof Error ? (process.env.DEBUG && err.stack ? err.stack : err.message) : String(err)}`)
       this.responseReadyForDelivery = true
       this.scheduleDelivery()
@@ -521,6 +544,9 @@ their own intervals.\n\n${mdContent}`)
     }
     if (this.backgroundTaskTimer) {
       clearInterval(this.backgroundTaskTimer)
+    }
+    if (this.commandPollTimer) {
+      clearInterval(this.commandPollTimer)
     }
   }
 }

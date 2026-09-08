@@ -11,7 +11,7 @@ export class Spinner {
     if (this.state === 'done' && !force) return
     if (this.state === 'busy' && !force) return
     this.state = 'idle'
-    this.message = ''
+    this.message = 'Idle'
     this.context = ''
     this.color = 'green'
     this.refresh()
@@ -22,8 +22,8 @@ export class Spinner {
     if (this.state === 'busy' && !force) return
     this.state = 'busy'
     const trimmed = cmd.trim()
-    const shortCmd = trimmed.length > 20 ? `${trimmed.slice(0, 17)}...` : trimmed
-    this.message = shortCmd || 'busy'
+    const displayCmd = trimmed.length > 20 ? `${trimmed.slice(0, 17)}...` : trimmed
+    this.message = displayCmd ? `Running '${displayCmd}'` : 'Running'
     this.context = ''
     this.color = 'yellow'
     this.refresh()
@@ -32,7 +32,7 @@ export class Spinner {
   start() {
     if (this.state === 'busy') return
     this.state = 'busy'
-    this.message = 'busy'
+    this.message = 'Thinking'
     this.context = ''
     this.color = 'yellow'
     this.refresh()
@@ -42,7 +42,7 @@ export class Spinner {
     if (this.state !== 'busy') return
     this.state = 'done'
     this.color = color
-    this.message = message || (color === 'red' ? 'error' : 'ready')
+    this.message = message || (color === 'red' ? 'Error' : 'Idle')
     this.context = ''
     this.refresh()
   }
@@ -62,7 +62,7 @@ export class Spinner {
 
   refresh(_char?: string, color?: 'green' | 'red' | 'yellow', message?: string) {
     const activeColor = color || this.color
-    const activeMsg = message || this.message || (activeColor === 'green' ? 'idle' : (activeColor === 'red' ? 'error' : 'busy'))
+    const activeMsg = message || this.message || (activeColor === 'green' ? 'Idle' : (activeColor === 'red' ? 'Error' : 'Thinking'))
 
     let dot = ''
     let msg = ''
