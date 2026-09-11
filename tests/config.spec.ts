@@ -6,7 +6,7 @@ import * as os from 'os'
 
 describe('config', () => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-config-'))
-  const tempConfigFile = path.join(tempDir, '.halrc')
+  const tempConfigFile = path.join(tempDir, 'settings.yaml')
 
   beforeEach(() => {
     fs.writeFileSync(tempConfigFile, 'model: "test-model"\nshowThinking: true\nshortcut: "j"\n')
@@ -20,6 +20,15 @@ describe('config', () => {
     const { output } = await hal({
       args: ['--debug', 'echo', 'test'],
       env: { ...process.env, HAL_CONFIG_FILE: tempConfigFile }
+    })
+
+    expect(output).toContain('test-model')
+    expect(output).toContain('showThinking')
+  })
+
+  it('loads config from default settings.yaml in hal dir', async () => {
+    const { output } = await hal({
+      args: ['--config', tempDir, '--debug', 'echo', 'test'],
     })
 
     expect(output).toContain('test-model')
@@ -43,14 +52,19 @@ describe('config', () => {
     // Dynamic import to avoid caching issues during tests
     process.env.HAL_CONFIG_FILE = tempConfigFile
     process.env.HAL_CONFIG = tempDir
-    const { loadConfig, getHalDir, setHalDir } = await import('../src/config')
+    const { loadConfig, getHalDir, setHalDir, getConfigPath } = await import('../src/config')
 
     const conf = loadConfig()
     expect(conf.model).toBe('test-model')
+    expect(getConfigPath()).toBe(tempConfigFile)
+
+    delete process.env.HAL_CONFIG_FILE
+    expect(getConfigPath()).toBe(path.join(tempDir, 'settings.yaml'))
 
     expect(getHalDir()).toBe(tempDir)
     setHalDir('/another/dir')
     expect(getHalDir()).toBe('/another/dir')
+    expect(getConfigPath()).toBe(path.join('/another/dir', 'settings.yaml'))
 
     // Test branch where config file doesn't exist
     fs.unlinkSync(tempConfigFile)
