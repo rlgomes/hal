@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { MemoryManager } from '../src/memory'
 import type { LLM } from '../src/llm'
-import { setJarvisDir } from '../src/config'
+import { setHalDir } from '../src/config'
 import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'
@@ -11,9 +11,9 @@ describe('MemoryManager', () => {
   const originalEnv = { ...process.env }
 
   beforeEach(() => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-memory-test-'))
-    setJarvisDir(tmpDir)
-    process.env.JARVIS_MEMORY_FILE = path.join(tmpDir, 'memory.json')
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-memory-test-'))
+    setHalDir(tmpDir)
+    process.env.HAL_MEMORY_FILE = path.join(tmpDir, 'memory.json')
   })
 
   afterEach(() => {
@@ -25,7 +25,7 @@ describe('MemoryManager', () => {
   describe('Initialization & Migration', () => {
     it('creates memory directory if it does not exist', () => {
       const nestedDir = path.join(tmpDir, 'nested', 'deep')
-      process.env.JARVIS_MEMORY_FILE = path.join(nestedDir, 'memory.json')
+      process.env.HAL_MEMORY_FILE = path.join(nestedDir, 'memory.json')
       new MemoryManager()
       expect(fs.existsSync(nestedDir)).toBe(true)
     })

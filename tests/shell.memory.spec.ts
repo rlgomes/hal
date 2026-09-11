@@ -5,15 +5,15 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 
-import { jarvis, TEST_TIMEOUT } from './util'
+import { hal, TEST_TIMEOUT } from './util'
 
-test('jarvis can remember and recall information using config between sessions', async () => {
-  const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-test-memory-'))
-  await jarvis({
+test('hal can remember and recall information using config between sessions', async () => {
+  const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-memory-'))
+  await hal({
     args: ['--config', tmpConfigDir, 'remember my name is foobar'],
   })
 
-  const remembered = await jarvis({
+  const remembered = await hal({
     args: ['--config', tmpConfigDir, 'what is my name?'],
   })
 
@@ -21,10 +21,10 @@ test('jarvis can remember and recall information using config between sessions',
   fs.rmSync(tmpConfigDir, { recursive: true, force: true })
 }, TEST_TIMEOUT)
 
-test('jarvis can remember and recall information using config within the same session', async () => {
+test('hal can remember and recall information using config within the same session', async () => {
   return new Promise<void>((resolve, reject) => {
     let output = ''
-    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-memory-test'))
+    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-memory-test'))
 
     const timeout = setTimeout(() => {
       fs.rmSync(tmpConfigDir, { recursive: true, force: true })
@@ -32,7 +32,7 @@ test('jarvis can remember and recall information using config within the same se
       reject(new Error('Test timed out'))
     }, TEST_TIMEOUT)
 
-    const proc = pty.spawn('jarvis', ['--config', tmpConfigDir], {
+    const proc = pty.spawn('hal', ['--config', tmpConfigDir], {
       name: 'xterm-color',
       env: { ...process.env, SHELL: 'bash' },
       cwd: process.cwd()
@@ -43,17 +43,17 @@ test('jarvis can remember and recall information using config within the same se
     proc.onData(data => {
       output += data
 
-      if (!initialized && (output.includes('Starting Jarvis Shell') || output.includes('Idle'))) {
+      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Idle'))) {
         initialized = true
         setTimeout(() => {
-          proc.write('jarvis remember my name is foobar\r')
+          proc.write('hal remember my name is foobar\r')
         }, 100)
       }
 
       if (initialized && !prompted && output.includes('Memory updated')) {
         prompted = true
         setTimeout(() => {
-          proc.write('jarvis what is my name\r')
+          proc.write('hal what is my name\r')
         }, 100)
       }
 

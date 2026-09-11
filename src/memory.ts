@@ -1,7 +1,7 @@
 import * as fs from 'fs'
 import * as path from 'path'
 import * as YAML from 'yaml'
-import { getJarvisDir } from './config'
+import { getHalDir } from './config'
 import { createStore, Store } from 'tinybase'
 import { HumanMessage, SystemMessage } from '@langchain/core/messages'
 import type { LLM } from './llm'
@@ -21,8 +21,8 @@ function normalizeFact(fact: string): string {
 
 export class MemoryManager {
   private db: Store
-  private readonly MEMORY_DB = process.env.JARVIS_MEMORY_FILE ||
-        path.join(getJarvisDir(), 'memory.json')
+  private readonly MEMORY_DB = process.env.HAL_MEMORY_FILE ||
+        path.join(getHalDir(), 'memory.json')
 
   constructor() {
     const dir = path.dirname(this.MEMORY_DB)

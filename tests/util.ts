@@ -4,7 +4,7 @@ export const TEST_TIMEOUT = process.env.TEST_TIMEOUT
   ? parseInt(process.env.TEST_TIMEOUT, 10)
   : (process.env.CI ? 120_000 : 60_000)
 
-export async function jarvis({
+export async function hal({
   args = [] as string[],
   input = '',
   env = process.env
@@ -19,7 +19,7 @@ export async function jarvis({
       NODE_V8_COVERAGE: env.NODE_V8_COVERAGE || './coverage/tmp'
     }
 
-    const proc = pty.spawn('jarvis', args, { name: 'xterm-color', env: testEnv })
+    const proc = pty.spawn('hal', args, { name: 'xterm-color', env: testEnv })
 
     proc.write(input)
     // EOF to close the stdin

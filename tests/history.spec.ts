@@ -16,12 +16,12 @@ describe('ShellHistory', () => {
   let todayDateStr: string
 
   beforeEach(() => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-history-test-'))
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-history-test-'))
     legacyFile = path.join(tmpDir, 'shell_history.yaml')
     legacyJsonFile = path.join(tmpDir, 'history.json')
-    process.env.JARVIS_HISTORY_DIR = path.join(tmpDir, 'history')
-    process.env.JARVIS_HISTORY_FILE = legacyJsonFile
-    process.env.JARVIS_CONFIG = tmpDir
+    process.env.HAL_HISTORY_DIR = path.join(tmpDir, 'history')
+    process.env.HAL_HISTORY_FILE = legacyJsonFile
+    process.env.HAL_CONFIG = tmpDir
 
     llm = new LLM()
     llm.getDelegate = vi.fn().mockReturnValue({
@@ -35,9 +35,9 @@ describe('ShellHistory', () => {
 
   afterEach(() => {
     fs.rmSync(tmpDir, { recursive: true, force: true })
-    delete process.env.JARVIS_HISTORY_DIR
-    delete process.env.JARVIS_HISTORY_FILE
-    delete process.env.JARVIS_CONFIG
+    delete process.env.HAL_HISTORY_DIR
+    delete process.env.HAL_HISTORY_FILE
+    delete process.env.HAL_CONFIG
   })
 
   it('should initialize an empty database', () => {

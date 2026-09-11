@@ -6,7 +6,7 @@ Always prioritize the formatting rules in CONVENTIONS.md
 
 ### Commands
 - **Install dependencies:** `npm install`
-- **Build Jarvis:** `npm run build`
+- **Build Hal:** `npm run build`
 
 ### Code Style
 - **TypeScript:** Strict mode enabled.

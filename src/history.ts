@@ -1,7 +1,7 @@
 import * as fs from 'fs'
 import * as path from 'path'
 
-import { getJarvisDir } from './config'
+import { getHalDir } from './config'
 import { Measure } from './perf'
 import { createStore, Store } from 'tinybase'
 
@@ -13,7 +13,7 @@ export interface HistoryEntry {
 
 export class ShellHistory {
   private stores: Map<string, Store> = new Map()
-  private readonly HISTORY_DIR = process.env.JARVIS_HISTORY_DIR || path.join(getJarvisDir(), 'history')
+  private readonly HISTORY_DIR = process.env.HAL_HISTORY_DIR || path.join(getHalDir(), 'history')
 
   constructor() {
     if (!fs.existsSync(this.HISTORY_DIR)) {

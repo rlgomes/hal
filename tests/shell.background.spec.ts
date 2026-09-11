@@ -4,14 +4,14 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 
-import { jarvis, TEST_TIMEOUT } from './util'
+import { hal, TEST_TIMEOUT } from './util'
 
-test('jarvis can run background tasks and list them', async () => {
-  const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-test-bg-'))
-  await jarvis({
+test('hal can run background tasks and list them', async () => {
+  const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-bg-'))
+  await hal({
     args: ['--config', tmpConfigDir, 'run "sleep 10" in the background'],
   })
-  const list = await jarvis({
+  const list = await hal({
     args: ['--config', tmpConfigDir, 'list the background tasks'],
   })
 

@@ -2,7 +2,7 @@
 import fs from 'fs'
 import path from 'path'
 import YAML from 'yaml'
-import { getJarvisDir } from './config'
+import { getHalDir } from './config'
 import { Measure } from './perf'
 import * as os from 'os'
 

@@ -9,18 +9,18 @@ export interface Config {
   shortcut?: string
 }
 
-export const JARVIS_DIR_ENV = 'JARVIS_CONFIG'
+export const HAL_DIR_ENV = 'HAL_CONFIG'
 
-export function getJarvisDir(): string {
-  return process.env[JARVIS_DIR_ENV] || path.join(os.homedir(), '.jarvis')
+export function getHalDir(): string {
+  return process.env[HAL_DIR_ENV] || path.join(os.homedir(), '.hal')
 }
 
-export function setJarvisDir(dir: string): void {
-  process.env[JARVIS_DIR_ENV] = dir
+export function setHalDir(dir: string): void {
+  process.env[HAL_DIR_ENV] = dir
 }
 
-const CONFIG_FILE = process.env.JARVIS_CONFIG_FILE ||
-  path.join(os.homedir(), '.jarvisrc')
+const CONFIG_FILE = process.env.HAL_CONFIG_FILE ||
+  path.join(os.homedir(), '.halrc')
 
 export function loadConfig(): Config {
   if (!fs.existsSync(CONFIG_FILE)) {

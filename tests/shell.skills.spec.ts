@@ -1,10 +1,10 @@
 import { describe, test, expect } from 'vitest'
-import { jarvis, TEST_TIMEOUT } from './util'
+import { hal, TEST_TIMEOUT } from './util'
 
 describe('Skills CLI Integration', () => {
   test('search_skills tool end-to-end', async () => {
-    // We pass the prompt to jarvis and let the LLM use the tool
-    const { output, exitCode } = await jarvis({
+    // We pass the prompt to hal and let the LLM use the tool
+    const { output, exitCode } = await hal({
       args: ['find a weather skill']
     })
 
@@ -17,19 +17,19 @@ describe('Skills CLI Integration', () => {
     const fs = await import('fs')
     const path = await import('path')
     const os = await import('os')
-    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-test-skills-'))
+    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-skills-'))
 
-    // We pass the prompt to jarvis and let the LLM use the tool
-    const { output: installOutput, exitCode: installExitCode } = await jarvis({
+    // We pass the prompt to hal and let the LLM use the tool
+    const { output: installOutput, exitCode: installExitCode } = await hal({
       args: ['--config', tmpConfigDir, 'install the skill vercel-labs/skills@find-skills']
     })
 
     expect(installExitCode).toBe(0)
     expect(installOutput.toLowerCase()).toContain('install')
 
-    const tmpConfigDir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-test-skills-2-'))
+    const tmpConfigDir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-skills-2-'))
 
-    const { output: listOutput, exitCode: listExitCode } = await jarvis({
+    const { output: listOutput, exitCode: listExitCode } = await hal({
       args: ['--config', tmpConfigDir2, 'list installed skills']
     })
 

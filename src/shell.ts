@@ -12,7 +12,7 @@ import chalk from 'chalk'
 import { LLMOptions } from './llm'
 import { Brain } from './brain'
 import { ShellHistory } from './history'
-import { getJarvisDir } from './config'
+import { getHalDir } from './config'
 import { Spinner } from './spinner'
 
 const { Terminal } = headless
@@ -123,8 +123,8 @@ export class ShellSession {
       cwd: process.cwd(),
       env: {
         ...cleanEnv,
-        JARVIS_SHELL: '1',
-        JARVIS_SHELL_SOCKET: this.socketPath || ''
+        HAL_SHELL: '1',
+        HAL_SHELL_SOCKET: this.socketPath || ''
       }
     })
 
@@ -140,7 +140,7 @@ export class ShellSession {
   }
 
   private setupIpcServer() {
-    this.socketPath = path.join(os.tmpdir(), `jarvis-shell-${process.pid}.sock`)
+    this.socketPath = path.join(os.tmpdir(), `hal-shell-${process.pid}.sock`)
 
     this.ipcServer = net.createServer((client) => {
       client.on('data', (data) => {
@@ -168,11 +168,11 @@ export class ShellSession {
   async start() {
     await this.brain.init()
 
-    let shortcutMsg = 'type "jarvis <query>"'
+    let shortcutMsg = 'type "hal <query>"'
     if (this.rawShortcut && this.shortcutSequence) {
       shortcutMsg = `press ${this.rawShortcut} or ` + shortcutMsg
     }
-    console.log(chalk.green(`Starting Jarvis Shell... (${shortcutMsg.charAt(0).toUpperCase() + shortcutMsg.slice(1)} to ask AI)`))
+    console.log(chalk.green(`Starting Hal Shell... (${shortcutMsg.charAt(0).toUpperCase() + shortcutMsg.slice(1)} to ask AI)`))
 
     // Pipe PTY output to stdout and headless terminal
     let debounceRefresh: NodeJS.Timeout | null = null
@@ -235,8 +235,8 @@ export class ShellSession {
   }
 
   private async runBackgroundTasks() {
-    const jarvisDir = getJarvisDir()
-    const mdPath = path.join(jarvisDir, 'brainstem.md')
+    const halDir = getHalDir()
+    const mdPath = path.join(halDir, 'brainstem.md')
 
     if (!existsSync(mdPath)) return
 
@@ -258,7 +258,7 @@ their own intervals.\n\n${mdContent}`)
 
       for await (const response of stream) {
         if (response.type === 'content' && response.value.trim()) {
-          console.log(`[Jarvis Background] ${response.value}`)
+          console.log(`[Hal Background] ${response.value}`)
         }
       }
     }
@@ -322,8 +322,8 @@ their own intervals.\n\n${mdContent}`)
         this.savedInput = this.inputBuffer.replace(/[\x00-\x1F\x7F]/g, '')
         this.ptyProcess.write('\x15')
       }
-      this.inputBuffer = 'jarvis '
-      this.ptyProcess.write('jarvis ')
+      this.inputBuffer = 'hal '
+      this.ptyProcess.write('hal ')
       return
     }
 
@@ -333,8 +333,8 @@ their own intervals.\n\n${mdContent}`)
       this.pendingStartTime = this.commandStartTime
 
       const input = stripAnsi(this.inputBuffer).trim()
-      if (input.startsWith('jarvis ')) {
-        const query = input.slice(7).trim()
+      if (input.startsWith('hal ')) {
+        const query = input.slice(4).trim()
 
         if (this.isProcessing) {
           this.queryQueue.push(query)
@@ -430,7 +430,7 @@ their own intervals.\n\n${mdContent}`)
           case 'stats': {
             if (process.env.DEBUG) {
               const timeSec = (response.timeMs / 1000).toFixed(1)
-              this.pendingResponse += chalk.gray(`\n\n[ jarvis spent ${response.tokensIn} tokens in, ${response.tokensOut} tokens out and took ${timeSec}s to respond ]`)
+              this.pendingResponse += chalk.gray(`\n\n[ hal spent ${response.tokensIn} tokens in, ${response.tokensOut} tokens out and took ${timeSec}s to respond ]`)
             }
             break
           }

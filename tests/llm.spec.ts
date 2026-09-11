@@ -239,7 +239,7 @@ describe('LLM error handling', () => {
     })
 
     const llm = new LLM({ agentName: 'errorAgent' })
-    await expect(llm.preload()).rejects.toThrow('Failed to build agent model jarvis-errorAgent')
+    await expect(llm.preload()).rejects.toThrow('Failed to build agent model hal-errorAgent')
   })
 
   it('handles missing Modelfile when building agent model', async () => {

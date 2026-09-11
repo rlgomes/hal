@@ -45,9 +45,9 @@ export async function executeBrainStream(
           })
 
           if (confirm) {
-            const socketPath = options.socketPath || process.env.JARVIS_SHELL_SOCKET
+            const socketPath = options.socketPath || process.env.HAL_SHELL_SOCKET
             if (socketPath) {
-              // If running inside jarvis shell, send command to the outer PTY via IPC
+              // If running inside hal shell, send command to the outer PTY via IPC
               const net = await import('net')
               const client = net.createConnection(socketPath, () => {
                 client.write(command)
@@ -73,7 +73,7 @@ export async function executeBrainStream(
             process.stdout.write(command)
           } else {
             // In non-interactive mode (e.g. background tasks), maybe we don't do anything or we log it
-            console.log(`[Jarvis Background] Command requested: ${command}`)
+            console.log(`[Hal Background] Command requested: ${command}`)
           }
         }
         break
@@ -82,7 +82,7 @@ export async function executeBrainStream(
       case 'stats':
         if (options.interactive && process.env.DEBUG) {
           const timeSec = (response.timeMs / 1000).toFixed(1)
-          console.log(chalk.gray(`\n[ jarvis spent ${response.tokensIn} tokens in, ${response.tokensOut} tokens out and took ${timeSec}s to respond ]`))
+          console.log(chalk.gray(`\n[ hal spent ${response.tokensIn} tokens in, ${response.tokensOut} tokens out and took ${timeSec}s to respond ]`))
         }
         break
 
@@ -91,7 +91,7 @@ export async function executeBrainStream(
         if (options.interactive) {
           process.stderr.write(response.value)
         } else {
-          console.error(`[Jarvis Background] Error: ${response.value}`)
+          console.error(`[Hal Background] Error: ${response.value}`)
         }
         break
     }

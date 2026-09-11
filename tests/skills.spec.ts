@@ -8,7 +8,7 @@ import { SkillManager } from '../src/skills'
 
 describe('SkillManager', () => {
   test('should load skills from directory', async () => {
-    const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'jarvis'))
+    const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'hal'))
     const skillDir = path.join(tmpdir, 'test-skill')
     fs.mkdirSync(skillDir, { recursive: true })
     const skillPath = path.join(skillDir, 'SKILL.md')
@@ -24,7 +24,7 @@ describe('SkillManager', () => {
   })
 
   test('should parse frontmatter', async () => {
-    const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'jarvis'))
+    const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'hal'))
     const skillDir = path.join(tmpdir, 'git')
     fs.mkdirSync(skillDir, { recursive: true })
     const skillPath = path.join(skillDir, 'SKILL.md')
@@ -45,7 +45,7 @@ Use git commit -m`
   })
 
   test('getRelevantSkills should return skills without triggers', async () => {
-    const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'jarvis'))
+    const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'hal'))
     const skillDir = path.join(tmpdir, 'always-on')
     fs.mkdirSync(skillDir, { recursive: true })
     const skillPath = path.join(skillDir, 'SKILL.md')
@@ -60,7 +60,7 @@ Use git commit -m`
   })
 
   test('getRelevantSkills should return triggered skills', async () => {
-    const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'jarvis'))
+    const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'hal'))
     const skillDir = path.join(tmpdir, 'git')
     fs.mkdirSync(skillDir, { recursive: true })
     const skillPath = path.join(skillDir, 'SKILL.md')

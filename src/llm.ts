@@ -102,9 +102,9 @@ export class LLM {
         // Compute hash including systemPromptSuffix
         const contentToHash = modelfileContent + (options.systemPromptSuffix || '')
         const hash = crypto.createHash('md5').update(contentToHash).digest('hex').substring(0, 8)
-        modelName = `jarvis-${options.agentName}:${hash}`
+        modelName = `hal-${options.agentName}:${hash}`
       } else {
-        modelName = `jarvis-${options.agentName}`
+        modelName = `hal-${options.agentName}`
       }
     } else {
       provider = 'ollama'

@@ -6,7 +6,7 @@ import chalk from 'chalk'
 import * as crypto from 'crypto'
 import prettyMilliseconds from 'pretty-ms'
 import Table from 'cli-table3'
-import { getJarvisDir } from './config'
+import { getHalDir } from './config'
 
 export interface BackgroundTask {
   id: string
@@ -18,8 +18,8 @@ export interface BackgroundTask {
 
 export class BackgroundTaskManager {
   public listBackgroundTasks(statusFilter: 'running' | 'stopped' | 'all' = 'all'): string {
-    const jarvisDir = getJarvisDir()
-    const ledgerPath = path.join(jarvisDir, 'jobs')
+    const halDir = getHalDir()
+    const ledgerPath = path.join(halDir, 'jobs')
     const activeTasks: BackgroundTask[] = []
     const displayTasks: { task: BackgroundTask; status: string }[] = []
 
@@ -76,7 +76,7 @@ export class BackgroundTaskManager {
 
   executeBackground(command: string, intervalMs?: number): void {
     if (typeof command !== 'string') {
-      console.log(chalk.bold.red('\n(jarvis error):') + ` background task failed to start: command must be a string, received ${typeof command}. LLM may have hallucinated.\n`)
+      console.log(chalk.bold.red('\n(hal error):') + ` background task failed to start: command must be a string, received ${typeof command}. LLM may have hallucinated.\n`)
       return
     }
 
@@ -88,7 +88,7 @@ export class BackgroundTaskManager {
 
     const idStr = `${finalCommand}-${Date.now()}`
     const hash = crypto.createHash('md5').update(idStr).digest('hex').substring(0, 8)
-    const logFile = `/tmp/jarvis-bg-${hash}.log`
+    const logFile = `/tmp/hal-bg-${hash}.log`
     const startTime = Date.now()
 
     // Open file descriptors for stdout and stderr
@@ -96,8 +96,8 @@ export class BackgroundTaskManager {
 
     const escapedCmdMsg = command.replace(/"/g, '\\"').replace(/'/g, "'\\''")
     const notifyCmd = os.platform() === 'darwin'
-      ? `osascript -e 'display notification "Finished: ${escapedCmdMsg}" with title "Jarvis Background Task"'`
-      : `notify-send "Jarvis Background Task" "Finished: ${escapedCmdMsg}"`
+      ? `osascript -e 'display notification "Finished: ${escapedCmdMsg}" with title "Hal Background Task"'`
+      : `notify-send "Hal Background Task" "Finished: ${escapedCmdMsg}"`
 
     const wrappedCommand = `(${command}); ${notifyCmd}`
 
@@ -110,11 +110,11 @@ export class BackgroundTaskManager {
     fs.closeSync(out)
 
     const pid = child.pid
-    const jarvisDir = getJarvisDir()
-    const ledgerPath = path.join(jarvisDir, 'jobs')
+    const halDir = getHalDir()
+    const ledgerPath = path.join(halDir, 'jobs')
 
-    if (!fs.existsSync(jarvisDir)) {
-      fs.mkdirSync(jarvisDir, { recursive: true })
+    if (!fs.existsSync(halDir)) {
+      fs.mkdirSync(halDir, { recursive: true })
     }
 
     const taskRecord: BackgroundTask = {
@@ -132,7 +132,7 @@ export class BackgroundTaskManager {
 
   addScheduledTask(taskDescription: string): void {
     if (!taskDescription) return
-    const schedulePath = path.join(getJarvisDir(), 'brainstem.md')
+    const schedulePath = path.join(getHalDir(), 'brainstem.md')
     if (!fs.existsSync(path.dirname(schedulePath))) {
       fs.mkdirSync(path.dirname(schedulePath), { recursive: true })
     }

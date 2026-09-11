@@ -3,7 +3,7 @@ import { Command } from 'commander'
 import chalk from 'chalk'
 
 import { Brain } from './brain'
-import { loadConfig, setJarvisDir } from './config'
+import { loadConfig, setHalDir } from './config'
 import { executeBrainStream } from './executor'
 import { ShellSession } from './shell'
 
@@ -14,7 +14,7 @@ import * as path from 'path'
 const program = new Command()
 
 program
-  .name('jarvis')
+  .name('hal')
   .description('CLI to connect unix tools to LLMs')
   .version('1.0.0')
   .option('-c, --config <dir>', 'Alternate config directory')
@@ -23,7 +23,7 @@ program
     for (const [key, value] of Object.entries(options)) {
       if (value !== undefined && value !== null) {
         if (key === 'config') {
-          setJarvisDir(String(value))
+          setHalDir(String(value))
         } else {
           const envKey = key.replace(/([A-Z])/g, '_$1').toUpperCase()
           process.env[envKey] = String(value)
@@ -36,19 +36,19 @@ program
   .command('init')
   .description('Initialize default skills')
   .action(async () => {
-    const { getJarvisDir } = await import('./config')
-    const jarvisDir = getJarvisDir()
-    const mdPath = path.join(jarvisDir, 'brainstem.md')
+    const { getHalDir } = await import('./config')
+    const halDir = getHalDir()
+    const mdPath = path.join(halDir, 'brainstem.md')
 
-    if (!fs.existsSync(jarvisDir)) {
-      fs.mkdirSync(jarvisDir, { recursive: true })
+    if (!fs.existsSync(halDir)) {
+      fs.mkdirSync(halDir, { recursive: true })
     }
 
     if (!fs.existsSync(mdPath)) {
       fs.writeFileSync(mdPath, '- Write the current date and time to /tmp/brainstem-bg-test.txt\n')
     }
 
-    console.log(chalk.green(`Initialized default skills and configuration in ${jarvisDir}`))
+    console.log(chalk.green(`Initialized default skills and configuration in ${halDir}`))
   })
 
 program
@@ -82,7 +82,7 @@ program
 
     // Start Shell Mode if no input provided
     if (!input.trim()) {
-      if (process.env.JARVIS_SHELL) {
+      if (process.env.HAL_SHELL) {
         console.error(chalk.red('Nested shell sessions are not supported.'))
         process.exit(1)
       }
@@ -93,15 +93,15 @@ program
       return
     }
 
-    if (process.env.JARVIS_SHELL_SOCKET) {
-      const client = net.createConnection(process.env.JARVIS_SHELL_SOCKET, () => {
+    if (process.env.HAL_SHELL_SOCKET) {
+      const client = net.createConnection(process.env.HAL_SHELL_SOCKET, () => {
         client.write(JSON.stringify({ type: 'query', query: input.trim() }))
         client.end()
       })
       await new Promise<void>((resolve) => {
         client.on('close', () => resolve())
         client.on('error', (err) => {
-          console.error(chalk.red(`Failed to delegate to Jarvis shell: ${err.message}`))
+          console.error(chalk.red(`Failed to delegate to Hal shell: ${err.message}`))
           resolve()
         })
       })

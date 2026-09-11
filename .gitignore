@@ -4,4 +4,4 @@ dist
 .env
 *.log
 .DS_Store
-jarvis.history.yaml
+hal.history.yaml
