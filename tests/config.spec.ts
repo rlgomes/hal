@@ -27,8 +27,12 @@ describe('config', () => {
   })
 
   it('loads config from default settings.yaml in hal dir', async () => {
+    const env = { ...process.env }
+    delete env.HAL_CONFIG_FILE
+    delete env.HAL_CONFIG
     const { output } = await hal({
       args: ['--config', tempDir, '--debug', 'echo', 'test'],
+      env
     })
 
     expect(output).toContain('test-model')
@@ -70,5 +74,7 @@ describe('config', () => {
     fs.unlinkSync(tempConfigFile)
     const emptyConf = loadConfig()
     expect(emptyConf).toEqual({})
+    
+    delete process.env.HAL_CONFIG
   })
 })
