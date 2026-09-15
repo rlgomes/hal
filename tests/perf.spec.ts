@@ -4,7 +4,7 @@ import { performance } from 'perf_hooks'
 
 describe('logPerf', () => {
   const originalEnv = process.env
-  let consoleSpy: any
+  let consoleSpy: ReturnType<typeof vi.spyOn>
 
   beforeEach(() => {
     process.env = { ...originalEnv }
@@ -26,7 +26,7 @@ describe('logPerf', () => {
     process.env.DEBUG = '1'
     logPerf('short', 15.5)
     expect(consoleSpy).toHaveBeenCalledTimes(1)
-    const logOutput = consoleSpy.mock.calls[0][0]
+    const logOutput = consoleSpy.mock.calls[0][0] as string
     expect(logOutput).toContain('short                                                       ')
     expect(logOutput).toContain('15.50ms')
   })
@@ -36,7 +36,7 @@ describe('logPerf', () => {
     const longText = 'a'.repeat(70)
     logPerf(longText, 15.5)
     expect(consoleSpy).toHaveBeenCalledTimes(1)
-    const logOutput = consoleSpy.mock.calls[0][0]
+    const logOutput = consoleSpy.mock.calls[0][0] as string
     expect(logOutput).toContain('a'.repeat(57) + '...')
   })
 })
@@ -61,14 +61,13 @@ Object.defineProperty(TestClass.prototype, 'asyncGeneratorMethod', measureGen(Te
 
 describe('Measure Decorator', () => {
   const originalEnv = process.env
-  let consoleSpy: any
-  let perfSpy: any
+  let consoleSpy: ReturnType<typeof vi.spyOn>
 
   beforeEach(() => {
     process.env = { ...originalEnv }
     process.env.DEBUG = '1'
     consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
-    perfSpy = vi.spyOn(performance, 'now').mockReturnValue(100).mockReturnValueOnce(50)
+    vi.spyOn(performance, 'now').mockReturnValue(100).mockReturnValueOnce(50)
   })
 
   afterEach(() => {

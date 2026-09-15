@@ -2,7 +2,6 @@
 import fs from 'fs'
 import path from 'path'
 import YAML from 'yaml'
-import { getHalDir } from './config'
 import { Measure } from './perf'
 import * as os from 'os'
 
@@ -27,7 +26,7 @@ export class SkillManager {
   @Measure()
   public loadSkills(): void {
     if (!fs.existsSync(this.skillsDir)) return
-    
+
     const entries = fs.readdirSync(this.skillsDir, { withFileTypes: true })
     this.skills = []
 

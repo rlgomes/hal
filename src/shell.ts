@@ -392,7 +392,7 @@ their own intervals.\n\n${mdContent}`)
   }
 
   private isCommandRunning(): boolean {
-    if (process.platform !== 'linux') return false;
+    if (process.platform !== 'linux') return false
     try {
       const statStr = readFileSync(`/proc/${this.ptyProcess.pid}/stat`, 'utf8')
       const closeParen = statStr.lastIndexOf(')')
@@ -524,7 +524,7 @@ their own intervals.\n\n${mdContent}`)
         process.stdin.setRawMode(this.wasRaw)
         process.stdin.pause()
       }
-    } catch (e) {
+    } catch {
       // ignore
     }
 

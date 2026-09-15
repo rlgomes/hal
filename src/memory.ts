@@ -1,6 +1,5 @@
 import * as fs from 'fs'
 import * as path from 'path'
-import * as YAML from 'yaml'
 import { getHalDir } from './config'
 import { createStore, Store } from 'tinybase'
 import { HumanMessage, SystemMessage } from '@langchain/core/messages'

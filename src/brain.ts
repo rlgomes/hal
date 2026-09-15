@@ -68,7 +68,7 @@ export class Brain {
       })
 
       const toolDescriptions = tools.map(t => {
-        const schema = (t as any).schema
+        const schema = (t as { schema?: { shape?: Record<string, unknown> } }).schema
         const shape = schema?.shape || {}
         const params = Object.keys(shape).join(', ')
         return `- ${t.name}${params ? `(${params})` : ''}: ${t.description}`
@@ -131,7 +131,9 @@ You MUST prioritize your actions in the following order:
       // The system prompt is now entirely handled by Ollama Modelfile (including tools and skills)
       // We still append it here if the provider is gemini or it's an override, which LLM class handles.
       const systemPrompt = this.llm.getSystemPrompt()
-      if (systemPrompt && (this.llm as any).provider === 'gemini' || (this.llm as any).isOverride) {
+      const provider = (this.llm as { provider?: string }).provider
+      const isOverride = (this.llm as { isOverride?: boolean }).isOverride
+      if (systemPrompt && (provider === 'gemini' || isOverride)) {
         baseMessages.push(new SystemMessage(systemPrompt))
       }
       baseMessages.push(new HumanMessage(finalInput))
@@ -190,7 +192,7 @@ You MUST prioritize your actions in the following order:
 
         if (toolCallsToExecute.length > 0) {
           // Model made tool calls
-          const latestTurnMessages: any[] = []
+          const latestTurnMessages: BaseMessage[] = []
           /* eslint-disable @typescript-eslint/no-explicit-any */
           const assistantMessage = {
             role: 'assistant' as any,
@@ -532,7 +534,7 @@ You MUST prioritize your actions in the following order:
         }
 
         if (matchedToolName) {
-          const argsObj: Record<string, any> = {}
+          const argsObj: Record<string, unknown> = {}
           const key = toolArgKeys[matchedToolName]
           if (key && matchedArgs) {
             argsObj[key] = matchedArgs

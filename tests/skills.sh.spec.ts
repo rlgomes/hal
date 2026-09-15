@@ -8,7 +8,7 @@ describe('skill.sh integration', () => {
     const tools = getSkillTools({
       skillManager: {
         getSkills: () => [{ name: 'find-skills', instructions: 'dummy instructions' }]
-      } as any
+      } as unknown as import('../src/skills').SkillManager
     })
     const searchTool = tools.find(t => t.name === 'search_skills')!
     const installTool = tools.find(t => t.name === 'install_skill')!

@@ -1,36 +1,23 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'
 import { ShellHistory } from '../src/history'
-import { LLM } from '../src/llm'
-
-vi.mock('../src/llm')
 
 describe('ShellHistory', () => {
   let tmpDir: string
-  let legacyFile: string
   let legacyJsonFile: string
-  let llm: any
   let todayTimestamp: string
-  let todayDateStr: string
 
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-history-test-'))
-    legacyFile = path.join(tmpDir, 'shell_history.yaml')
     legacyJsonFile = path.join(tmpDir, 'history.json')
     process.env.HAL_HISTORY_DIR = path.join(tmpDir, 'history')
     process.env.HAL_HISTORY_FILE = legacyJsonFile
     process.env.HAL_CONFIG = tmpDir
 
-    llm = new LLM()
-    llm.getDelegate = vi.fn().mockReturnValue({
-      stream: vi.fn()
-    })
-
     const today = new Date()
     todayTimestamp = today.toISOString()
-    todayDateStr = today.toISOString().split('T')[0]
   })
 
   afterEach(() => {

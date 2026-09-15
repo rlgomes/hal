@@ -38,7 +38,7 @@ export class Spinner {
     this.refresh()
   }
 
-  stop(_finalChar = '●', color: 'green' | 'red' | 'yellow' = 'green', message?: string) {
+  stop(_finalChar?: string, color: 'green' | 'red' | 'yellow' = 'green', message?: string) {
     if (this.state !== 'busy') return
     this.state = 'done'
     this.color = color

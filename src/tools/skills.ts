@@ -36,7 +36,8 @@ export function getSkillTools(context: { skillManager: SkillManager }) {
         // -g to install globally, -y to skip prompts
         const { stdout } = await execPromise(`npx skills add -g ${skill} -y`, { cwd: tmpdir() })
         return `Successfully installed skill: ${skill}\n\n${stdout}`
-      } catch (e: any) {
+      } catch (error) {
+        const e = error as Error & { stdout?: string }
         return `Error installing skill: ${e.message}\n${e.stdout || ''}`
       }
     },
@@ -58,7 +59,8 @@ export function getSkillTools(context: { skillManager: SkillManager }) {
         const cmd = skill ? `npx skills update ${skill} -g -y` : 'npx skills update -g -y'
         const { stdout } = await execPromise(cmd, { cwd: tmpdir() })
         return `Update successful.\n\n${stdout}`
-      } catch (e: any) {
+      } catch (error) {
+        const e = error as Error & { stdout?: string }
         return `Error updating skills: ${e.message}\n${e.stdout || ''}`
       }
     },
@@ -77,7 +79,8 @@ export function getSkillTools(context: { skillManager: SkillManager }) {
       try {
         const { stdout } = await execPromise(`npx skills remove ${skill} -g -y`, { cwd: tmpdir() })
         return `Successfully removed skill: ${skill}\n\n${stdout}`
-      } catch (e: any) {
+      } catch (error) {
+        const e = error as Error & { stdout?: string }
         return `Error removing skill: ${e.message}\n${e.stdout || ''}`
       }
     },
@@ -96,7 +99,8 @@ export function getSkillTools(context: { skillManager: SkillManager }) {
       try {
         const { stdout } = await execPromise('npx skills ls -g')
         return stdout || 'No skills found.'
-      } catch (e: any) {
+      } catch (error) {
+        const e = error as Error & { stdout?: string }
         return `Error listing skills: ${e.message}`
       }
     },
