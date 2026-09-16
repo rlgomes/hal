@@ -8,7 +8,7 @@ export function getMemoryTools(context: { memoryManager: MemoryManager, shellHis
     async ({ fact }) => {
       let factStr = typeof fact === 'string' ? fact : JSON.stringify(fact)
       if (typeof fact === 'object' && fact !== null && 'fact' in fact) {
-        factStr = typeof (fact as any).fact === 'string' ? (fact as any).fact : JSON.stringify((fact as any).fact)
+        factStr = typeof (fact as Record<string, unknown>).fact === 'string' ? (fact as Record<string, unknown>).fact as string : JSON.stringify((fact as Record<string, unknown>).fact)
       }
       let returnStr
       try {
@@ -42,7 +42,7 @@ export function getMemoryTools(context: { memoryManager: MemoryManager, shellHis
       if (!context.memoryManager) return 'Memory manager not available.'
       let queryStr = typeof query === 'string' ? query : JSON.stringify(query)
       if (typeof query === 'object' && query !== null && 'query' in query) {
-        queryStr = typeof (query as any).query === 'string' ? (query as any).query : JSON.stringify((query as any).query)
+        queryStr = typeof (query as Record<string, unknown>).query === 'string' ? (query as Record<string, unknown>).query as string : JSON.stringify((query as Record<string, unknown>).query)
       }
       const results = context.memoryManager.search(queryStr)
       if (process.env.DEBUG) {

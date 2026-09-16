@@ -1,6 +1,6 @@
 import * as pty from 'node-pty'
 import headless from '@xterm/headless'
-import { existsSync, unlinkSync, readFileSync, statSync, writeFileSync, readdirSync } from 'fs'
+import { existsSync, unlinkSync, readFileSync } from 'fs'
 import * as net from 'net'
 import * as os from 'os'
 import * as path from 'path'
@@ -12,7 +12,6 @@ import chalk from 'chalk'
 import { LLMOptions } from './llm'
 import { Brain } from './brain'
 import { ShellHistory } from './history'
-import { getHalDir } from './config'
 import { Spinner } from './spinner'
 
 const { Terminal } = headless
