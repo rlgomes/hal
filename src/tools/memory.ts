@@ -6,13 +6,23 @@ import { ShellHistory } from '../history'
 export function getMemoryTools(context: { memoryManager: MemoryManager, shellHistory: ShellHistory }) {
   const storeMemoryTool = tool(
     async ({ fact }) => {
-      const factStr = typeof fact === 'string' ? fact : JSON.stringify(fact)
+      let factStr = typeof fact === 'string' ? fact : JSON.stringify(fact)
+      if (typeof fact === 'object' && fact !== null && 'fact' in fact) {
+        factStr = typeof (fact as any).fact === 'string' ? (fact as any).fact : JSON.stringify((fact as any).fact)
+      }
       let returnStr
-      if (context.memoryManager) {
-        returnStr = context.memoryManager.store(factStr)
-        console.log('Memory updated')
-      } else {
-        returnStr = 'Memory manager not available.'
+      try {
+        if (context.memoryManager) {
+          returnStr = context.memoryManager.store(factStr)
+          console.log('Memory updated')
+          if (process.env.DEBUG) console.error('[DEBUG] Memory successfully stored:', factStr)
+        } else {
+          returnStr = 'Memory manager not available.'
+          if (process.env.DEBUG) console.error('[DEBUG] Memory manager not available')
+        }
+      } catch (e) {
+        returnStr = `Error storing memory: ${String(e)}`
+        console.error('[DEBUG] Error storing memory:', e)
       }
       return returnStr
     },
@@ -22,7 +32,7 @@ export function getMemoryTools(context: { memoryManager: MemoryManager, shellHis
         'Store a fact in memory. The fact to store should be the statement or fact to remember, ' +
         'example: "User\'s name is foobar" or "My name is foobar"',
       schema: z.object({
-        fact: z.string().describe('The statement or fact to remember.')
+        fact: z.any().describe('The statement or fact to remember.')
       })
     }
   )
@@ -30,7 +40,10 @@ export function getMemoryTools(context: { memoryManager: MemoryManager, shellHis
   const searchMemoryTool = tool(
     async ({ query }) => {
       if (!context.memoryManager) return 'Memory manager not available.'
-      const queryStr = typeof query === 'string' ? query : JSON.stringify(query)
+      let queryStr = typeof query === 'string' ? query : JSON.stringify(query)
+      if (typeof query === 'object' && query !== null && 'query' in query) {
+        queryStr = typeof (query as any).query === 'string' ? (query as any).query : JSON.stringify((query as any).query)
+      }
       const results = context.memoryManager.search(queryStr)
       if (process.env.DEBUG) {
         console.log(`[DEBUG] search_memory query="${queryStr}" returned ${results.length} results:`, results)
@@ -43,7 +56,7 @@ export function getMemoryTools(context: { memoryManager: MemoryManager, shellHis
       description:
         'Search memory for any information the user asked you to remember',
       schema: z.object({
-        query: z.string().describe('The search query string (e.g. "what is <fact>", "where is <fact>")')
+        query: z.any().describe('The search query string (e.g. "what is <fact>", "where is <fact>")')
       }),
       metadata: { directUIOutput: true }
     }

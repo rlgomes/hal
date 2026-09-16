@@ -1,6 +1,6 @@
 import * as pty from 'node-pty'
 import headless from '@xterm/headless'
-import { existsSync, unlinkSync, readFileSync, statSync, writeFileSync } from 'fs'
+import { existsSync, unlinkSync, readFileSync, statSync, writeFileSync, readdirSync } from 'fs'
 import * as net from 'net'
 import * as os from 'os'
 import * as path from 'path'
@@ -56,8 +56,6 @@ export class ShellSession {
   private rawShortcut: string | undefined
   private ipcServer: net.Server | null = null
   private socketPath: string | null = null
-  private backgroundTaskTimer?: NodeJS.Timeout
-  private lastMdMtime: number = 0
   private brain: Brain
   private history: ShellHistory
   private spinner: Spinner
@@ -224,45 +222,13 @@ export class ShellSession {
     // Show watching status after shell prompt appears
     setTimeout(() => this.spinner.idle(), 0)
 
-    // Start background task loop
-    this.backgroundTaskTimer = setInterval(() => this.runBackgroundTasks(), 10000)
-    setTimeout(() => this.runBackgroundTasks(), 5000)
-
     // Clean up terminal settings on process exit/signals
     process.on('exit', this.exitHandler)
     process.on('SIGINT', this.signalHandler)
     process.on('SIGTERM', this.signalHandler)
   }
 
-  private async runBackgroundTasks() {
-    const halDir = getHalDir()
-    const mdPath = path.join(halDir, 'brainstem.md')
 
-    if (!existsSync(mdPath)) return
-
-    const stats = statSync(mdPath)
-    if (stats.mtimeMs > this.lastMdMtime) {
-      const mdContent = readFileSync(mdPath, 'utf8')
-      if (!mdContent.trim()) {
-        this.lastMdMtime = stats.mtimeMs
-        return
-      }
-
-      writeFileSync(mdPath, '')
-      this.lastMdMtime = statSync(mdPath).mtimeMs
-
-      const stream = this.brain.think(`
-You are evaluating scheduled background tasks. Parse the following instructions
-and emit execute_background_commands tool calls to start them. They will handle
-their own intervals.\n\n${mdContent}`)
-
-      for await (const response of stream) {
-        if (response.type === 'content' && response.value.trim()) {
-          console.log(`[Hal Background] ${response.value}`)
-        }
-      }
-    }
-  }
 
   private flushHistory() {
     // eslint-disable-next-line no-control-regex
@@ -541,9 +507,6 @@ their own intervals.\n\n${mdContent}`)
     }
     if (this.socketPath && existsSync(this.socketPath)) {
       unlinkSync(this.socketPath)
-    }
-    if (this.backgroundTaskTimer) {
-      clearInterval(this.backgroundTaskTimer)
     }
     if (this.commandPollTimer) {
       clearInterval(this.commandPollTimer)

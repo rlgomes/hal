@@ -72,7 +72,7 @@ export async function executeBrainStream(
           if (options.interactive) {
             process.stdout.write(command)
           } else {
-            // In non-interactive mode (e.g. background tasks), maybe we don't do anything or we log it
+            // In non-interactive mode, maybe we don't do anything or we log it
             console.log(`[Hal Background] Command requested: ${command}`)
           }
         }

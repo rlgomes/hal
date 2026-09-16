@@ -3,7 +3,6 @@ import { SkillManager } from './skills'
 import { LLM } from './llm'
 import chalk from 'chalk'
 import { Measure, logPerf } from './perf'
-import { BackgroundTaskManager } from './background'
 import { getTools } from './tools/index'
 import { ShellHistory } from './history'
 import {
@@ -35,7 +34,6 @@ export type ParsedResponse = BrainResponse | ToolCall
 export class Brain {
   private memoryManager: MemoryManager
   private skillManager: SkillManager
-  private backgroundTaskMgr: BackgroundTaskManager
   private history: ShellHistory
   private showThinking: boolean
   public llm: LLM
@@ -43,7 +41,6 @@ export class Brain {
   constructor() {
     this.memoryManager = new MemoryManager()
     this.skillManager = new SkillManager()
-    this.backgroundTaskMgr = new BackgroundTaskManager()
     this.showThinking = process.env.SHOW_THINKING === 'true'
     this.history = new ShellHistory()
   }
@@ -62,7 +59,6 @@ export class Brain {
       // 2. Load Tools
       const tools = getTools({ 
         memoryManager: this.memoryManager, 
-        backgroundTaskMgr: this.backgroundTaskMgr,
         shellHistory: this.history,
         skillManager: this.skillManager,
       })
@@ -122,7 +118,6 @@ You MUST prioritize your actions in the following order:
 
       const tools = getTools({ 
         memoryManager: this.memoryManager, 
-        backgroundTaskMgr: this.backgroundTaskMgr,
         shellHistory: this.history,
         skillManager: this.skillManager,
       })
@@ -243,7 +238,7 @@ You MUST prioritize your actions in the following order:
                   console.log(chalk.gray(`[DEBUG] Tool ${toolCall.name} execution time: ${duration}ms (yielded to shell)`))
                 }
               } else {
-                // Execute other background/memory tools without blocking
+                // Execute other memory tools without blocking
                 try {
                   const result = await selectedTool.invoke(parsedArgs)
                   if (process.env.DEBUG) {
@@ -494,11 +489,9 @@ You MUST prioritize your actions in the following order:
           'list_skills': 'query',
           'update_skills': 'skill',
           'execute_command': 'command',
-          'run_in_background': 'command',
           'search_memory': 'query',
           'store_memory': 'fact',
           'search_command_history': 'query',
-          'list_background_tasks': null,
         }
 
         let matchedToolName = ''
