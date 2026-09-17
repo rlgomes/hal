@@ -5,6 +5,7 @@ import chalk from 'chalk'
 import { Measure, logPerf } from './perf'
 import { getTools } from './tools/index'
 import { ShellHistory } from './history'
+import { isTaskCreationIntent } from './jobs/prompts'
 import {
   HumanMessage,
   ToolMessage,
@@ -81,14 +82,16 @@ Available Skills:
 <skills>
 ${skillsMap}
 </skills>
-If you need to use a skill, you MUST read its instructions using the read_skill_instructions tool.
+If you need to use a skill, you MUST read its instructions using the read_skill_instructions tool.`
+      }
+
+      systemPromptSuffix += `
 
 SYSTEM DIRECTIVE:
 You MUST prioritize your actions in the following order:
- 1. TOOLS: always try to find a specific tool to satisfy the user prompt.
+ 1. TOOLS: always try to find a specific tool to satisfy the user prompt. When the user asks to create, schedule, add, or set up a background task or job, you MUST immediately invoke the create_job tool. DO NOT ask clarifying questions in conversational text; the create_job tool is interactive and will prompt the user directly.
  2. SKILLS: attempt to find a skill locally or search for one that can satisfy the user prompt.
  3. MEMORY: LASTLY, use the search memory tool to attempt to satisfy the user prompt.`
-      }
 
       this.llm = new LLM({
         agentName: 'core',
@@ -302,7 +305,19 @@ You MUST prioritize your actions in the following order:
           messages = [...baseMessages, ...latestTurnMessages]
 
         } else {
-          // No tool calls, finish
+          // No tool calls made by LLM: check if user intent was task creation
+          if (isTaskCreationIntent(input) && toolsByName['create_job']) {
+            const createJobTool = toolsByName['create_job']
+            try {
+              const result = await createJobTool.invoke({ prompt: input })
+              if (createJobTool?.metadata?.directUIOutput) {
+                yield { type: 'content', value: `\n> ${result}\n` }
+              }
+            } catch (e: unknown) {
+              const errorMessage = e instanceof Error ? e.message : String(e)
+              yield { type: 'error', value: errorMessage }
+            }
+          }
           break
         }
       }
@@ -492,6 +507,8 @@ You MUST prioritize your actions in the following order:
           'search_memory': 'query',
           'store_memory': 'fact',
           'search_command_history': 'query',
+          'create_job': 'prompt',
+          'save_job': 'content',
         }
 
         let matchedToolName = ''

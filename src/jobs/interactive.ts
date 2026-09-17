@@ -37,7 +37,7 @@ export async function runJobCreatorInteractive(
   initialPrompt: string,
   options: JobCreatorOptions = {}
 ): Promise<boolean> {
-  const tools = getJobTools()
+  const tools = getJobTools().filter((t) => t.name === 'save_job')
   const llm = new LLM({
     agentName: 'core',
     model: options.model,
@@ -46,6 +46,12 @@ export async function runJobCreatorInteractive(
   const baseMessages: BaseMessage[] = [
     new SystemMessage(TASK_CREATOR_SYSTEM_PROMPT)
   ]
+  const wasRaw = Boolean(process.stdin.isTTY && process.stdin.isRaw)
+  if (process.stdin.isTTY && wasRaw) {
+    process.stdin.setRawMode(false)
+  }
+  process.stdin.resume()
+
   const rl = readline.createInterface({
     input: process.stdin,
     output: process.stdout,
@@ -181,5 +187,8 @@ export async function runJobCreatorInteractive(
     }
   } finally {
     rl.close()
+    if (process.stdin.isTTY && wasRaw) {
+      process.stdin.setRawMode(true)
+    }
   }
 }

@@ -6,7 +6,6 @@ import { Brain } from './brain'
 import { loadConfig, setHalDir } from './config'
 import { executeBrainStream } from './executor'
 import { ShellSession } from './shell'
-import { isTaskCreationIntent } from './jobs/prompts'
 import { runJobCreatorInteractive } from './jobs/interactive'
 
 import * as fs from 'fs'
@@ -97,16 +96,6 @@ program
     if (promptParts && promptParts.length > 0) {
       if (input) input += ' '
       input += promptParts.join(' ')
-    }
-
-    // Interactively create task/job if requested
-    if (isTaskCreationIntent(input)) {
-      await runJobCreatorInteractive(input, {
-        debug: options.debug,
-        showThinking: options.showThinking,
-        model: options.model
-      })
-      return
     }
 
     // Start Shell Mode if no input provided

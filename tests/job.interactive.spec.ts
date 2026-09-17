@@ -12,6 +12,7 @@ describe('Interactive Job Creation', () => {
 
       let output = ''
       let inputSent = false
+      let resolved = false
       const proc = pty.spawn('hal', ['--config', tmpConfigDir, prompt], {
         name: 'xterm-color',
         env: { ...process.env }
@@ -34,7 +35,8 @@ describe('Interactive Job Creation', () => {
         }
 
         const jobFilePath = path.join(tmpConfigDir, 'jobs', 'job-daily-health-check', 'JOB.md')
-        if (fs.existsSync(jobFilePath) || output.includes('Job saved to')) {
+        if (!resolved && (fs.existsSync(jobFilePath) || output.includes('Job saved to'))) {
+          resolved = true
           clearTimeout(timeout)
           setTimeout(() => {
             proc.kill()

@@ -54,9 +54,11 @@ export function isTaskCreationIntent(input: string): boolean {
   const normalized = input.trim().toLowerCase()
   const patterns = [
     /^(create|add|new|setup|make|schedule)\s+(a\s+|an\s+)?(task|job)\b/i,
-    /^(task|job)\s+(create|new|add)\b/i,
+    /^(task|job)\s+(create|new|add|schedule)\b/i,
     /^prompt\s+it\s+to\s+create\s+(a\s+)?(task|job)\b/i,
-    /^(i\s+want\s+to\s+)?(create|add|schedule)\s+(a\s+)?(task|job)\b/i
+    /^(i\s+want\s+to\s+|i\s+need\s+to\s+|i\s+would\s+like\s+to\s+|help\s+me\s+)?(create|add|schedule|setup|make)\s+(a\s+|an\s+)?(task|job)\b/i,
+    /^(create|schedule|setup|make)\s+(a\s+|an\s+)?(scheduled\s+)?(task|job)\b/i,
+    /^(task|job):\s+/i
   ]
   return patterns.some(pattern => pattern.test(normalized))
 }
