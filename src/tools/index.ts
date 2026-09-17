@@ -5,6 +5,7 @@ import { ShellHistory } from '../history'
 import { getExecutionTools } from './execution'
 import { getMemoryTools } from './memory'
 import { getSkillTools } from './skills'
+import { getJobTools } from './jobs'
 
 export function getTools(context: {
   memoryManager: MemoryManager
@@ -14,6 +15,7 @@ export function getTools(context: {
   return [
     ...getExecutionTools(),
     ...getMemoryTools(context),
-    ...getSkillTools(context)
+    ...getSkillTools(context),
+    ...getJobTools()
   ]
 }
