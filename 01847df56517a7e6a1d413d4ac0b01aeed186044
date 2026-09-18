@@ -1,0 +1,19 @@
+src/brain.ts
+  s_898df8a40d0126::t_0e82d8925a8ddc 18-19,22,43,46,49,51,70,98,132,519-520
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "01847df56517a7e6a1d413d4ac0b01aeed186044",
+  "prompts": {},
+  "sessions": {
+    "s_898df8a40d0126": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5a04b55b-2d30-4858-a12c-9e98954eb98c",
+        "model": "claude-sonnet-5"
+      },
+      "human_author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
