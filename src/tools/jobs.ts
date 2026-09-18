@@ -1,9 +1,40 @@
+import * as fs from 'fs'
+import * as os from 'os'
+import * as path from 'path'
 import { tool } from '@langchain/core/tools'
 import { z } from 'zod'
-import { saveJob } from '../jobs/storage'
+import { saveJob, loadJob, listJobs, getJobDir } from '../jobs/storage'
+import { parseJobMarkdown } from '../jobs/format'
 import { runJobCreatorInteractive } from '../jobs/interactive'
+import { InteractionHandler, ConsoleInteractionHandler } from '../interaction'
 
-export function getJobTools() {
+function resolveStatePath(id: string, stateFile?: string): string | null {
+  if (!stateFile) return null
+  if (stateFile.startsWith('~/') || stateFile === '~') {
+    return path.join(os.homedir(), stateFile.slice(2))
+  }
+  if (path.isAbsolute(stateFile)) {
+    return stateFile
+  }
+  return path.join(getJobDir(id), stateFile)
+}
+
+function readJobState(id: string, stateFile?: string): Record<string, unknown> | null {
+  const resolvedPath = resolveStatePath(id, stateFile)
+  if (resolvedPath && fs.existsSync(resolvedPath)) {
+    try {
+      const raw = fs.readFileSync(resolvedPath, 'utf8')
+      return JSON.parse(raw)
+    } catch {
+      return null
+    }
+  }
+  return null
+}
+
+export function getJobTools(context?: { interaction?: InteractionHandler }) {
+  const interaction = context?.interaction || new ConsoleInteractionHandler()
+
   const createJobTool = tool(
     async ({ prompt, id, title, schedule, objective }) => {
       const parts: string[] = []
@@ -14,7 +45,7 @@ export function getJobTools() {
       if (objective) parts.push(`objective: ${objective}`)
 
       const initialPrompt = parts.join(', ')
-      const success = await runJobCreatorInteractive(initialPrompt)
+      const success = await runJobCreatorInteractive(initialPrompt, { interaction })
       if (success) {
         return 'Job created and saved successfully.'
       }
@@ -50,6 +81,79 @@ export function getJobTools() {
     }
   )
 
-  return [createJobTool, saveJobTool]
+  const listJobsTool = tool(
+    async () => {
+      const jobIds = listJobs()
+      if (jobIds.length === 0) {
+        return 'No background tasks or scheduled jobs are currently configured.'
+      }
+
+      const summaries = jobIds.map(id => {
+        const content = loadJob(id)
+        if (!content) {
+          return { id, status: 'File not found' }
+        }
+        const parsed = parseJobMarkdown(content)
+        if (!parsed) {
+          return { id, status: 'Unparseable definition' }
+        }
+
+        const stateInfo = readJobState(id, parsed.frontmatter.state?.file)
+
+        return {
+          id: parsed.frontmatter.id,
+          title: parsed.frontmatter.title,
+          enabled: parsed.frontmatter.enabled ?? true,
+          schedule: parsed.frontmatter.schedule,
+          objective: parsed.objective,
+          state: stateInfo
+        }
+      })
+
+      return JSON.stringify(summaries, null, 2)
+    },
+    {
+      name: 'list_jobs',
+      description: 'Lists all configured, scheduled, or running background tasks and jobs. Use this tool whenever the user asks what tasks or jobs are running, configured, or scheduled.',
+      schema: z.object({})
+    }
+  )
+
+  const getJobTool = tool(
+    async ({ id }) => {
+      const content = loadJob(id)
+      if (!content) {
+        return `Task/job with id '${id}' not found.`
+      }
+      const parsed = parseJobMarkdown(content)
+      if (!parsed) {
+        return content
+      }
+
+      const stateInfo = readJobState(id, parsed.frontmatter.state?.file)
+
+      return JSON.stringify({
+        id: parsed.frontmatter.id,
+        title: parsed.frontmatter.title,
+        enabled: parsed.frontmatter.enabled ?? true,
+        schedule: parsed.frontmatter.schedule,
+        execution: parsed.frontmatter.execution,
+        agent: parsed.frontmatter.agent,
+        objective: parsed.objective,
+        executionSteps: parsed.executionSteps,
+        alertingAndExitCriteria: parsed.alertingAndExitCriteria,
+        state: stateInfo
+      }, null, 2)
+    },
+    {
+      name: 'get_job',
+      description: 'Gets detailed information, schedule, objective, execution steps, and current state/status of a specific background task or job by its ID.',
+      schema: z.object({
+        id: z.string().describe('The identifier of the task or job')
+      })
+    }
+  )
+
+  return [createJobTool, saveJobTool, listJobsTool, getJobTool]
 }
 

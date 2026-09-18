@@ -160,4 +160,81 @@ Verify production synthetic endpoint uptime, inspect latency spikes over the pas
     expect(isTaskCreationIntent('what is the current time?')).toBe(false)
     expect(isTaskCreationIntent('list the files in /tmp')).toBe(false)
   })
+
+  it('lists and inspects configured jobs using list_jobs and get_job tools', async () => {
+    const { setHalDir } = await import('../src/config')
+    const { getJobTools } = await import('../src/tools/jobs')
+    setHalDir(tmpDir)
+
+    const tools = getJobTools()
+    const listTool = tools.find(t => t.name === 'list_jobs')!
+    const getTool = tools.find(t => t.name === 'get_job')!
+
+    expect(listTool).toBeDefined()
+    expect(getTool).toBeDefined()
+
+    // 1. When no jobs configured
+    const emptyResult = await listTool.invoke({})
+    expect(emptyResult).toContain('No background tasks')
+
+    // 2. Save a job
+    const jobId = 'daily-backup'
+    const jobContent = `---
+id: daily-backup
+title: Daily Database Backup
+enabled: true
+schedule:
+  cron: "0 2 * * *"
+  timezone: UTC
+execution:
+  concurrency: forbid
+  timeout: 600
+agent:
+  model: default
+  tools:
+    - bash
+state:
+  file: state.json
+---
+
+# Objective
+Perform daily database backup to S3.
+
+## Execution Steps
+1. Dump postgres database.
+2. Upload compressed dump to S3 bucket.
+`
+    saveJob(jobId, jobContent, tmpDir)
+
+    // Also write a mock state file
+    const statePath = path.join(tmpDir, 'jobs', jobId, 'state.json')
+    fs.writeFileSync(statePath, JSON.stringify({ last_run: '2026-09-18T02:00:00Z', status: 'success' }))
+
+    // 3. List jobs
+    const listResult = await listTool.invoke({})
+    const parsedList = JSON.parse(listResult)
+    expect(Array.isArray(parsedList)).toBe(true)
+    expect(parsedList.length).toBe(1)
+    expect(parsedList[0].id).toBe('daily-backup')
+    expect(parsedList[0].title).toBe('Daily Database Backup')
+    expect(parsedList[0].enabled).toBe(true)
+    expect(parsedList[0].schedule.cron).toBe('0 2 * * *')
+    expect(parsedList[0].state).toEqual({ last_run: '2026-09-18T02:00:00Z', status: 'success' })
+
+    // 4. Get specific job
+    const getResult = await getTool.invoke({ id: 'daily-backup' })
+    const parsedJob = JSON.parse(getResult)
+    expect(parsedJob.id).toBe('daily-backup')
+    expect(parsedJob.title).toBe('Daily Database Backup')
+    expect(parsedJob.objective).toContain('Perform daily database backup to S3.')
+    expect(parsedJob.executionSteps).toEqual([
+      'Dump postgres database.',
+      'Upload compressed dump to S3 bucket.'
+    ])
+    expect(parsedJob.state).toEqual({ last_run: '2026-09-18T02:00:00Z', status: 'success' })
+
+    // 5. Get non-existent job
+    const notFoundResult = await getTool.invoke({ id: 'non-existent' })
+    expect(notFoundResult).toContain('not found')
+  })
 })

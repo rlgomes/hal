@@ -13,6 +13,7 @@ import { LLMOptions } from './llm'
 import { Brain } from './brain'
 import { ShellHistory } from './history'
 import { Spinner } from './spinner'
+import { InteractionHandler } from './interaction'
 
 const { Terminal } = headless
 
@@ -41,7 +42,7 @@ function parseShortcutToSequence(shortcut?: string): string | null {
   return null
 }
 
-export class ShellSession {
+export class ShellSession implements InteractionHandler {
   private ptyProcess: pty.IPty
   private terminal: TerminalType
   private inputBuffer: string = '' // Tracks current user input line
@@ -72,6 +73,8 @@ export class ShellSession {
   private stdinListener?: (chunk: string | Buffer) => void
   private queryQueue: string[] = []
   private commandPollTimer: NodeJS.Timeout | null = null
+  private activeInteractionPrompt: ((answer: string | null) => void) | null = null
+  private interactionBuffer = ''
 
   private exitHandler = () => {
     this.cleanup()
@@ -87,7 +90,7 @@ export class ShellSession {
     this.rawShortcut = options.shortcut
     this.shortcutSequence = parseShortcutToSequence(options.shortcut)
 
-    this.brain = new Brain()
+    this.brain = new Brain({ interaction: this })
     this.history = new ShellHistory(this.brain.llm)
     this.spinner = new Spinner()
 
@@ -248,8 +251,79 @@ export class ShellSession {
     this.history.logCommandHistory(entry)
   }
 
+  async ask(promptText: string): Promise<string | null> {
+    this.spinner.stop()
+    process.stdout.write(promptText)
+
+    return new Promise<string | null>((resolve) => {
+      this.interactionBuffer = ''
+      this.activeInteractionPrompt = (answer) => {
+        this.activeInteractionPrompt = null
+        resolve(answer)
+      }
+    })
+  }
+
+  async confirm(promptText: string, defaultYes = true): Promise<boolean> {
+    const hint = defaultYes ? '(Y/n)' : '(y/N)'
+    const answer = await this.ask(`${promptText} ${hint} `)
+    if (answer === null) return false
+    const trimmed = answer.trim().toLowerCase()
+    if (!trimmed) return defaultYes
+    return trimmed === 'y' || trimmed === 'yes'
+  }
+
+  write(text: string): void {
+    process.stdout.write(text)
+  }
+
+  writeLine(text: string): void {
+    process.stdout.write(text + '\n')
+  }
+
+  startProgress(message?: string): void {
+    this.spinner.start(message)
+  }
+
+  stopProgress(): void {
+    this.spinner.stop()
+  }
+
   private async handleInput(chunk: string) {
     this.lastKeypressTime = Date.now()
+
+    if (this.activeInteractionPrompt) {
+      if (chunk === '\r' || chunk === '\n') {
+        process.stdout.write('\n')
+        const answer = this.interactionBuffer
+        this.interactionBuffer = ''
+        const callback = this.activeInteractionPrompt
+        this.activeInteractionPrompt = null
+        callback(answer)
+        return
+      }
+      if (chunk === '\u0003') { // Ctrl+C
+        process.stdout.write('^C\n')
+        this.interactionBuffer = ''
+        const callback = this.activeInteractionPrompt
+        this.activeInteractionPrompt = null
+        callback(null)
+        return
+      }
+      if (chunk === '\x7f' || chunk === '\b') {
+        if (this.interactionBuffer.length > 0) {
+          this.interactionBuffer = this.interactionBuffer.slice(0, -1)
+          process.stdout.write('\b \b')
+        }
+        return
+      }
+      if (!chunk.startsWith('\x1b')) {
+        this.interactionBuffer += chunk
+        process.stdout.write(chunk)
+      }
+      return
+    }
+
     if (this.responseReadyForDelivery && chunk !== '\n') {
       this.scheduleDelivery()
     }

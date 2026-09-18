@@ -15,8 +15,11 @@ import {
 } from '@langchain/core/messages'
 import { v4 as uuidv4 } from 'uuid'
 
+import { InteractionHandler, ConsoleInteractionHandler } from './interaction'
+
 export interface BrainOptions {
   showThinking?: boolean
+  interaction?: InteractionHandler
 }
 
 export type BrainResponse =
@@ -37,13 +40,15 @@ export class Brain {
   private skillManager: SkillManager
   private history: ShellHistory
   private showThinking: boolean
+  private interaction: InteractionHandler
   public llm: LLM
 
-  constructor() {
+  constructor(options: BrainOptions = {}) {
     this.memoryManager = new MemoryManager()
     this.skillManager = new SkillManager()
-    this.showThinking = process.env.SHOW_THINKING === 'true'
+    this.showThinking = process.env.SHOW_THINKING === 'true' || Boolean(options.showThinking)
     this.history = new ShellHistory()
+    this.interaction = options.interaction || new ConsoleInteractionHandler()
   }
 
   async init(): Promise<void> {
@@ -62,6 +67,7 @@ export class Brain {
         memoryManager: this.memoryManager, 
         shellHistory: this.history,
         skillManager: this.skillManager,
+        interaction: this.interaction
       })
 
       const toolDescriptions = tools.map(t => {
@@ -89,7 +95,7 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
 
 SYSTEM DIRECTIVE:
 You MUST prioritize your actions in the following order:
- 1. TOOLS: always try to find a specific tool to satisfy the user prompt. When the user asks to create, schedule, add, or set up a background task or job, you MUST immediately invoke the create_job tool. DO NOT ask clarifying questions in conversational text; the create_job tool is interactive and will prompt the user directly.
+ 1. TOOLS: always try to find a specific tool to satisfy the user prompt. When the user asks to create, schedule, add, or set up a background task or job, invoke create_job. When the user asks what tasks or jobs exist, are configured, scheduled, or running, or asks about task status, invoke list_jobs or get_job. When searching for skills, invoke search_skills.
  2. SKILLS: attempt to find a skill locally or search for one that can satisfy the user prompt.
  3. MEMORY: LASTLY, use the search memory tool to attempt to satisfy the user prompt.`
 
@@ -123,6 +129,7 @@ You MUST prioritize your actions in the following order:
         memoryManager: this.memoryManager, 
         shellHistory: this.history,
         skillManager: this.skillManager,
+        interaction: this.interaction
       })
 
       const baseMessages: BaseMessage[] = []
@@ -509,6 +516,8 @@ You MUST prioritize your actions in the following order:
           'search_command_history': 'query',
           'create_job': 'prompt',
           'save_job': 'content',
+          'list_jobs': null,
+          'get_job': 'id'
         }
 
         let matchedToolName = ''

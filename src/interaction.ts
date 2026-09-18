@@ -1,0 +1,79 @@
+import * as readline from 'readline'
+
+export interface InteractionHandler {
+  ask(promptText: string): Promise<string | null>
+  confirm(promptText: string, defaultYes?: boolean): Promise<boolean>
+  write(text: string): void
+  writeLine(text: string): void
+  startProgress?(message?: string): void
+  stopProgress?(): void
+  close?(): void
+}
+
+export class ConsoleInteractionHandler implements InteractionHandler {
+  private rl: readline.Interface | null = null
+
+  private getReadline(): readline.Interface {
+    if (!this.rl) {
+      this.rl = readline.createInterface({
+        input: process.stdin,
+        output: process.stdout,
+        terminal: Boolean(process.stdin.isTTY)
+      })
+    }
+    return this.rl
+  }
+
+  async ask(promptText: string): Promise<string | null> {
+    const rl = this.getReadline()
+    return new Promise<string | null>((resolve) => {
+      let resolved = false
+      const onLine = (answer: string) => {
+        if (!resolved) {
+          resolved = true
+          resolve(answer)
+        }
+      }
+      const onClose = () => {
+        if (!resolved) {
+          resolved = true
+          resolve(null)
+        }
+      }
+      rl.question(promptText, onLine)
+      rl.once('close', onClose)
+    })
+  }
+
+  async confirm(promptText: string, defaultYes = true): Promise<boolean> {
+    const hint = defaultYes ? '(Y/n)' : '(y/N)'
+    const answer = await this.ask(`${promptText} ${hint} `)
+    if (answer === null) return false
+    const trimmed = answer.trim().toLowerCase()
+    if (!trimmed) return defaultYes
+    return trimmed === 'y' || trimmed === 'yes'
+  }
+
+  write(text: string): void {
+    process.stdout.write(text)
+  }
+
+  writeLine(text: string): void {
+    console.log(text)
+  }
+
+  startProgress?(_message?: string): void {
+    // No-op for console
+  }
+
+  stopProgress?(): void {
+    // No-op for console
+  }
+
+  close(): void {
+    if (this.rl) {
+      this.rl.close()
+      this.rl = null
+    }
+  }
+}
