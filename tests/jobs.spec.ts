@@ -149,6 +149,9 @@ Verify production synthetic endpoint uptime, inspect latency spikes over the pas
 
   it('identifies task creation intent from various user prompts', () => {
     expect(isTaskCreationIntent('create a task to monitor endpoint health')).toBe(true)
+    expect(isTaskCreationIntent('lets create a task')).toBe(true)
+    expect(isTaskCreationIntent('hel lets create a task')).toBe(true)
+    expect(isTaskCreationIntent('hal lets create a task')).toBe(true)
     expect(isTaskCreationIntent('create a job to check database backup')).toBe(true)
     expect(isTaskCreationIntent('new task for daily report')).toBe(true)
     expect(isTaskCreationIntent('schedule a task every day')).toBe(true)
