@@ -388,7 +388,13 @@ You MUST prioritize your actions in the following order:
       const err = error as Error
       const value = process.env.DEBUG && err.stack ? err.stack : err.message
       yield { type: 'error', value }
+    } finally {
+      this.close()
     }
+  }
+
+  close(): void {
+    this.interaction.close?.()
   }
 
   @Measure()

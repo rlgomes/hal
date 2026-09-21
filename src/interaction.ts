@@ -75,5 +75,8 @@ export class ConsoleInteractionHandler implements InteractionHandler {
       this.rl.close()
       this.rl = null
     }
+    if (process.stdin.isTTY && typeof process.stdin.pause === 'function') {
+      process.stdin.pause()
+    }
   }
 }

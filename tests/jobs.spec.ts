@@ -32,9 +32,7 @@ describe('Routine Specification, Formatting & Storage', () => {
     }
 
     const formatted = formatRoutineDefinition(routine)
-    const expected = `# Agent Recurring Routines
-
-## Routine: Daily Morning Briefing
+    const expected = `## Routine: Daily Morning Briefing
 - **ID:** \`routine-morning-brief\`
 - **Cadence:** \`0 7 * * *\` (Daily at 07:00 local time)
 - **Objective:** Summarize today's calendar events and local weather forecast.
@@ -60,9 +58,7 @@ describe('Routine Specification, Formatting & Storage', () => {
 
   it('saves and loads routine from disk at ~/.hal/routines/<id>/ROUTINE.md', () => {
     const routineId = 'routine-morning-brief'
-    const content = `# Agent Recurring Routines
-
-## Routine: Daily Morning Briefing
+    const content = `## Routine: Daily Morning Briefing
 - **ID:** \`routine-morning-brief\`
 - **Cadence:** \`0 7 * * *\` (Daily at 07:00 local time)
 - **Objective:** Summarize today's calendar events and local weather forecast.
@@ -116,9 +112,7 @@ describe('Routine Specification, Formatting & Storage', () => {
 
     // 2. Save a routine
     const routineId = 'daily-backup'
-    const routineContent = `# Agent Recurring Routines
-
-## Routine: Daily Database Backup
+    const routineContent = `## Routine: Daily Database Backup
 - **ID:** \`daily-backup\`
 - **Cadence:** \`0 2 * * *\` (Daily at 02:00 UTC)
 - **Objective:** Perform daily database backup to S3.

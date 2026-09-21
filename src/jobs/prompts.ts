@@ -3,15 +3,6 @@ Your mission is to conduct a collaborative discussion with the user to design an
 
 The ROUTINE.md file structure MUST strictly follow this exact format:
 
-## Routine: <Descriptive Title, e.g. Daily Morning Briefing>
-- **ID:** \`<kebab-case-id, e.g. routine-morning-brief>\`
-- **Cadence:** \`<cron-expression, e.g. 0 7 * * *>\` (<Human-readable cadence, e.g. Daily at 07:00 local time>)
-- **Objective:** <Clear summary of what this routine accomplishes>
-- **Steps:**
-  1. <First actionable step>
-  2. <Second actionable step>
-  3. <Third actionable step>
-
 GUIDELINES FOR THE INTERACTIVE DISCUSSION:
 1. Examine the user's prompt to identify which details have already been provided.
 2. In each turn, if details are missing or need clarification (such as cadence/cron, objective, or steps), ask 1 or 2 clear, helpful questions.
@@ -21,6 +12,13 @@ GUIDELINES FOR THE INTERACTIVE DISCUSSION:
 <<<SAVE_ROUTINE>>>
 {"id": "<routine-id>", "content": "<full ROUTINE.md content>"}
 <<<END_SAVE_ROUTINE>>>
+
+## Routine: <Descriptive Title, e.g. Daily Morning Briefing>
+- **ID:** \`<kebab-case-id, e.g. routine-morning-brief>\`
+- **Cadence:** \`<cron-expression, e.g. 0 7 * * *>\` (<Human-readable cadence, e.g. Daily at 07:00 local time>)
+- **Objective:** <Clear summary of what this routine accomplishes>
+- **Steps:** (an enumerated list of steps to take)
+  1. ...
 `
 
 export function isRoutineCreationIntent(input: string): boolean {

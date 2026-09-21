@@ -110,11 +110,16 @@ program
 
     const brain = new Brain()
 
-    const stream = brain.think(input)
-    const success = await executeBrainStream(stream, { interactive: true })
+    try {
+      const stream = brain.think(input)
+      const success = await executeBrainStream(stream, { interactive: true })
 
-    if (!success) {
-      process.exit(-1)
+      if (!success) {
+        process.exit(-1)
+      }
+      process.exit(0)
+    } finally {
+      brain.close()
     }
   })
 

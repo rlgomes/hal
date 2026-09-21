@@ -39,25 +39,27 @@ export async function runRoutineCreatorInteractive(
   initialPrompt: string,
   options: RoutineCreatorOptions = {}
 ): Promise<boolean> {
+  const isLocalInteraction = !options.interaction
   const interaction = options.interaction || new ConsoleInteractionHandler()
-  const tools = getRoutineTools({ interaction }).filter((t) => t.name === 'save_routine')
-  const llm = new LLM({
-    agentName: 'core',
-    model: options.model,
-    systemPromptSuffix: ROUTINE_CREATOR_SYSTEM_PROMPT
-  })
-  const baseMessages: BaseMessage[] = [
-    new SystemMessage(ROUTINE_CREATOR_SYSTEM_PROMPT)
-  ]
+  try {
+    const tools = getRoutineTools({ interaction }).filter((t) => t.name === 'save_routine')
+    const llm = new LLM({
+      agentName: 'core',
+      model: options.model,
+      systemPromptSuffix: ROUTINE_CREATOR_SYSTEM_PROMPT
+    })
+    const baseMessages: BaseMessage[] = [
+      new SystemMessage(ROUTINE_CREATOR_SYSTEM_PROMPT)
+    ]
 
-  let lastDraftContent = ''
-  let lastRoutineId = ''
-  let userConfirmed = false
-  const activeMessages: BaseMessage[] = [...baseMessages]
-  const currentPrompt = initialPrompt.trim()
+    let lastDraftContent = ''
+    let lastRoutineId = ''
+    let userConfirmed = false
+    const activeMessages: BaseMessage[] = [...baseMessages]
+    const currentPrompt = initialPrompt.trim()
 
-  interaction.writeLine(chalk.bold.cyan('\n🤖 Hal Recurring Routine Creator'))
-  interaction.writeLine(chalk.gray('Interactive discussion mode. Type "exit" or "cancel" anytime to abort.\n'))
+    interaction.writeLine(chalk.bold.cyan('\n🤖 Hal Recurring Routine Creator'))
+    interaction.writeLine(chalk.gray('Interactive discussion mode. Type "exit" or "cancel" anytime to abort.\n'))
 
   await llm.preload()
 
@@ -194,5 +196,10 @@ export async function runRoutineCreatorInteractive(
 
     // Add user input to conversation and continue discussion
     activeMessages.push(new HumanMessage(trimmedInput))
+  }
+  } finally {
+    if (isLocalInteraction) {
+      interaction.close?.()
+    }
   }
 }
