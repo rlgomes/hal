@@ -6,7 +6,6 @@ import { Brain } from './brain'
 import { loadConfig, setHalDir } from './config'
 import { executeBrainStream } from './executor'
 import { ShellSession } from './shell'
-import { runJobCreatorInteractive } from './jobs/interactive'
 
 import * as fs from 'fs'
 import * as net from 'net'
@@ -50,23 +49,6 @@ program
     }
 
     console.log(chalk.green(`Initialized default skills and configuration in ${halDir}`))
-  })
-
-program
-  .command('task [prompt...]')
-  .alias('job')
-  .description('Interactively create and configure a scheduled task/job')
-  .option('-d, --debug', 'Show debug info')
-  .option('--show-thinking', 'Show reasoning think tags from the LLM')
-  .option('-m, --model <provider/model>', 'Override model to use (e.g. gemini/gemini-2.5-pro)')
-  .action(async (promptParts, cmdOptions) => {
-    const prompt = (promptParts || []).join(' ')
-    const options = { ...program.optsWithGlobals(), ...cmdOptions }
-    await runJobCreatorInteractive(prompt, {
-      debug: options.debug,
-      showThinking: options.showThinking,
-      model: options.model
-    })
   })
 
 program

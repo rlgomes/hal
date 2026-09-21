@@ -5,7 +5,7 @@ import chalk from 'chalk'
 import { Measure, logPerf } from './perf'
 import { getTools } from './tools/index'
 import { ShellHistory } from './history'
-import { isTaskCreationIntent } from './jobs/prompts'
+import { isRoutineCreationIntent } from './jobs/prompts'
 import {
   HumanMessage,
   ToolMessage,
@@ -14,17 +14,20 @@ import {
   BaseMessageChunk
 } from '@langchain/core/messages'
 import { v4 as uuidv4 } from 'uuid'
+import { spawnSync } from 'child_process'
 
 import { InteractionHandler, ConsoleInteractionHandler } from './interaction'
 
 export interface BrainOptions {
   showThinking?: boolean
   interaction?: InteractionHandler
+  autonomous?: boolean
 }
 
 export type BrainResponse =
   | { type: 'content', value: string }
   | { type: 'command', value: string }
+  | { type: 'output', value: string }
   | { type: 'error', value: string }
   | { type: 'stats', tokensIn: number, tokensOut: number, timeMs: number }
 
@@ -41,6 +44,7 @@ export class Brain {
   private history: ShellHistory
   private showThinking: boolean
   private interaction: InteractionHandler
+  private autonomous: boolean
   public llm: LLM
 
   constructor(options: BrainOptions = {}) {
@@ -49,6 +53,7 @@ export class Brain {
     this.showThinking = process.env.SHOW_THINKING === 'true' || Boolean(options.showThinking)
     this.history = new ShellHistory()
     this.interaction = options.interaction || new ConsoleInteractionHandler()
+    this.autonomous = Boolean(options.autonomous)
   }
 
   async init(): Promise<void> {
@@ -67,7 +72,8 @@ export class Brain {
         memoryManager: this.memoryManager, 
         shellHistory: this.history,
         skillManager: this.skillManager,
-        interaction: this.interaction
+        interaction: this.interaction,
+        autonomous: this.autonomous
       })
 
       const toolDescriptions = tools.map(t => {
@@ -91,13 +97,22 @@ ${skillsMap}
 If you need to use a skill, you MUST read its instructions using the read_skill_instructions tool.`
       }
 
-      systemPromptSuffix += `
+      if (this.autonomous) {
+        systemPromptSuffix += `
+
+SYSTEM DIRECTIVE:
+You are Hal operating in autonomous routine execution mode.
+Execute the requested steps directly and systematically using the available execution tools (such as execute_command).
+Do NOT attempt to interactively prompt the user, ask questions, or create, recreate, or schedule routines.`
+      } else {
+        systemPromptSuffix += `
 
 SYSTEM DIRECTIVE:
 You MUST prioritize your actions in the following order:
- 1. TOOLS: always try to find a specific tool to satisfy the user prompt. When the user asks to create, schedule, add, or set up a background task or job, invoke create_job. When the user asks what tasks or jobs exist, are configured, scheduled, or running, or asks about task status, invoke list_jobs or get_job. When searching for skills, invoke search_skills.
+ 1. TOOLS: always try to find a specific tool to satisfy the user prompt. When the user asks to create, schedule, add, or set up a recurring routine, invoke create_routine. When the user asks what routines exist, are configured, scheduled, or running, or asks about routine status, invoke list_routines or get_routine. When searching for skills, invoke search_skills.
  2. SKILLS: attempt to find a skill locally or search for one that can satisfy the user prompt.
  3. MEMORY: LASTLY, use the search memory tool to attempt to satisfy the user prompt.`
+      }
 
       this.llm = new LLM({
         agentName: 'core',
@@ -129,7 +144,8 @@ You MUST prioritize your actions in the following order:
         memoryManager: this.memoryManager, 
         shellHistory: this.history,
         skillManager: this.skillManager,
-        interaction: this.interaction
+        interaction: this.interaction,
+        autonomous: this.autonomous
       })
 
       const baseMessages: BaseMessage[] = []
@@ -235,29 +251,61 @@ You MUST prioritize your actions in the following order:
               }
               const toolStartTime = Date.now()
               
-              // Special case: if it's execute_command, we yield it back to the shell and don't continue the LLM loop
+              // Special case: if it's execute_command and not autonomous, we yield it back to the shell and don't continue the LLM loop
               if (toolCall.name === 'execute_command') {
                 let cmd = typeof parsedArgs.command === 'string' ? parsedArgs.command : JSON.stringify(parsedArgs)
                 if (!cmd && typeof parsedArgs === 'string') cmd = parsedArgs
-                terminalCommandsToYield.push(cmd)
-                const tm = new ToolMessage({ content: `Command yielded to user shell: ${cmd}`, tool_call_id: callId })
-                latestTurnMessages.push(tm)
+
+                if (this.autonomous) {
+                  yield { type: 'command', value: cmd }
+                  try {
+                    const execResult = spawnSync(cmd, { shell: true, encoding: 'utf8' })
+                    const output = (execResult.stdout || '') + (execResult.stderr || '')
+                    const statusText = execResult.status === 0 ? 'Command completed' : `Command exited with code ${execResult.status}`
+                    const resultText = output.trim() ? output : statusText
+                    yield { type: 'output', value: resultText }
+                    const tm = new ToolMessage({
+                      content: resultText,
+                      tool_call_id: callId
+                    })
+                    latestTurnMessages.push(tm)
+                  } catch (err: unknown) {
+                    const errMsg = err instanceof Error ? err.message : String(err)
+                    yield { type: 'error', value: `Execution error: ${errMsg}` }
+                    const tm = new ToolMessage({
+                      content: `Execution error: ${errMsg}`,
+                      tool_call_id: callId
+                    })
+                    latestTurnMessages.push(tm)
+                  }
+                } else {
+                  terminalCommandsToYield.push(cmd)
+                  const tm = new ToolMessage({ content: `Command yielded to user shell: ${cmd}`, tool_call_id: callId })
+                  latestTurnMessages.push(tm)
+                }
                 
                 if (process.env.DEBUG) {
                   const duration = Date.now() - toolStartTime
-                  console.log(chalk.gray(`[DEBUG] Tool ${toolCall.name} execution time: ${duration}ms (yielded to shell)`))
+                  console.log(chalk.gray(`[DEBUG] Tool ${toolCall.name} execution time: ${duration}ms`))
                 }
               } else {
                 // Execute other memory tools without blocking
+                if (this.autonomous) {
+                  yield { type: 'command', value: `Tool ${toolCall.name}: ${JSON.stringify(parsedArgs)}` }
+                }
                 try {
                   const result = await selectedTool.invoke(parsedArgs)
                   if (process.env.DEBUG) {
                     const duration = Date.now() - toolStartTime
                     console.log(chalk.gray(`[DEBUG] Tool ${toolCall.name} execution time: ${duration}ms`))
                   }
+                  const resultStr = typeof result === 'string' ? result : JSON.stringify(result)
+                  if (this.autonomous) {
+                    yield { type: 'output', value: resultStr }
+                  }
                   
                   const tm = new ToolMessage({
-                    content: typeof result === 'string' ? result : JSON.stringify(result),
+                    content: resultStr,
                     tool_call_id: callId
                   })
                   latestTurnMessages.push(tm)
@@ -279,6 +327,9 @@ You MUST prioritize your actions in the following order:
                     }
                   }
                   const errorMessage = e instanceof Error ? e.message : String(e)
+                  if (this.autonomous) {
+                    yield { type: 'error', value: `Tool ${toolCall.name} error: ${errorMessage}` }
+                  }
                   const tm = new ToolMessage({ content: `Error: ${errorMessage}`, tool_call_id: callId })
                   latestTurnMessages.push(tm)
                 }
@@ -301,7 +352,7 @@ You MUST prioritize your actions in the following order:
           // shell will evaluate and run it, or the UI has already printed the exact output.
           if (toolCallsToExecute.every(tc => {
             if (tc.type !== 'tool_call') return false
-            if (tc.name === 'execute_command') return true
+            if (tc.name === 'execute_command') return !this.autonomous
             const tool = toolsByName[tc.name]
             return tool?.metadata?.breaksLoop
           })) {
@@ -312,12 +363,12 @@ You MUST prioritize your actions in the following order:
           messages = [...baseMessages, ...latestTurnMessages]
 
         } else {
-          // No tool calls made by LLM: check if user intent was task creation
-          if (isTaskCreationIntent(input) && toolsByName['create_job']) {
-            const createJobTool = toolsByName['create_job']
+          // No tool calls made by LLM: check if user intent was routine creation
+          if (!this.autonomous && isRoutineCreationIntent(input) && toolsByName['create_routine']) {
+            const createTool = toolsByName['create_routine']
             try {
-              const result = await createJobTool.invoke({ prompt: input })
-              if (createJobTool?.metadata?.directUIOutput) {
+              const result = await createTool.invoke({ prompt: input })
+              if (createTool?.metadata?.directUIOutput) {
                 yield { type: 'content', value: `\n> ${result}\n` }
               }
             } catch (e: unknown) {
@@ -514,10 +565,14 @@ You MUST prioritize your actions in the following order:
           'search_memory': 'query',
           'store_memory': 'fact',
           'search_command_history': 'query',
-          'create_job': 'prompt',
-          'save_job': 'content',
-          'list_jobs': null,
-          'get_job': 'id'
+          'create_routine': 'prompt',
+          'save_routine': 'content',
+          'list_routines': null,
+          'get_routine': 'id'
+        }
+        if (this.autonomous) {
+          delete toolArgKeys['create_routine']
+          delete toolArgKeys['save_routine']
         }
 
         let matchedToolName = ''

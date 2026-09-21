@@ -62,7 +62,7 @@ export class ConsoleInteractionHandler implements InteractionHandler {
     console.log(text)
   }
 
-  startProgress?(_message?: string): void {
+  startProgress?(): void {
     // No-op for console
   }
 

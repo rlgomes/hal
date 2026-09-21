@@ -3,9 +3,9 @@ import * as os from 'os'
 import * as path from 'path'
 import { tool } from '@langchain/core/tools'
 import { z } from 'zod'
-import { saveJob, loadJob, listJobs, getJobDir } from '../jobs/storage'
-import { parseJobMarkdown } from '../jobs/format'
-import { runJobCreatorInteractive } from '../jobs/interactive'
+import { saveRoutine, loadRoutine, listRoutines, getRoutineDir } from '../jobs/storage'
+import { parseRoutineMarkdown } from '../jobs/format'
+import { runRoutineCreatorInteractive } from '../jobs/routines'
 import { InteractionHandler, ConsoleInteractionHandler } from '../interaction'
 
 function resolveStatePath(id: string, stateFile?: string): string | null {
@@ -16,10 +16,10 @@ function resolveStatePath(id: string, stateFile?: string): string | null {
   if (path.isAbsolute(stateFile)) {
     return stateFile
   }
-  return path.join(getJobDir(id), stateFile)
+  return path.join(getRoutineDir(id), stateFile)
 }
 
-function readJobState(id: string, stateFile?: string): Record<string, unknown> | null {
+function readRoutineState(id: string, stateFile?: string): Record<string, unknown> | null {
   const resolvedPath = resolveStatePath(id, stateFile)
   if (resolvedPath && fs.existsSync(resolvedPath)) {
     try {
@@ -32,80 +32,153 @@ function readJobState(id: string, stateFile?: string): Record<string, unknown> |
   return null
 }
 
-export function getJobTools(context?: { interaction?: InteractionHandler }) {
+export function getRoutineTools(context?: { interaction?: InteractionHandler, autonomous?: boolean }) {
+  if (context?.autonomous) {
+    const listRoutinesTool = tool(
+      async () => {
+        const routineIds = listRoutines()
+        if (routineIds.length === 0) {
+          return 'No recurring routines are currently configured.'
+        }
+
+        const summaries = routineIds.map(id => {
+          const content = loadRoutine(id)
+          if (!content) {
+            return { id, status: 'File not found' }
+          }
+          const parsed = parseRoutineMarkdown(content)
+          if (!parsed) {
+            return { id, status: 'Unparseable definition' }
+          }
+
+          const stateInfo = readRoutineState(id, 'state.json')
+
+          return {
+            id: parsed.id,
+            title: parsed.title,
+            cadence: parsed.cadence,
+            objective: parsed.objective,
+            steps: parsed.steps,
+            state: stateInfo
+          }
+        })
+
+        return JSON.stringify(summaries, null, 2)
+      },
+      {
+        name: 'list_routines',
+        description: 'Lists all configured recurring routines.',
+        schema: z.object({})
+      }
+    )
+
+    const getRoutineTool = tool(
+      async ({ id }) => {
+        const content = loadRoutine(id)
+        if (!content) {
+          return `Routine with id '${id}' not found.`
+        }
+        const parsed = parseRoutineMarkdown(content)
+        if (!parsed) {
+          return content
+        }
+
+        const stateInfo = readRoutineState(id, 'state.json')
+
+        return JSON.stringify({
+          id: parsed.id,
+          title: parsed.title,
+          cadence: parsed.cadence,
+          objective: parsed.objective,
+          steps: parsed.steps,
+          state: stateInfo
+        }, null, 2)
+      },
+      {
+        name: 'get_routine',
+        description: 'Gets detailed information, cadence, objective, and steps of a specific recurring routine by its ID.',
+        schema: z.object({
+          id: z.string().describe('The identifier of the routine')
+        })
+      }
+    )
+
+    return [listRoutinesTool, getRoutineTool]
+  }
+
   const interaction = context?.interaction || new ConsoleInteractionHandler()
 
-  const createJobTool = tool(
-    async ({ prompt, id, title, schedule, objective }) => {
+  const createRoutineTool = tool(
+    async ({ prompt, id, title, cadence, objective }) => {
       const parts: string[] = []
       if (prompt) parts.push(prompt)
       if (id) parts.push(`id: ${id}`)
       if (title) parts.push(`title: ${title}`)
-      if (schedule) parts.push(`schedule: ${schedule}`)
+      if (cadence) parts.push(`cadence: ${cadence}`)
       if (objective) parts.push(`objective: ${objective}`)
 
       const initialPrompt = parts.join(', ')
-      const success = await runJobCreatorInteractive(initialPrompt, { interaction })
+      const success = await runRoutineCreatorInteractive(initialPrompt, { interaction })
       if (success) {
-        return 'Job created and saved successfully.'
+        return 'Routine created and saved successfully.'
       }
-      return 'Job creation was cancelled.'
+      return 'Routine creation was cancelled.'
     },
     {
-      name: 'create_job',
-      description: 'Interactively create, configure, and schedule a new background task or job. Use this tool whenever the user wants to create, schedule, add, or set up a task or job. The tool will prompt interactively for any missing information before completing.',
+      name: 'create_routine',
+      description: 'Interactively create, configure, and schedule a new recurring routine. Use this tool whenever the user wants to create, schedule, add, or set up a routine. The tool will prompt interactively for any missing information before completing.',
       schema: z.object({
-        prompt: z.string().optional().describe('Description or requirements for the task/job to create'),
-        id: z.string().optional().describe('Optional identifier for the job'),
-        title: z.string().optional().describe('Optional title for the job'),
-        schedule: z.string().optional().describe('Optional schedule or cron expression for the job'),
-        objective: z.string().optional().describe('Optional objective or purpose of the job')
+        prompt: z.string().optional().describe('Description or requirements for the routine to create'),
+        id: z.string().optional().describe('Optional identifier for the routine'),
+        title: z.string().optional().describe('Optional title for the routine'),
+        cadence: z.string().optional().describe('Optional cadence or cron expression for the routine'),
+        objective: z.string().optional().describe('Optional objective or purpose of the routine')
       }),
       metadata: { directUIOutput: true, breaksLoop: true }
     }
   )
 
-  const saveJobTool = tool(
+  const saveRoutineTool = tool(
     async ({ id, content }) => {
-      const savedPath = saveJob(id, content)
-      return `Job successfully saved to ${savedPath}`
+      const savedPath = saveRoutine(id, content)
+      return `Routine successfully saved to ${savedPath}`
     },
     {
-      name: 'save_job',
-      description: 'Saves a completed JOB.md definition file to ~/.hal/jobs/<id>/JOB.md',
+      name: 'save_routine',
+      description: 'Saves a completed ROUTINE.md definition file to ~/.hal/routines/<id>/ROUTINE.md',
       schema: z.object({
-        id: z.string().describe('The unique kebab-case job identifier, used as directory name'),
-        content: z.string().describe('The full JOB.md content with YAML frontmatter and markdown sections')
+        id: z.string().describe('The unique kebab-case routine identifier, used as directory name'),
+        content: z.string().describe('The full ROUTINE.md content')
       }),
       metadata: { directUIOutput: true, breaksLoop: true }
     }
   )
 
-  const listJobsTool = tool(
+  const listRoutinesTool = tool(
     async () => {
-      const jobIds = listJobs()
-      if (jobIds.length === 0) {
-        return 'No background tasks or scheduled jobs are currently configured.'
+      const routineIds = listRoutines()
+      if (routineIds.length === 0) {
+        return 'No recurring routines are currently configured.'
       }
 
-      const summaries = jobIds.map(id => {
-        const content = loadJob(id)
+      const summaries = routineIds.map(id => {
+        const content = loadRoutine(id)
         if (!content) {
           return { id, status: 'File not found' }
         }
-        const parsed = parseJobMarkdown(content)
+        const parsed = parseRoutineMarkdown(content)
         if (!parsed) {
           return { id, status: 'Unparseable definition' }
         }
 
-        const stateInfo = readJobState(id, parsed.frontmatter.state?.file)
+        const stateInfo = readRoutineState(id, 'state.json')
 
         return {
-          id: parsed.frontmatter.id,
-          title: parsed.frontmatter.title,
-          enabled: parsed.frontmatter.enabled ?? true,
-          schedule: parsed.frontmatter.schedule,
+          id: parsed.id,
+          title: parsed.title,
+          cadence: parsed.cadence,
           objective: parsed.objective,
+          steps: parsed.steps,
           state: stateInfo
         }
       })
@@ -113,47 +186,42 @@ export function getJobTools(context?: { interaction?: InteractionHandler }) {
       return JSON.stringify(summaries, null, 2)
     },
     {
-      name: 'list_jobs',
-      description: 'Lists all configured, scheduled, or running background tasks and jobs. Use this tool whenever the user asks what tasks or jobs are running, configured, or scheduled.',
+      name: 'list_routines',
+      description: 'Lists all configured recurring routines.',
       schema: z.object({})
     }
   )
 
-  const getJobTool = tool(
+  const getRoutineTool = tool(
     async ({ id }) => {
-      const content = loadJob(id)
+      const content = loadRoutine(id)
       if (!content) {
-        return `Task/job with id '${id}' not found.`
+        return `Routine with id '${id}' not found.`
       }
-      const parsed = parseJobMarkdown(content)
+      const parsed = parseRoutineMarkdown(content)
       if (!parsed) {
         return content
       }
 
-      const stateInfo = readJobState(id, parsed.frontmatter.state?.file)
+      const stateInfo = readRoutineState(id, 'state.json')
 
       return JSON.stringify({
-        id: parsed.frontmatter.id,
-        title: parsed.frontmatter.title,
-        enabled: parsed.frontmatter.enabled ?? true,
-        schedule: parsed.frontmatter.schedule,
-        execution: parsed.frontmatter.execution,
-        agent: parsed.frontmatter.agent,
+        id: parsed.id,
+        title: parsed.title,
+        cadence: parsed.cadence,
         objective: parsed.objective,
-        executionSteps: parsed.executionSteps,
-        alertingAndExitCriteria: parsed.alertingAndExitCriteria,
+        steps: parsed.steps,
         state: stateInfo
       }, null, 2)
     },
     {
-      name: 'get_job',
-      description: 'Gets detailed information, schedule, objective, execution steps, and current state/status of a specific background task or job by its ID.',
+      name: 'get_routine',
+      description: 'Gets detailed information, cadence, objective, and steps of a specific recurring routine by its ID.',
       schema: z.object({
-        id: z.string().describe('The identifier of the task or job')
+        id: z.string().describe('The identifier of the routine')
       })
     }
   )
 
-  return [createJobTool, saveJobTool, listJobsTool, getJobTool]
+  return [createRoutineTool, saveRoutineTool, listRoutinesTool, getRoutineTool]
 }
-

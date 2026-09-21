@@ -16,6 +16,7 @@ export async function executeBrainStream(
   for await (const response of stream) {
     switch (response.type) {
       case 'content':
+      case 'output':
         if (options.interactive) {
           process.stdout.write(response.value)
         }

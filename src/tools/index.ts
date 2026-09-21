@@ -5,13 +5,14 @@ import { InteractionHandler } from '../interaction'
 import { getExecutionTools } from './execution'
 import { getMemoryTools } from './memory'
 import { getSkillTools } from './skills'
-import { getJobTools } from './jobs'
+import { getRoutineTools } from './jobs'
 
 export interface ToolContext {
   memoryManager: MemoryManager
   skillManager: SkillManager
   shellHistory: ShellHistory
   interaction?: InteractionHandler
+  autonomous?: boolean
 }
 
 export function getTools(context: ToolContext) {
@@ -19,7 +20,7 @@ export function getTools(context: ToolContext) {
     ...getExecutionTools(),
     ...getMemoryTools(context),
     ...getSkillTools(context),
-    ...getJobTools(context)
+    ...getRoutineTools(context)
   ]
 }
 

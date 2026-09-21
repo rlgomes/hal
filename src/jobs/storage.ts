@@ -2,23 +2,23 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { getHalDir } from '../config'
 
-export function getJobsBaseDir(baseDir?: string): string {
+export function getRoutinesBaseDir(baseDir?: string): string {
   const root = baseDir || getHalDir()
-  return path.join(root, 'jobs')
+  return path.join(root, 'routines')
 }
 
-export function getJobDir(id: string, baseDir?: string): string {
+export function getRoutineDir(id: string, baseDir?: string): string {
   const cleanId = id.trim().replace(/[^a-zA-Z0-9_-]/g, '-')
-  return path.join(getJobsBaseDir(baseDir), cleanId)
+  return path.join(getRoutinesBaseDir(baseDir), cleanId)
 }
 
-export function getJobFilePath(id: string, baseDir?: string): string {
-  return path.join(getJobDir(id, baseDir), 'JOB.md')
+export function getRoutineFilePath(id: string, baseDir?: string): string {
+  return path.join(getRoutineDir(id, baseDir), 'ROUTINE.md')
 }
 
-export function saveJob(id: string, content: string, baseDir?: string): string {
-  const targetDir = getJobDir(id, baseDir)
-  const targetPath = getJobFilePath(id, baseDir)
+export function saveRoutine(id: string, content: string, baseDir?: string): string {
+  const targetDir = getRoutineDir(id, baseDir)
+  const targetPath = getRoutineFilePath(id, baseDir)
 
   if (!fs.existsSync(targetDir)) {
     fs.mkdirSync(targetDir, { recursive: true })
@@ -28,23 +28,23 @@ export function saveJob(id: string, content: string, baseDir?: string): string {
   return targetPath
 }
 
-export function loadJob(id: string, baseDir?: string): string | null {
-  const targetPath = getJobFilePath(id, baseDir)
+export function loadRoutine(id: string, baseDir?: string): string | null {
+  const targetPath = getRoutineFilePath(id, baseDir)
   if (!fs.existsSync(targetPath)) {
     return null
   }
   return fs.readFileSync(targetPath, 'utf8')
 }
 
-export function listJobs(baseDir?: string): string[] {
-  const jobsDir = getJobsBaseDir(baseDir)
-  if (!fs.existsSync(jobsDir)) {
+export function listRoutines(baseDir?: string): string[] {
+  const routinesDir = getRoutinesBaseDir(baseDir)
+  if (!fs.existsSync(routinesDir)) {
     return []
   }
 
-  const entries = fs.readdirSync(jobsDir, { withFileTypes: true })
+  const entries = fs.readdirSync(routinesDir, { withFileTypes: true })
   return entries
     .filter(entry => entry.isDirectory())
     .map(entry => entry.name)
-    .filter(name => fs.existsSync(path.join(jobsDir, name, 'JOB.md')))
+    .filter(name => fs.existsSync(path.join(routinesDir, name, 'ROUTINE.md')))
 }

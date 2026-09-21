@@ -14,6 +14,7 @@ import { Brain } from './brain'
 import { ShellHistory } from './history'
 import { Spinner } from './spinner'
 import { InteractionHandler } from './interaction'
+import { RoutineScheduler } from './jobs/scheduler'
 
 const { Terminal } = headless
 
@@ -58,6 +59,7 @@ export class ShellSession implements InteractionHandler {
   private socketPath: string | null = null
   private brain: Brain
   private history: ShellHistory
+  private routineScheduler: RoutineScheduler
   private spinner: Spinner
   private lastKeypressTime = Date.now()
   private deliveryTimeout: NodeJS.Timeout | null = null
@@ -93,6 +95,7 @@ export class ShellSession implements InteractionHandler {
     this.brain = new Brain({ interaction: this })
     this.history = new ShellHistory(this.brain.llm)
     this.spinner = new Spinner()
+    this.routineScheduler = new RoutineScheduler()
 
     const shell = process.env.SHELL || 'bash'
 
@@ -223,6 +226,9 @@ export class ShellSession implements InteractionHandler {
 
     // Show watching status after shell prompt appears
     setTimeout(() => this.spinner.idle(), 0)
+
+    // Start routine background scheduler
+    this.routineScheduler.start()
 
     // Clean up terminal settings on process exit/signals
     process.on('exit', this.exitHandler)
@@ -458,6 +464,7 @@ export class ShellSession implements InteractionHandler {
       for await (const response of stream) {
         switch (response.type) {
           case 'content':
+          case 'output':
             this.pendingResponse += response.value
             break
           case 'command':
@@ -583,6 +590,9 @@ export class ShellSession implements InteractionHandler {
     }
     if (this.commandPollTimer) {
       clearInterval(this.commandPollTimer)
+    }
+    if (this.routineScheduler) {
+      this.routineScheduler.stop()
     }
   }
 }
