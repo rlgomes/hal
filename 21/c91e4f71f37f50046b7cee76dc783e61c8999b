@@ -1,0 +1,24 @@
+src/brain.ts
+  h_f290e669d7cd1b 391-392,396-399
+src/index.ts
+  h_f290e669d7cd1b 113-115,117-122
+src/interaction.ts
+  h_f290e669d7cd1b 78-80
+src/jobs/prompts.ts
+  h_f290e669d7cd1b 15-21
+src/jobs/routines.ts
+  h_f290e669d7cd1b 42,44-62,200-204
+tests/jobs.spec.ts
+  h_f290e669d7cd1b 35,61,115
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "21c91e4f71f37f50046b7cee76dc783e61c8999b",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
