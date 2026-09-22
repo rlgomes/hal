@@ -1,0 +1,20 @@
+src/jobs/format.ts
+  h_f290e669d7cd1b 33-43,55-58,62-64,68-70,74-76,85,95-97,111-125,128-171,174,179,182,187,191,199-201,208-217
+src/jobs/prompts.ts
+  h_f290e669d7cd1b 2-3,5-9,15-29
+src/jobs/routines.ts
+  h_f290e669d7cd1b 38-160,187,189-192,195-220,224-236,238-240,242-245,247-256,259-264,266-269,271-273,275,277-278,280-283,285,287-290,292-293,297-315,317-321,325-327
+tests/job.echo.spec.ts
+  h_f290e669d7cd1b 1-79
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "978e8ef8301bd2e7953f2954c95e6cfcb845cdb3",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
