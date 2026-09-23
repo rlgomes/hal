@@ -1,0 +1,20 @@
+src/brain.ts
+  h_f290e669d7cd1b 17,19,56,262-270
+src/interaction.ts
+  h_f290e669d7cd1b 80-99
+src/jobs/scheduler.ts
+  h_f290e669d7cd1b 10,323
+tests/stdin.pause.spec.ts
+  h_f290e669d7cd1b 1-68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6323537590f5b8c6d9e5996fd29629766d02677d",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
