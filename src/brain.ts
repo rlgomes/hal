@@ -14,9 +14,9 @@ import {
   BaseMessageChunk
 } from '@langchain/core/messages'
 import { v4 as uuidv4 } from 'uuid'
-import { spawnSync } from 'child_process'
+import { exec } from 'child_process'
 
-import { InteractionHandler, ConsoleInteractionHandler } from './interaction'
+import { InteractionHandler, ConsoleInteractionHandler, NoopInteractionHandler } from './interaction'
 
 export interface BrainOptions {
   showThinking?: boolean
@@ -52,8 +52,8 @@ export class Brain {
     this.skillManager = new SkillManager()
     this.showThinking = process.env.SHOW_THINKING === 'true' || Boolean(options.showThinking)
     this.history = new ShellHistory()
-    this.interaction = options.interaction || new ConsoleInteractionHandler()
     this.autonomous = Boolean(options.autonomous)
+    this.interaction = options.interaction || (this.autonomous ? new NoopInteractionHandler() : new ConsoleInteractionHandler())
   }
 
   async init(): Promise<void> {
@@ -259,7 +259,15 @@ You MUST prioritize your actions in the following order:
                 if (this.autonomous) {
                   yield { type: 'command', value: cmd }
                   try {
-                    const execResult = spawnSync(cmd, { shell: true, encoding: 'utf8' })
+                    const execResult = await new Promise<{ stdout: string; stderr: string; status: number }>((resolve) => {
+                      exec(cmd, { encoding: 'utf8' }, (error, stdout, stderr) => {
+                        resolve({
+                          stdout: stdout || '',
+                          stderr: stderr || '',
+                          status: error ? (typeof error.code === 'number' ? error.code : 1) : 0
+                        })
+                      })
+                    })
                     const output = (execResult.stdout || '') + (execResult.stderr || '')
                     const statusText = execResult.status === 0 ? 'Command completed' : `Command exited with code ${execResult.status}`
                     const resultText = output.trim() ? output : statusText

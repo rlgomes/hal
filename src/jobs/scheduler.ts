@@ -7,6 +7,7 @@ import { listRoutines, loadRoutine, getRoutineFilePath } from './storage'
 import { parseRoutineMarkdown } from './format'
 import { RoutineDefinition } from './types'
 import { Brain } from '../brain'
+import { NoopInteractionHandler } from '../interaction'
 
 export interface SchedulerOptions {
   baseDir?: string
@@ -319,7 +320,7 @@ export class RoutineScheduler {
 
   public async executeRoutine(routine: RoutineDefinition): Promise<RoutineRunResult> {
     const startedAt = new Date().toISOString()
-    const brain = new Brain({ autonomous: true })
+    const brain = new Brain({ autonomous: true, interaction: new NoopInteractionHandler() })
     const stepsFormatted = routine.steps.map((step, idx) => `${idx + 1}. ${step}`).join('\n')
     const prompt = [
       `Execute automated steps for: "${routine.title}" (ID: ${routine.id})`,

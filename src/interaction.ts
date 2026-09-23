@@ -75,8 +75,25 @@ export class ConsoleInteractionHandler implements InteractionHandler {
       this.rl.close()
       this.rl = null
     }
-    if (process.stdin.isTTY && typeof process.stdin.pause === 'function') {
-      process.stdin.pause()
-    }
   }
+}
+
+export class NoopInteractionHandler implements InteractionHandler {
+  async ask(): Promise<string | null> {
+    return null
+  }
+
+  async confirm(): Promise<boolean> {
+    return false
+  }
+
+  write(): void {}
+
+  writeLine(): void {}
+
+  startProgress?(): void {}
+
+  stopProgress?(): void {}
+
+  close(): void {}
 }
