@@ -7,15 +7,19 @@ import {
   extractCronFromCadence,
   matchesCron,
   getRoutineDailyLogPath,
-  appendRoutineDailyLog
+  getRoutineDailyLogDir,
+  appendRoutineDailyLog,
+  sendDesktopNotification
 } from '../src/routines/scheduler'
-import { saveRoutine } from '../src/routines/storage'
+import { saveRoutine, getRoutinesBaseDir, loadRoutine, listRoutines } from '../src/routines/storage'
+import { setHalDir } from '../src/config'
 
 describe('RoutineScheduler', () => {
   let tmpDir: string
 
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-scheduler-test-'))
+    setHalDir(tmpDir)
   })
 
   afterEach(() => {
@@ -28,8 +32,14 @@ describe('RoutineScheduler', () => {
       expect(extractCronFromCadence('`0 7 * * *` (Daily at 07:00 local time)')).toBe('0 7 * * *')
       expect(extractCronFromCadence('0 8 * * 1-5 (Mon-Fri 8am)')).toBe('0 8 * * 1-5')
       expect(extractCronFromCadence('*/15 * * * * (Every 15 minutes)')).toBe('*/15 * * * *')
+      expect(extractCronFromCadence('@yearly')).toBe('0 0 1 1 *')
+      expect(extractCronFromCadence('@annually')).toBe('0 0 1 1 *')
+      expect(extractCronFromCadence('@monthly')).toBe('0 0 1 * *')
+      expect(extractCronFromCadence('@weekly')).toBe('0 0 * * 0')
       expect(extractCronFromCadence('@daily')).toBe('0 0 * * *')
+      expect(extractCronFromCadence('@midnight')).toBe('0 0 * * *')
       expect(extractCronFromCadence('@hourly')).toBe('0 * * * *')
+      expect(extractCronFromCadence('`0 * *` (Invalid code block)')).toBeNull()
       expect(extractCronFromCadence('Invalid cadence without cron')).toBeNull()
     })
 
@@ -292,6 +302,96 @@ steps:
       expect(content).toContain('- **Status:** Succeeded')
       expect(content).toContain('- **Objective:** Summarize today events')
       expect(content).toContain('5-bullet morning briefing output')
+      expect(getRoutineDailyLogDir(routine.id, tmpDir)).toBe(path.join(tmpDir, 'logs', 'routines', routine.id))
+    })
+  })
+
+  describe('Desktop Notifications & Scheduler Lifecycle', () => {
+    test('sendDesktopNotification executes cleanly on current platform', () => {
+      expect(() => sendDesktopNotification('Test Title', 'Test "Message"')).not.toThrow()
+    })
+
+    test('matchesCron handles invalid fields, steps, ranges, and sunday aliases', () => {
+      const testDate = new Date(2026, 8, 20, 7, 30, 0) // Sunday
+      expect(matchesCron('invalid cron', testDate)).toBe(false)
+      expect(matchesCron('30 7 * * 0', testDate)).toBe(true)
+      expect(matchesCron('30 7 * * 7', testDate)).toBe(true) // 7 is Sunday
+      expect(matchesCron('*/10 7 * * *', testDate)).toBe(true)
+      expect(matchesCron('0-45/15 7 * * *', testDate)).toBe(true)
+      expect(matchesCron('*/invalid 7 * * *', testDate)).toBe(false)
+      expect(matchesCron('*/0 7 * * *', testDate)).toBe(false)
+      expect(matchesCron('invalid-range 7 * * *', testDate)).toBe(false)
+      expect(matchesCron('10-20 7 * * *', testDate)).toBe(false) // 30 is outside 10-20
+    })
+
+    test('RoutineScheduler start and stop manages interval lifecycle', () => {
+      vi.useFakeTimers()
+      const scheduler = new RoutineScheduler({
+        baseDir: tmpDir,
+        checkIntervalMs: 2000,
+        notificationEnabled: false
+      })
+
+      const checkSpy = vi.spyOn(scheduler, 'checkAndRunDueRoutines').mockResolvedValue([])
+
+      // Start scheduler
+      scheduler.start()
+      // Calling start again does nothing
+      scheduler.start()
+
+      // Advance timers for initial timeout (1000ms)
+      vi.advanceTimersByTime(1000)
+      expect(checkSpy).toHaveBeenCalledTimes(1)
+
+      // Advance timers for interval check (2000ms)
+      vi.advanceTimersByTime(2000)
+      expect(checkSpy).toHaveBeenCalledTimes(2)
+
+      // Stop scheduler
+      scheduler.stop()
+      vi.advanceTimersByTime(4000)
+      expect(checkSpy).toHaveBeenCalledTimes(2)
+
+      vi.useRealTimers()
+    })
+
+    test('loadAndParseRoutines uses cache on mtime match and purges deleted routines', () => {
+      const routineContent = `---
+id: cached-routine
+title: Cached Routine
+cadence: 0 10 * * *
+objective: Test caching
+steps:
+  - echo cache
+---
+`
+      saveRoutine('cached-routine', routineContent, tmpDir)
+
+      const scheduler = new RoutineScheduler({ baseDir: tmpDir, notificationEnabled: false })
+
+      // First parse: adds to cache
+      const routines1 = scheduler.loadAndParseRoutines()
+      expect(routines1.has('cached-routine')).toBe(true)
+
+      // Second parse without file change: reuses cache
+      const routines2 = scheduler.loadAndParseRoutines()
+      expect(routines2.get('cached-routine')).toBe(routines1.get('cached-routine'))
+
+      // Delete routine from disk: purged from cache
+      fs.rmSync(path.join(tmpDir, 'routines', 'cached-routine'), { recursive: true, force: true })
+      const routines3 = scheduler.loadAndParseRoutines()
+      expect(routines3.has('cached-routine')).toBe(false)
+    })
+
+    test('getRoutinesBaseDir falls back to getHalDir() when baseDir is omitted and handles non-existent paths', () => {
+      expect(getRoutinesBaseDir()).toBe(path.join(tmpDir, 'routines'))
+      expect(loadRoutine('non-existent-id', tmpDir)).toBeNull()
+      expect(listRoutines(path.join(tmpDir, 'non-existent-subpath'))).toEqual([])
+
+      // Save routine twice to cover directory exists branch
+      const id = 're-save-test'
+      saveRoutine(id, '--- \n id: re-save-test \n ---', tmpDir)
+      saveRoutine(id, '--- \n id: re-save-test \n ---', tmpDir)
     })
   })
 })
