@@ -1,0 +1,14 @@
+tests/scheduler.spec.ts
+  h_f290e669d7cd1b 10-12,14-15,22,35-38,40,42,305-394
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fe1f5144d5380d8925f86467f7adc24f51e54743",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
