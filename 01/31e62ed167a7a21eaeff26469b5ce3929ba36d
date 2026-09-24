@@ -1,0 +1,14 @@
+tests/routines.spec.ts
+  h_f290e669d7cd1b 5,61-171,217-256
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0131e62ed167a7a21eaeff26469b5ce3929ba36d",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
