@@ -1,0 +1,14 @@
+tests/history.spec.ts
+  h_f290e669d7cd1b 67-103
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f5c9ddd504da1f1734574da558d1c0a309ddb029",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
