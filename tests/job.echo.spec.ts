@@ -43,7 +43,7 @@ describe('Echo Hello World Task Creation', () => {
             const rPath = path.join(routinesDir, dir, 'ROUTINE.md')
             if (fs.existsSync(rPath)) {
               const content = fs.readFileSync(rPath, 'utf8')
-              if (content.includes('## Routine:')) {
+              if (content.includes('echo') && content.includes('---')) {
                 if (!resolved) {
                   resolved = true
                   clearTimeout(timeout)

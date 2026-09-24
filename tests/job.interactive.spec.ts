@@ -61,7 +61,7 @@ describe('Interactive Routine Creation', () => {
             expect(fs.existsSync(routineFilePath)).toBe(true)
             const content = fs.readFileSync(routineFilePath, 'utf8')
             expect(content).toContain('job-daily-health-check')
-            expect(content).toContain('## Routine:')
+            expect(content).toContain('---')
             expect(content).toContain('0 8 * * 1-5')
             fs.rmSync(tmpConfigDir, { recursive: true, force: true })
             resolve()

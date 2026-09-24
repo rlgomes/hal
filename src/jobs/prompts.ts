@@ -13,20 +13,33 @@ automated recurring routine and format it into a valid ROUTINE.md file.
 <<<END_SAVE_ROUTINE>>>
 
 # ROUTINE.MD FORMAT REQUIREMENTS:
-The draft ROUTINE.md MUST follow this exact format with concrete values (do NOT output angle brackets or placeholder text):
+The draft ROUTINE.md MUST follow this exact YAML frontmatter structure:
 
-## Routine: Echo Hello World
-- **ID:** \`echo-hello-world\`
-- **Cadence:** \`*/5 * * * *\` (Every 5 minutes)
-- **Objective:** Execute echo "hello world" command every 5 minutes.
-- **Steps:**
-  1. echo "hello world"
+---
+id: <ROUTINE_ID>
+title: <TITLE>
+cadence: <CADENCE>
+objective: <OBJECTIVE>
+steps:
+  - <STEP_1>
+  - <STEP_2>
+---
+
+Example with concrete values:
+---
+id: echo-hello-world
+title: Echo Hello World
+cadence: */5 * * * * (Every 5 minutes)
+objective: Execute echo "hello world" command every 5 minutes.
+steps:
+  - echo "hello world"
+---
 
 CRITICAL INSTRUCTIONS:
-- Every field (Title, ID, Cadence, Objective, Steps) MUST be populated with real, concrete values derived from the user request.
-- NEVER leave fields blank or with placeholder descriptions (never output "<cron-expression>" or "<Descriptive Title>").
-- ID must be a kebab-case identifier (lowercase letters, numbers, and hyphens).
-- If the user asks to run a command (such as echo "hello world"), include that exact command in the Steps.
+- Every field (id, title, cadence, objective, steps) MUST be populated with real, concrete values derived from the user request.
+- You must replace all <...> placeholders (<ROUTINE_ID>, <TITLE>, <CADENCE>, <OBJECTIVE>, <STEP_...>) with concrete values; NEVER output angle-bracketed placeholders.
+- id must be a kebab-case identifier (lowercase letters, numbers, and hyphens).
+- If the user asks to run a command (such as echo "hello world"), include that exact command in the steps.
 `
 
 export function isRoutineCreationIntent(input: string): boolean {

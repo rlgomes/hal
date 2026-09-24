@@ -54,15 +54,15 @@ describe('RoutineScheduler', () => {
 
   describe('Parsing and Logging to routines.log', () => {
     test('monitors ~/.hal/routines/... and logs parser output to ~/.hal/logs/routines.log', () => {
-      const routineContent = `# Agent Recurring Routines
-
-## Routine: Daily Morning Briefing
-- **ID:** \`routine-morning-brief\`
-- **Cadence:** \`0 7 * * *\` (Daily at 07:00 local time)
-- **Objective:** Summarize today's calendar events and local weather forecast.
-- **Steps:**
-  1. Fetch current weather and afternoon forecast.
-  2. Parse calendar entries for the current date.
+      const routineContent = `---
+id: routine-morning-brief
+title: Daily Morning Briefing
+cadence: "\`0 7 * * *\` (Daily at 07:00 local time)"
+objective: Summarize today's calendar events and local weather forecast.
+steps:
+  - Fetch current weather and afternoon forecast.
+  - Parse calendar entries for the current date.
+---
 `
       saveRoutine('routine-morning-brief', routineContent, tmpDir)
 
@@ -110,14 +110,14 @@ describe('RoutineScheduler', () => {
 
   describe('Scheduling, Execution & Desktop Notifications', () => {
     test('runs due routines, logs execution details, and sends notifications', async () => {
-      const routineContent = `# Agent Recurring Routines
-
-## Routine: Heartbeat Check
-- **ID:** \`routine-heartbeat\`
-- **Cadence:** \`* * * * *\` (Every minute)
-- **Objective:** Perform system heartbeat check
-- **Steps:**
-  1. Check system date
+      const routineContent = `---
+id: routine-heartbeat
+title: Heartbeat Check
+cadence: "\`* * * * *\` (Every minute)"
+objective: Perform system heartbeat check
+steps:
+  - Check system date
+---
 `
       saveRoutine('routine-heartbeat', routineContent, tmpDir)
 
@@ -183,14 +183,14 @@ describe('RoutineScheduler', () => {
     })
 
     test('logs error and notifies failure when routine execution fails', async () => {
-      const routineContent = `# Agent Recurring Routines
-
-## Routine: Failing Job
-- **ID:** \`routine-failing\`
-- **Cadence:** \`* * * * *\` (Every minute)
-- **Objective:** Doomed to fail
-- **Steps:**
-  1. Throw error
+      const routineContent = `---
+id: routine-failing
+title: Failing Job
+cadence: "\`* * * * *\` (Every minute)"
+objective: Doomed to fail
+steps:
+  - Throw error
+---
 `
       saveRoutine('routine-failing', routineContent, tmpDir)
 

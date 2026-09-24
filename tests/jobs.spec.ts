@@ -32,14 +32,16 @@ describe('Routine Specification, Formatting & Storage', () => {
     }
 
     const formatted = formatRoutineDefinition(routine)
-    const expected = `## Routine: Daily Morning Briefing
-- **ID:** \`routine-morning-brief\`
-- **Cadence:** \`0 7 * * *\` (Daily at 07:00 local time)
-- **Objective:** Summarize today's calendar events and local weather forecast.
-- **Steps:**
-  1. Fetch current weather and afternoon forecast.
-  2. Parse calendar entries for the current date.
-  3. Format into a concise, 5-bullet summary.
+    const expected = `---
+id: routine-morning-brief
+title: Daily Morning Briefing
+cadence: 0 7 * * * (Daily at 07:00 local time)
+objective: Summarize today's calendar events and local weather forecast.
+steps:
+  - Fetch current weather and afternoon forecast.
+  - Parse calendar entries for the current date.
+  - Format into a concise, 5-bullet summary.
+---
 `
     expect(formatted).toBe(expected)
 
@@ -47,7 +49,7 @@ describe('Routine Specification, Formatting & Storage', () => {
     expect(parsed).not.toBeNull()
     expect(parsed?.id).toBe('routine-morning-brief')
     expect(parsed?.title).toBe('Daily Morning Briefing')
-    expect(parsed?.cadence).toBe('`0 7 * * *` (Daily at 07:00 local time)')
+    expect(parsed?.cadence).toBe('0 7 * * * (Daily at 07:00 local time)')
     expect(parsed?.objective).toBe("Summarize today's calendar events and local weather forecast.")
     expect(parsed?.steps).toEqual([
       'Fetch current weather and afternoon forecast.',
@@ -58,12 +60,14 @@ describe('Routine Specification, Formatting & Storage', () => {
 
   it('saves and loads routine from disk at ~/.hal/routines/<id>/ROUTINE.md', () => {
     const routineId = 'routine-morning-brief'
-    const content = `## Routine: Daily Morning Briefing
-- **ID:** \`routine-morning-brief\`
-- **Cadence:** \`0 7 * * *\` (Daily at 07:00 local time)
-- **Objective:** Summarize today's calendar events and local weather forecast.
-- **Steps:**
-  1. Fetch current weather and afternoon forecast.
+    const content = `---
+id: routine-morning-brief
+title: Daily Morning Briefing
+cadence: "\`0 7 * * *\` (Daily at 07:00 local time)"
+objective: Summarize today's calendar events and local weather forecast.
+steps:
+  - Fetch current weather and afternoon forecast.
+---
 `
 
     const savedPath = saveRoutine(routineId, content, tmpDir)
@@ -112,13 +116,15 @@ describe('Routine Specification, Formatting & Storage', () => {
 
     // 2. Save a routine
     const routineId = 'daily-backup'
-    const routineContent = `## Routine: Daily Database Backup
-- **ID:** \`daily-backup\`
-- **Cadence:** \`0 2 * * *\` (Daily at 02:00 UTC)
-- **Objective:** Perform daily database backup to S3.
-- **Steps:**
-  1. Dump postgres database.
-  2. Upload compressed dump to S3 bucket.
+    const routineContent = `---
+id: daily-backup
+title: Daily Database Backup
+cadence: "\`0 2 * * *\` (Daily at 02:00 UTC)"
+objective: Perform daily database backup to S3.
+steps:
+  - Dump postgres database.
+  - Upload compressed dump to S3 bucket.
+---
 `
     saveRoutine(routineId, routineContent, tmpDir)
 
