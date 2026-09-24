@@ -1,0 +1,14 @@
+tests/interaction.spec.ts
+  h_f290e669d7cd1b 1-156
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d4e9768c097417e745ccd00e21033d0b2cb1b27a",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
