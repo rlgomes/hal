@@ -64,4 +64,41 @@ describe('ShellHistory', () => {
     expect(results).toHaveLength(5)
     expect(results[results.length - 1].input).toBe('cmd 20')
   })
+
+  it('reloads history from existing history.json file on disk and handles empty files', () => {
+    const history1 = new ShellHistory()
+    const entry = { timestamp: todayTimestamp, input: 'git commit -m "feat"', output: '[main 12345]' }
+    history1.logCommandHistory(entry)
+
+    // Second instance reloads from the saved file on disk
+    const history2 = new ShellHistory()
+    expect(history2.getAllHistory()).toEqual([entry])
+
+    // Empty or whitespace history.json file
+    const dateStr = todayTimestamp.split('T')[0]
+    const dbFile = path.join(process.env.HAL_HISTORY_DIR!, dateStr, 'history.json')
+    fs.writeFileSync(dbFile, '   ')
+
+    const history3 = new ShellHistory()
+    expect(history3.getAllHistory()).toEqual([])
+  })
+
+  it('handles numeric timestamps and sorts entries chronologically', () => {
+    const history = new ShellHistory()
+    const now = Date.now()
+
+    history.logCommandHistory({ timestamp: String(now + 2000), input: 'third', output: '3' })
+    history.logCommandHistory({ timestamp: String(now), input: 'first', output: '1' })
+    history.logCommandHistory({ timestamp: String(now + 1000), input: 'second', output: '2' })
+
+    const entries = history.getAllHistory()
+    expect(entries.map(e => e.input)).toEqual(['first', 'second', 'third'])
+  })
+
+  it('uses default history directory under getHalDir() when HAL_HISTORY_DIR is not set and handles empty dates', () => {
+    delete process.env.HAL_HISTORY_DIR
+    const history = new ShellHistory()
+    expect(history.getAllHistory()).toEqual([])
+    expect(history.getAllHistory('1999-01-01')).toEqual([])
+  })
 })
