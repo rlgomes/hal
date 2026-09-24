@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { formatRoutineDefinition, parseRoutineMarkdown, extractRoutineDefinition } from '../src/routines/format'
+import { formatRoutineDefinition, parseRoutineMarkdown, extractRoutineDefinition, isTemplatePlaceholder } from '../src/routines/format'
 import { saveRoutine, loadRoutine, listRoutines, getRoutineFilePath } from '../src/routines/storage'
 import { isRoutineCreationIntent } from '../src/routines/prompts'
 import { RoutineDefinition } from '../src/routines/types'
@@ -58,6 +58,117 @@ steps:
     ])
   })
 
+  it('formats routine using executionSteps fallback and handles missing cadence', () => {
+    const routine = {
+      id: 'custom-exec',
+      title: 'Custom Execution',
+      cadence: '',
+      objective: 'Run custom execution',
+      executionSteps: ['run task 1', 'run task 2']
+    } as unknown as RoutineDefinition
+
+    const formatted = formatRoutineDefinition(routine)
+    expect(formatted).toContain('id: custom-exec')
+    expect(formatted).toContain('- run task 1')
+    expect(formatted).toContain('- run task 2')
+  })
+
+  it('isTemplatePlaceholder checks strings for template placeholders correctly', () => {
+    expect(isTemplatePlaceholder(undefined)).toBe(true)
+    expect(isTemplatePlaceholder('')).toBe(true)
+    expect(isTemplatePlaceholder('<kebab-id>')).toBe(true)
+    expect(isTemplatePlaceholder('<DESCRIPTIVE_TITLE>')).toBe(true)
+    expect(isTemplatePlaceholder('Daily Morning Briefing')).toBe(false)
+    expect(isTemplatePlaceholder('daily-backup')).toBe(false)
+  })
+
+  it('parseRoutineFrontmatter validates frontmatter and rejects invalid or placeholder fields', () => {
+    // Empty or null
+    expect(parseRoutineMarkdown('')).toBeNull()
+
+    // Invalid YAML
+    expect(parseRoutineMarkdown('---\n{ not: valid: yaml }\n---')).toBeNull()
+
+    // Non-object YAML (e.g. array or primitive)
+    expect(parseRoutineMarkdown('---\n- list item 1\n- list item 2\n---')).toBeNull()
+
+    // Missing or placeholder title
+    expect(parseRoutineMarkdown('---\nid: my-task\ncadence: 0 * * * *\nobjective: test\n---')).toBeNull()
+    expect(parseRoutineMarkdown('---\nid: my-task\ntitle: <Title>\ncadence: 0 * * * *\nobjective: test\n---')).toBeNull()
+
+    // Placeholder id
+    expect(parseRoutineMarkdown('---\nid: <id>\ntitle: My Task\ncadence: 0 * * * *\nobjective: test\n---')).toBeNull()
+
+    // Missing or placeholder cadence
+    expect(parseRoutineMarkdown('---\nid: my-task\ntitle: My Task\nobjective: test\n---')).toBeNull()
+    expect(parseRoutineMarkdown('---\nid: my-task\ntitle: My Task\ncadence: <cron>\nobjective: test\n---')).toBeNull()
+
+    // Missing or placeholder objective
+    expect(parseRoutineMarkdown('---\nid: my-task\ntitle: My Task\ncadence: 0 * * * *\n---')).toBeNull()
+    expect(parseRoutineMarkdown('---\nid: my-task\ntitle: My Task\ncadence: 0 * * * *\nobjective: <objective>\n---')).toBeNull()
+
+    // Auto-generates id from title if id is omitted
+    const autoId = parseRoutineMarkdown('---\ntitle: Sync User Data!\ncadence: 0 4 * * *\nobjective: Sync data\n---')
+    expect(autoId?.id).toBe('sync-user-data')
+
+    // Omitted steps defaults to empty array
+    const parsedNoSteps = parseRoutineMarkdown('---\nid: no-steps\ntitle: No Steps\ncadence: 0 0 * * *\nobjective: test\n---')
+    expect(parsedNoSteps?.steps).toEqual([])
+
+    const formattedNoSteps = formatRoutineDefinition({
+      id: 'no-steps',
+      title: 'No Steps',
+      cadence: '0 0 * * *',
+      objective: 'No steps objective',
+      steps: undefined as unknown as string[]
+    })
+    expect(formattedNoSteps).toContain('steps: []')
+
+    // executionSteps fallback as string
+    const execStepString = parseRoutineMarkdown(`---
+id: exec-step-str
+title: Exec Step String
+cadence: 0 0 * * *
+objective: Test
+executionSteps: "npm test"
+---`)
+    expect(execStepString?.steps).toEqual(['npm test'])
+
+    // Non-string, non-array steps (e.g. number or empty)
+    const numberSteps = parseRoutineMarkdown(`---
+id: number-steps
+title: Number Steps
+cadence: 0 0 * * *
+objective: Test
+steps: 123
+---`)
+    expect(numberSteps?.steps).toEqual([])
+
+    // Single string steps handling and filters placeholders / ellipses
+    const singleStep = parseRoutineMarkdown(`---
+id: single-step
+title: Single Step
+cadence: 0 0 * * *
+objective: Single step
+steps: "curl http://localhost/test"
+---`)
+    expect(singleStep?.steps).toEqual(['curl http://localhost/test'])
+
+    // Filters out '...' and placeholders from steps array
+    const filteredSteps = parseRoutineMarkdown(`---
+id: filtered-steps
+title: Filtered Steps
+cadence: 0 0 * * *
+objective: Test filter
+steps:
+  - "valid command"
+  - "..."
+  - "<placeholder-step>"
+  - ""
+---`)
+    expect(filteredSteps?.steps).toEqual(['valid command'])
+  })
+
   it('extracts routine definition from LLM markdown code blocks without closing frontmatter delimiter', () => {
     const llmOutput = `Sure, let's create a recurring routine for updating and upgrading your Homebrew packages. Here's the draft ROUTINE.md:
 
@@ -101,6 +212,46 @@ steps:
     expect(extracted?.id).toBe('backup-db')
     expect(extracted?.content).toContain('id: backup-db')
     expect(extracted?.content).toContain('pg_dump')
+  })
+
+  it('extracts routine definition from raw text and returns null for invalid text', () => {
+    expect(extractRoutineDefinition('')).toBeNull()
+    expect(extractRoutineDefinition('Just random conversational text without routine definitions.')).toBeNull()
+
+    // Plain text frontmatter without code fence
+    const rawFm = `---
+id: raw-task
+title: Raw Task
+cadence: 0 1 * * *
+objective: Perform raw task
+steps:
+  - run raw
+---`
+    const extractedRaw = extractRoutineDefinition(rawFm)
+    expect(extractedRaw?.id).toBe('raw-task')
+
+    // Direct YAML without code fence or frontmatter markers
+    const directYaml = `id: direct-task
+title: Direct Task
+cadence: 0 1 * * *
+objective: Perform direct task
+steps:
+  - run direct`
+    const extractedDirect = extractRoutineDefinition(directYaml)
+    expect(extractedDirect?.id).toBe('direct-task')
+
+    // Code block with placeholder title is rejected
+    const placeholderCodeBlock = `\`\`\`markdown
+---
+id: test-task
+title: <TITLE_PLACEHOLDER>
+cadence: 0 1 * * *
+objective: Test
+steps:
+  - step
+---
+\`\`\``
+    expect(extractRoutineDefinition(placeholderCodeBlock)).toBeNull()
   })
 
   it('saves and loads routine from disk at ~/.hal/routines/<id>/ROUTINE.md', () => {
