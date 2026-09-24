@@ -1,0 +1,14 @@
+tests/tools.memory.spec.ts
+  h_f290e669d7cd1b 1-189
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "143ac6c4895ee3fd22781a3d6e018ca363f3a8bd",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
