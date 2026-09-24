@@ -8,8 +8,8 @@ import {
   matchesCron,
   getRoutineDailyLogPath,
   appendRoutineDailyLog
-} from '../src/jobs/scheduler'
-import { saveRoutine } from '../src/jobs/storage'
+} from '../src/routines/scheduler'
+import { saveRoutine } from '../src/routines/storage'
 
 describe('RoutineScheduler', () => {
   let tmpDir: string

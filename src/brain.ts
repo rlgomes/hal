@@ -5,7 +5,7 @@ import chalk from 'chalk'
 import { Measure, logPerf } from './perf'
 import { getTools } from './tools/index'
 import { ShellHistory } from './history'
-import { isRoutineCreationIntent } from './jobs/prompts'
+import { isRoutineCreationIntent } from './routines/prompts'
 import {
   HumanMessage,
   ToolMessage,

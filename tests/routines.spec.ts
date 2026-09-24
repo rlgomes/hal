@@ -2,10 +2,10 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { formatRoutineDefinition, parseRoutineMarkdown } from '../src/jobs/format'
-import { saveRoutine, loadRoutine, listRoutines, getRoutineFilePath } from '../src/jobs/storage'
-import { isRoutineCreationIntent } from '../src/jobs/prompts'
-import { RoutineDefinition } from '../src/jobs/types'
+import { formatRoutineDefinition, parseRoutineMarkdown } from '../src/routines/format'
+import { saveRoutine, loadRoutine, listRoutines, getRoutineFilePath } from '../src/routines/storage'
+import { isRoutineCreationIntent } from '../src/routines/prompts'
+import { RoutineDefinition } from '../src/routines/types'
 
 describe('Routine Specification, Formatting & Storage', () => {
   let tmpDir: string
@@ -100,7 +100,7 @@ steps:
 
   it('lists and inspects configured routines using list_routines and get_routine tools', async () => {
     const { setHalDir } = await import('../src/config')
-    const { getRoutineTools } = await import('../src/tools/jobs')
+    const { getRoutineTools } = await import('../src/tools/routines')
     setHalDir(tmpDir)
 
     const tools = getRoutineTools()
@@ -160,7 +160,7 @@ steps:
   })
 
   it('excludes create_routine and save_routine tools when autonomous mode is enabled', async () => {
-    const { getRoutineTools } = await import('../src/tools/jobs')
+    const { getRoutineTools } = await import('../src/tools/routines')
     const { getTools } = await import('../src/tools/index')
     const { MemoryManager } = await import('../src/memory')
     const { SkillManager } = await import('../src/skills')

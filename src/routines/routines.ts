@@ -10,7 +10,7 @@ import { saveRoutine } from './storage'
 import { extractRoutineDefinition, parseRoutineMarkdown, formatRoutineDefinition } from './format'
 import { ROUTINE_CREATOR_SYSTEM_PROMPT } from './prompts'
 import { RoutineDefinition } from './types'
-import { getRoutineTools } from '../tools/jobs'
+import { getRoutineTools } from '../tools/routines'
 import { InteractionHandler, ConsoleInteractionHandler } from '../interaction'
 
 export interface RoutineCreatorOptions {

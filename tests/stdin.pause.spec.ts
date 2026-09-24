@@ -39,7 +39,7 @@ describe('Brain autonomous stdin behavior', () => {
   })
 
   it('does not pause process.stdin when RoutineScheduler executes a routine', async () => {
-    const { RoutineScheduler } = await import('../src/jobs/scheduler')
+    const { RoutineScheduler } = await import('../src/routines/scheduler')
     const scheduler = new RoutineScheduler({ notificationEnabled: false })
 
     process.stdin.resume()

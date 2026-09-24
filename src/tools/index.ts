@@ -5,7 +5,7 @@ import { InteractionHandler } from '../interaction'
 import { getExecutionTools } from './execution'
 import { getMemoryTools } from './memory'
 import { getSkillTools } from './skills'
-import { getRoutineTools } from './jobs'
+import { getRoutineTools } from './routines'
 
 export interface ToolContext {
   memoryManager: MemoryManager

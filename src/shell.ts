@@ -14,7 +14,7 @@ import { Brain } from './brain'
 import { ShellHistory } from './history'
 import { Spinner } from './spinner'
 import { InteractionHandler } from './interaction'
-import { RoutineScheduler } from './jobs/scheduler'
+import { RoutineScheduler } from './routines/scheduler'
 
 const { Terminal } = headless
 
