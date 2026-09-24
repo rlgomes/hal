@@ -4,7 +4,7 @@ import * as os from 'os'
 import * as path from 'path'
 import { getRoutineTools } from '../src/tools/routines'
 import { setHalDir } from '../src/config'
-import * as routinesModule from '../src/routines/routines'
+import * as creatorModule from '../src/routines/creator'
 import * as storageModule from '../src/routines/storage'
 const { saveRoutine } = storageModule
 
@@ -23,7 +23,7 @@ describe('Routine Tools (src/tools/routines.ts)', () => {
 
   describe('create_routine and save_routine tools', () => {
     it('create_routine invokes runRoutineCreatorInteractive with formatted parts and handles success/failure', async () => {
-      const runCreatorSpy = vi.spyOn(routinesModule, 'runRoutineCreatorInteractive')
+      const runCreatorSpy = vi.spyOn(creatorModule, 'runRoutineCreatorInteractive')
         .mockResolvedValueOnce(true)
         .mockResolvedValueOnce(false)
 

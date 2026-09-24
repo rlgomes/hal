@@ -5,7 +5,7 @@ import { tool } from '@langchain/core/tools'
 import { z } from 'zod'
 import { saveRoutine, loadRoutine, listRoutines, getRoutineDir } from '../routines/storage'
 import { parseRoutineMarkdown } from '../routines/format'
-import { runRoutineCreatorInteractive } from '../routines/routines'
+import { runRoutineCreatorInteractive } from '../routines/creator'
 import { InteractionHandler, ConsoleInteractionHandler } from '../interaction'
 
 export function resolveStatePath(id: string, stateFile?: string): string | null {

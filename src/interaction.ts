@@ -10,15 +10,27 @@ export interface InteractionHandler {
   close?(): void
 }
 
+export interface ConsoleInteractionHandlerOptions {
+  input?: NodeJS.ReadableStream
+  output?: NodeJS.WritableStream
+}
+
 export class ConsoleInteractionHandler implements InteractionHandler {
   private rl: readline.Interface | null = null
+  private input: NodeJS.ReadableStream
+  private output: NodeJS.WritableStream
+
+  constructor(options: ConsoleInteractionHandlerOptions = {}) {
+    this.input = options.input || process.stdin
+    this.output = options.output || process.stdout
+  }
 
   private getReadline(): readline.Interface {
     if (!this.rl) {
       this.rl = readline.createInterface({
-        input: process.stdin,
-        output: process.stdout,
-        terminal: Boolean(process.stdin.isTTY)
+        input: this.input,
+        output: this.output,
+        terminal: Boolean((this.input as { isTTY?: boolean }).isTTY)
       })
     }
     return this.rl
@@ -55,11 +67,11 @@ export class ConsoleInteractionHandler implements InteractionHandler {
   }
 
   write(text: string): void {
-    process.stdout.write(text)
+    this.output.write(text)
   }
 
   writeLine(text: string): void {
-    console.log(text)
+    this.write(text + '\n')
   }
 
   startProgress?(): void {

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
+import { PassThrough } from 'stream'
 import * as pty from 'node-pty'
 import stripAnsi from 'strip-ansi'
 import {
@@ -133,7 +134,107 @@ describe('Interaction Handlers (actual Hal process & integration)', () => {
     })
   }, 40000)
 
-  it('tests ConsoleInteractionHandler direct methods without mocks', () => {
+  describe('ConsoleInteractionHandler stream integration', () => {
+    it('asks for user input and resolves line response', async () => {
+      const input = new PassThrough()
+      const output = new PassThrough()
+      let outputData = ''
+      output.on('data', chunk => {
+        outputData += chunk.toString()
+      })
+
+      const handler = new ConsoleInteractionHandler({ input, output })
+      const answerPromise = handler.ask('Enter task name: ')
+
+      input.write('Build Pipeline\n')
+      const answer = await answerPromise
+
+      expect(answer).toBe('Build Pipeline')
+      expect(outputData).toContain('Enter task name: ')
+      handler.close()
+    })
+
+    it('resolves null when input stream is closed before input', async () => {
+      const input = new PassThrough()
+      const output = new PassThrough()
+
+      const handler = new ConsoleInteractionHandler({ input, output })
+      const answerPromise = handler.ask('Enter task name: ')
+
+      input.end()
+      const answer = await answerPromise
+
+      expect(answer).toBeNull()
+      handler.close()
+    })
+
+    it('handles confirm with various affirmative, negative, and default responses', async () => {
+      // 1. Default Yes with empty input
+      const input1 = new PassThrough()
+      const output1 = new PassThrough()
+      const handler1 = new ConsoleInteractionHandler({ input: input1, output: output1 })
+      const confirm1Promise = handler1.confirm('Proceed?')
+      input1.write('\n')
+      expect(await confirm1Promise).toBe(true)
+      handler1.close()
+
+      // 2. Default No with empty input
+      const input2 = new PassThrough()
+      const output2 = new PassThrough()
+      const handler2 = new ConsoleInteractionHandler({ input: input2, output: output2 })
+      const confirm2Promise = handler2.confirm('Overwrite?', false)
+      input2.write('\n')
+      expect(await confirm2Promise).toBe(false)
+      handler2.close()
+
+      // 3. Explicit yes
+      const input3 = new PassThrough()
+      const output3 = new PassThrough()
+      const handler3 = new ConsoleInteractionHandler({ input: input3, output: output3 })
+      const confirm3Promise = handler3.confirm('Save?')
+      input3.write('yes\n')
+      expect(await confirm3Promise).toBe(true)
+      handler3.close()
+
+      // 4. Explicit no
+      const input4 = new PassThrough()
+      const output4 = new PassThrough()
+      const handler4 = new ConsoleInteractionHandler({ input: input4, output: output4 })
+      const confirm4Promise = handler4.confirm('Save?')
+      input4.write('no\n')
+      expect(await confirm4Promise).toBe(false)
+      handler4.close()
+
+      // 5. EOF / closed stream returns false
+      const input5 = new PassThrough()
+      const output5 = new PassThrough()
+      const handler5 = new ConsoleInteractionHandler({ input: input5, output: output5 })
+      const confirm5Promise = handler5.confirm('Save?')
+      input5.end()
+      expect(await confirm5Promise).toBe(false)
+      handler5.close()
+    })
+
+    it('writes text and lines to custom output stream and handles progress', () => {
+      const output = new PassThrough()
+      let collected = ''
+      output.on('data', chunk => {
+        collected += chunk.toString()
+      })
+
+      const handler = new ConsoleInteractionHandler({ output })
+      handler.write('Hello ')
+      handler.writeLine('World')
+      handler.startProgress?.('In progress...')
+      handler.stopProgress?.()
+      handler.close()
+      handler.close()
+
+      expect(collected).toBe('Hello World\n')
+    })
+  })
+
+  it('tests ConsoleInteractionHandler default stream fallback without error', () => {
     const handler = new ConsoleInteractionHandler()
     expect(() => handler.write('')).not.toThrow()
     expect(() => handler.writeLine('')).not.toThrow()
