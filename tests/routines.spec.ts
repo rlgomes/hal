@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { formatRoutineDefinition, parseRoutineMarkdown } from '../src/routines/format'
+import { formatRoutineDefinition, parseRoutineMarkdown, extractRoutineDefinition } from '../src/routines/format'
 import { saveRoutine, loadRoutine, listRoutines, getRoutineFilePath } from '../src/routines/storage'
 import { isRoutineCreationIntent } from '../src/routines/prompts'
 import { RoutineDefinition } from '../src/routines/types'
@@ -56,6 +56,51 @@ steps:
       'Parse calendar entries for the current date.',
       'Format into a concise, 5-bullet summary.'
     ])
+  })
+
+  it('extracts routine definition from LLM markdown code blocks without closing frontmatter delimiter', () => {
+    const llmOutput = `Sure, let's create a recurring routine for updating and upgrading your Homebrew packages. Here's the draft ROUTINE.md:
+
+\`\`\`markdown
+---
+id: update_brew
+title: Update and Upgrade Homebrew Packages
+cadence: 0 28 4 * 1-5
+objective: Update and upgrade all Homebrew packages every 4 hours.
+steps:
+  - brew update
+  - brew upgrade
+\`\`\`
+
+Would you like to save this routine?`
+
+    const extracted = extractRoutineDefinition(llmOutput)
+    expect(extracted).not.toBeNull()
+    expect(extracted?.id).toBe('update_brew')
+    expect(extracted?.content).toContain('id: update_brew')
+    expect(extracted?.content).toContain('title: Update and Upgrade Homebrew Packages')
+    expect(extracted?.content).toContain('cadence: 0 28 4 * 1-5')
+    expect(extracted?.content).toContain('brew update')
+    expect(extracted?.content).toContain('brew upgrade')
+  })
+
+  it('extracts routine definition from pure YAML code blocks without frontmatter delimiters', () => {
+    const yamlOutput = `Here is your routine:
+
+\`\`\`yaml
+id: backup-db
+title: Database Backup
+cadence: 0 2 * * *
+objective: Backup DB daily
+steps:
+  - pg_dump
+\`\`\``
+
+    const extracted = extractRoutineDefinition(yamlOutput)
+    expect(extracted).not.toBeNull()
+    expect(extracted?.id).toBe('backup-db')
+    expect(extracted?.content).toContain('id: backup-db')
+    expect(extracted?.content).toContain('pg_dump')
   })
 
   it('saves and loads routine from disk at ~/.hal/routines/<id>/ROUTINE.md', () => {

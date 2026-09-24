@@ -22,19 +22,34 @@ export function isTemplatePlaceholder(text?: string): boolean {
 }
 
 export function parseRoutineFrontmatter(content: string): RoutineDefinition | null {
+  if (!content) return null
   const trimmed = content.trim()
-  const match = trimmed.match(/^---\r?\n([\s\S]*?)\r?\n---/)
-  let parsed: Record<string, unknown>
+  let yamlText = trimmed
 
-  if (!match) return null
-
-  try {
-    parsed = YAML.parse(match[1])
-  } catch {
-    return null
+  const fullFmMatch = trimmed.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)
+  if (fullFmMatch) {
+    yamlText = fullFmMatch[1]
+  } else {
+    const embeddedFmMatch = trimmed.match(/---\r?\n([\s\S]*?)\r?\n---/)
+    if (embeddedFmMatch) {
+      yamlText = embeddedFmMatch[1]
+    } else if (trimmed.startsWith('---')) {
+      yamlText = trimmed.replace(/^---\r?\n?/, '').replace(/\r?\n?---\s*$/, '')
+    }
   }
 
-  if (!parsed || typeof parsed !== 'object') {
+  let parsed: Record<string, unknown>
+  try {
+    parsed = YAML.parse(yamlText)
+  } catch {
+    try {
+      parsed = YAML.parse(trimmed)
+    } catch {
+      return null
+    }
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     return null
   }
 
@@ -43,13 +58,15 @@ export function parseRoutineFrontmatter(content: string): RoutineDefinition | nu
     return null
   }
 
-  const rawId = typeof parsed.id === 'string' ? parsed.id.trim() : ''
+  const rawId = typeof parsed.id === 'string' || typeof parsed.id === 'number' ? String(parsed.id).trim() : ''
   const id = rawId || title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
   if (!id || isTemplatePlaceholder(id)) {
     return null
   }
 
-  const cadence = typeof parsed.cadence === 'string' ? parsed.cadence.trim() : ''
+  const cadence = typeof parsed.cadence === 'string' || typeof parsed.cadence === 'number'
+    ? String(parsed.cadence).trim()
+    : ''
   if (!cadence || isTemplatePlaceholder(cadence)) {
     return null
   }
@@ -81,6 +98,7 @@ export function parseRoutineFrontmatter(content: string): RoutineDefinition | nu
 export const parseRoutineMarkdown = parseRoutineFrontmatter
 
 export function extractRoutineDefinition(text: string): { id: string; content: string } | null {
+  if (!text) return null
   const codeBlockMatches = text.matchAll(/```(?:markdown|md|yaml|yml)?\s*\r?\n([\s\S]*?)\r?\n```/gi)
   for (const match of codeBlockMatches) {
     const parsed = parseRoutineFrontmatter(match[1])
