@@ -1,0 +1,16 @@
+src/routines/format.ts
+  h_f290e669d7cd1b 25,27-39,41,43,45-49,52,61,67-69,101
+tests/routines.spec.ts
+  h_f290e669d7cd1b 5,61-105
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a7730dde3a0b44399ee21bfab900a60bfdfbf943",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
