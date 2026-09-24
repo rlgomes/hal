@@ -8,7 +8,7 @@ import { parseRoutineMarkdown } from '../routines/format'
 import { runRoutineCreatorInteractive } from '../routines/routines'
 import { InteractionHandler, ConsoleInteractionHandler } from '../interaction'
 
-function resolveStatePath(id: string, stateFile?: string): string | null {
+export function resolveStatePath(id: string, stateFile?: string): string | null {
   if (!stateFile) return null
   if (stateFile.startsWith('~/') || stateFile === '~') {
     return path.join(os.homedir(), stateFile.slice(2))
@@ -19,7 +19,7 @@ function resolveStatePath(id: string, stateFile?: string): string | null {
   return path.join(getRoutineDir(id), stateFile)
 }
 
-function readRoutineState(id: string, stateFile?: string): Record<string, unknown> | null {
+export function readRoutineState(id: string, stateFile?: string): Record<string, unknown> | null {
   const resolvedPath = resolveStatePath(id, stateFile)
   if (resolvedPath && fs.existsSync(resolvedPath)) {
     try {
