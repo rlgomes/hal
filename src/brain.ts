@@ -38,6 +38,124 @@ export interface ParseOptions {
 export type ToolCall = { type: 'tool_call', name: string, args: string, id?: string }
 export type ParsedResponse = BrainResponse | ToolCall
 
+export function extractMarkdownCommand(content: string): ToolCall | null {
+  const markdownMatch = content.match(/```(?:bash|sh|shell)\s*\n([\s\S]*?)\n```/)
+  if (!markdownMatch) return null
+
+  const command = markdownMatch[1].trim().replace(/^\$\s+/gm, '')
+  return {
+    type: 'tool_call',
+    name: 'execute_command',
+    args: JSON.stringify({ command })
+  }
+}
+
+export function extractJsonToolCall(content: string): ToolCall | null {
+  const jsonMatch = content.match(/\{[\s\S]*\}/)
+  if (!jsonMatch) return null
+
+  try {
+    const contentCandidate = jsonMatch[0]
+    const parsed = JSON.parse(contentCandidate)
+
+    if (parsed.name) {
+      return {
+        type: 'tool_call',
+        name: parsed.name,
+        args: JSON.stringify(parsed.args || parsed.arguments || {})
+      }
+    }
+
+    const textBeforeJson = content.substring(0, jsonMatch.index).trim()
+    if (textBeforeJson) {
+      const possibleToolNameMatch = textBeforeJson.match(/([a-zA-Z0-9_-]+)[^a-zA-Z0-9_-]*$/)
+      const possibleToolName = possibleToolNameMatch ? possibleToolNameMatch[1] : null
+      if (possibleToolName) {
+        return {
+          type: 'tool_call',
+          name: possibleToolName,
+          args: JSON.stringify(parsed)
+        }
+      }
+    }
+  } catch {
+    // Not valid JSON or doesn't match tool call schema
+  }
+  return null
+}
+
+export function extractRegexToolCall(content: string, autonomous = false): ToolCall | null {
+  const toolArgKeys: Record<string, string | null> = {
+    search_skills: 'query',
+    install_skill: 'skill',
+    list_skills: 'query',
+    update_skills: 'skill',
+    execute_command: 'command',
+    search_memory: 'query',
+    store_memory: 'fact',
+    search_command_history: 'query',
+    create_routine: 'prompt',
+    save_routine: 'content',
+    list_routines: null,
+    get_routine: 'id'
+  }
+  let matchedToolName = ''
+  let matchedArgs = ''
+
+  if (autonomous) {
+    delete toolArgKeys['create_routine']
+    delete toolArgKeys['save_routine']
+  }
+
+  for (const toolName of Object.keys(toolArgKeys)) {
+    // 1. Matches: toolName("arg") or toolName(arg) or toolName()
+    const parenRegex = new RegExp(`(?:\\*\\*|\`|)?${toolName}(?:\\*\\*|\`|)?\\s*\\((.*?)\\)`)
+    const parenMatch = content.match(parenRegex)
+    if (parenMatch) {
+      matchedToolName = toolName
+      matchedArgs = parenMatch[1].trim().replace(/^["']|["']$/g, '')
+      break
+    }
+
+    // 2. Matches: toolName "arg" or toolName 'arg'
+    const quoteRegex = new RegExp(`(?:\\*\\*|\`|)?${toolName}(?:\\*\\*|\`|)?\\s+(["'])(.*?)\\1`)
+    const quoteMatch = content.match(quoteRegex)
+    if (quoteMatch) {
+      matchedToolName = toolName
+      matchedArgs = quoteMatch[2].trim()
+      break
+    }
+
+    // 3. Matches: toolName (if it is by itself on a line)
+    const bareRegex = new RegExp(`^\\s*(?:\\*\\*|\`|)?${toolName}(?:\\*\\*|\`|)?\\s*$`, 'm')
+    const bareMatch = content.match(bareRegex)
+    if (bareMatch) {
+      matchedToolName = toolName
+      matchedArgs = ''
+      break
+    }
+  }
+
+  if (matchedToolName) {
+    const argsObj: Record<string, unknown> = {}
+    const key = toolArgKeys[matchedToolName]
+    if (key && matchedArgs) {
+      argsObj[key] = matchedArgs
+    }
+    return {
+      type: 'tool_call',
+      name: matchedToolName,
+      args: JSON.stringify(argsObj)
+    }
+  }
+
+  return null
+}
+
+export function extractFallbackToolCall(content: string, autonomous = false): ToolCall | null {
+  return extractMarkdownCommand(content) || extractJsonToolCall(content) || extractRegexToolCall(content, autonomous)
+}
+
 export class Brain {
   private memoryManager: MemoryManager
   private skillManager: SkillManager
@@ -523,115 +641,9 @@ You MUST prioritize your actions in the following order:
 
       const finalContent = streamBuffer
       if (!options.showThinking && finalContent.length > 0 && !isThinking) {
-        // Fallback: check for markdown block
-        const markdownMatch = finalContent.match(/```(?:bash|sh|shell)\s*\n([\s\S]*?)\n```/)
-        if (markdownMatch) {
-          const command = markdownMatch[1].trim().replace(/^\$\s+/gm, '')
-          yield {
-            type: 'tool_call',
-            name: 'execute_command',
-            args: JSON.stringify({ command })
-          }
-          return
-        }
-
-        // Fallback: Check if the content is a raw JSON tool call
-        const jsonMatch = finalContent.match(/\{[\s\S]*\}/)
-        if (jsonMatch) {
-          try {
-            const contentCandidate = jsonMatch[0]
-            const parsed = JSON.parse(contentCandidate)
-
-            // If the JSON contains name, use it (args can be optional for some tools like list_skills)
-            if (parsed.name) {
-              yield {
-                type: 'tool_call',
-                name: parsed.name,
-                args: JSON.stringify(parsed.args || parsed.arguments || {})
-              }
-              return
-            }
-
-            // Otherwise, check if the text before the JSON looks like a tool name
-            const textBeforeJson = finalContent.substring(0, jsonMatch.index).trim()
-            if (textBeforeJson) {
-              const possibleToolNameMatch = textBeforeJson.match(/([a-zA-Z0-9_-]+)[^a-zA-Z0-9_-]*$/)
-              const possibleToolName = possibleToolNameMatch ? possibleToolNameMatch[1] : null
-              if (possibleToolName) {
-                yield {
-                  type: 'tool_call',
-                  name: possibleToolName,
-                  args: JSON.stringify(parsed)
-                }
-                return
-              }
-            }
-          } catch {
-            // Not valid JSON or doesn't match tool call schema, treat as content
-          }
-        }
-        const toolArgKeys: Record<string, string | null> = {
-          'search_skills': 'query',
-          'install_skill': 'skill',
-          'list_skills': 'query',
-          'update_skills': 'skill',
-          'execute_command': 'command',
-          'search_memory': 'query',
-          'store_memory': 'fact',
-          'search_command_history': 'query',
-          'create_routine': 'prompt',
-          'save_routine': 'content',
-          'list_routines': null,
-          'get_routine': 'id'
-        }
-        if (this.autonomous) {
-          delete toolArgKeys['create_routine']
-          delete toolArgKeys['save_routine']
-        }
-
-        let matchedToolName = ''
-        let matchedArgs = ''
-
-        for (const toolName of Object.keys(toolArgKeys)) {
-          // 1. Matches: toolName("arg") or toolName(arg) or toolName()
-          const parenRegex = new RegExp(`(?:\\*\\*|\`|)?${toolName}(?:\\*\\*|\`|)?\\s*\\((.*?)\\)`)
-          const parenMatch = finalContent.match(parenRegex)
-          if (parenMatch) {
-            matchedToolName = toolName
-            matchedArgs = parenMatch[1].trim().replace(/^["']|["']$/g, '')
-            break
-          }
-
-          // 2. Matches: toolName "arg" or toolName 'arg'
-          const quoteRegex = new RegExp(`(?:\\*\\*|\`|)?${toolName}(?:\\*\\*|\`|)?\\s+(["'])(.*?)\\1`)
-          const quoteMatch = finalContent.match(quoteRegex)
-          if (quoteMatch) {
-            matchedToolName = toolName
-            matchedArgs = quoteMatch[2].trim()
-            break
-          }
-
-          // 3. Matches: toolName (if it is by itself on a line)
-          const bareRegex = new RegExp(`^\\s*(?:\\*\\*|\`|)?${toolName}(?:\\*\\*|\`|)?\\s*$`, 'm')
-          const bareMatch = finalContent.match(bareRegex)
-          if (bareMatch) {
-            matchedToolName = toolName
-            matchedArgs = ''
-            break
-          }
-        }
-
-        if (matchedToolName) {
-          const argsObj: Record<string, unknown> = {}
-          const key = toolArgKeys[matchedToolName]
-          if (key && matchedArgs) {
-            argsObj[key] = matchedArgs
-          }
-          yield {
-            type: 'tool_call',
-            name: matchedToolName,
-            args: JSON.stringify(argsObj)
-          }
+        const fallbackToolCall = extractFallbackToolCall(finalContent, this.autonomous)
+        if (fallbackToolCall) {
+          yield fallbackToolCall
           return
         }
 

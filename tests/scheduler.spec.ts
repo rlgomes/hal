@@ -393,5 +393,165 @@ steps:
       saveRoutine(id, '--- \n id: re-save-test \n ---', tmpDir)
       saveRoutine(id, '--- \n id: re-save-test \n ---', tmpDir)
     })
+
+    test('sendDesktopNotification supports darwin platform and handles errors', () => {
+      const origPlatform = process.platform
+      try {
+        Object.defineProperty(process, 'platform', { value: 'darwin' })
+        sendDesktopNotification('Title', 'Message')
+      } finally {
+        Object.defineProperty(process, 'platform', { value: origPlatform })
+      }
+    })
+
+    test('appendRoutineDailyLog formats errors and handles missing entries', () => {
+      const routine = {
+        id: 'error-routine',
+        title: 'Error Routine',
+        cadence: '0 8 * * *',
+        objective: 'Test error logging',
+        steps: ['echo test']
+      }
+      const logPath = appendRoutineDailyLog(
+        routine,
+        {
+          success: false,
+          error: 'Execution failed with code 1',
+          startedAt: new Date().toISOString(),
+          finishedAt: new Date().toISOString()
+        },
+        tmpDir
+      )
+      const content = fs.readFileSync(logPath, 'utf8')
+      expect(content).toContain('- **Error:** Execution failed with code 1')
+      expect(content).toContain('- **Status:** Failed')
+    })
+
+    test('matchesCron handles lists, invalid ranges, and date part mismatches', () => {
+      // 2026-09-21 08:30:00 (Monday, Month 9, DOM 21, Hour 8, Minute 30)
+      const testDate = new Date(2026, 8, 21, 8, 30, 0)
+
+      // Comma-separated list matching and non-matching
+      expect(matchesCron('15,30,45 8 * * *', testDate)).toBe(true)
+      expect(matchesCron('10,20,40 8 * * *', testDate)).toBe(false)
+
+      // Range edge cases: NaN range, out-of-range value
+      expect(matchesCron('NaN-NaN 8 * * *', testDate)).toBe(false)
+      expect(matchesCron('0-15 8 * * *', testDate)).toBe(false)
+
+      // Day of month (DOM) mismatch
+      expect(matchesCron('30 8 1 * *', testDate)).toBe(false)
+      expect(matchesCron('30 8 21 * *', testDate)).toBe(true)
+
+      // Month mismatch
+      expect(matchesCron('30 8 * 1 *', testDate)).toBe(false)
+      expect(matchesCron('30 8 * 9 *', testDate)).toBe(true)
+
+      // Day of week (DOW) mismatch (Monday is 1)
+      expect(matchesCron('30 8 * * 0', testDate)).toBe(false)
+      expect(matchesCron('30 8 * * 1', testDate)).toBe(true)
+    })
+
+    test('isRoutineDue returns false for missing cron or when already run in current minute', () => {
+      const scheduler = new RoutineScheduler({ baseDir: tmpDir, notificationEnabled: false })
+      const routine = {
+        id: 'no-cron-routine',
+        title: 'No Cron',
+        cadence: 'invalid cadence',
+        objective: 'Test no cron',
+        steps: ['echo test']
+      }
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      expect(scheduler.isRoutineDue(routine as any, new Date())).toBe(false)
+
+      const validRoutine = {
+        id: 'min-routine',
+        title: 'Min Routine',
+        cadence: '* * * * *',
+        objective: 'Test min routine',
+        steps: ['echo test']
+      }
+      const now = new Date()
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      expect(scheduler.isRoutineDue(validRoutine as any, now)).toBe(true)
+
+      // Second check in the same minute returns false
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      expect(scheduler.isRoutineDue(validRoutine as any, now)).toBe(false)
+    })
+
+    test('loadAndParseRoutines logs read errors and unparseable cadences', () => {
+      const scheduler = new RoutineScheduler({ baseDir: tmpDir, notificationEnabled: false })
+
+      // Create a routine directory with unparseable cadence
+      saveRoutine('bad-cadence', '---\nid: bad-cadence\ntitle: Bad Cadence\ncadence: no-cron-here\nobjective: test\nsteps:\n  - echo 1\n---\n', tmpDir)
+
+      // Save a valid routine and make file unreadable via chmod
+      saveRoutine('unreadable-routine', '---\nid: unreadable-routine\ntitle: Unreadable\ncadence: "* * * * *"\nobjective: test\nsteps:\n  - echo 1\n---\n', tmpDir)
+      const unreadableFilePath = path.join(tmpDir, 'routines', 'unreadable-routine', 'ROUTINE.md')
+      fs.chmodSync(unreadableFilePath, 0o000)
+
+      try {
+        const routines = scheduler.loadAndParseRoutines()
+        expect(routines.has('bad-cadence')).toBe(true)
+        expect(routines.get('bad-cadence')?.cron).toBeUndefined()
+        expect(routines.has('unreadable-routine')).toBe(false)
+      } finally {
+        fs.chmodSync(unreadableFilePath, 0o644)
+      }
+    })
+
+    test('executeRoutine handles Brain error responses, notifies and logs failure', async () => {
+      const scheduler = new RoutineScheduler({ baseDir: tmpDir, notificationEnabled: true })
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const notifySpy = vi.spyOn(scheduler as any, 'notify')
+
+      const routine = {
+        id: 'failing-routine',
+        title: 'Failing Routine',
+        cadence: '* * * * *',
+        objective: 'Test failure handling',
+        steps: ['echo fail']
+      }
+
+      const { Brain } = await import('../src/brain')
+      vi.spyOn(Brain.prototype, 'think').mockImplementation(async function* () {
+        yield { type: 'error', value: 'Step command failed with exit 1' }
+      })
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await expect(scheduler.executeRoutine(routine as any)).rejects.toThrow('Step command failed with exit 1')
+      expect(notifySpy).toHaveBeenCalledWith('Hal Routine Failed', expect.stringContaining('Failing Routine failed'))
+
+      const logPath = getRoutineDailyLogPath(routine.id, new Date(), tmpDir)
+      expect(fs.existsSync(logPath)).toBe(true)
+      const logContent = fs.readFileSync(logPath, 'utf8')
+      expect(logContent).toContain('Step command failed with exit 1')
+    })
+
+    test('scheduler start logs unexpected errors during loop and initial check', async () => {
+      vi.useFakeTimers()
+      const scheduler = new RoutineScheduler({
+        baseDir: tmpDir,
+        checkIntervalMs: 1000,
+        notificationEnabled: false
+      })
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const logSpy = vi.spyOn(scheduler as any, 'log')
+      vi.spyOn(scheduler, 'checkAndRunDueRoutines').mockRejectedValue(new Error('Tick exploded'))
+
+      scheduler.start()
+
+      // Initial check triggers
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(logSpy).toHaveBeenCalledWith('ERROR', expect.stringContaining('Unexpected error in initial scheduler check'))
+
+      // Interval check triggers
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(logSpy).toHaveBeenCalledWith('ERROR', expect.stringContaining('Unexpected error in scheduler loop'))
+
+      scheduler.stop()
+      vi.useRealTimers()
+    })
   })
 })

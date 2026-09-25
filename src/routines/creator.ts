@@ -21,7 +21,7 @@ export interface RoutineCreatorOptions {
   interaction?: InteractionHandler
 }
 
-function extractSaveTag(text: string): { id: string; content: string } | null {
+export function extractSaveTag(text: string): { id: string; content: string } | null {
   const match = text.match(/<<<SAVE_ROUTINE>>>\s*\n([\s\S]*?)\n<<<END_SAVE_ROUTINE>>>/)
   if (!match) return null
   try {
@@ -177,7 +177,6 @@ export async function runRoutineCreatorInteractive(
 
     let lastDraftContent = ''
     let lastRoutineId = ''
-    let userConfirmed = false
     const activeMessages: BaseMessage[] = [...baseMessages]
     const currentPrompt = initialPrompt.trim()
 
@@ -256,13 +255,6 @@ export async function runRoutineCreatorInteractive(
         lastDraftContent = formatRoutineDefinition(routineObj as RoutineDefinition)
       }
 
-      // If user had already confirmed in a previous turn and we now have a draft: save!
-      if (userConfirmed && lastDraftContent && lastRoutineId) {
-        const savedPath = saveRoutine(lastRoutineId, lastDraftContent, options.baseDir)
-        interaction.writeLine(chalk.bold.green(`\n✓ Routine saved to ${savedPath}\n`))
-        return true
-      }
-
       // Clean display of response text
       const cleanedText = responseText
         .replace(/<<<SAVE_ROUTINE>>>[\s\S]*?<<<END_SAVE_ROUTINE>>>/g, '')
@@ -295,7 +287,6 @@ export async function runRoutineCreatorInteractive(
       /\b(save\s+it|save\s+this|looks\s+good|please\s+save)\b/i.test(normalizedInput)
 
       if (isConfirmation) {
-        userConfirmed = true
         if (!lastDraftContent || !lastRoutineId) {
           const fallbackDraft = (previousAiText ? extractRoutineDefinition(previousAiText) : null) ||
           synthesizeRoutineFromConversation(nonSystemMessages, initialPrompt)
@@ -304,10 +295,10 @@ export async function runRoutineCreatorInteractive(
             const explicitId = allText.match(/\(id:\s*([a-zA-Z0-9_-]+)\)/i)?.[1]
             const cronMatch = allText.match(/cron\s*["']?([\d*,\-/]+(?:\s+[\d*,\-/]+){4})["']?/i)
             const routineObj = ('content' in fallbackDraft ? parseRoutineMarkdown(fallbackDraft.content) : fallbackDraft) || fallbackDraft
-            if (explicitId && routineObj.id !== explicitId) {
+            if (explicitId) {
               routineObj.id = explicitId
             }
-            if (cronMatch && !routineObj.cadence.includes(cronMatch[1])) {
+            if (cronMatch) {
               const desc = routineObj.cadence.replace(/^`[^`]+`\s*/, '').trim()
               routineObj.cadence = desc ? `\`${cronMatch[1]}\` (${desc.replace(/^\(|\)$/g, '')})` : `\`${cronMatch[1]}\``
             }

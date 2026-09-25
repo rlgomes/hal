@@ -33,7 +33,11 @@ export function loadRoutine(id: string, baseDir?: string): string | null {
   if (!fs.existsSync(targetPath)) {
     return null
   }
-  return fs.readFileSync(targetPath, 'utf8')
+  try {
+    return fs.readFileSync(targetPath, 'utf8')
+  } catch {
+    return null
+  }
 }
 
 export function listRoutines(baseDir?: string): string[] {
