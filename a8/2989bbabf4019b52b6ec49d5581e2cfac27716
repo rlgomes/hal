@@ -1,0 +1,24 @@
+src/brain.ts
+  h_f290e669d7cd1b 41-158,644-646
+src/routines/creator.ts
+  h_f290e669d7cd1b 24,298,301
+src/routines/storage.ts
+  h_f290e669d7cd1b 36-40
+tests/brain.spec.ts
+  h_f290e669d7cd1b 1-910
+tests/routines.creator.spec.ts
+  h_f290e669d7cd1b 1,6-10,15,61,96-286
+tests/scheduler.spec.ts
+  h_f290e669d7cd1b 396-555
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a82989bbabf4019b52b6ec49d5581e2cfac27716",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
