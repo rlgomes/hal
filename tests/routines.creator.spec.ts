@@ -13,6 +13,7 @@ import { setHalDir } from '../src/config'
 import { InteractionHandler } from '../src/interaction'
 import { Brain } from '../src/brain'
 import { LLM } from '../src/llm'
+import { TEST_TIMEOUT } from './util'
 
 class TestInteractionHandler implements InteractionHandler {
   public written: string[] = []
@@ -306,7 +307,7 @@ steps:
       const rawContent = loadRoutine(routines[0], tmpDir)
       expect(rawContent).not.toBeNull()
       expect(rawContent).toContain('echo')
-    }, 60000)
+    }, TEST_TIMEOUT)
 
     it('handles multi-turn conversation starting with empty prompt and prompts for details', async () => {
       const interaction = new TestInteractionHandler([
@@ -323,7 +324,7 @@ steps:
       const routineContent = loadRoutine('job-daily-health-check', tmpDir)
       expect(routineContent).not.toBeNull()
       expect(routineContent).toContain('0 8 * * 1-5')
-    }, 60000)
+    }, TEST_TIMEOUT)
 
     it('handles user cancellation gracefully', async () => {
       const interaction = new TestInteractionHandler([
@@ -341,7 +342,7 @@ steps:
       expect(result).toBe(false)
       const output = interaction.written.join('')
       expect(output).toContain('cancelled')
-    }, 60000)
+    }, TEST_TIMEOUT)
 
     it('handles session abort when interaction returns null', async () => {
       const interaction = new TestInteractionHandler([])
@@ -357,7 +358,7 @@ steps:
       expect(result).toBe(false)
       const output = interaction.written.join('')
       expect(output).toContain('Session closed')
-    }, 60000)
+    }, TEST_TIMEOUT)
   })
 
   describe('Brain shell-to-LLM routine creation flow', () => {
@@ -378,6 +379,6 @@ steps:
       expect(routines.length).toBeGreaterThan(0)
       const routine = loadRoutine(routines[0], tmpDir)
       expect(routine).not.toBeNull()
-    }, 60000)
+    }, TEST_TIMEOUT)
   })
 })
