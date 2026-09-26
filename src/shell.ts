@@ -461,6 +461,7 @@ export class ShellSession implements InteractionHandler {
     try {
       const stream = this.brain.think(query)
 
+      let hasError = false
       for await (const response of stream) {
         switch (response.type) {
           case 'content':
@@ -472,6 +473,7 @@ export class ShellSession implements InteractionHandler {
             break
           case 'error':
             this.pendingResponse += chalk.red(response.value)
+            hasError = true
             break
           case 'stats': {
             if (process.env.DEBUG) {
@@ -483,7 +485,11 @@ export class ShellSession implements InteractionHandler {
         }
       }
 
-      this.spinner.stop('●', 'green', 'Idle')
+      if (hasError) {
+        this.spinner.stop('⦿', 'red', 'Error')
+      } else {
+        this.spinner.stop('⦿', 'green', 'Idle')
+      }
 
       if (this.pendingCommand) {
         this.pendingResponse += chalk.yellow(`> Execute: ${this.pendingCommand}? (Y/n) `)
@@ -491,7 +497,7 @@ export class ShellSession implements InteractionHandler {
       this.responseReadyForDelivery = true
       this.scheduleDelivery()
     } catch (err) {
-      this.spinner.stop('●', 'red', 'Error')
+      this.spinner.stop('⦿', 'red', 'Error')
       this.pendingResponse = chalk.red(`Error: ${err instanceof Error ? (process.env.DEBUG && err.stack ? err.stack : err.message) : String(err)}`)
       this.responseReadyForDelivery = true
       this.scheduleDelivery()

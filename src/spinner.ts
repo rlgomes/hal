@@ -1,11 +1,15 @@
 import chalk from 'chalk'
 import stripAnsi from 'strip-ansi'
 
+export type SpinnerColor = 'green' | 'orange' | 'yellow' | 'red'
+
+const HAL_EYE = '⦿'
+
 export class Spinner {
   private state: 'idle' | 'busy' | 'done' = 'idle'
   private message = ''
   private context = ''
-  private color: 'green' | 'yellow' | 'red' = 'green'
+  private color: SpinnerColor = 'green'
 
   idle(force = false) {
     if (this.state === 'done' && !force) return
@@ -25,26 +29,34 @@ export class Spinner {
     const displayCmd = trimmed.length > 20 ? `${trimmed.slice(0, 17)}...` : trimmed
     this.message = displayCmd ? `Running '${displayCmd}'` : 'Running'
     this.context = ''
-    this.color = 'yellow'
+    this.color = 'orange'
     this.refresh()
   }
 
-  start() {
+  start(message?: string) {
     if (this.state === 'busy') return
     this.state = 'busy'
-    this.message = 'Thinking'
+    this.message = message || 'Thinking'
     this.context = ''
-    this.color = 'yellow'
+    this.color = 'orange'
     this.refresh()
   }
 
-  stop(_finalChar?: string, color: 'green' | 'red' | 'yellow' = 'green', message?: string) {
-    if (this.state !== 'busy') return
+  error(message = 'Error') {
     this.state = 'done'
-    this.color = color
-    this.message = message || (color === 'red' ? 'Error' : 'Idle')
+    this.color = 'red'
+    this.message = message
     this.context = ''
     this.refresh()
+  }
+
+  stop(finalChar?: string, color: SpinnerColor = 'green', message?: string) {
+    if (this.state !== 'busy') return
+    this.state = 'done'
+    this.color = color === 'yellow' ? 'orange' : color
+    this.message = message || (color === 'red' ? 'Error' : 'Idle')
+    this.context = ''
+    this.refresh(finalChar)
   }
 
   hide() {
@@ -60,25 +72,26 @@ export class Spinner {
     return this.state === 'busy'
   }
 
-  refresh(_char?: string, color?: 'green' | 'red' | 'yellow', message?: string) {
+  refresh(char?: string, color?: SpinnerColor, message?: string) {
     const activeColor = color || this.color
     const activeMsg = message || this.message || (activeColor === 'green' ? 'Idle' : (activeColor === 'red' ? 'Error' : 'Thinking'))
+    const eyeGlyph = char || HAL_EYE
 
-    let dot = ''
+    let eye = ''
     let msg = ''
 
     if (activeColor === 'green') {
-      dot = chalk.green('●')
+      eye = chalk.bold.greenBright(eyeGlyph)
       msg = chalk.dim(activeMsg)
-    } else if (activeColor === 'yellow') {
-      dot = chalk.yellow('●')
-      msg = chalk.yellow(activeMsg)
+    } else if (activeColor === 'orange' || activeColor === 'yellow') {
+      eye = chalk.bold.hex('#FFA500')(eyeGlyph)
+      msg = chalk.hex('#FFA500')(activeMsg)
     } else {
-      dot = chalk.red('●')
+      eye = chalk.bold.redBright(eyeGlyph)
       msg = chalk.red(activeMsg)
     }
 
-    const content = `${msg} ${dot}`
+    const content = `${msg} ${eye}`
     this.renderTopBar(content)
   }
 
