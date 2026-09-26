@@ -15,6 +15,7 @@ export default defineConfig({
     testTimeout,
     coverage: {
       provider: 'v8',
+      reporter: ['text', 'text-summary'],
       thresholds: {
         lines: 95
       }
