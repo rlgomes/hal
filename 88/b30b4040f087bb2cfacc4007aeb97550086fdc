@@ -1,0 +1,14 @@
+AGENTS.md
+  h_f290e669d7cd1b 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "88b30b4040f087bb2cfacc4007aeb97550086fdc",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
