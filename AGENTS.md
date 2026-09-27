@@ -1,4 +1,4 @@
-## Codigin Conventions
+## AGENTS.md
 
 Always prioritize the formatting rules in CONVENTIONS.md
 
