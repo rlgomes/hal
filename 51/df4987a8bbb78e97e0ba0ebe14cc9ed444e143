@@ -1,0 +1,54 @@
+tests/brain.spec.ts
+  h_f290e669d7cd1b 63,215,236,304
+tests/interaction.spec.ts
+  h_f290e669d7cd1b 13,137
+tests/llm.spec.ts
+  h_f290e669d7cd1b 9,64,199
+tests/memory.spec.ts
+  h_f290e669d7cd1b 25,151
+tests/perf.spec.ts
+  h_f290e669d7cd1b 62
+tests/routine.echo.spec.ts
+  h_f290e669d7cd1b 8,25
+tests/routine.interactive.spec.ts
+  h_f290e669d7cd1b 8,26
+tests/routines.creator.spec.ts
+  h_f290e669d7cd1b 52,132,417
+tests/routines.cron.spec.ts
+  h_f290e669d7cd1b 10
+tests/routines.spec.ts
+  h_f290e669d7cd1b 10
+tests/scheduler.spec.ts
+  h_f290e669d7cd1b 30,65,121,309
+tests/shell.memory.spec.ts
+  h_f290e669d7cd1b 30,63-67
+tests/shell.skills.spec.ts
+  h_f290e669d7cd1b 4
+tests/skills.sh.spec.ts
+  h_f290e669d7cd1b 5
+tests/spinner.spec.ts
+  h_f290e669d7cd1b 5
+tests/stdin.pause.spec.ts
+  h_f290e669d7cd1b 4
+tests/tools.execution.spec.ts
+  h_f290e669d7cd1b 4
+tests/tools.memory.spec.ts
+  h_f290e669d7cd1b 6,34,107,162
+tests/tools.routines.spec.ts
+  h_f290e669d7cd1b 11,24,81,176,233
+tests/tools.skills.error.spec.ts
+  h_f290e669d7cd1b 16
+vitest.config.ts
+  h_f290e669d7cd1b 13-14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "51df4987a8bbb78e97e0ba0ebe14cc9ed444e143",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
