@@ -8,6 +8,9 @@ import { parseRoutineMarkdown } from './format'
 import { RoutineDefinition } from './types'
 import { Brain } from '../brain'
 import { NoopInteractionHandler } from '../interaction'
+import { extractCronFromCadence, matchesCron } from './cron'
+
+export { extractCronFromCadence, matchesCron }
 
 export interface SchedulerOptions {
   baseDir?: string
@@ -105,99 +108,6 @@ export function appendRoutineDailyLog(
   fs.appendFileSync(filePath, lines.join('\n'), 'utf8')
 
   return filePath
-}
-
-export function extractCronFromCadence(cadence: string): string | null {
-  const trimmed = cadence.trim()
-  const aliasMap: Record<string, string> = {
-    '@yearly': '0 0 1 1 *',
-    '@annually': '0 0 1 1 *',
-    '@monthly': '0 0 1 * *',
-    '@weekly': '0 0 * * 0',
-    '@daily': '0 0 * * *',
-    '@midnight': '0 0 * * *',
-    '@hourly': '0 * * * *'
-  }
-
-  if (aliasMap[trimmed.toLowerCase()]) {
-    return aliasMap[trimmed.toLowerCase()]
-  }
-
-  // Look for backtick enclosed cron, e.g. `0 7 * * *`
-  const codeMatch = trimmed.match(/`([^`]+)`/)
-  if (codeMatch) {
-    const candidate = codeMatch[1].trim()
-    if (candidate.split(/\s+/).length === 5) {
-      return candidate
-    }
-  }
-
-  // Look for 5-part cron expression: e.g. 0 7 * * * or */15 * * * *
-  const cronMatch = trimmed.match(/([0-9*,/-]+(?:\s+[0-9*,/-]+){4})/)
-  if (cronMatch) {
-    return cronMatch[1].trim()
-  }
-
-  return null
-}
-
-function matchesCronField(field: string, value: number, min: number, max: number): boolean {
-  if (field === '*') return true
-
-  // Handle steps: */step or 1-30/5
-  if (field.includes('/')) {
-    const [rangePart, stepStr] = field.split('/')
-    const step = parseInt(stepStr, 10)
-    if (isNaN(step) || step <= 0) return false
-    if (rangePart === '*') {
-      return (value - min) % step === 0
-    }
-    const [startStr, endStr] = rangePart.split('-')
-    const start = parseInt(startStr, 10)
-    const end = parseInt(endStr, 10)
-    if (isNaN(start) || isNaN(end)) return false
-    if (value < start || value > end) return false
-    return (value - start) % step === 0
-  }
-
-  // Handle comma-separated lists: 1,2,5
-  if (field.includes(',')) {
-    return field.split(',').some(part => matchesCronField(part.trim(), value, min, max))
-  }
-
-  // Handle ranges: 1-5
-  if (field.includes('-')) {
-    const [startStr, endStr] = field.split('-')
-    const start = parseInt(startStr, 10)
-    const end = parseInt(endStr, 10)
-    if (isNaN(start) || isNaN(end)) return false
-    return value >= start && value <= end
-  }
-
-  const num = parseInt(field, 10)
-  return !isNaN(num) && num === value
-}
-
-export function matchesCron(cronExpr: string, date: Date = new Date()): boolean {
-  const parts = cronExpr.trim().split(/\s+/)
-  if (parts.length !== 5) return false
-
-  const [minPart, hourPart, domPart, monthPart, dowPart] = parts
-  const minute = date.getMinutes()
-  const hour = date.getHours()
-  const dom = date.getDate()
-  const month = date.getMonth() + 1
-  const dow = date.getDay()
-
-  if (!matchesCronField(minPart, minute, 0, 59)) return false
-  if (!matchesCronField(hourPart, hour, 0, 23)) return false
-  if (!matchesCronField(domPart, dom, 1, 31)) return false
-  if (!matchesCronField(monthPart, month, 1, 12)) return false
-
-  const dowMatch = matchesCronField(dowPart, dow, 0, 6) || (dow === 0 && matchesCronField(dowPart, 7, 1, 7))
-  if (!dowMatch) return false
-
-  return true
 }
 
 export class RoutineScheduler {

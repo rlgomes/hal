@@ -7,11 +7,16 @@ import {
 } from '@langchain/core/messages'
 import { LLM } from '../llm'
 import { saveRoutine } from './storage'
-import { extractRoutineDefinition, parseRoutineMarkdown, formatRoutineDefinition } from './format'
+import {
+  extractRoutineDefinition,
+  parseRoutineMarkdown,
+  formatRoutineDefinition
+} from './format'
 import { ROUTINE_CREATOR_SYSTEM_PROMPT } from './prompts'
 import { RoutineDefinition } from './types'
 import { getRoutineTools } from '../tools/routines'
 import { InteractionHandler, ConsoleInteractionHandler } from '../interaction'
+import { extractCron, describeCron } from './cron'
 
 export interface RoutineCreatorOptions {
   debug?: boolean
@@ -57,12 +62,11 @@ export function synthesizeRoutineFromConversation(
   const combined = allTexts.join('\n')
 
   // 1. Cadence / Cron
-  const cronMatch = combined.match(/cron\s*["']?([\d*,\-/]+(?:\s+[\d*,\-/]+){4})["']?/i) ||
-    combined.match(/`([\d*,\-/]+(?:\s+[\d*,\-/]+){4})`/) ||
-    combined.match(/(?:\s|^)([\d*,\-/]+(?:\s+[\d*,\-/]+){4})(?:\s|$)/)
+  const extractedCron = extractCron(combined)
 
-  if (cronMatch) {
-    cadence = `\`${cronMatch[1]}\``
+  if (extractedCron) {
+    const desc = describeCron(extractedCron)
+    cadence = desc ? `\`${extractedCron}\` (${desc})` : `\`${extractedCron}\``
   } else {
     const everyMinutesMatch = combined.match(/every\s+(\d+)\s+minutes?/i)
     const everyHoursMatch = combined.match(/every\s+(\d+)\s+hours?/i)
@@ -241,15 +245,15 @@ export async function runRoutineCreatorInteractive(
       if (drafted) {
         const allText = [initialPrompt, ...nonSystemMessages.map(m => typeof m.content === 'string' ? m.content : '')].join(' ')
         const explicitId = allText.match(/\(id:\s*([a-zA-Z0-9_-]+)\)/i)?.[1]
-        const cronMatch = allText.match(/cron\s*["']?([\d*,\-/]+(?:\s+[\d*,\-/]+){4})["']?/i)
+        const explicitCron = extractCron(allText)
 
         const routineObj = parseRoutineMarkdown(drafted.content) || drafted
         if (explicitId && routineObj.id !== explicitId) {
           routineObj.id = explicitId
         }
-        if (cronMatch && !routineObj.cadence.includes(cronMatch[1])) {
-          const desc = routineObj.cadence.replace(/^`[^`]+`\s*/, '').trim()
-          routineObj.cadence = desc ? `\`${cronMatch[1]}\` (${desc.replace(/^\(|\)$/g, '')})` : `\`${cronMatch[1]}\``
+        if (explicitCron && !routineObj.cadence.includes(explicitCron)) {
+          const desc = routineObj.cadence.replace(/^`[^`]+`\s*/, '').trim() || describeCron(explicitCron)
+          routineObj.cadence = desc ? `\`${explicitCron}\` (${desc.replace(/^\(|\)$/g, '')})` : `\`${explicitCron}\``
         }
         lastRoutineId = routineObj.id
         lastDraftContent = formatRoutineDefinition(routineObj as RoutineDefinition)
@@ -293,14 +297,14 @@ export async function runRoutineCreatorInteractive(
           if (fallbackDraft) {
             const allText = [initialPrompt, ...nonSystemMessages.map(m => typeof m.content === 'string' ? m.content : '')].join(' ')
             const explicitId = allText.match(/\(id:\s*([a-zA-Z0-9_-]+)\)/i)?.[1]
-            const cronMatch = allText.match(/cron\s*["']?([\d*,\-/]+(?:\s+[\d*,\-/]+){4})["']?/i)
+            const explicitCron = extractCron(allText)
             const routineObj = ('content' in fallbackDraft ? parseRoutineMarkdown(fallbackDraft.content) : fallbackDraft) || fallbackDraft
             if (explicitId) {
               routineObj.id = explicitId
             }
-            if (cronMatch) {
-              const desc = routineObj.cadence.replace(/^`[^`]+`\s*/, '').trim()
-              routineObj.cadence = desc ? `\`${cronMatch[1]}\` (${desc.replace(/^\(|\)$/g, '')})` : `\`${cronMatch[1]}\``
+            if (explicitCron) {
+              const desc = routineObj.cadence.replace(/^`[^`]+`\s*/, '').trim() || describeCron(explicitCron)
+              routineObj.cadence = desc ? `\`${explicitCron}\` (${desc.replace(/^\(|\)$/g, '')})` : `\`${explicitCron}\``
             }
             lastRoutineId = routineObj.id
             lastDraftContent = formatRoutineDefinition(routineObj as RoutineDefinition)
