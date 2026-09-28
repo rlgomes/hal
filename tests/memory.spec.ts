@@ -22,7 +22,7 @@ describe('MemoryManager', () => {
     vi.restoreAllMocks()
   })
 
-  describe('Initialization & Migration', () => {
+  describe('init & migration', () => {
     it('creates memory directory if it does not exist', () => {
       const nestedDir = path.join(tmpDir, 'nested', 'deep')
       process.env.HAL_MEMORY_FILE = path.join(nestedDir, 'memory.json')
@@ -148,7 +148,7 @@ describe('MemoryManager', () => {
     })
   })
 
-  describe('consolidate & consolidateInBackground', () => {
+  describe('consolidation', () => {
     it('returns immediately if memories count is 1 or less', async () => {
       const memory = new MemoryManager()
       memory.store('Only one fact')

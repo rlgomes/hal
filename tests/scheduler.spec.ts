@@ -27,7 +27,7 @@ describe('RoutineScheduler', () => {
     vi.restoreAllMocks()
   })
 
-  describe('Cron Extraction & Matching', () => {
+  describe('cron matching', () => {
     test('extracts cron expressions from various cadence formats', () => {
       expect(extractCronFromCadence('`0 7 * * *` (Daily at 07:00 local time)')).toBe('0 7 * * *')
       expect(extractCronFromCadence('0 8 * * 1-5 (Mon-Fri 8am)')).toBe('0 8 * * 1-5')
@@ -62,7 +62,7 @@ describe('RoutineScheduler', () => {
     })
   })
 
-  describe('Parsing and Logging to routines.log', () => {
+  describe('parsing & logging', () => {
     test('monitors ~/.hal/routines/... and logs parser output to ~/.hal/logs/routines.log', () => {
       const routineContent = `---
 id: routine-morning-brief
@@ -118,7 +118,7 @@ steps:
     })
   })
 
-  describe('Scheduling, Execution & Desktop Notifications', () => {
+  describe('scheduling & execution', () => {
     test('runs due routines, logs execution details, and sends notifications', async () => {
       const routineContent = `---
 id: routine-heartbeat
@@ -306,7 +306,7 @@ steps:
     })
   })
 
-  describe('Desktop Notifications & Scheduler Lifecycle', () => {
+  describe('lifecycle & notifications', () => {
     test('sendDesktopNotification executes cleanly on current platform', () => {
       expect(() => sendDesktopNotification('Test Title', 'Test "Message"')).not.toThrow()
     })

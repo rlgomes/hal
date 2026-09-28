@@ -10,6 +10,8 @@ export default defineConfig({
     environment: 'node',
     include: ['tests/**/*.test.ts', 'tests/**/*.spec.ts'],
     reporters: ['verbose'],
+    silent: true,
+    onConsoleLog: () => false,
     watch: false,
     fileParallelism: false,
     testTimeout,

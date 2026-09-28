@@ -7,7 +7,7 @@ import {
   matchesCron
 } from '../src/routines/cron'
 
-describe('Cron Utilities (src/routines/cron.ts)', () => {
+describe('Cron Utilities', () => {
   describe('isValidCron', () => {
     it('validates standard 5-part cron expressions', () => {
       expect(isValidCron('0 8 * * 1-5')).toBe(true)

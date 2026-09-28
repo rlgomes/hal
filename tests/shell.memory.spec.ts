@@ -27,8 +27,8 @@ test('hal can remember and recall information using config within the same sessi
     const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-memory-test'))
 
     const timeout = setTimeout(() => {
+      proc.kill()
       fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-      console.error('Test Output at Timeout:\n', output)
       reject(new Error('Test timed out'))
     }, TEST_TIMEOUT)
 
@@ -60,9 +60,11 @@ test('hal can remember and recall information using config within the same sessi
       const secondQueryIdx = output.indexOf('what is my name')
       if (secondQueryIdx !== -1 && /foobar/i.test(output.slice(secondQueryIdx + 'what is my name'.length))) {
         clearTimeout(timeout)
-        proc.write('\x04')
-        fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-        resolve()
+        proc.kill()
+        setTimeout(() => {
+          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+          resolve()
+        }, 100)
       }
     })
   })

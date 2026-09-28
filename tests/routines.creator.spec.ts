@@ -49,7 +49,7 @@ class TestInteractionHandler implements InteractionHandler {
   close(): void {}
 }
 
-describe('Routine Creator (src/routines/creator.ts)', () => {
+describe('Routine Creator', () => {
   let tmpDir: string
 
   beforeEach(() => {
@@ -129,7 +129,7 @@ describe('Routine Creator (src/routines/creator.ts)', () => {
     })
   })
 
-  describe('runRoutineCreatorInteractive with tool calls and save tags', () => {
+  describe('runRoutineCreatorInteractive with tool calls', () => {
     it('saves routine immediately when LLM responds with save_routine tool call', async () => {
       const interaction = new TestInteractionHandler([])
       const mockModel = {
@@ -414,7 +414,7 @@ steps:
     }, TEST_TIMEOUT)
   })
 
-  describe('Brain shell-to-LLM routine creation flow', () => {
+  describe('Brain routine creation flow', () => {
     it('routes routine creation from Brain prompt to creator and saves routine', async () => {
       const interaction = new TestInteractionHandler([
         'yes, save it'

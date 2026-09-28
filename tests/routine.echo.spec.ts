@@ -5,7 +5,7 @@ import * as path from 'path'
 import * as pty from 'node-pty'
 import stripAnsi from 'strip-ansi'
 
-describe('Echo Hello World Task Creation', () => {
+describe('Echo Task Creation', () => {
   test('creates task to run echo "hello world" every 5 minutes without template placeholders', async () => {
     return new Promise<void>((resolve, reject) => {
       const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-echo-job-'))
@@ -20,10 +20,9 @@ describe('Echo Hello World Task Creation', () => {
       })
 
       const timeout = setTimeout(() => {
-        console.log('OUTPUT AT TIMEOUT:\n', stripAnsi(rawOutput))
         proc.kill()
         fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-        reject(new Error('Test timed out'))
+        reject(new Error(`Test timed out. Output received:\n${stripAnsi(rawOutput)}`))
       }, 35000)
 
       proc.onData((data) => {
@@ -50,7 +49,6 @@ describe('Echo Hello World Task Creation', () => {
                   setTimeout(() => {
                     proc.kill()
                     try {
-                      console.log('SAVED ROUTINE CONTENT:\n', content)
                       // Verify NO template placeholders remain
                       expect(content).not.toContain('<Descriptive Title')
                       expect(content).not.toContain('<cron-expression')

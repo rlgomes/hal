@@ -10,7 +10,7 @@ import {
   NoopInteractionHandler
 } from '../src/interaction'
 
-describe('Interaction Handlers (actual Hal process & integration)', () => {
+describe('Interaction Handlers', () => {
   it('cancels routine creation when user inputs "cancel" in interactive session', async () => {
     return new Promise<void>((resolve, reject) => {
       const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-interaction-cancel-'))
@@ -134,7 +134,7 @@ describe('Interaction Handlers (actual Hal process & integration)', () => {
     })
   }, 40000)
 
-  describe('ConsoleInteractionHandler stream integration', () => {
+  describe('ConsoleInteractionHandler stream', () => {
     it('asks for user input and resolves line response', async () => {
       const input = new PassThrough()
       const output = new PassThrough()

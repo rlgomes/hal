@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import stripAnsi from 'strip-ansi'
 import { Spinner } from '../src/spinner'
 
-describe('Spinner (src/spinner.ts)', () => {
+describe('Spinner', () => {
   let stdoutWriteSpy: ReturnType<typeof vi.spyOn>
   let writtenChunks: string[] = []
 

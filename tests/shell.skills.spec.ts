@@ -1,7 +1,7 @@
 import { describe, test, expect } from 'vitest'
 import { hal, TEST_TIMEOUT } from './util'
 
-describe('Skills CLI Integration', () => {
+describe('Skills CLI', () => {
   test('search_skills tool end-to-end', async () => {
     // We pass the prompt to hal and let the LLM use the tool
     const { output, exitCode } = await hal({

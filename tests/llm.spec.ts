@@ -6,7 +6,7 @@ import * as fs from 'fs'
 
 vi.mock('fs')
 
-describe('LLM instantiation & options', () => {
+describe('LLM instantiation', () => {
   const originalEnv = { ...process.env }
 
   beforeEach(() => {
@@ -61,7 +61,7 @@ describe('LLM instantiation & options', () => {
   })
 })
 
-describe('LLM context size handling', () => {
+describe('LLM context size', () => {
   const originalEnv = { ...process.env }
 
   beforeEach(() => {
@@ -196,7 +196,7 @@ describe('LLM preload', () => {
   })
 })
 
-describe('LLM error handling', () => {
+describe('LLM errors', () => {
   let originalFetch: typeof global.fetch
   const originalEnv = { ...process.env }
 

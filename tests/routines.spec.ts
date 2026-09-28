@@ -7,7 +7,7 @@ import { saveRoutine, loadRoutine, listRoutines, getRoutineFilePath } from '../s
 import { isRoutineCreationIntent } from '../src/routines/prompts'
 import { RoutineDefinition } from '../src/routines/types'
 
-describe('Routine Specification, Formatting & Storage', () => {
+describe('Routines', () => {
   let tmpDir: string
 
   beforeEach(() => {

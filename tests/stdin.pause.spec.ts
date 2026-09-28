@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { Brain } from '../src/brain'
 
-describe('Brain autonomous stdin behavior', () => {
+describe('stdin behavior', () => {
   it('does not pause process.stdin when autonomous brain completes', async () => {
     process.stdin.resume()
     expect(process.stdin.isPaused()).toBe(false)

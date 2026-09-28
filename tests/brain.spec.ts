@@ -60,7 +60,7 @@ class MockInteractionHandler implements InteractionHandler {
   }
 }
 
-describe('Brain & Tool Call Extraction', () => {
+describe('Brain', () => {
   let tmpDir: string
   const originalEnv = { ...process.env }
 
@@ -212,7 +212,7 @@ describe('Brain & Tool Call Extraction', () => {
     })
   })
 
-  describe('Brain constructor and options', () => {
+  describe('constructor & options', () => {
     it('initializes with default options in interactive mode', () => {
       const brain = new Brain()
       expect(brain).toBeDefined()
@@ -233,7 +233,7 @@ describe('Brain & Tool Call Extraction', () => {
     })
   })
 
-  describe('Brain.init', () => {
+  describe('init', () => {
     it('loads skills, tools and configures prompt for interactive mode', async () => {
       vi.spyOn(LLM.prototype, 'preload').mockResolvedValue(undefined)
 
@@ -301,7 +301,7 @@ describe('Brain & Tool Call Extraction', () => {
     })
   })
 
-  describe('Brain.think execution', () => {
+  describe('think execution', () => {
     async function collectResponses(generator: AsyncGenerator<unknown>) {
       const responses: unknown[] = []
       for await (const item of generator) {

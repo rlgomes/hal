@@ -2,7 +2,7 @@ import { describe, test, expect } from 'vitest'
 import { TEST_TIMEOUT } from './util'
 import { getSkillTools } from '../src/tools/skills'
 
-describe('skill.sh integration', () => {
+describe('skill.sh', () => {
   test('can find, install, list, update and read a skill directly using tools', async () => {
     // Pass a dummy SkillManager context since getSkillTools requires it
     const tools = getSkillTools({

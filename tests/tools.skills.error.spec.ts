@@ -13,7 +13,7 @@ vi.mock('child_process', () => {
   }
 })
 
-describe('skills tools error handling', () => {
+describe('skills tool errors', () => {
   test('returns formatted error messages on exec failures', async () => {
     const tools = getSkillTools({ skillManager: {} as unknown as import('../src/skills').SkillManager })
 

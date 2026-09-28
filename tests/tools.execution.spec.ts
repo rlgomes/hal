@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { getExecutionTools } from '../src/tools/execution'
 
-describe('Execution Tools (src/tools/execution.ts)', () => {
+describe('Execution Tools', () => {
   it('returns execute_command tool which echoes the command to be executed', async () => {
     const tools = getExecutionTools()
     expect(tools.length).toBe(1)

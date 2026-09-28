@@ -5,7 +5,7 @@ import * as path from 'path'
 import * as pty from 'node-pty'
 import stripAnsi from 'strip-ansi'
 
-describe('Interactive Routine Creation', () => {
+describe('Routine Creation', () => {
   test('starts with simple prompt "hel lets create a task", prompts user for info, and saves ROUTINE.md', async () => {
     return new Promise<void>((resolve, reject) => {
       const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-interactive-job-'))
@@ -21,10 +21,9 @@ describe('Interactive Routine Creation', () => {
       })
 
       const timeout = setTimeout(() => {
-        console.log('OUTPUT AT TIMEOUT (turn ' + turn + '):\n', stripAnsi(rawOutput))
         proc.kill()
         fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-        reject(new Error('Test timed out waiting for interactive routine creation'))
+        reject(new Error(`Test timed out waiting for interactive routine creation (turn ${turn}). Output:\n${stripAnsi(rawOutput)}`))
       }, 50000)
 
       proc.onData((data) => {

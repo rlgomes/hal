@@ -8,7 +8,7 @@ import * as creatorModule from '../src/routines/creator'
 import * as storageModule from '../src/routines/storage'
 const { saveRoutine } = storageModule
 
-describe('Routine Tools (src/tools/routines.ts)', () => {
+describe('Routine Tools', () => {
   let tmpDir: string
 
   beforeEach(() => {
@@ -21,7 +21,7 @@ describe('Routine Tools (src/tools/routines.ts)', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true })
   })
 
-  describe('create_routine and save_routine tools', () => {
+  describe('create & save', () => {
     it('create_routine invokes runRoutineCreatorInteractive with formatted parts and handles success/failure', async () => {
       const runCreatorSpy = vi.spyOn(creatorModule, 'runRoutineCreatorInteractive')
         .mockResolvedValueOnce(true)
@@ -78,7 +78,7 @@ steps:
     })
   })
 
-  describe('list_routines and get_routine tools (normal mode)', () => {
+  describe('list & get (normal)', () => {
     it('returns friendly message when no routines are configured', async () => {
       const tools = getRoutineTools()
       const listTool = tools.find(t => t.name === 'list_routines')!
@@ -173,7 +173,7 @@ steps:
     })
   })
 
-  describe('list_routines and get_routine tools (autonomous mode)', () => {
+  describe('list & get (autonomous)', () => {
     it('handles empty, missing, and unparseable routines in autonomous mode', async () => {
       const tools = getRoutineTools({ autonomous: true })
       const listTool = tools.find(t => t.name === 'list_routines')!
@@ -230,7 +230,7 @@ steps:
     })
   })
 
-  describe('resolveStatePath and readRoutineState helpers', () => {
+  describe('helpers', () => {
     it('resolveStatePath handles null, ~, absolute, and relative paths', async () => {
       const { resolveStatePath } = await import('../src/tools/routines')
 

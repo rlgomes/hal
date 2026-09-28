@@ -59,7 +59,7 @@ const measureGen = Measure()
 const genDesc = Object.getOwnPropertyDescriptor(TestClass.prototype, 'asyncGeneratorMethod')
 Object.defineProperty(TestClass.prototype, 'asyncGeneratorMethod', measureGen(TestClass.prototype, 'asyncGeneratorMethod', genDesc!)!)
 
-describe('Measure Decorator', () => {
+describe('Measure', () => {
   const originalEnv = process.env
   let consoleSpy: ReturnType<typeof vi.spyOn>
 

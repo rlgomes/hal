@@ -3,7 +3,7 @@ import { getMemoryTools } from '../src/tools/memory'
 import { MemoryManager } from '../src/memory'
 import { ShellHistory } from '../src/history'
 
-describe('Memory Tools (src/tools/memory.ts)', () => {
+describe('Memory Tools', () => {
   let mockMemoryManager: Partial<MemoryManager>
   let mockShellHistory: Partial<ShellHistory>
   let origDebug: string | undefined
@@ -31,7 +31,7 @@ describe('Memory Tools (src/tools/memory.ts)', () => {
     }
   })
 
-  describe('store_memory tool', () => {
+  describe('store_memory', () => {
     it('stores string facts and logs in debug mode', async () => {
       process.env.DEBUG = '1'
       const tools = getMemoryTools({
@@ -104,7 +104,7 @@ describe('Memory Tools (src/tools/memory.ts)', () => {
     })
   })
 
-  describe('search_memory tool', () => {
+  describe('search_memory', () => {
     it('searches memory with string query and returns joined facts', async () => {
       process.env.DEBUG = '1'
       const tools = getMemoryTools({
@@ -159,7 +159,7 @@ describe('Memory Tools (src/tools/memory.ts)', () => {
     })
   })
 
-  describe('search_command_history tool', () => {
+  describe('search_command_history', () => {
     it('returns JSON stringified matches when command history matches are found', async () => {
       const tools = getMemoryTools({
         memoryManager: mockMemoryManager as MemoryManager,
