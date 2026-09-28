@@ -1,0 +1,22 @@
+src/routines/creator.ts
+  h_f290e669d7cd1b 87-88,94,102,109-122,131-138,163-167
+src/routines/format.ts
+  h_f290e669d7cd1b 24-80,98,103,105-113,117-120,151-160,196-203
+src/routines/prompts.ts
+  h_f290e669d7cd1b 21,32,42
+tests/routines.creator.spec.ts
+  h_f290e669d7cd1b 108-115,247-291
+tests/routines.spec.ts
+  h_f290e669d7cd1b 198-221
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f1a4e9b4eb92dd84c8f3c25a499b93340531493c",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
