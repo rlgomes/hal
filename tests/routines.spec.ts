@@ -195,6 +195,30 @@ Would you like to save this routine?`
     expect(extracted?.content).toContain('brew upgrade')
   })
 
+  it('extracts routine definition with unquoted cron cadence starting with asterisk', () => {
+    const llmOutput = `Understood. The final draft ROUTINE.md is:
+
+\`\`\`markdown
+---
+id: update_brew
+title: Update Brew Packages
+cadence: */5 * * * *
+objective: Update brew packages every 5 minutes.
+steps:
+  - brew update
+\`\`\`
+
+Would you like to save this routine?`
+
+    const extracted = extractRoutineDefinition(llmOutput)
+    expect(extracted).not.toBeNull()
+    expect(extracted?.id).toBe('update_brew')
+    expect(extracted?.content).toContain('id: update_brew')
+    expect(extracted?.content).toContain('title: Update Brew Packages')
+    expect(extracted?.content).toContain('*/5 * * * *')
+    expect(extracted?.content).toContain('brew update')
+  })
+
   it('extracts routine definition from pure YAML code blocks without frontmatter delimiters', () => {
     const yamlOutput = `Here is your routine:
 

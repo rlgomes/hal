@@ -105,6 +105,14 @@ describe('Routine Creator (src/routines/creator.ts)', () => {
       expect(routine?.steps).toContain('Execute routine tasks using curl, jq.')
       expect(routine?.title).toBe('Check server status')
     })
+
+    it('synthesizes unquoted command from initial prompt when fallback is needed', () => {
+      const routine = synthesizeRoutineFromConversation([], 'create a task to run brew update every 5 minutes')
+      expect(routine?.id).toBe('brew-update')
+      expect(routine?.title).toBe('Brew Update')
+      expect(routine?.steps).toEqual(['brew update'])
+      expect(routine?.cadence).toContain('*/5 * * * *')
+    })
   })
 
   describe('extractSaveTag', () => {
@@ -234,6 +242,51 @@ steps:
 
       expect(result).toBe(true)
       expect(loadRoutine('deferred-draft', tmpDir)).not.toBeNull()
+    })
+
+    it('correctly saves agreed routine with unquoted cron cadence across multiple turns', async () => {
+      const interaction = new TestInteractionHandler([
+        'no brew upgrade step please',
+        'yes, save it'
+      ])
+      let turn = 0
+      const mockModel = {
+        invoke: vi.fn().mockImplementation(() => {
+          turn++
+          if (turn === 1) {
+            return Promise.resolve({
+              content: '```markdown\n---\nid: update_brew\ntitle: Update Brew Packages\ncadence: */5 * * * *\nobjective: Update and upgrade brew packages.\nsteps:\n  - brew update\n  - brew upgrade\n```\nWould you like to save this routine?'
+            })
+          }
+          if (turn === 2) {
+            return Promise.resolve({
+              content: 'Understood. The final draft ROUTINE.md is:\n\n```markdown\n---\nid: update_brew\ntitle: Update Brew Packages\ncadence: */5 * * * *\nobjective: Update brew packages every 5 minutes.\nsteps:\n  - brew update\n```\n\nWould you like to save this routine?'
+            })
+          }
+          return Promise.resolve({ content: 'Done' })
+        })
+      }
+      const mockDelegate = {
+        bindTools: vi.fn().mockReturnValue(mockModel)
+      }
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      vi.spyOn(LLM.prototype, 'getDelegate').mockReturnValue(mockDelegate as any)
+
+      const result = await runRoutineCreatorInteractive('create a task to run brew update every 5 minutes', {
+        interaction,
+        baseDir: tmpDir
+      })
+
+      expect(result).toBe(true)
+      const saved = loadRoutine('update_brew', tmpDir)
+      expect(saved).not.toBeNull()
+      expect(saved).toContain('id: update_brew')
+      expect(saved).toContain('title: Update Brew Packages')
+      expect(saved).toContain('*/5 * * * *')
+      expect(saved).toContain('brew update')
+      expect(saved).not.toContain('brew upgrade')
+      expect(saved).not.toContain('recurring-routine')
+      expect(saved).not.toContain('Execute scheduled routine command.')
     })
 
     it('synthesizes fallback routine when user confirms without assistant draft', async () => {

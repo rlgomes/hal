@@ -21,6 +21,63 @@ export function isTemplatePlaceholder(text?: string): boolean {
   return /<[a-zA-Z0-9_-]+>/.test(text.trim())
 }
 
+export function sanitizeYaml(yaml: string): string {
+  return yaml
+    .split('\n')
+    .map(line => {
+      const keyMatch = line.match(/^(\s*(?:id|title|cadence|objective)\s*:\s*)(.+)$/i)
+      if (keyMatch) {
+        const val = keyMatch[2].trim()
+        if (!((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'")))) {
+          const stripped = val.replace(/`/g, '')
+          return keyMatch[1] + JSON.stringify(stripped)
+        }
+      }
+      const stepMatch = line.match(/^(\s*-\s*)(.+)$/)
+      if (stepMatch) {
+        const val = stepMatch[2].trim()
+        if (!((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'")))) {
+          return stepMatch[1] + JSON.stringify(val)
+        }
+      }
+      return line
+    })
+    .join('\n')
+}
+
+export function parseRoutineFallback(text: string): Record<string, unknown> | null {
+  const idMatch = text.match(/(?:^|\n)\s*id:\s*["']?([a-zA-Z0-9_-]+)["']?/i)
+  const titleMatch = text.match(/(?:^|\n)\s*title:\s*["']?([^\r\n"']+)["']?/i)
+  const cadenceMatch = text.match(/(?:^|\n)\s*cadence:\s*["'`]?([^\r\n"'`]+)["'`]?/i)
+  const objectiveMatch = text.match(/(?:^|\n)\s*objective:\s*["']?([^\r\n"']+)["']?/i)
+  const stepsMatch = text.match(/(?:^|\n)\s*(?:steps|executionSteps):\s*\n((?:\s*-\s*[^\r\n]+\r?\n?)+)/i)
+  const steps: string[] = []
+
+  if (stepsMatch) {
+    const stepLines = stepsMatch[1].split(/\r?\n/)
+    for (const line of stepLines) {
+      const itemMatch = line.match(/^\s*-\s*(.+)$/)
+      if (itemMatch) {
+        const cleaned = itemMatch[1].trim().replace(/^["']|["']$/g, '')
+        if (cleaned) {
+          steps.push(cleaned)
+        }
+      }
+    }
+  }
+
+  if (titleMatch || idMatch || cadenceMatch || objectiveMatch) {
+    return {
+      id: idMatch?.[1]?.trim(),
+      title: titleMatch?.[1]?.trim(),
+      cadence: cadenceMatch?.[1]?.trim(),
+      objective: objectiveMatch?.[1]?.trim(),
+      steps
+    }
+  }
+  return null
+}
+
 export function parseRoutineFrontmatter(content: string): RoutineDefinition | null {
   if (!content) return null
   const trimmed = content.trim()
@@ -38,15 +95,27 @@ export function parseRoutineFrontmatter(content: string): RoutineDefinition | nu
     }
   }
 
-  let parsed: Record<string, unknown>
+  let parsed: Record<string, unknown> | null = null
   try {
     parsed = YAML.parse(yamlText)
   } catch {
     try {
-      parsed = YAML.parse(trimmed)
+      parsed = YAML.parse(sanitizeYaml(yamlText))
     } catch {
-      return null
+      try {
+        parsed = YAML.parse(trimmed)
+      } catch {
+        try {
+          parsed = YAML.parse(sanitizeYaml(trimmed))
+        } catch {
+          parsed = parseRoutineFallback(yamlText) || parseRoutineFallback(trimmed)
+        }
+      }
     }
+  }
+
+  if (!parsed) {
+    parsed = parseRoutineFallback(yamlText) || parseRoutineFallback(trimmed)
   }
 
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
@@ -79,7 +148,16 @@ export function parseRoutineFrontmatter(content: string): RoutineDefinition | nu
   const rawSteps = parsed.steps || parsed.executionSteps || []
   let steps: string[] = []
   if (Array.isArray(rawSteps)) {
-    steps = rawSteps.map(s => String(s).trim()).filter(s => s && s !== '...' && !isTemplatePlaceholder(s))
+    steps = rawSteps
+      .map(s => {
+        if (typeof s === 'object' && s !== null) {
+          return Object.entries(s)
+            .map(([k, v]) => `${k}: ${v}`)
+            .join(' ')
+        }
+        return String(s).trim()
+      })
+      .filter(s => s && s !== '...' && !isTemplatePlaceholder(s))
   } else if (typeof rawSteps === 'string' && rawSteps.trim()) {
     steps = [rawSteps.trim()]
   }
@@ -111,6 +189,14 @@ export function extractRoutineDefinition(text: string): { id: string; content: s
   if (frontmatterMatch) {
     const parsed = parseRoutineFrontmatter(frontmatterMatch[0])
     if (parsed && parsed.id && !isTemplatePlaceholder(parsed.title)) {
+      return { id: parsed.id, content: formatRoutineDefinition(parsed) }
+    }
+  }
+
+  const openFmMatch = text.match(/(?:^|\n)(---\r?\n[\s\S]+)/)
+  if (openFmMatch) {
+    const parsed = parseRoutineFrontmatter(openFmMatch[1])
+    if (parsed && parsed.id && parsed.title && !isTemplatePlaceholder(parsed.title)) {
       return { id: parsed.id, content: formatRoutineDefinition(parsed) }
     }
   }

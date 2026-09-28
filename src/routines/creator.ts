@@ -84,12 +84,14 @@ export function synthesizeRoutineFromConversation(
 
   // 2. Explicit ID and Title
   const explicitIdMatch = combined.match(/\(id:\s*([a-zA-Z0-9_-]+)\)/i) ||
-    combined.match(/(?:^|\n)\s*(?:[-*]|\d+\.)?\s*\*\*ID(?::\*\*|\*\*:)[\s*`]*([a-zA-Z0-9_-]+)/i)
+    combined.match(/(?:^|\n)\s*(?:[-*]|\d+\.)?\s*\*\*ID(?::\*\*|\*\*:)[\s*`]*([a-zA-Z0-9_-]+)/i) ||
+    combined.match(/(?:^|\n)\s*id:\s*["']?([a-zA-Z0-9_-]+)["']?/i)
   if (explicitIdMatch) {
     id = explicitIdMatch[1].trim()
   }
 
   const explicitTitleMatch = combined.match(/(?:^|\n)\s*(?:[-*]|\d+\.)?\s*\*\*Title(?::\*\*|\*\*:)[\s*]*([^\r\n]+)/i) ||
+    combined.match(/(?:^|\n)\s*title:\s*["']?([^\r\n"']+)["']?/i) ||
     combined.match(/^([A-Z][a-zA-Z0-9\s]+)\s*\(/m)
   if (explicitTitleMatch) {
     title = explicitTitleMatch[1].trim()
@@ -97,16 +99,39 @@ export function synthesizeRoutineFromConversation(
 
   // 3. Objective
   const explicitObjMatch = combined.match(/(?:^|\n)\s*(?:[-*]|\d+\.)?\s*\*\*Objective(?::\*\*|\*\*:)[\s*]*([^\r\n]+)/i) ||
+    combined.match(/(?:^|\n)\s*objective:\s*["']?([^\r\n"']+)["']?/i) ||
     combined.match(/Objective\s+is\s+([^\r\n.]+)/i)
   if (explicitObjMatch) {
     objective = explicitObjMatch[1].trim()
   }
 
   // 4. Steps
+  const fmStepsMatch = combined.match(/(?:^|\n)\s*(?:steps|executionSteps):\s*\n((?:\s*-\s*[^\r\n]+\r?\n?)+)/i)
+  if (fmStepsMatch) {
+    const lines = fmStepsMatch[1].split(/\r?\n/)
+    for (const l of lines) {
+      const im = l.match(/^\s*-\s*(.+)$/)
+      if (im) {
+        const raw = im[1].trim().replace(/^["']|["']$/g, '')
+        if (raw && !steps.includes(raw) && raw !== '...') {
+          steps.push(raw)
+        }
+      }
+    }
+  }
+
   const commandMatches = combined.matchAll(/(?:run|execute)\s+(?:an?\s+)?(`[^`]+`|"[^"]+"[a-zA-Z0-9_\-\s]*|'[^']+'[a-zA-Z0-9_\-\s]*)/gi)
   for (const cmdMatch of commandMatches) {
     const raw = cmdMatch[1].replace(/^[`"']|[`"']$/g, '').trim()
     if (raw && !steps.includes(raw) && !raw.toLowerCase().startsWith('echo')) {
+      steps.push(raw)
+    }
+  }
+
+  const unquotedMatches = combined.matchAll(/(?:run|execute)\s+(?:an?\s+)?([a-zA-Z0-9_./-]+(?:\s+[a-zA-Z0-9_./-]+)*?)(?=\s+(?:every|daily|each|cron|at|on\b)|[.,;\r\n]|$)/gi)
+  for (const m of unquotedMatches) {
+    const raw = m[1].trim()
+    if (raw && !steps.includes(raw) && !raw.toLowerCase().startsWith('echo') && !/^(a|an|the|this|that|task|routine|job|command|script)$/i.test(raw)) {
       steps.push(raw)
     }
   }
@@ -135,6 +160,11 @@ export function synthesizeRoutineFromConversation(
       title = 'Echo Hello World'
     } else if (objective) {
       title = objective.replace(/^(Verify|Perform|Run|Check)\s+/i, '$1 ').slice(0, 40).trim()
+    } else if (steps.length > 0 && steps[0] !== 'Execute scheduled routine command.') {
+      title = steps[0]
+        .split(' ')
+        .map(w => w.charAt(0).toUpperCase() + w.slice(1))
+        .join(' ')
     } else {
       title = 'Recurring Routine'
     }
