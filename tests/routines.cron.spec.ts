@@ -7,118 +7,116 @@ import {
   matchesCron
 } from '../src/routines/cron'
 
-describe('Cron Utilities', () => {
-  describe('isValidCron', () => {
-    it('validates standard 5-part cron expressions', () => {
-      expect(isValidCron('0 8 * * 1-5')).toBe(true)
-      expect(isValidCron('*/15 * * * *')).toBe(true)
-      expect(isValidCron('0 0 1 1 *')).toBe(true)
-      expect(isValidCron('30 7 * * 0')).toBe(true)
-      expect(isValidCron('30 7 * * 7')).toBe(true)
-    })
-
-    it('validates supported aliases', () => {
-      expect(isValidCron('@daily')).toBe(true)
-      expect(isValidCron('@hourly')).toBe(true)
-      expect(isValidCron('@weekly')).toBe(true)
-      expect(isValidCron('@monthly')).toBe(true)
-      expect(isValidCron('@yearly')).toBe(true)
-      expect(isValidCron('@annually')).toBe(true)
-      expect(isValidCron('@midnight')).toBe(true)
-    })
-
-    it('rejects invalid cron expressions', () => {
-      expect(isValidCron('')).toBe(false)
-      expect(isValidCron('invalid')).toBe(false)
-      expect(isValidCron('0 * *')).toBe(false)
-      expect(isValidCron('99 99 99 99 99')).toBe(false)
-      expect(isValidCron('*/0 7 * * *')).toBe(false)
-      expect(isValidCron('*/invalid 7 * * *')).toBe(false)
-    })
+describe('isValidCron', () => {
+  it('validates standard 5-part cron expressions', () => {
+    expect(isValidCron('0 8 * * 1-5')).toBe(true)
+    expect(isValidCron('*/15 * * * *')).toBe(true)
+    expect(isValidCron('0 0 1 1 *')).toBe(true)
+    expect(isValidCron('30 7 * * 0')).toBe(true)
+    expect(isValidCron('30 7 * * 7')).toBe(true)
   })
 
-  describe('describeCron', () => {
-    it('describes standard cron expressions in plain English', () => {
-      expect(describeCron('*/15 * * * *')).toBe('Every 15 minutes')
-      expect(describeCron('0 8 * * 1-5')).toBe('At 08:00 AM, Monday through Friday')
-      expect(describeCron('0 8 * * *')).toBe('At 08:00 AM')
-    })
-
-    it('describes aliases', () => {
-      expect(describeCron('@daily')).toBe('At 12:00 AM')
-      expect(describeCron('@hourly')).toBe('Every hour')
-    })
-
-    it('returns empty string for invalid expressions', () => {
-      expect(describeCron('invalid cron')).toBe('')
-      expect(describeCron('')).toBe('')
-    })
+  it('validates supported aliases', () => {
+    expect(isValidCron('@daily')).toBe(true)
+    expect(isValidCron('@hourly')).toBe(true)
+    expect(isValidCron('@weekly')).toBe(true)
+    expect(isValidCron('@monthly')).toBe(true)
+    expect(isValidCron('@yearly')).toBe(true)
+    expect(isValidCron('@annually')).toBe(true)
+    expect(isValidCron('@midnight')).toBe(true)
   })
 
-  describe('extractCron', () => {
-    it('extracts cron from explicit cron prefix or arguments', () => {
-      expect(extractCron('run cleanup cron "0 0 * * 0"')).toBe('0 0 * * 0')
-      expect(extractCron('Schedule is cron "0 8 * * 1-5", tools are bash')).toBe('0 8 * * 1-5')
-      expect(extractCron('echo "hello" cron: `0 9 * * 1-5`')).toBe('0 9 * * 1-5')
-    })
+  it('rejects invalid cron expressions', () => {
+    expect(isValidCron('')).toBe(false)
+    expect(isValidCron('invalid')).toBe(false)
+    expect(isValidCron('0 * *')).toBe(false)
+    expect(isValidCron('99 99 99 99 99')).toBe(false)
+    expect(isValidCron('*/0 7 * * *')).toBe(false)
+    expect(isValidCron('*/invalid 7 * * *')).toBe(false)
+  })
+})
 
-    it('extracts cron from backticks', () => {
-      expect(extractCron('cadence is `0 7 * * *` everyday')).toBe('0 7 * * *')
-    })
-
-    it('extracts aliases from text', () => {
-      expect(extractCron('run this @daily')).toBe('0 0 * * *')
-      expect(extractCron('run this @hourly')).toBe('0 * * * *')
-    })
-
-    it('returns null when no valid cron is found', () => {
-      expect(extractCron('hello world')).toBeNull()
-      expect(extractCron('cron 99 99 99 99 99')).toBeNull()
-      expect(extractCron('')).toBeNull()
-    })
+describe('describeCron', () => {
+  it('describes standard cron expressions in plain English', () => {
+    expect(describeCron('*/15 * * * *')).toBe('Every 15 minutes')
+    expect(describeCron('0 8 * * 1-5')).toBe('At 08:00 AM, Monday through Friday')
+    expect(describeCron('0 8 * * *')).toBe('At 08:00 AM')
   })
 
-  describe('extractCronFromCadence', () => {
-    it('extracts cron expressions from various cadence formats', () => {
-      expect(extractCronFromCadence('`0 7 * * *` (Daily at 07:00 local time)')).toBe('0 7 * * *')
-      expect(extractCronFromCadence('0 8 * * 1-5 (Mon-Fri 8am)')).toBe('0 8 * * 1-5')
-      expect(extractCronFromCadence('*/15 * * * * (Every 15 minutes)')).toBe('*/15 * * * *')
-      expect(extractCronFromCadence('@yearly')).toBe('0 0 1 1 *')
-      expect(extractCronFromCadence('@annually')).toBe('0 0 1 1 *')
-      expect(extractCronFromCadence('@monthly')).toBe('0 0 1 * *')
-      expect(extractCronFromCadence('@weekly')).toBe('0 0 * * 0')
-      expect(extractCronFromCadence('@daily')).toBe('0 0 * * *')
-      expect(extractCronFromCadence('@midnight')).toBe('0 0 * * *')
-      expect(extractCronFromCadence('@hourly')).toBe('0 * * * *')
-      expect(extractCronFromCadence('`0 * *` (Invalid code block)')).toBeNull()
-      expect(extractCronFromCadence('Invalid cadence without cron')).toBeNull()
-    })
+  it('describes aliases', () => {
+    expect(describeCron('@daily')).toBe('At 12:00 AM')
+    expect(describeCron('@hourly')).toBe('Every hour')
   })
 
-  describe('matchesCron', () => {
-    it('matches dates accurately', () => {
-      const dateSunday7am = new Date(2026, 8, 20, 7, 0, 0)
-      const dateMonday8am = new Date(2026, 8, 21, 8, 0, 0)
-      const dateMonday815 = new Date(2026, 8, 21, 8, 15, 0)
+  it('returns empty string for invalid expressions', () => {
+    expect(describeCron('invalid cron')).toBe('')
+    expect(describeCron('')).toBe('')
+  })
+})
 
-      expect(matchesCron('0 7 * * *', dateSunday7am)).toBe(true)
-      expect(matchesCron('0 7 * * *', dateMonday8am)).toBe(false)
-      expect(matchesCron('0 8 * * 1-5', dateMonday8am)).toBe(true)
-      expect(matchesCron('0 8 * * 1-5', dateSunday7am)).toBe(false)
-      expect(matchesCron('*/15 * * * *', dateMonday815)).toBe(true)
-      expect(matchesCron('*/10 * * * *', dateMonday815)).toBe(false)
-    })
+describe('extractCron', () => {
+  it('extracts cron from explicit cron prefix or arguments', () => {
+    expect(extractCron('run cleanup cron "0 0 * * 0"')).toBe('0 0 * * 0')
+    expect(extractCron('Schedule is cron "0 8 * * 1-5", tools are bash')).toBe('0 8 * * 1-5')
+    expect(extractCron('echo "hello" cron: `0 9 * * 1-5`')).toBe('0 9 * * 1-5')
+  })
 
-    it('handles aliases in matchesCron', () => {
-      const dateMidnight = new Date(2026, 8, 20, 0, 0, 0)
-      const dateNoon = new Date(2026, 8, 20, 12, 0, 0)
-      expect(matchesCron('@daily', dateMidnight)).toBe(true)
-      expect(matchesCron('@daily', dateNoon)).toBe(false)
-    })
+  it('extracts cron from backticks', () => {
+    expect(extractCron('cadence is `0 7 * * *` everyday')).toBe('0 7 * * *')
+  })
 
-    it('returns false for invalid cron expressions', () => {
-      expect(matchesCron('invalid cron', new Date())).toBe(false)
-      expect(matchesCron('*/0 7 * * *', new Date())).toBe(false)
-    })
+  it('extracts aliases from text', () => {
+    expect(extractCron('run this @daily')).toBe('0 0 * * *')
+    expect(extractCron('run this @hourly')).toBe('0 * * * *')
+  })
+
+  it('returns null when no valid cron is found', () => {
+    expect(extractCron('hello world')).toBeNull()
+    expect(extractCron('cron 99 99 99 99 99')).toBeNull()
+    expect(extractCron('')).toBeNull()
+  })
+})
+
+describe('extractCronFromCadence', () => {
+  it('extracts cron expressions from various cadence formats', () => {
+    expect(extractCronFromCadence('`0 7 * * *` (Daily at 07:00 local time)')).toBe('0 7 * * *')
+    expect(extractCronFromCadence('0 8 * * 1-5 (Mon-Fri 8am)')).toBe('0 8 * * 1-5')
+    expect(extractCronFromCadence('*/15 * * * * (Every 15 minutes)')).toBe('*/15 * * * *')
+    expect(extractCronFromCadence('@yearly')).toBe('0 0 1 1 *')
+    expect(extractCronFromCadence('@annually')).toBe('0 0 1 1 *')
+    expect(extractCronFromCadence('@monthly')).toBe('0 0 1 * *')
+    expect(extractCronFromCadence('@weekly')).toBe('0 0 * * 0')
+    expect(extractCronFromCadence('@daily')).toBe('0 0 * * *')
+    expect(extractCronFromCadence('@midnight')).toBe('0 0 * * *')
+    expect(extractCronFromCadence('@hourly')).toBe('0 * * * *')
+    expect(extractCronFromCadence('`0 * *` (Invalid code block)')).toBeNull()
+    expect(extractCronFromCadence('Invalid cadence without cron')).toBeNull()
+  })
+})
+
+describe('matchesCron', () => {
+  it('matches dates accurately', () => {
+    const dateSunday7am = new Date(2026, 8, 20, 7, 0, 0)
+    const dateMonday8am = new Date(2026, 8, 21, 8, 0, 0)
+    const dateMonday815 = new Date(2026, 8, 21, 8, 15, 0)
+
+    expect(matchesCron('0 7 * * *', dateSunday7am)).toBe(true)
+    expect(matchesCron('0 7 * * *', dateMonday8am)).toBe(false)
+    expect(matchesCron('0 8 * * 1-5', dateMonday8am)).toBe(true)
+    expect(matchesCron('0 8 * * 1-5', dateSunday7am)).toBe(false)
+    expect(matchesCron('*/15 * * * *', dateMonday815)).toBe(true)
+    expect(matchesCron('*/10 * * * *', dateMonday815)).toBe(false)
+  })
+
+  it('handles aliases in matchesCron', () => {
+    const dateMidnight = new Date(2026, 8, 20, 0, 0, 0)
+    const dateNoon = new Date(2026, 8, 20, 12, 0, 0)
+    expect(matchesCron('@daily', dateMidnight)).toBe(true)
+    expect(matchesCron('@daily', dateNoon)).toBe(false)
+  })
+
+  it('returns false for invalid cron expressions', () => {
+    expect(matchesCron('invalid cron', new Date())).toBe(false)
+    expect(matchesCron('*/0 7 * * *', new Date())).toBe(false)
   })
 })
