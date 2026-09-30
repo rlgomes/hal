@@ -1,0 +1,18 @@
+tests/interaction.spec.ts
+  h_f290e669d7cd1b 237,245
+tests/routine.interactive.spec.ts
+  h_f290e669d7cd1b 8
+tests/routines.creator.spec.ts
+  h_f290e669d7cd1b 13,64,312-315,339,414
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6208d538cfdf430e22c84a58fe1f9c9e01e9e0e8",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
