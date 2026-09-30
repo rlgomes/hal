@@ -10,7 +10,7 @@ import {
 } from '../src/routines/creator'
 import { loadRoutine, listRoutines } from '../src/routines/storage'
 import { setHalDir } from '../src/config'
-import { InteractionHandler } from '../src/interaction'
+import { InteractionHandler, ConsoleInteractionHandler } from '../src/interaction'
 import { Brain } from '../src/brain'
 import { LLM } from '../src/llm'
 import { TEST_TIMEOUT } from './util'
@@ -61,7 +61,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('synthesizeRoutineFromConversation', () => {
+describe('routines', () => {
   it('synthesizes routine from explicit details and messages', () => {
     const messages = [
       new HumanMessage('**Title:** API Health Monitor\n**ID:** api-health-monitor\n**Objective:** Check API endpoint\nrun `curl -s https://example.com/health` every 10 minutes'),
@@ -112,9 +112,7 @@ describe('synthesizeRoutineFromConversation', () => {
     expect(routine?.steps).toEqual(['brew update'])
     expect(routine?.cadence).toContain('*/5 * * * *')
   })
-})
 
-describe('extractSaveTag', () => {
   it('extracts id and content from valid <<<SAVE_ROUTINE>>> block', () => {
     const text = 'Here is the routine:\n<<<SAVE_ROUTINE>>>\n{"id": "disk-alert", "content": "# Disk Alert"}\n<<<END_SAVE_ROUTINE>>>\nDone.'
     const result = extractSaveTag(text)
@@ -126,9 +124,7 @@ describe('extractSaveTag', () => {
     expect(extractSaveTag('<<<SAVE_ROUTINE>>>\n{"id": "only-id"}\n<<<END_SAVE_ROUTINE>>>')).toBeNull()
     expect(extractSaveTag('plain text without save tag')).toBeNull()
   })
-})
 
-describe('runRoutineCreatorInteractive with tool calls', () => {
   it('saves routine immediately when LLM responds with save_routine tool call', async () => {
     const interaction = new TestInteractionHandler([])
     const mockModel = {
@@ -313,6 +309,10 @@ steps:
   })
 
   it('closes local interaction handler when interaction option is omitted', async () => {
+    const closeSpy = vi.spyOn(ConsoleInteractionHandler.prototype, 'close')
+    vi.spyOn(ConsoleInteractionHandler.prototype, 'write').mockImplementation(() => {})
+    vi.spyOn(ConsoleInteractionHandler.prototype, 'writeLine').mockImplementation(() => {})
+
     const mockModel = {
       invoke: vi.fn().mockResolvedValue({
         content: '',
@@ -336,10 +336,9 @@ steps:
 
     expect(result).toBe(true)
     expect(loadRoutine('local-close-routine', tmpDir)).not.toBeNull()
+    expect(closeSpy).toHaveBeenCalled()
   })
-})
 
-describe('runRoutineCreatorInteractive with real LLM', () => {
   it('interactively creates and saves a routine using the real LLM and user confirmation', async () => {
     const interaction = new TestInteractionHandler([
       'yes, save it'
@@ -411,10 +410,8 @@ describe('runRoutineCreatorInteractive with real LLM', () => {
     const output = interaction.written.join('')
     expect(output).toContain('Session closed')
   }, TEST_TIMEOUT)
-})
 
-describe('Brain routine creation flow', () => {
-  it('routes routine creation from Brain prompt to creator and saves routine', async () => {
+  it('routes creation from brain prompt to creator and saves routine', async () => {
     const interaction = new TestInteractionHandler([
       'yes, save it'
     ])

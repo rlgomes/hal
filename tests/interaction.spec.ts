@@ -234,6 +234,7 @@ describe('ConsoleInteractionHandler stream', () => {
 })
 
 it('tests ConsoleInteractionHandler default stream fallback without error', () => {
+  const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
   const handler = new ConsoleInteractionHandler()
   expect(() => handler.write('')).not.toThrow()
   expect(() => handler.writeLine('')).not.toThrow()
@@ -241,6 +242,7 @@ it('tests ConsoleInteractionHandler default stream fallback without error', () =
   expect(() => handler.stopProgress?.()).not.toThrow()
   expect(() => handler.close()).not.toThrow()
   expect(() => handler.close()).not.toThrow()
+  writeSpy.mockRestore()
 })
 
 it('tests NoopInteractionHandler methods directly without mocks', async () => {

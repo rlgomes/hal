@@ -5,7 +5,7 @@ import * as path from 'path'
 import * as pty from 'node-pty'
 import stripAnsi from 'strip-ansi'
 
-describe('Routine Creation', () => {
+describe('interactive', () => {
   test('starts with simple prompt "hel lets create a task", prompts user for info, and saves ROUTINE.md', async () => {
     return new Promise<void>((resolve, reject) => {
       const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-interactive-job-'))
