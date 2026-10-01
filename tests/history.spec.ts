@@ -65,7 +65,7 @@ describe('ShellHistory', () => {
     expect(results[results.length - 1].input).toBe('cmd 20')
   })
 
-  it('reloads history from existing history.json file on disk and handles empty files', () => {
+  it('reloads history from existing history.json file on disk', () => {
     const history1 = new ShellHistory()
     const entry = { timestamp: todayTimestamp, input: 'git commit -m "feat"', output: '[main 12345]' }
     history1.logCommandHistory(entry)
@@ -95,7 +95,7 @@ describe('ShellHistory', () => {
     expect(entries.map(e => e.input)).toEqual(['first', 'second', 'third'])
   })
 
-  it('uses default history directory under getHalDir() when HAL_HISTORY_DIR is not set and handles empty dates', () => {
+  it('uses default history directory when HAL_HISTORY_DIR is not set', () => {
     delete process.env.HAL_HISTORY_DIR
     const history = new ShellHistory()
     expect(history.getAllHistory()).toEqual([])

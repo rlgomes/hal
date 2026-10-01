@@ -62,7 +62,7 @@ describe('cron matching', () => {
 })
 
 describe('parsing & logging', () => {
-  test('monitors ~/.hal/routines/... and logs parser output to ~/.hal/logs/routines.log', () => {
+  test('monitors and logs parser output as expected', () => {
     const routineContent = `---
 id: routine-morning-brief
 title: Daily Morning Briefing
@@ -236,7 +236,7 @@ steps:
     expect(logContent).toContain('[ERROR] [routine-failing] Routine execution failed: Network connection timeout')
   })
 
-  test('tags every line of multi-line commands, outputs, and work with the routine ID in routines.log', () => {
+  test('tags every line of multi-line commands in routines.log', () => {
     const scheduler = new RoutineScheduler({
       baseDir: tmpDir,
       checkIntervalMs: 1000,
@@ -266,7 +266,7 @@ steps:
     expect(lines[6]).toContain('[RUN] [routine-weather-check] Routine completed successfully')
   })
 
-  test('creates and manages per-routine daily logs under ~/.hal/logs/routines/<routine-id>/YYYY-MM-DD.log', () => {
+  test('creates and manages per routine daily logs', () => {
     const routine: RoutineDefinition = {
       id: 'routine-morning-brief',
       title: 'Daily Morning Briefing',
@@ -354,7 +354,7 @@ describe('lifecycle & notifications', () => {
     vi.useRealTimers()
   })
 
-  test('loadAndParseRoutines uses cache on mtime match and purges deleted routines', () => {
+  test('loadAndParseRoutines uses cache and purges deleted routines', () => {
     const routineContent = `---
 id: cached-routine
 title: Cached Routine
@@ -382,7 +382,7 @@ steps:
     expect(routines3.has('cached-routine')).toBe(false)
   })
 
-  test('getRoutinesBaseDir falls back to getHalDir() when baseDir is omitted and handles non-existent paths', () => {
+  test('getRoutinesBaseDir falls back to getHalDir() correctly', () => {
     expect(getRoutinesBaseDir()).toBe(path.join(tmpDir, 'routines'))
     expect(loadRoutine('non-existent-id', tmpDir)).toBeNull()
     expect(listRoutines(path.join(tmpDir, 'non-existent-subpath'))).toEqual([])
@@ -393,7 +393,7 @@ steps:
     saveRoutine(id, '--- \n id: re-save-test \n ---', tmpDir)
   })
 
-  test('sendDesktopNotification supports darwin platform and handles errors', () => {
+  test('sendDesktopNotification supports darwin platform', () => {
     const origPlatform = process.platform
     try {
       Object.defineProperty(process, 'platform', { value: 'darwin' })
