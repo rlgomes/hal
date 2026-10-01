@@ -1,0 +1,20 @@
+tests/history.spec.ts
+  h_f290e669d7cd1b 68,98
+tests/routines.spec.ts
+  h_f290e669d7cd1b 10
+tests/scheduler.spec.ts
+  h_f290e669d7cd1b 65,239,269,357,385,396
+tests/spinner.spec.ts
+  h_f290e669d7cd1b 5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ad3e7d5aa4adad67787cb58097bfedcbe0433565",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
