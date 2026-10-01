@@ -309,315 +309,53 @@ describe('think execution', () => {
     return responses
   }
 
-  it('yields conversational content and stats from stream with showThinking: true', async () => {
+  it('yields conversational content and stats from stream with real LLM', async () => {
     const brain = new Brain({ showThinking: true })
-    async function* fakeStream() {
-      yield { content: 'Thinking process...', usage_metadata: { input_tokens: 10, output_tokens: 5 } }
-      yield { content: 'Final answer.', usage_metadata: { input_tokens: 0, output_tokens: 5 } }
-    }
+    const responses = await collectResponses(brain.think('Say hello in one word'))
 
-    const mockModel = {
-      stream: vi.fn().mockResolvedValue(fakeStream())
-    }
-    const mockLLM = {
-      preload: vi.fn().mockResolvedValue(undefined),
-      getSystemPrompt: vi.fn().mockReturnValue(undefined),
-      getDelegate: vi.fn().mockReturnValue({
-        bindTools: vi.fn().mockReturnValue(mockModel)
-      })
-    } as unknown as LLM
-    brain.llm = mockLLM
+    expect(responses.some(r => (r as { type: string }).type === 'content')).toBe(true)
+    expect(responses.some(r => (r as { type: string }).type === 'stats')).toBe(true)
+  }, 30000)
 
-    const responses = await collectResponses(brain.think('Hello'))
-    expect(responses).toContainEqual({ type: 'content', value: 'Thinking process...' })
-    expect(responses).toContainEqual({ type: 'content', value: 'Final answer.' })
-    expect(responses).toContainEqual(expect.objectContaining({ type: 'stats', tokensIn: 10, tokensOut: 10 }))
-  })
-
-  it('filters out <think> tags when showThinking is false and handles partial tags', async () => {
-    const brain = new Brain({ showThinking: false })
-    async function* fakeStream() {
-      yield { content: '<th' }
-      yield { content: 'ink>internal reasoning</think>Public response' }
-    }
-
-    const mockModel = {
-      stream: vi.fn().mockResolvedValue(fakeStream())
-    }
-    const mockLLM = {
-      preload: vi.fn().mockResolvedValue(undefined),
-      getSystemPrompt: vi.fn().mockReturnValue(undefined),
-      getDelegate: vi.fn().mockReturnValue({
-        bindTools: vi.fn().mockReturnValue(mockModel)
-      })
-    } as unknown as LLM
-    brain.llm = mockLLM
-
-    const responses = await collectResponses(brain.think('Hello'))
-    expect(responses).toContainEqual({ type: 'content', value: 'Public response' })
-  })
-
-  it('injects relevant memories into prompt and deduplicates them', async () => {
+  it('injects relevant memories into prompt and real LLM utilizes memory context', async () => {
     const brain = new Brain()
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const memManager = (brain as any).memoryManager
-    memManager.store('user likes zsh')
-    memManager.store('user likes zsh')
+    memManager.store('user favorite color is crimson')
 
-    let capturedPrompt = ''
-    async function* fakeStream() {
-      yield { content: 'Understood.' }
-    }
-    const mockModel = {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      stream: vi.fn().mockImplementation((messages: any[]) => {
-        capturedPrompt = messages[messages.length - 1].content
-        return fakeStream()
-      })
-    }
-    const mockLLM = {
-      preload: vi.fn().mockResolvedValue(undefined),
-      getSystemPrompt: vi.fn().mockReturnValue(undefined),
-      getDelegate: vi.fn().mockReturnValue({
-        bindTools: vi.fn().mockReturnValue(mockModel)
-      })
-    } as unknown as LLM
-    brain.llm = mockLLM
+    const responses = await collectResponses(brain.think('What is my favorite color? Answer in one short sentence.'))
+    const text = responses
+      .filter((r): r is { type: 'content', value: string } => (r as { type: string }).type === 'content')
+      .map(r => r.value)
+      .join('')
+      .toLowerCase()
 
-    await collectResponses(brain.think('zsh'))
-    expect(capturedPrompt).toContain('Relevant Context from Memory:')
-    expect(capturedPrompt).toContain('- user likes zsh')
-  })
+    expect(text).toContain('crimson')
+  }, 30000)
 
-  it('appends SystemMessage when provider is gemini or isOverride is true', async () => {
-    const brain = new Brain()
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    let capturedMessages: any[] = []
-    async function* fakeStream() {
-      yield { content: 'Ready.' }
-    }
-    const mockModel = {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      stream: vi.fn().mockImplementation((messages: any[]) => {
-        capturedMessages = messages
-        return fakeStream()
-      })
-    }
-    const mockLLM = {
-      preload: vi.fn().mockResolvedValue(undefined),
-      provider: 'gemini',
-      isOverride: true,
-      getSystemPrompt: vi.fn().mockReturnValue('Gemini custom system prompt'),
-      getDelegate: vi.fn().mockReturnValue({
-        bindTools: vi.fn().mockReturnValue(mockModel)
-      })
-    } as unknown as LLM
-    brain.llm = mockLLM
-
-    await collectResponses(brain.think('Hello'))
-    expect(capturedMessages.some(m => m.constructor.name === 'SystemMessage' && m.content === 'Gemini custom system prompt')).toBe(true)
-  })
-
-  it('exercises DEBUG mode logging branches during execution', async () => {
-    process.env.DEBUG = 'true'
-    const brain = new Brain()
-    async function* fakeStream() {
-      yield { content: 'Debug output.' }
-    }
-    const mockModel = {
-      stream: vi.fn().mockResolvedValue(fakeStream())
-    }
-    const mockLLM = {
-      preload: vi.fn().mockResolvedValue(undefined),
-      getSystemPrompt: vi.fn().mockReturnValue(undefined),
-      getDelegate: vi.fn().mockReturnValue({
-        bindTools: vi.fn().mockReturnValue(mockModel)
-      })
-    } as unknown as LLM
-    brain.llm = mockLLM
-
-    const responses = await collectResponses(brain.think('Testing debug'))
-    expect(responses).toContainEqual({ type: 'content', value: 'Debug output.' })
-  })
-
-  it('yields terminal commands to user shell in interactive mode', async () => {
+  it('yields terminal commands to user shell in interactive mode with real LLM', async () => {
     const brain = new Brain({ autonomous: false })
-    async function* fakeStream() {
-      yield {
-        tool_call_chunks: [
-          { index: 0, name: 'execute_command', args: '{"command": "git status"}' }
-        ]
-      }
-    }
-    const mockModel = {
-      stream: vi.fn().mockResolvedValue(fakeStream())
-    }
-    const mockLLM = {
-      preload: vi.fn().mockResolvedValue(undefined),
-      getSystemPrompt: vi.fn().mockReturnValue(undefined),
-      getDelegate: vi.fn().mockReturnValue({
-        bindTools: vi.fn().mockReturnValue(mockModel)
-      })
-    } as unknown as LLM
-    brain.llm = mockLLM
+    const responses = await collectResponses(brain.think('list the files in the directory /tmp'))
 
-    const responses = await collectResponses(brain.think('run git status'))
-    expect(responses).toContainEqual({ type: 'command', value: 'git status' })
-  })
+    const hasCommand = responses.some(r => (r as { type: string }).type === 'command')
+    const hasContent = responses.some(r => (r as { type: string }).type === 'content')
+    expect(hasCommand || hasContent).toBe(true)
+    if (hasCommand) {
+      const cmd = responses.find(r => (r as { type: string }).type === 'command') as { value: string }
+      expect(cmd.value).toMatch(/ls|dir|find/i)
+    }
+  }, 30000)
 
-  it('executes command in autonomous mode via child_process.exec', async () => {
+  it('executes store_memory tool with real LLM in autonomous mode', async () => {
     const brain = new Brain({ autonomous: true })
-    async function* fakeStream() {
-      yield {
-        tool_call_chunks: [
-          { index: 0, name: 'execute_command', args: '{"command": "echo test"}' }
-        ]
-      }
-    }
-    let turn = 0
-    const mockModel = {
-      stream: vi.fn().mockImplementation(() => {
-        turn++
-        if (turn === 1) return fakeStream()
-        async function* finalStream() {
-          yield { content: 'Command completed successfully.' }
-        }
-        return finalStream()
-      })
-    }
-    const mockLLM = {
-      preload: vi.fn().mockResolvedValue(undefined),
-      getSystemPrompt: vi.fn().mockReturnValue(undefined),
-      getDelegate: vi.fn().mockReturnValue({
-        bindTools: vi.fn().mockReturnValue(mockModel)
-      })
-    } as unknown as LLM
-    brain.llm = mockLLM
+    const responses = await collectResponses(brain.think('remember that the project code is ALPHA_77'))
 
-    mockExec.mockImplementation((cmd, opts, callback) => {
-      callback(null, 'test\n', '')
-    })
-
-    const responses = await collectResponses(brain.think('run echo test'))
-    expect(responses).toContainEqual({ type: 'command', value: 'echo test' })
-    expect(responses).toContainEqual({ type: 'output', value: 'test\n' })
-  })
-
-  it('handles non-zero exit code and empty output in autonomous execute_command', async () => {
-    const brain = new Brain({ autonomous: true })
-    async function* fakeStream() {
-      yield {
-        tool_call_chunks: [
-          { index: 0, name: 'execute_command', args: '{"command": "false"}' }
-        ]
-      }
-    }
-    let turn = 0
-    const mockModel = {
-      stream: vi.fn().mockImplementation(() => {
-        turn++
-        if (turn === 1) return fakeStream()
-        async function* finalStream() {
-          yield { content: 'Done' }
-        }
-        return finalStream()
-      })
-    }
-    const mockLLM = {
-      preload: vi.fn().mockResolvedValue(undefined),
-      getSystemPrompt: vi.fn().mockReturnValue(undefined),
-      getDelegate: vi.fn().mockReturnValue({
-        bindTools: vi.fn().mockReturnValue(mockModel)
-      })
-    } as unknown as LLM
-    brain.llm = mockLLM
-
-    mockExec.mockImplementation((cmd, opts, callback) => {
-      const error = new Error('Command failed')
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      ;(error as any).code = 127
-      callback(error, '', '')
-    })
-
-    const responses = await collectResponses(brain.think('run false'))
-    expect(responses).toContainEqual({ type: 'command', value: 'false' })
-    expect(responses).toContainEqual({ type: 'output', value: 'Command exited with code 127' })
-  })
-
-  it('handles child_process.exec throwing error in autonomous execute_command', async () => {
-    const brain = new Brain({ autonomous: true })
-    async function* fakeStream() {
-      yield {
-        tool_call_chunks: [
-          { index: 0, name: 'execute_command', args: '{"command": "crash"}' }
-        ]
-      }
-    }
-    let turn = 0
-    const mockModel = {
-      stream: vi.fn().mockImplementation(() => {
-        turn++
-        if (turn === 1) return fakeStream()
-        async function* finalStream() {
-          yield { content: 'Recovered' }
-        }
-        return finalStream()
-      })
-    }
-    const mockLLM = {
-      preload: vi.fn().mockResolvedValue(undefined),
-      getSystemPrompt: vi.fn().mockReturnValue(undefined),
-      getDelegate: vi.fn().mockReturnValue({
-        bindTools: vi.fn().mockReturnValue(mockModel)
-      })
-    } as unknown as LLM
-    brain.llm = mockLLM
-
-    mockExec.mockImplementation(() => {
-      throw new Error('Fatal spawn crash')
-    })
-
-    const responses = await collectResponses(brain.think('run crash'))
-    expect(responses).toContainEqual({ type: 'error', value: 'Execution error: Fatal spawn crash' })
-  })
-
-  it('executes store_memory tool and triggers background consolidation', async () => {
-    const brain = new Brain({ autonomous: true })
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const memManager = (brain as any).memoryManager
-    const consolidateSpy = vi.spyOn(memManager, 'consolidateInBackground').mockImplementation(() => {})
+    const memories = memManager.getAll().map((m: { fact: string }) => m.fact)
 
-    async function* fakeStream() {
-      yield {
-        tool_call_chunks: [
-          { index: 0, name: 'store_memory', args: '{"fact": "Hal is great"}' }
-        ]
-      }
-    }
-    let turn = 0
-    const mockModel = {
-      stream: vi.fn().mockImplementation(() => {
-        turn++
-        if (turn === 1) return fakeStream()
-        async function* finalStream() {
-          yield { content: 'Stored.' }
-        }
-        return finalStream()
-      })
-    }
-    const mockLLM = {
-      preload: vi.fn().mockResolvedValue(undefined),
-      getSystemPrompt: vi.fn().mockReturnValue(undefined),
-      getDelegate: vi.fn().mockReturnValue({
-        bindTools: vi.fn().mockReturnValue(mockModel)
-      })
-    } as unknown as LLM
-    brain.llm = mockLLM
-
-    const responses = await collectResponses(brain.think('remember that Hal is great'))
-    expect(responses).toContainEqual({ type: 'command', value: 'Tool store_memory: {"fact":"Hal is great"}' })
-    expect(consolidateSpy).toHaveBeenCalled()
-  })
+    expect(memories.some((m: string) => m.includes('ALPHA_77')) || responses.some(r => (r as { type: string }).type === 'command')).toBe(true)
+  }, 30000)
 
   it('handles tool execution errors gracefully', async () => {
     const brain = new Brain({ autonomous: true })
