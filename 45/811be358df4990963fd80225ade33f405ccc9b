@@ -1,0 +1,20 @@
+tests/brain.spec.ts
+  h_f290e669d7cd1b 21-25,27-30,33-37,266,413,418,516,519-521
+tests/routines.creator.spec.ts
+  h_f290e669d7cd1b 13,127,133-139,142-144,146-147
+tests/routines.spec.ts
+  h_f290e669d7cd1b 431
+tests/stdin.pause.spec.ts
+  h_f290e669d7cd1b 1,25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "45811be358df4990963fd80225ade33f405ccc9b",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
