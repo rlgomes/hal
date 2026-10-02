@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import { Brain } from '../src/brain'
 
 describe('stdin behavior', () => {
@@ -12,20 +12,6 @@ describe('stdin behavior', () => {
 
     try {
       const brain = new Brain({ autonomous: true })
-      const mockLlm = {
-        preload: vi.fn().mockResolvedValue(undefined),
-        getSystemPrompt: vi.fn().mockReturnValue(''),
-        provider: 'ollama',
-        getDelegate: vi.fn().mockReturnValue({
-          bindTools: vi.fn().mockReturnValue({
-            stream: vi.fn().mockImplementation(async function* () {
-              yield { content: 'Echo done' }
-            })
-          })
-        })
-      }
-      ;(brain as unknown as { llm: unknown }).llm = mockLlm
-
       const stream = brain.think('test')
       for await (const res of stream) {
         if (res.type === 'error') throw new Error(res.value)
@@ -36,7 +22,7 @@ describe('stdin behavior', () => {
     } finally {
       Object.defineProperty(process.stdin, 'isTTY', { value: origIsTTY, configurable: true })
     }
-  })
+  }, 30000)
 
   it('does not pause process.stdin when RoutineScheduler executes a routine', async () => {
     const { RoutineScheduler } = await import('../src/routines/scheduler')

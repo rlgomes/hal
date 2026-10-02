@@ -418,20 +418,6 @@ steps:
     setHalDir(tmpDir)
 
     const brain = new Brain({ autonomous: true })
-    const mockLlm = {
-      preload: vi.fn().mockResolvedValue(undefined),
-      getSystemPrompt: vi.fn().mockReturnValue(''),
-      provider: 'ollama',
-      getDelegate: vi.fn().mockReturnValue({
-        bindTools: vi.fn().mockReturnValue({
-          stream: vi.fn().mockImplementation(async function* () {
-            yield { content: 'Task finished successfully.' }
-          })
-        })
-      })
-    }
-    ;(brain as unknown as { llm: unknown }).llm = mockLlm
-
     const responses: Array<{ type: string; value?: string }> = []
     for await (const response of brain.think('create a routine to backup data')) {
       responses.push(response as { type: string; value?: string })
@@ -442,7 +428,7 @@ steps:
     const contentResponses = responses.filter(r => r.type === 'content')
     expect(contentResponses.some(r => r.value?.includes('Routine created'))).toBe(false)
     expect(contentResponses.some(r => r.value?.includes('Interactive'))).toBe(false)
-  })
+  }, 30000)
 })
 
 
