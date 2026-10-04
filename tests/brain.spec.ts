@@ -296,7 +296,7 @@ describe('think execution', () => {
 
     expect(responses.some(r => (r as { type: string }).type === 'content')).toBe(true)
     expect(responses.some(r => (r as { type: string }).type === 'stats')).toBe(true)
-  }, 30000)
+  })
 
   it('injects relevant memories into prompt and real LLM utilizes memory context', async () => {
     const brain = new Brain()
@@ -312,7 +312,7 @@ describe('think execution', () => {
       .toLowerCase()
 
     expect(text).toContain('crimson')
-  }, 30000)
+  })
 
   it('yields terminal commands to user shell in interactive mode with real LLM', async () => {
     const brain = new Brain({ autonomous: false })
@@ -325,7 +325,7 @@ describe('think execution', () => {
       const cmd = responses.find(r => (r as { type: string }).type === 'command') as { value: string }
       expect(cmd.value).toMatch(/ls|dir|find/i)
     }
-  }, 30000)
+  })
 
   it('executes store_memory tool with real LLM in autonomous mode', async () => {
     const brain = new Brain({ autonomous: true })
@@ -336,7 +336,7 @@ describe('think execution', () => {
     const memories = memManager.getAll().map((m: { fact: string }) => m.fact)
 
     expect(memories.some((m: string) => m.includes('ALPHA_77')) || responses.some(r => (r as { type: string }).type === 'command')).toBe(true)
-  }, 30000)
+  })
 
   it('handles tool execution errors gracefully', async () => {
     const brain = new Brain({ autonomous: true })
@@ -415,7 +415,7 @@ describe('think execution', () => {
 
     const responses = await collectResponses(brain.think('create a task to run echo "hello world" every 5 minutes'))
     expect(responses.some(r => (r as { type: string }).type === 'content')).toBe(true)
-  }, 30000)
+  })
 
   it('handles routine creation intent fallback error when create_routine throws', async () => {
     const handler = new MockInteractionHandler()
@@ -518,7 +518,7 @@ describe('think execution', () => {
     const brain = new Brain({ autonomous: true })
     const responses = await collectResponses(brain.think('run echo 1'))
     expect(responses.some(r => (r as { type: string }).type === 'command' || (r as { type: string }).type === 'content' || (r as { type: string }).type === 'output')).toBe(true)
-  }, 30000)
+  })
 
   it('yields stream text before tool execution when both content and tool calls exist', async () => {
     const brain = new Brain({ autonomous: false })

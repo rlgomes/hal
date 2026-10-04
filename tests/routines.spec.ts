@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
@@ -428,7 +428,7 @@ steps:
     const contentResponses = responses.filter(r => r.type === 'content')
     expect(contentResponses.some(r => r.value?.includes('Routine created'))).toBe(false)
     expect(contentResponses.some(r => r.value?.includes('Interactive'))).toBe(false)
-  }, 30000)
+  })
 })
 
 

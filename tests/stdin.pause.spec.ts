@@ -22,7 +22,7 @@ describe('stdin behavior', () => {
     } finally {
       Object.defineProperty(process.stdin, 'isTTY', { value: origIsTTY, configurable: true })
     }
-  }, 30000)
+  })
 
   it('does not pause process.stdin when RoutineScheduler executes a routine', async () => {
     const { RoutineScheduler } = await import('../src/routines/scheduler')

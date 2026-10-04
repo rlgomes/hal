@@ -180,7 +180,7 @@ describe('consolidation', () => {
 
     expect(facts.some(f => f.toLowerCase().includes('bob'))).toBe(true)
     expect(facts.some(f => f.toLowerCase().includes('alice'))).toBe(false)
-  }, 30000)
+  })
 
   it('consolidates updated preferences and distinct facts using the real LLM', async () => {
     const memory = new MemoryManager()
@@ -196,7 +196,7 @@ describe('consolidation', () => {
     expect(facts.some(f => f.toLowerCase().includes('dark mode'))).toBe(true)
     expect(facts.some(f => f.toLowerCase().includes('light mode'))).toBe(false)
     expect(facts.some(f => f.toLowerCase().includes('zsh'))).toBe(true)
-  }, 30000)
+  })
 
   it('consolidateInBackground executes consolidation with real LLM', async () => {
     const memory = new MemoryManager()
@@ -212,7 +212,7 @@ describe('consolidation', () => {
 
     const facts = memory.getAll().map(e => e.fact)
     expect(facts.some(f => f.toLowerCase().includes('backend'))).toBe(true)
-  }, 30000)
+  })
 
   it('consolidateInBackground does nothing if llm is undefined', () => {
     const memory = new MemoryManager()

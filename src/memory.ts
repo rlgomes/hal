@@ -129,14 +129,17 @@ Guidelines:
 
     const response = await llm.getDelegate().invoke(messages)
     const rawContent = typeof response.content === 'string' ? response.content : JSON.stringify(response.content)
-    const jsonMatch = rawContent.match(/\[[\s\S]*\]/)
+    const cleanContent = rawContent.replace(/<think>[\s\S]*?<\/think>/gi, '').trim()
+    const codeBlockMatch = cleanContent.match(/```(?:json)?\s*(\[[\s\S]*?\])\s*```/i)
+    const jsonMatch = codeBlockMatch ? codeBlockMatch[1] : cleanContent.match(/\[[\s\S]*\]/)?.[0]
 
     if (!jsonMatch) {
       return this.getAll()
     }
 
     try {
-      const parsed = JSON.parse(jsonMatch[0])
+      const sanitized = jsonMatch.replace(/,\s*([\]}])/g, '$1')
+      const parsed = JSON.parse(sanitized)
       if (Array.isArray(parsed) && parsed.length > 0 && parsed.every(item => typeof item === 'string')) {
         const baseTimestamp = Date.now() - parsed.length * 1000
         const newTable: Record<string, { fact: string, timestamp: number }> = {}
