@@ -1,0 +1,14 @@
+.github/workflows/ci.yml
+  h_f290e669d7cd1b 8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4df6305776afbd772ecde77fe8d90339b5be0a12",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
