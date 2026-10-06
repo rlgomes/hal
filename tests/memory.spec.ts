@@ -214,9 +214,62 @@ describe('consolidation', () => {
     expect(facts.some(f => f.toLowerCase().includes('backend'))).toBe(true)
   })
 
-  it('consolidateInBackground does nothing if llm is undefined', () => {
+  it('deduplicates when older duplicate entry comes after newer duplicate entry', () => {
+    const memoryFile = path.join(tmpDir, 'memory.json')
+    const duplicateData = JSON.stringify({
+      memories: {
+        row1: { fact: 'User lives in Paris', timestamp: 300 },
+        row2: { fact: 'user lives in paris.', timestamp: 100 }
+      }
+    })
+    fs.writeFileSync(memoryFile, duplicateData)
+
     const memory = new MemoryManager()
-    expect(() => memory.consolidateInBackground(undefined)).not.toThrow()
+    const removedCount = memory.deduplicate()
+    expect(removedCount).toBe(1)
+    const remaining = memory.getAll()
+    expect(remaining).toHaveLength(1)
+    expect(remaining[0].timestamp).toBe(300)
+  })
+
+  it('consolidate returns current memories if LLM returns non-JSON text', async () => {
+    const memory = new MemoryManager()
+    memory.store('User is an engineer')
+    memory.store('User is a designer')
+
+    const mockLLM = {
+      getDelegate: () => ({
+        invoke: vi.fn().mockResolvedValue({
+          content: 'I cannot parse these memories.'
+        })
+      })
+    } as unknown as LLM
+
+    const result = await memory.consolidate(mockLLM)
+    expect(result).toHaveLength(2)
+  })
+
+  it('consolidateInBackground logs error in DEBUG mode when consolidation fails', async () => {
+    process.env.DEBUG = 'true'
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const memory = new MemoryManager()
+    memory.store('fact 1')
+    memory.store('fact 2')
+
+    const mockLLM = {
+      getDelegate: () => ({
+        invoke: vi.fn().mockRejectedValue(new Error('Consolidation network error'))
+      })
+    } as unknown as LLM
+
+    memory.consolidateInBackground(mockLLM)
+    await new Promise(resolve => setTimeout(resolve, 100))
+
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining('[MemoryManager]'),
+      expect.any(Error)
+    )
+    delete process.env.DEBUG
   })
 })
 

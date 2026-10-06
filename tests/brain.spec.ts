@@ -579,4 +579,84 @@ describe('think execution', () => {
     const responses = await collectResponses(brain.think('Hello'))
     expect(responses).toContainEqual({ type: 'error', value: 'Fatal init failure' })
   })
+
+  it('appends SystemMessage and executes with real LLM when model override is configured', async () => {
+    const brain = new Brain({ model: 'qwen2.5:1.5b' })
+    const responses = await collectResponses(brain.think('Say "hello" in one word'))
+    expect(responses.some(r => (r as { type: string }).type === 'content')).toBe(true)
+  }, 30000)
+
+  it('logs tool errors in DEBUG mode when tool throws Error or non-Error', async () => {
+    process.env.DEBUG = 'true'
+    const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const brain = new Brain({ autonomous: true })
+    const storageModule = await import('../src/routines/storage')
+    vi.spyOn(storageModule, 'loadRoutine').mockImplementation(() => {
+      throw 'String error without stack'
+    })
+
+    async function* fakeStream() {
+      yield {
+        tool_call_chunks: [
+          { index: 0, name: 'get_routine', args: '{"id": "test-routine"}' }
+        ]
+      }
+    }
+    let turn = 0
+    const mockModel = {
+      stream: vi.fn().mockImplementation(() => {
+        turn++
+        if (turn === 1) return fakeStream()
+        async function* finalStream() {
+          yield { content: 'Done' }
+        }
+        return finalStream()
+      })
+    }
+    const mockLLM = {
+      preload: vi.fn().mockResolvedValue(undefined),
+      getSystemPrompt: vi.fn().mockReturnValue(undefined),
+      getDelegate: vi.fn().mockReturnValue({
+        bindTools: vi.fn().mockReturnValue(mockModel)
+      })
+    } as unknown as LLM
+    brain.llm = mockLLM
+
+    await collectResponses(brain.think('test tool error logging'))
+    expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('[DEBUG] Tool get_routine failed'))
+    delete process.env.DEBUG
+  })
+
+  it('yields direct UI output when tool has directUIOutput metadata in autonomous mode', async () => {
+    const brain = new Brain({ autonomous: true })
+    async function* fakeStream() {
+      yield {
+        tool_call_chunks: [
+          { index: 0, name: 'update_skills', args: '{}' }
+        ]
+      }
+    }
+    let turn = 0
+    const mockModel = {
+      stream: vi.fn().mockImplementation(() => {
+        turn++
+        if (turn === 1) return fakeStream()
+        async function* finalStream() {
+          yield { content: 'Skills updated.' }
+        }
+        return finalStream()
+      })
+    }
+    const mockLLM = {
+      preload: vi.fn().mockResolvedValue(undefined),
+      getSystemPrompt: vi.fn().mockReturnValue(undefined),
+      getDelegate: vi.fn().mockReturnValue({
+        bindTools: vi.fn().mockReturnValue(mockModel)
+      })
+    } as unknown as LLM
+    brain.llm = mockLLM
+
+    const responses = await collectResponses(brain.think('update skills'))
+    expect(responses.some(r => (r as { type: string }).type === 'content')).toBe(true)
+  })
 })

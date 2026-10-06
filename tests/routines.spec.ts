@@ -264,6 +264,29 @@ steps:
     const extractedDirect = extractRoutineDefinition(directYaml)
     expect(extractedDirect?.id).toBe('direct-task')
 
+    // Unclosed frontmatter without closing delimiter
+    const unclosedFm = `---
+id: unclosed-task
+title: Unclosed Task
+cadence: 0 1 * * *
+objective: Perform unclosed task
+steps:
+  - run unclosed`
+    const extractedUnclosed = extractRoutineDefinition(unclosedFm)
+    expect(extractedUnclosed?.id).toBe('unclosed-task')
+
+    // Direct YAML with executionSteps and quotes
+    const yamlStepsOnly = `title: Yaml Steps Only
+cadence: 0 5 * * *
+objective: Run yaml steps
+executionSteps:
+  - "echo step 1"
+  - 'echo step 2'
+  - ""`
+    const extractedYamlSteps = extractRoutineDefinition(yamlStepsOnly)
+    expect(extractedYamlSteps?.content).toContain('title: Yaml Steps Only')
+    expect(extractedYamlSteps?.content).toContain('echo step 1')
+
     // Code block with placeholder title is rejected
     const placeholderCodeBlock = `\`\`\`markdown
 ---

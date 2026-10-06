@@ -552,4 +552,47 @@ steps:
     scheduler.stop()
     vi.useRealTimers()
   })
+
+  test('sendDesktopNotification executes safely on linux platform', () => {
+    const origPlatform = process.platform
+    Object.defineProperty(process, 'platform', { value: 'linux' })
+
+    try {
+      expect(() => sendDesktopNotification('Test Title', 'Test Message')).not.toThrow()
+    } finally {
+      Object.defineProperty(process, 'platform', { value: origPlatform })
+    }
+  })
+
+  test('checkAndRunDueRoutines skips routines currently running', async () => {
+    const routineContent = `---
+id: routine-skip-running
+title: Skip Running
+cadence: "* * * * *"
+objective: Test skip running
+steps:
+- echo test
+---`
+    saveRoutine('routine-skip-running', routineContent, tmpDir)
+    const scheduler = new RoutineScheduler({ baseDir: tmpDir, notificationEnabled: false })
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    ;(scheduler as any).runningRoutines.add('routine-skip-running')
+
+    const execSpy = vi.spyOn(scheduler, 'executeRoutine')
+    const results = await scheduler.checkAndRunDueRoutines(new Date())
+    expect(results).toHaveLength(0)
+    expect(execSpy).not.toHaveBeenCalled()
+  })
+
+  test('isRoutineDue returns false when date does not match cron', () => {
+    const scheduler = new RoutineScheduler({ baseDir: tmpDir })
+    const notDue = scheduler.isRoutineDue({
+      id: 'routine-not-due',
+      title: 'Not Due',
+      cadence: '0 0 1 1 *',
+      objective: 'Run only on Jan 1',
+      steps: ['echo new year']
+    }, new Date(2026, 5, 15, 12, 0, 0))
+    expect(notDue).toBe(false)
+  })
 })

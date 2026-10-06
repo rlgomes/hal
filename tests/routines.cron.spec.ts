@@ -65,6 +65,11 @@ describe('extractCron', () => {
     expect(extractCron('cadence is `0 7 * * *` everyday')).toBe('0 7 * * *')
   })
 
+  it('extracts cron from quotes and quoted aliases', () => {
+    expect(extractCron('run task on "0 12 * * *" daily')).toBe('0 12 * * *')
+    expect(extractCron("run task on '@hourly' every hour")).toBe('0 * * * *')
+  })
+
   it('extracts aliases from text', () => {
     expect(extractCron('run this @daily')).toBe('0 0 * * *')
     expect(extractCron('run this @hourly')).toBe('0 * * * *')

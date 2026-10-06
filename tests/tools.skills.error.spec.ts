@@ -25,6 +25,9 @@ describe('skills tool errors', () => {
     const updateRes = await updateTool.invoke({ skill: 'fake' })
     expect(updateRes).toContain('Error updating skills: Simulated exec error')
 
+    const updateAllRes = await updateTool.invoke({})
+    expect(updateAllRes).toContain('Error updating skills: Simulated exec error')
+
     const removeTool = tools.find(t => t.name === 'remove_skill')!
     const removeRes = await removeTool.invoke({ skill: 'fake' })
     expect(removeRes).toContain('Error removing skill: Simulated exec error')

@@ -81,6 +81,12 @@ describe('LLM context size', () => {
     expect(llm.getNumCtx()).toBe(1024 * 8)
   })
 
+  it('reads context size from LLM_CTX_KB environment variable', () => {
+    process.env.LLM_CTX_KB = '10'
+    const llm = new LLM()
+    expect(llm.getNumCtx()).toBe(4 * 1024)
+  })
+
   it('overrides context size using options.numCtx', () => {
     const llm = new LLM({ numCtx: 1024 * 16 })
     expect(llm.getNumCtx()).toBe(1024 * 16)
@@ -130,7 +136,7 @@ describe('LLM preload', () => {
             read: async () => {
               if (count === 0) {
                 count++
-                return { done: false, value: new TextEncoder().encode('{"status":"pulling","total":100,"completed":50}\n') }
+                return { done: false, value: new TextEncoder().encode('{"status":"verifying sha256"}\n{"status":"pulling","total":100,"completed":50}\n') }
               }
               return { done: true }
             }
@@ -149,9 +155,10 @@ describe('LLM preload', () => {
   })
 
   it('builds an agent model from a Modelfile if agentName is provided', async () => {
+    process.env.DEBUG = 'true'
     vi.mocked(fs.existsSync).mockReturnValue(true)
     vi.mocked(fs.readFileSync).mockReturnValue(
-      'FROM qwen2.5:1.5b\nPARAMETER num_ctx 4096\nPARAMETER temperature 0.7\nPARAMETER flag true'
+      'FROM qwen2.5:1.5b\nPARAMETER num_ctx 4096\nPARAMETER temperature 0.7\nPARAMETER flag true\nPARAMETER disabled false'
     )
 
     const mockFetch = vi.fn().mockResolvedValue({ ok: true })
@@ -169,8 +176,9 @@ describe('LLM preload', () => {
     expect(mockFetch).toHaveBeenCalledTimes(3)
     expect(mockFetch).toHaveBeenNthCalledWith(2, 'http://127.0.0.1:11434/api/create', expect.objectContaining({
       method: 'POST',
-      body: expect.stringContaining('"parameters":{"num_ctx":4096,"temperature":0.7,"flag":true}')
+      body: expect.stringContaining('"parameters":{"num_ctx":4096,"temperature":0.7,"flag":true,"disabled":false}')
     }))
+    delete process.env.DEBUG
   })
 
   it('pulls base model if base model is not found locally when building agent', async () => {
