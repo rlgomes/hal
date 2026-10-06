@@ -1,0 +1,14 @@
+src/llm.ts
+  h_f290e669d7cd1b 124,129
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4576392290f2446b10da3d5326c53574912859e8",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
