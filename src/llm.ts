@@ -121,10 +121,12 @@ export class LLM {
       })
     } else if (provider === 'ollama') {
       // For ollama
+      const numGpu = process.env.OLLAMA_NUM_GPU !== undefined ? parseInt(process.env.OLLAMA_NUM_GPU, 99) : undefined
       this.delegate = new ChatOllama({
         baseUrl: 'http://127.0.0.1:11434',
         model: modelName,
         numCtx: this.numCtx,
+        numGpu,
         temperature: 0,
         keepAlive: '1h',
       })
