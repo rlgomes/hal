@@ -1,0 +1,28 @@
+tests/brain.spec.ts
+  h_f290e669d7cd1b 582-661
+tests/llm.spec.ts
+  h_f290e669d7cd1b 84-89,139,158,161,179,181
+tests/memory.spec.ts
+  h_f290e669d7cd1b 217-254,256-272
+tests/routines.creator.spec.ts
+  h_f290e669d7cd1b 127-144
+tests/routines.cron.spec.ts
+  h_f290e669d7cd1b 68-72
+tests/routines.spec.ts
+  h_f290e669d7cd1b 267-289
+tests/scheduler.spec.ts
+  h_f290e669d7cd1b 555-597
+tests/tools.skills.error.spec.ts
+  h_f290e669d7cd1b 28-30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0a1c108bab2c740f9c68403024597471bf7ff92d",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
