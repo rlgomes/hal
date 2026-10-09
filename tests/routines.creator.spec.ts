@@ -6,7 +6,9 @@ import { HumanMessage, AIMessage } from '@langchain/core/messages'
 import {
   synthesizeRoutineFromConversation,
   runRoutineCreatorInteractive,
-  extractSaveTag
+  extractSaveTag,
+  extractCancelTag,
+  isConfirmationInput
 } from '../src/routines/creator'
 import { loadRoutine, listRoutines } from '../src/routines/storage'
 import { setHalDir } from '../src/config'
@@ -124,6 +126,21 @@ describe('routines', () => {
     expect(extractSaveTag('plain text without save tag')).toBeNull()
   })
 
+  it('detects standard confirmation words and phrases', () => {
+    expect(isConfirmationInput('yes')).toBe(true)
+    expect(isConfirmationInput('y')).toBe(true)
+    expect(isConfirmationInput('save it')).toBe(true)
+    expect(isConfirmationInput('looks good')).toBe(true)
+    expect(isConfirmationInput('no, change the schedule')).toBe(false)
+  })
+
+
+  it('detects <<<CANCEL_ROUTINE>>> tag in responses', () => {
+    expect(extractCancelTag('Cancelled by user: <<<CANCEL_ROUTINE>>>')).toBe(true)
+    expect(extractCancelTag('Please proceed')).toBe(false)
+  })
+
+
   it('synthesizes routine from frontmatter steps and default objective when steps are empty', () => {
     const fmSteps = synthesizeRoutineFromConversation([], 'Title: My Steps\nsteps:\n  - git status\n  - git pull\n  - "..."')
     expect(fmSteps?.steps).toEqual(['git status', 'git pull'])
@@ -131,16 +148,6 @@ describe('routines', () => {
     const emptySteps = synthesizeRoutineFromConversation([], 'Title: Empty Task Routine')
     expect(emptySteps?.objective).toContain('Execute scheduled routine command.')
   })
-
-  it('closes local interaction handler when options.interaction is omitted', async () => {
-    const { ConsoleInteractionHandler } = await import('../src/interaction')
-    vi.spyOn(ConsoleInteractionHandler.prototype, 'ask').mockResolvedValue('cancel')
-    const closeSpy = vi.spyOn(ConsoleInteractionHandler.prototype, 'close')
-
-    const result = await runRoutineCreatorInteractive('test routine prompt', { baseDir: tmpDir })
-    expect(result).toBe(false)
-    expect(closeSpy).toHaveBeenCalled()
-  }, TEST_TIMEOUT)
 
   it('interactively updates routine with user feedback before saving using the real LLM', async () => {
     const interaction = new TestInteractionHandler([

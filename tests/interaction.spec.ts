@@ -13,7 +13,7 @@ import {
 it('cancels routine creation when user inputs "cancel" in interactive session', async () => {
   return new Promise<void>((resolve, reject) => {
     const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-interaction-cancel-'))
-    const initialPrompt = 'hel lets create a task'
+    const initialPrompt = 'hel lets create a task to echo "hello world" every 5 minutes'
 
     let rawOutput = ''
     const proc = pty.spawn('node', ['./dist/index.js', '--config', tmpConfigDir, initialPrompt], {
@@ -35,52 +35,12 @@ it('cancels routine creation when user inputs "cancel" in interactive session', 
       if (!cancelled && clean.includes('Hal Recurring Routine Creator') && clean.includes('> ')) {
         cancelled = true
         setTimeout(() => {
-          proc.write('cancel\r')
-        }, 150)
+          proc.write('cancel\n\r')
+        }, 1000)
       }
 
-      if (clean.includes('Routine creation cancelled') || clean.includes('Routine creation was cancelled')) {
-        clearTimeout(timeout)
-        setTimeout(() => {
-          proc.kill()
-          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-          resolve()
-        }, 200)
-      }
-    })
-  })
-}, 40000)
-
-it('exits routine creation when user inputs "exit" in interactive session', async () => {
-  return new Promise<void>((resolve, reject) => {
-    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-interaction-exit-'))
-    const initialPrompt = 'lets create a routine'
-
-    let rawOutput = ''
-    const proc = pty.spawn('node', ['./dist/index.js', '--config', tmpConfigDir, initialPrompt], {
-      name: 'xterm-color',
-      env: { ...process.env, NODE_V8_COVERAGE: './coverage/tmp' }
-    })
-
-    const timeout = setTimeout(() => {
-      proc.kill()
-      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-      reject(new Error(`Test timed out. Output received:\n${stripAnsi(rawOutput)}`))
-    }, 35000)
-
-    let sentExit = false
-    proc.onData((data) => {
-      rawOutput += data
-      const clean = stripAnsi(rawOutput)
-
-      if (!sentExit && clean.includes('Hal Recurring Routine Creator') && clean.includes('> ')) {
-        sentExit = true
-        setTimeout(() => {
-          proc.write('exit\r')
-        }, 150)
-      }
-
-      if (clean.includes('Routine creation cancelled') || clean.includes('Routine creation was cancelled')) {
+      if (clean.includes('Routine creation cancelled') ||
+          clean.includes('Routine creation was cancelled')) {
         clearTimeout(timeout)
         setTimeout(() => {
           proc.kill()

@@ -154,6 +154,18 @@ export function getRoutineTools(context?: { interaction?: InteractionHandler, au
     }
   )
 
+  const cancelRoutineTool = tool(
+    async () => {
+      return 'Routine creation cancelled.'
+    },
+    {
+      name: 'cancel_routine',
+      description: 'Cancels and aborts the current routine creation process.',
+      schema: z.object({}),
+      metadata: { directUIOutput: true, breaksLoop: true }
+    }
+  )
+
   const listRoutinesTool = tool(
     async () => {
       const routineIds = listRoutines()
@@ -223,5 +235,5 @@ export function getRoutineTools(context?: { interaction?: InteractionHandler, au
     }
   )
 
-  return [createRoutineTool, saveRoutineTool, listRoutinesTool, getRoutineTool]
+  return [createRoutineTool, saveRoutineTool, cancelRoutineTool, listRoutinesTool, getRoutineTool]
 }

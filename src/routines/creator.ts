@@ -27,12 +27,11 @@ export interface RoutineCreatorOptions {
   interaction?: InteractionHandler
 }
 
-const EXIT_WORDS = new Set(['exit', 'quit', 'cancel', 'q'])
 const CONFIRM_WORDS = new Set(['y', 'yes', 'save', 'confirm', 'ok', 'proceed'])
 const CONFIRM_PHRASES = ['save it', 'save this', 'looks good', 'please save']
 
-export function isExitInput(input: string): boolean {
-  return EXIT_WORDS.has(input.trim().toLowerCase())
+export function extractCancelTag(text: string): boolean {
+  return text.includes('<<<CANCEL_ROUTINE>>>')
 }
 
 export function isConfirmationInput(input: string): boolean {
@@ -226,7 +225,7 @@ export async function runRoutineCreatorInteractive(
   const isLocalInteraction = !options.interaction
   const interaction = options.interaction || new ConsoleInteractionHandler()
   try {
-    const tools = getRoutineTools({ interaction }).filter((t) => t.name === 'save_routine')
+    const tools = getRoutineTools({ interaction }).filter((t) => t.name === 'save_routine' || t.name === 'cancel_routine')
     const llm = new LLM({
       agentName: 'core',
       model: options.model,
@@ -271,6 +270,10 @@ export async function runRoutineCreatorInteractive(
       const toolCalls = (response as unknown as { tool_calls?: Array<{ name: string; args: Record<string, unknown> }> }).tool_calls
       if (toolCalls && toolCalls.length > 0) {
         for (const tc of toolCalls) {
+          if (tc.name === 'cancel_routine') {
+            interaction.writeLine(chalk.gray('Routine creation cancelled.'))
+            return false
+          }
           if (tc.name === 'save_routine' && tc.args) {
             let routineId = String(tc.args.id)
             const routineContent = String(tc.args.content)
@@ -331,6 +334,8 @@ export async function runRoutineCreatorInteractive(
       // Clean display of response text
       const cleanedText = responseText
         .replace(/<<<SAVE_ROUTINE>>>[\s\S]*?<<<END_SAVE_ROUTINE>>>/g, '')
+        .replace(/<<<CANCEL_ROUTINE>>>[\s\S]*?<<<END_CANCEL_ROUTINE>>>/g, '')
+        .replace(/<<<CANCEL_ROUTINE>>>/g, '')
         .trim()
 
       if (cleanedText) {
@@ -348,11 +353,6 @@ export async function runRoutineCreatorInteractive(
       }
 
       const trimmedInput = userInput.trim()
-
-      if (isExitInput(trimmedInput)) {
-        interaction.writeLine(chalk.gray('Routine creation cancelled.'))
-        return false
-      }
 
       if (isConfirmationInput(trimmedInput)) {
         if (!lastDraftContent || !lastRoutineId) {
