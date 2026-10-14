@@ -1,0 +1,19 @@
+tests/mcp.registry.spec.ts
+  s_2e3ffd11a9c5cf::t_68a15872197bc4 1-128
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e38972c0a0b3a4a2e60e109b62aba629d55e110a",
+  "prompts": {},
+  "sessions": {
+    "s_2e3ffd11a9c5cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "44844bfb-e52d-4e32-992c-d9f40f92b7c0",
+        "model": "unknown"
+      },
+      "human_author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
