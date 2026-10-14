@@ -22,6 +22,7 @@ export interface BrainOptions {
   showThinking?: boolean
   interaction?: InteractionHandler
   autonomous?: boolean
+  sessionId?: string
 }
 
 export type BrainResponse =
@@ -97,7 +98,11 @@ export function extractRegexToolCall(content: string, autonomous = false): ToolC
     create_routine: 'prompt',
     save_routine: 'content',
     list_routines: null,
-    get_routine: 'id'
+    get_routine: 'id',
+    list_peer_sessions: null,
+    inspect_peer_session: 'sessionId',
+    get_peer_history: 'sessionId',
+    get_peer_info: 'sessionId'
   }
   let matchedToolName = ''
   let matchedArgs = ''
@@ -163,6 +168,7 @@ export class Brain {
   private showThinking: boolean
   private interaction: InteractionHandler
   private autonomous: boolean
+  private sessionId?: string
   public llm: LLM
 
   constructor(options: BrainOptions = {}) {
@@ -171,6 +177,7 @@ export class Brain {
     this.showThinking = process.env.SHOW_THINKING === 'true' || Boolean(options.showThinking)
     this.history = new ShellHistory()
     this.autonomous = Boolean(options.autonomous)
+    this.sessionId = options.sessionId
     this.interaction = options.interaction || (this.autonomous ? new NoopInteractionHandler() : new ConsoleInteractionHandler())
   }
 
@@ -191,7 +198,8 @@ export class Brain {
         shellHistory: this.history,
         skillManager: this.skillManager,
         interaction: this.interaction,
-        autonomous: this.autonomous
+        autonomous: this.autonomous,
+        sessionId: this.sessionId
       })
 
       const toolDescriptions = tools.map(t => {
@@ -227,7 +235,7 @@ Do NOT attempt to interactively prompt the user, ask questions, or create, recre
 
 SYSTEM DIRECTIVE:
 You MUST prioritize your actions in the following order:
- 1. TOOLS: always try to find a specific tool to satisfy the user prompt. When the user asks to create, schedule, add, or set up a recurring routine, invoke create_routine. When the user asks what routines exist, are configured, scheduled, or running, or asks about routine status, invoke list_routines or get_routine. When searching for skills, invoke search_skills.
+ 1. TOOLS: always try to find a specific tool to satisfy the user prompt. When the user asks to create, schedule, add, or set up a recurring routine, invoke create_routine. When the user asks what routines exist, are configured, scheduled, or running, or asks about routine status, invoke list_routines or get_routine. When the user asks about other Hal sessions, active shells, how many sessions exist, or what other shells are doing, invoke list_peer_sessions or inspect_peer_session. When searching for skills, invoke search_skills.
  2. SKILLS: attempt to find a skill locally or search for one that can satisfy the user prompt.
  3. MEMORY: LASTLY, use the search memory tool to attempt to satisfy the user prompt.`
       }
@@ -263,7 +271,8 @@ You MUST prioritize your actions in the following order:
         shellHistory: this.history,
         skillManager: this.skillManager,
         interaction: this.interaction,
-        autonomous: this.autonomous
+        autonomous: this.autonomous,
+        sessionId: this.sessionId
       })
 
       const baseMessages: BaseMessage[] = []

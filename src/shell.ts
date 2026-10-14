@@ -5,7 +5,7 @@ import * as net from 'net'
 import * as os from 'os'
 import * as path from 'path'
 import stripAnsi from 'strip-ansi'
-import { spawnSync } from 'child_process'
+import { spawnSync, execSync } from 'child_process'
 
 import type { Terminal as TerminalType } from '@xterm/headless'
 import chalk from 'chalk'
@@ -15,6 +15,9 @@ import { ShellHistory } from './history'
 import { Spinner } from './spinner'
 import { InteractionHandler } from './interaction'
 import { RoutineScheduler } from './routines/scheduler'
+import { generateSessionId, generateSessionToken, registerSession, unregisterSession } from './mcp/registry'
+import { startHalMcpServer, RunningMcpServer } from './mcp/server'
+import { SessionState } from './mcp/types'
 
 const { Terminal } = headless
 
@@ -61,6 +64,10 @@ export class ShellSession implements InteractionHandler {
   private history: ShellHistory
   private routineScheduler: RoutineScheduler
   private spinner: Spinner
+  private sessionId: string
+  private sessionToken: string
+  private startedAt = new Date().toISOString()
+  private mcpServer: RunningMcpServer | null = null
   private lastKeypressTime = Date.now()
   private deliveryTimeout: NodeJS.Timeout | null = null
   private pendingResponse = ''
@@ -92,7 +99,10 @@ export class ShellSession implements InteractionHandler {
     this.rawShortcut = options.shortcut
     this.shortcutSequence = parseShortcutToSequence(options.shortcut)
 
-    this.brain = new Brain({ interaction: this })
+    this.sessionId = generateSessionId()
+    this.sessionToken = generateSessionToken()
+
+    this.brain = new Brain({ interaction: this, sessionId: this.sessionId })
     this.history = new ShellHistory(this.brain.llm)
     this.spinner = new Spinner()
     this.routineScheduler = new RoutineScheduler()
@@ -127,7 +137,8 @@ export class ShellSession implements InteractionHandler {
       env: {
         ...cleanEnv,
         HAL_SHELL: '1',
-        HAL_SHELL_SOCKET: this.socketPath || ''
+        HAL_SHELL_SOCKET: this.socketPath || '',
+        HAL_SESSION_ID: this.sessionId
       }
     })
 
@@ -171,11 +182,34 @@ export class ShellSession implements InteractionHandler {
   async start() {
     await this.brain.init()
 
+    this.mcpServer = await startHalMcpServer({
+      id: this.sessionId,
+      name: this.sessionId,
+      pid: process.pid,
+      token: this.sessionToken,
+      startedAt: this.startedAt,
+      getCwd: () => process.cwd(),
+      getStatus: () => this.getSessionStatus(),
+      getActiveCommand: () => this.getActiveCommand(),
+      getRecentOutput: () => this.getRecentOutput(),
+      getHistory: (limit: number) => this.getRecentHistory(limit)
+    })
+
+    registerSession({
+      id: this.sessionId,
+      name: this.sessionId,
+      pid: process.pid,
+      port: this.mcpServer.port,
+      token: this.sessionToken,
+      cwd: process.cwd(),
+      startedAt: this.startedAt
+    })
+
     let shortcutMsg = 'type "hal <query>"'
     if (this.rawShortcut && this.shortcutSequence) {
       shortcutMsg = `press ${this.rawShortcut} or ` + shortcutMsg
     }
-    console.log(chalk.green(`Starting Hal Shell... (${shortcutMsg.charAt(0).toUpperCase() + shortcutMsg.slice(1)} to ask AI)`))
+    console.log(chalk.green(`Starting Hal Shell [${this.sessionId}]... (${shortcutMsg.charAt(0).toUpperCase() + shortcutMsg.slice(1)} to ask AI)`))
 
     // Pipe PTY output to stdout and headless terminal
     let debounceRefresh: NodeJS.Timeout | null = null
@@ -437,6 +471,19 @@ export class ShellSession implements InteractionHandler {
   }
 
   private isCommandRunning(): boolean {
+    if (this.waitingForCommandConfirm) return false
+    if (this.activeInteractionPrompt) return false
+    if (this.isProcessing) return true
+
+    if (process.platform === 'darwin') {
+      try {
+        const childPids = execSync(`pgrep -P ${this.ptyProcess.pid}`, { stdio: ['pipe', 'pipe', 'ignore'] }).toString().trim()
+        return childPids.length > 0
+      } catch {
+        return false
+      }
+    }
+
     if (process.platform !== 'linux') return false
     try {
       const statStr = readFileSync(`/proc/${this.ptyProcess.pid}/stat`, 'utf8')
@@ -448,6 +495,50 @@ export class ShellSession implements InteractionHandler {
     } catch {
       return false
     }
+  }
+
+  private getSessionStatus(): SessionState {
+    if (this.isProcessing) return 'thinking'
+    if (this.waitingForCommandConfirm || this.activeInteractionPrompt) return 'waiting_input'
+    if (this.isCommandRunning()) return 'running_command'
+    return 'idle'
+  }
+
+  private getActiveCommand(): string | undefined {
+    if (process.platform === 'darwin') {
+      try {
+        const childPids = execSync(`pgrep -P ${this.ptyProcess.pid}`, { stdio: ['pipe', 'pipe', 'ignore'] }).toString().trim().split('\n')
+        const lastPid = childPids[childPids.length - 1]?.trim()
+        if (lastPid) {
+          const cmd = execSync(`ps -o command= -p ${lastPid}`, { stdio: ['pipe', 'pipe', 'ignore'] }).toString().trim()
+          if (cmd) return cmd
+        }
+      } catch {
+        // Fallback below
+      }
+    }
+    if (this.isCommandRunning() && this.pendingInput) {
+      return stripAnsi(this.pendingInput).trim()
+    }
+    return undefined
+  }
+
+  private getRecentOutput(): string | undefined {
+    if (!this.outputBuffer) return undefined
+    return stripAnsi(this.outputBuffer)
+      .split(/[\r\n]/)
+      .filter(line => line.trim() !== '')
+      .slice(-30)
+      .join('\n')
+  }
+
+  private getRecentHistory(limit: number) {
+    const entries = this.history.searchHistory('', limit)
+    return entries.map(e => ({
+      timestamp: typeof e.timestamp === 'number' ? new Date(e.timestamp).toISOString() : String(e.timestamp),
+      input: e.input,
+      output: e.output
+    }))
   }
 
   private async processQuery(query: string) {
@@ -600,5 +691,10 @@ export class ShellSession implements InteractionHandler {
     if (this.routineScheduler) {
       this.routineScheduler.stop()
     }
+    if (this.mcpServer) {
+      this.mcpServer.close().catch(() => {})
+      this.mcpServer = null
+    }
+    unregisterSession(this.sessionId)
   }
 }

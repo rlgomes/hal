@@ -1,0 +1,178 @@
+import * as http from 'http'
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js'
+import { z } from 'zod'
+import { SessionState, SessionHistoryItem } from './types'
+
+export interface McpServerOptions {
+  id: string
+  name: string
+  pid: number
+  token: string
+  startedAt: string
+  getCwd: () => string
+  getStatus: () => SessionState
+  getActiveCommand?: () => string | undefined
+  getRecentOutput?: () => string | undefined
+  getHistory?: (limit: number) => SessionHistoryItem[]
+}
+
+export interface RunningMcpServer {
+  port: number
+  url: string
+  close: () => Promise<void>
+}
+
+export function startHalMcpServer(options: McpServerOptions): Promise<RunningMcpServer> {
+  const activeTransports = new Map<string, { transport: SSEServerTransport, server: McpServer }>()
+
+  const createConfiguredMcpServer = () => {
+    const server = new McpServer({
+      name: options.name,
+      version: '1.0.0'
+    })
+
+    server.tool(
+      'get_session_info',
+      'Get metadata and status information about this Hal shell session',
+      {},
+      async () => {
+        const uptimeSeconds = Math.floor((Date.now() - new Date(options.startedAt).getTime()) / 1000)
+        const info = {
+          id: options.id,
+          name: options.name,
+          pid: options.pid,
+          cwd: options.getCwd(),
+          startedAt: options.startedAt,
+          uptimeSeconds,
+          shell: process.env.SHELL || 'bash',
+          status: options.getStatus()
+        }
+        return {
+          content: [{ type: 'text', text: JSON.stringify(info, null, 2) }]
+        }
+      }
+    )
+
+    server.tool(
+      'get_session_activity',
+      'Get real-time activity, current command, and recent terminal output of this Hal session',
+      {},
+      async () => {
+        const uptimeSeconds = Math.floor((Date.now() - new Date(options.startedAt).getTime()) / 1000)
+        const activity = {
+          id: options.id,
+          name: options.name,
+          pid: options.pid,
+          cwd: options.getCwd(),
+          status: options.getStatus(),
+          activeCommand: options.getActiveCommand ? options.getActiveCommand() : undefined,
+          startedAt: options.startedAt,
+          uptimeSeconds,
+          recentOutput: options.getRecentOutput ? options.getRecentOutput() : undefined
+        }
+        return {
+          content: [{ type: 'text', text: JSON.stringify(activity, null, 2) }]
+        }
+      }
+    )
+
+    server.tool(
+      'get_session_history',
+      'Get recent commands executed in this Hal shell session',
+      {
+        limit: z.number().optional().describe('Maximum number of history items to return')
+      },
+      async ({ limit }) => {
+        const count = limit && limit > 0 ? limit : 10
+        const history = options.getHistory ? options.getHistory(count) : []
+        return {
+          content: [{ type: 'text', text: JSON.stringify(history, null, 2) }]
+        }
+      }
+    )
+
+    return server
+  }
+
+  const httpServer = http.createServer(async (req, res) => {
+    const host = req.headers['host'] || ''
+    if (!host.startsWith('127.0.0.1:') && !host.startsWith('localhost:')) {
+      res.writeHead(403, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: 'Forbidden host header' }))
+      return
+    }
+
+    const authHeader = req.headers['authorization']
+    if (authHeader !== `Bearer ${options.token}`) {
+      res.writeHead(401, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: 'Unauthorized' }))
+      return
+    }
+
+    const url = new URL(req.url || '/', `http://${host}`)
+
+    if (url.pathname === '/sse') {
+      const transport = new SSEServerTransport('/message', res)
+      const server = createConfiguredMcpServer()
+      activeTransports.set(transport.sessionId, { transport, server })
+
+      res.on('close', () => {
+        activeTransports.delete(transport.sessionId)
+      })
+
+      await server.connect(transport)
+      return
+    }
+
+    if (url.pathname === '/message') {
+      const sessionId = url.searchParams.get('sessionId')
+      const entry = sessionId ? activeTransports.get(sessionId) : undefined
+      if (!entry) {
+        res.writeHead(400, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: 'Session not found or expired' }))
+        return
+      }
+
+      await entry.transport.handlePostMessage(req, res)
+      return
+    }
+
+    res.writeHead(404, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify({ error: 'Not found' }))
+  })
+
+  return new Promise<RunningMcpServer>((resolve, reject) => {
+    httpServer.on('error', (err) => {
+      reject(err)
+    })
+
+    httpServer.listen(0, '127.0.0.1', () => {
+      const address = httpServer.address()
+      if (!address || typeof address === 'string') {
+        reject(new Error('Failed to obtain server address'))
+        return
+      }
+
+      const port = address.port
+      const url = `http://127.0.0.1:${port}`
+
+      resolve({
+        port,
+        url,
+        close: async () => {
+          for (const { transport } of activeTransports.values()) {
+            await transport.close()
+          }
+          activeTransports.clear()
+          await new Promise<void>((closeResolve, closeReject) => {
+            httpServer.close((err) => {
+              if (err) closeReject(err)
+              else closeResolve()
+            })
+          })
+        }
+      })
+    })
+  })
+}

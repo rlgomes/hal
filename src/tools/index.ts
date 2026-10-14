@@ -6,6 +6,7 @@ import { getExecutionTools } from './execution'
 import { getMemoryTools } from './memory'
 import { getSkillTools } from './skills'
 import { getRoutineTools } from './routines'
+import { getPeerTools } from './peers'
 
 export interface ToolContext {
   memoryManager: MemoryManager
@@ -13,6 +14,7 @@ export interface ToolContext {
   shellHistory: ShellHistory
   interaction?: InteractionHandler
   autonomous?: boolean
+  sessionId?: string
 }
 
 export function getTools(context: ToolContext) {
@@ -20,7 +22,8 @@ export function getTools(context: ToolContext) {
     ...getExecutionTools(),
     ...getMemoryTools(context),
     ...getSkillTools(context),
-    ...getRoutineTools(context)
+    ...getRoutineTools(context),
+    ...getPeerTools(context)
   ]
 }
 

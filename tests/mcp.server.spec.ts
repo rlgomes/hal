@@ -1,0 +1,116 @@
+import { describe, it, expect, afterEach } from 'vitest'
+import http from 'http'
+import { startHalMcpServer, RunningMcpServer } from '../src/mcp/server'
+import { queryPeerActivity, queryPeerHistory, queryPeerInfo } from '../src/mcp/client'
+import { SessionManifest } from '../src/mcp/types'
+
+let server: RunningMcpServer | null = null
+
+afterEach(async () => {
+  if (server) {
+    await server.close()
+    server = null
+  }
+})
+
+describe('Hal MCP Server & Client', () => {
+  it('starts on ephemeral port and serves tools over authenticated SSE', async () => {
+    const startedAt = new Date().toISOString()
+    const token = 'test-secret-token-12345678'
+    const id = 'hal-a1b2c3d4'
+
+    server = await startHalMcpServer({
+      id,
+      name: id,
+      pid: process.pid,
+      token,
+      startedAt,
+      getCwd: () => '/workspace/test',
+      getStatus: () => 'running_command',
+      getActiveCommand: () => 'npm test',
+      getRecentOutput: () => 'line 1\nline 2',
+      getHistory: (limit) => [
+        { timestamp: startedAt, input: 'echo hello', output: 'hello' }
+      ].slice(0, limit)
+    })
+
+    const manifest: SessionManifest = {
+      id,
+      name: id,
+      pid: process.pid,
+      port: server.port,
+      token,
+      cwd: '/workspace/test',
+      startedAt
+    }
+
+    // 1. Query Info
+    const info = await queryPeerInfo(manifest)
+    expect(info.id).toBe(id)
+    expect(info.cwd).toBe('/workspace/test')
+    expect(info.status).toBe('running_command')
+
+    // 2. Query Activity
+    const activity = await queryPeerActivity(manifest)
+    expect(activity.id).toBe(id)
+    expect(activity.activeCommand).toBe('npm test')
+    expect(activity.status).toBe('running_command')
+    expect(activity.recentOutput).toBe('line 1\nline 2')
+
+    // 3. Query History
+    const history = await queryPeerHistory(manifest, 5)
+    expect(history).toHaveLength(1)
+    expect(history[0].input).toBe('echo hello')
+  })
+
+  it('rejects unauthenticated requests with 401', async () => {
+    server = await startHalMcpServer({
+      id: 'hal-test0001',
+      name: 'hal-test0001',
+      pid: process.pid,
+      token: 'valid-token',
+      startedAt: new Date().toISOString(),
+      getCwd: () => '/test',
+      getStatus: () => 'idle'
+    })
+
+    const statusCode = await new Promise<number>((resolve) => {
+      const req = http.get(`http://127.0.0.1:${server!.port}/sse`, {
+        headers: {
+          Authorization: 'Bearer wrong-token'
+        }
+      }, (res) => {
+        resolve(res.statusCode || 0)
+      })
+      req.end()
+    })
+
+    expect(statusCode).toBe(401)
+  })
+
+  it('rejects foreign host header with 403', async () => {
+    server = await startHalMcpServer({
+      id: 'hal-test0002',
+      name: 'hal-test0002',
+      pid: process.pid,
+      token: 'valid-token',
+      startedAt: new Date().toISOString(),
+      getCwd: () => '/test',
+      getStatus: () => 'idle'
+    })
+
+    const statusCode = await new Promise<number>((resolve) => {
+      const req = http.get(`http://127.0.0.1:${server!.port}/sse`, {
+        headers: {
+          Host: 'malicious-domain.com',
+          Authorization: 'Bearer valid-token'
+        }
+      }, (res) => {
+        resolve(res.statusCode || 0)
+      })
+      req.end()
+    })
+
+    expect(statusCode).toBe(403)
+  })
+})
