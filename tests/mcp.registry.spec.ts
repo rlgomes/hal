@@ -10,6 +10,7 @@ import {
   isProcessAlive,
   registerSession,
   unregisterSession,
+  updateSessionCwd,
   getSessionManifest,
   listActiveSessions
 } from '../src/mcp/registry'
@@ -124,5 +125,41 @@ describe('MCP Registry', () => {
   it('returns empty list if sessions directory does not exist', () => {
     setHalDir(path.join(tmpDir, 'non-existent'))
     expect(listActiveSessions()).toEqual([])
+  })
+
+  it('updates session cwd in manifest', () => {
+    const manifest: SessionManifest = {
+      id: generateSessionId(),
+      name: 'hal-testcwd',
+      pid: process.pid,
+      port: 12345,
+      token: generateSessionToken(),
+      cwd: '/initial/path',
+      startedAt: new Date().toISOString()
+    }
+
+    registerSession(manifest)
+    expect(getSessionManifest(manifest.id)?.cwd).toBe('/initial/path')
+
+    updateSessionCwd(manifest.id, '/updated/path')
+    expect(getSessionManifest(manifest.id)?.cwd).toBe('/updated/path')
+
+    // Non-existent session cwd update should safely no-op
+    expect(() => updateSessionCwd('hal-nonexistent-1234', '/some/path')).not.toThrow()
+  })
+
+  it('handles EPERM and unexpected errors in isProcessAlive', () => {
+    const epermError = Object.assign(new Error('Operation not permitted'), { code: 'EPERM' })
+
+    vi.spyOn(process, 'kill').mockImplementationOnce(() => {
+      throw epermError
+    })
+    expect(isProcessAlive(1234)).toBe(true)
+
+    const unexpectedError = Object.assign(new Error('Generic error'), { code: 'EINVAL' })
+    vi.spyOn(process, 'kill').mockImplementationOnce(() => {
+      throw unexpectedError
+    })
+    expect(() => isProcessAlive(1234)).toThrow('Generic error')
   })
 })

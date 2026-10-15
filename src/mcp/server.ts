@@ -46,7 +46,8 @@ export function startHalMcpServer(options: McpServerOptions): Promise<RunningMcp
           startedAt: options.startedAt,
           uptimeSeconds,
           shell: process.env.SHELL || 'bash',
-          status: options.getStatus()
+          status: options.getStatus(),
+          activeCommand: options.getActiveCommand ? options.getActiveCommand() : undefined
         }
         return {
           content: [{ type: 'text', text: JSON.stringify(info, null, 2) }]
@@ -73,6 +74,37 @@ export function startHalMcpServer(options: McpServerOptions): Promise<RunningMcp
         }
         return {
           content: [{ type: 'text', text: JSON.stringify(activity, null, 2) }]
+        }
+      }
+    )
+
+    server.tool(
+      'get_session_directory',
+      'Get the current working directory of this Hal shell session',
+      {},
+      async () => {
+        const directory = {
+          id: options.id,
+          cwd: options.getCwd()
+        }
+        return {
+          content: [{ type: 'text', text: JSON.stringify(directory, null, 2) }]
+        }
+      }
+    )
+
+    server.tool(
+      'get_active_command',
+      'Get the currently running command and status of this Hal shell session',
+      {},
+      async () => {
+        const active = {
+          id: options.id,
+          status: options.getStatus(),
+          activeCommand: options.getActiveCommand ? options.getActiveCommand() : undefined
+        }
+        return {
+          content: [{ type: 'text', text: JSON.stringify(active, null, 2) }]
         }
       }
     )

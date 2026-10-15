@@ -1,10 +1,11 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js'
-import { SessionManifest, SessionActivity } from './types'
+import { SessionManifest, SessionActivity, SessionDirectory, SessionActiveCommand } from './types'
 
 export async function withPeerClient<T>(
   manifest: SessionManifest,
-  callback: (client: Client) => Promise<T>
+  callback: (client: Client) => Promise<T>,
+  timeoutMs = 5000
 ): Promise<T> {
   const client = new Client(
     { name: 'hal-peer-client', version: '1.0.0' },
@@ -21,11 +22,24 @@ export async function withPeerClient<T>(
     }
   })
 
-  await client.connect(transport)
+  let timer: NodeJS.Timeout | null = null
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`Timeout connecting to peer session ${manifest.id}`))
+    }, timeoutMs)
+  })
+
   try {
-    return await callback(client)
+    return await Promise.race([
+      (async () => {
+        await client.connect(transport)
+        return await callback(client)
+      })(),
+      timeoutPromise
+    ])
   } finally {
-    await client.close()
+    if (timer) clearTimeout(timer)
+    await client.close().catch(() => {})
   }
 }
 
@@ -48,6 +62,48 @@ export async function queryPeerActivity(manifest: SessionManifest): Promise<Sess
     })
     const text = (result.content as Array<{ type: string, text: string }>)[0]?.text || '{}'
     return JSON.parse(text)
+  })
+}
+
+export async function queryPeerDirectory(manifest: SessionManifest): Promise<SessionDirectory> {
+  return withPeerClient(manifest, async (client) => {
+    try {
+      const result = await client.callTool({
+        name: 'get_session_directory',
+        arguments: {}
+      })
+      const text = (result.content as Array<{ type: string, text: string }>)[0]?.text || '{}'
+      return JSON.parse(text)
+    } catch {
+      const result = await client.callTool({
+        name: 'get_session_activity',
+        arguments: {}
+      })
+      const text = (result.content as Array<{ type: string, text: string }>)[0]?.text || '{}'
+      const parsed = JSON.parse(text)
+      return { id: manifest.id, cwd: parsed.cwd }
+    }
+  })
+}
+
+export async function queryPeerActiveCommand(manifest: SessionManifest): Promise<SessionActiveCommand> {
+  return withPeerClient(manifest, async (client) => {
+    try {
+      const result = await client.callTool({
+        name: 'get_active_command',
+        arguments: {}
+      })
+      const text = (result.content as Array<{ type: string, text: string }>)[0]?.text || '{}'
+      return JSON.parse(text)
+    } catch {
+      const result = await client.callTool({
+        name: 'get_session_activity',
+        arguments: {}
+      })
+      const text = (result.content as Array<{ type: string, text: string }>)[0]?.text || '{}'
+      const parsed = JSON.parse(text)
+      return { id: manifest.id, status: parsed.status, activeCommand: parsed.activeCommand }
+    }
   })
 }
 

@@ -1,7 +1,7 @@
 import { tool } from '@langchain/core/tools'
 import { z } from 'zod'
 import { listActiveSessions } from '../mcp/registry'
-import { queryPeerActivity, queryPeerHistory, queryPeerInfo } from '../mcp/client'
+import { queryPeerActivity, queryPeerHistory, queryPeerInfo, queryPeerDirectory, queryPeerActiveCommand } from '../mcp/client'
 import { SessionManifest } from '../mcp/types'
 
 export interface PeerToolsContext {
@@ -13,6 +13,52 @@ function findMatchingSession(idOrPid: string, sessions: SessionManifest[]): Sess
   return sessions.find(s => s.id.toLowerCase() === normalized || String(s.pid) === normalized)
 }
 
+async function querySingleOrAll<T>(
+  context: PeerToolsContext,
+  sessionId: string | undefined,
+  queryOne: (session: SessionManifest) => Promise<T>,
+  fallbackOne: (session: SessionManifest, error: unknown) => T
+): Promise<string> {
+  const activeSessions = listActiveSessions(context.sessionId)
+
+  if (sessionId) {
+    const session = findMatchingSession(sessionId, listActiveSessions())
+    if (!session) {
+      return `Hal session "${sessionId}" was not found. Use list_peer_sessions to view active sessions.`
+    }
+    try {
+      const res = await queryOne(session)
+      return JSON.stringify(res, null, 2)
+    } catch (err: unknown) {
+      return JSON.stringify(fallbackOne(session, err), null, 2)
+    }
+  }
+
+  if (activeSessions.length === 0) {
+    return 'No other Hal shell sessions are currently running on this machine.'
+  }
+
+  if (activeSessions.length === 1) {
+    try {
+      const res = await queryOne(activeSessions[0])
+      return JSON.stringify(res, null, 2)
+    } catch (err: unknown) {
+      return JSON.stringify(fallbackOne(activeSessions[0], err), null, 2)
+    }
+  }
+
+  const results = await Promise.all(
+    activeSessions.map(async (s) => {
+      try {
+        return await queryOne(s)
+      } catch (err: unknown) {
+        return fallbackOne(s, err)
+      }
+    })
+  )
+  return JSON.stringify(results, null, 2)
+}
+
 export function getPeerTools(context: PeerToolsContext = {}) {
   const listPeerSessionsTool = tool(
     async () => {
@@ -21,41 +67,99 @@ export function getPeerTools(context: PeerToolsContext = {}) {
         return 'No other Hal shell sessions are currently running on this machine.'
       }
 
-      const summaries = activeSessions.map((session) => ({
-        id: session.id,
-        name: session.name,
-        pid: session.pid,
-        cwd: session.cwd,
-        startedAt: session.startedAt,
-        url: session.url
-      }))
+      const summaries = await Promise.all(
+        activeSessions.map(async (session) => {
+          try {
+            const activity = await queryPeerActivity(session)
+            return {
+              id: session.id,
+              name: session.name,
+              pid: session.pid,
+              cwd: activity.cwd || session.cwd,
+              status: activity.status,
+              activeCommand: activity.activeCommand,
+              startedAt: session.startedAt,
+              url: session.url
+            }
+          } catch {
+            return {
+              id: session.id,
+              name: session.name,
+              pid: session.pid,
+              cwd: session.cwd,
+              startedAt: session.startedAt,
+              url: session.url
+            }
+          }
+        })
+      )
 
       return JSON.stringify(summaries, null, 2)
     },
     {
       name: 'list_peer_sessions',
-      description: 'Lists all other active Hal shell sessions running on this machine, including their ID, PID, working directory, and metadata.',
+      description: 'Lists all other active Hal shell sessions running on this machine, including their ID, PID, current working directory, status (idle, running_command, etc.), and any currently running command.',
       schema: z.object({})
     }
   )
 
   const inspectPeerSessionTool = tool(
     async ({ sessionId }) => {
-      const activeSessions = listActiveSessions()
-      const session = findMatchingSession(sessionId, activeSessions)
-
-      if (!session) {
-        return `Hal session "${sessionId}" was not found. Use list_peer_sessions to view active sessions.`
-      }
-
-      const activity = await queryPeerActivity(session)
-      return JSON.stringify(activity, null, 2)
+      return querySingleOrAll(
+        context,
+        sessionId,
+        (s) => queryPeerActivity(s),
+        (s, err) => ({
+          id: s.id,
+          name: s.name,
+          pid: s.pid,
+          cwd: s.cwd,
+          status: 'unknown' as const,
+          error: err instanceof Error ? err.message : String(err)
+        })
+      )
     },
     {
       name: 'inspect_peer_session',
-      description: 'Inspects a specific Hal shell session by ID or PID to discover what it is currently doing, its active command, status, and recent terminal output.',
+      description: 'Inspects a specific Hal shell session by ID or PID (or inspects other active session(s) if sessionId is omitted) to discover what it is currently doing, its active command, status, current directory, and recent terminal output.',
       schema: z.object({
-        sessionId: z.string().describe('The session ID (e.g. "hal-a7f3b89c") or PID of the Hal shell session to inspect')
+        sessionId: z.string().optional().describe('The session ID (e.g. "hal-a7f3b89c") or PID of the Hal shell session to inspect. If omitted, other active session(s) will be inspected.')
+      })
+    }
+  )
+
+  const getPeerDirectoryTool = tool(
+    async ({ sessionId }) => {
+      return querySingleOrAll(
+        context,
+        sessionId,
+        (s) => queryPeerDirectory(s),
+        (s) => ({ id: s.id, cwd: s.cwd })
+      )
+    },
+    {
+      name: 'get_peer_directory',
+      description: 'Gets the current working directory of another Hal shell session (or all other active shells if sessionId is omitted).',
+      schema: z.object({
+        sessionId: z.string().optional().describe('The session ID or PID of the Hal shell session to inspect')
+      })
+    }
+  )
+
+  const getPeerActiveCommandTool = tool(
+    async ({ sessionId }) => {
+      return querySingleOrAll(
+        context,
+        sessionId,
+        (s) => queryPeerActiveCommand(s),
+        (s) => ({ id: s.id, status: 'unknown' as const })
+      )
+    },
+    {
+      name: 'get_peer_active_command',
+      description: 'Gets the currently running command and status of another Hal shell session (or all other active shells if sessionId is omitted).',
+      schema: z.object({
+        sessionId: z.string().optional().describe('The session ID or PID of the Hal shell session to inspect')
       })
     }
   )
@@ -84,21 +188,21 @@ export function getPeerTools(context: PeerToolsContext = {}) {
 
   const getPeerInfoTool = tool(
     async ({ sessionId }) => {
-      const activeSessions = listActiveSessions()
-      const session = findMatchingSession(sessionId, activeSessions)
-
-      if (!session) {
-        return `Hal session "${sessionId}" was not found. Use list_peer_sessions to view active sessions.`
-      }
-
-      const info = await queryPeerInfo(session)
-      return JSON.stringify(info, null, 2)
+      return querySingleOrAll(
+        context,
+        sessionId,
+        (s) => queryPeerInfo(s),
+        (s, err) => ({
+          id: s.id,
+          error: err instanceof Error ? err.message : String(err)
+        })
+      )
     },
     {
       name: 'get_peer_info',
-      description: 'Retrieves metadata and status information for a specific Hal shell session by ID or PID.',
+      description: 'Retrieves metadata and status information for a specific Hal shell session by ID or PID (or other active session(s) if omitted).',
       schema: z.object({
-        sessionId: z.string().describe('The session ID or PID of the Hal shell session')
+        sessionId: z.string().optional().describe('The session ID or PID of the Hal shell session')
       })
     }
   )
@@ -106,6 +210,8 @@ export function getPeerTools(context: PeerToolsContext = {}) {
   return [
     listPeerSessionsTool,
     inspectPeerSessionTool,
+    getPeerDirectoryTool,
+    getPeerActiveCommandTool,
     getPeerHistoryTool,
     getPeerInfoTool
   ]

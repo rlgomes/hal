@@ -175,6 +175,16 @@ describe('extractRegexToolCall', () => {
   it('returns null when no tool patterns match', () => {
     expect(extractRegexToolCall('hello there world')).toBeNull()
   })
+
+  it('extracts get_peer_directory and get_peer_active_command', () => {
+    const dirRes = extractRegexToolCall('get_peer_directory("hal-1234")')
+    expect(dirRes?.name).toBe('get_peer_directory')
+    expect(JSON.parse(dirRes?.args || '{}')).toEqual({ sessionId: 'hal-1234' })
+
+    const cmdRes = extractRegexToolCall('get_peer_active_command()')
+    expect(cmdRes?.name).toBe('get_peer_active_command')
+    expect(JSON.parse(cmdRes?.args || '{}')).toEqual({})
+  })
 })
 
 describe('extractFallbackToolCall', () => {

@@ -1,6 +1,6 @@
 import * as pty from 'node-pty'
 import headless from '@xterm/headless'
-import { existsSync, unlinkSync, readFileSync } from 'fs'
+import { existsSync, unlinkSync, readFileSync, readlinkSync } from 'fs'
 import * as net from 'net'
 import * as os from 'os'
 import * as path from 'path'
@@ -15,7 +15,7 @@ import { ShellHistory } from './history'
 import { Spinner } from './spinner'
 import { InteractionHandler } from './interaction'
 import { RoutineScheduler } from './routines/scheduler'
-import { generateSessionId, generateSessionToken, registerSession, unregisterSession } from './mcp/registry'
+import { generateSessionId, generateSessionToken, registerSession, unregisterSession, updateSessionCwd } from './mcp/registry'
 import { startHalMcpServer, RunningMcpServer } from './mcp/server'
 import { SessionState } from './mcp/types'
 
@@ -188,7 +188,7 @@ export class ShellSession implements InteractionHandler {
       pid: process.pid,
       token: this.sessionToken,
       startedAt: this.startedAt,
-      getCwd: () => process.cwd(),
+      getCwd: () => this.getShellCwd(),
       getStatus: () => this.getSessionStatus(),
       getActiveCommand: () => this.getActiveCommand(),
       getRecentOutput: () => this.getRecentOutput(),
@@ -201,7 +201,7 @@ export class ShellSession implements InteractionHandler {
       pid: process.pid,
       port: this.mcpServer.port,
       token: this.sessionToken,
-      cwd: process.cwd(),
+      cwd: this.getShellCwd(),
       startedAt: this.startedAt
     })
 
@@ -209,6 +209,7 @@ export class ShellSession implements InteractionHandler {
     if (this.rawShortcut && this.shortcutSequence) {
       shortcutMsg = `press ${this.rawShortcut} or ` + shortcutMsg
     }
+    console.log(chalk.yellow('[WIP] Hal Multi-Shell MCP is active'))
     console.log(chalk.green(`Starting Hal Shell [${this.sessionId}]... (${shortcutMsg.charAt(0).toUpperCase() + shortcutMsg.slice(1)} to ask AI)`))
 
     // Pipe PTY output to stdout and headless terminal
@@ -459,6 +460,11 @@ export class ShellSession implements InteractionHandler {
     }
 
     this.ptyProcess.write(chunk)
+    if (chunk === '\r') {
+      setTimeout(() => {
+        this.getShellCwd()
+      }, 50)
+    }
   }
   private processNextQuery() {
     if (this.isProcessing || this.queryQueue.length === 0) return
@@ -504,8 +510,50 @@ export class ShellSession implements InteractionHandler {
     return 'idle'
   }
 
+  private getShellCwd(): string {
+    let currentCwd = process.cwd()
+
+    if (this.ptyProcess && this.ptyProcess.pid) {
+      if (process.platform === 'darwin') {
+        try {
+          const output = execSync(`lsof -a -p ${this.ptyProcess.pid} -d cwd -Fn`, {
+            stdio: ['pipe', 'pipe', 'ignore'],
+            encoding: 'utf8'
+          })
+          const line = output.split('\n').find(l => l.startsWith('n/'))
+          if (line) {
+            currentCwd = line.slice(1).trim()
+          }
+        } catch {
+          // fallback to process.cwd()
+        }
+      } else if (process.platform === 'linux') {
+        try {
+          currentCwd = readlinkSync(`/proc/${this.ptyProcess.pid}/cwd`)
+        } catch {
+          // fallback to process.cwd()
+        }
+      }
+    }
+
+    try {
+      updateSessionCwd(this.sessionId, currentCwd)
+    } catch {
+      // ignore
+    }
+
+    return currentCwd
+  }
+
   private getActiveCommand(): string | undefined {
-    if (process.platform === 'darwin') {
+    if (this.isProcessing) {
+      return 'hal (processing query)'
+    }
+    if (this.waitingForCommandConfirm) {
+      return this.pendingCommand ? `confirm execution: ${this.pendingCommand}` : undefined
+    }
+
+    if (process.platform === 'darwin' || process.platform === 'linux') {
       try {
         const childPids = execSync(`pgrep -P ${this.ptyProcess.pid}`, { stdio: ['pipe', 'pipe', 'ignore'] }).toString().trim().split('\n')
         const lastPid = childPids[childPids.length - 1]?.trim()
@@ -517,6 +565,7 @@ export class ShellSession implements InteractionHandler {
         // Fallback below
       }
     }
+
     if (this.isCommandRunning() && this.pendingInput) {
       return stripAnsi(this.pendingInput).trim()
     }

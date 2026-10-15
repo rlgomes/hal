@@ -54,6 +54,21 @@ export function unregisterSession(id: string): void {
   }
 }
 
+export function updateSessionCwd(id: string, cwd: string): void {
+  const manifestPath = path.join(getSessionsDir(), `${id}.json`)
+  if (!fs.existsSync(manifestPath)) {
+    return
+  }
+
+  const raw = fs.readFileSync(manifestPath, 'utf-8')
+  const manifest: SessionManifest = JSON.parse(raw)
+  manifest.cwd = cwd
+  fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), {
+    encoding: 'utf-8',
+    mode: 0o600
+  })
+}
+
 export function getSessionManifest(id: string): SessionManifest | null {
   const manifestPath = path.join(getSessionsDir(), `${id}.json`)
   if (!fs.existsSync(manifestPath)) {

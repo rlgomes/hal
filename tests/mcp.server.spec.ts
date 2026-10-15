@@ -1,12 +1,13 @@
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import http from 'http'
 import { startHalMcpServer, RunningMcpServer } from '../src/mcp/server'
-import { queryPeerActivity, queryPeerHistory, queryPeerInfo } from '../src/mcp/client'
+import { queryPeerActivity, queryPeerHistory, queryPeerInfo, queryPeerDirectory, queryPeerActiveCommand } from '../src/mcp/client'
 import { SessionManifest } from '../src/mcp/types'
 
 let server: RunningMcpServer | null = null
 
 afterEach(async () => {
+  vi.restoreAllMocks()
   if (server) {
     await server.close()
     server = null
@@ -49,6 +50,7 @@ describe('Hal MCP Server & Client', () => {
     expect(info.id).toBe(id)
     expect(info.cwd).toBe('/workspace/test')
     expect(info.status).toBe('running_command')
+    expect(info.activeCommand).toBe('npm test')
 
     // 2. Query Activity
     const activity = await queryPeerActivity(manifest)
@@ -57,7 +59,18 @@ describe('Hal MCP Server & Client', () => {
     expect(activity.status).toBe('running_command')
     expect(activity.recentOutput).toBe('line 1\nline 2')
 
-    // 3. Query History
+    // 3. Query Directory
+    const dir = await queryPeerDirectory(manifest)
+    expect(dir.id).toBe(id)
+    expect(dir.cwd).toBe('/workspace/test')
+
+    // 4. Query Active Command
+    const active = await queryPeerActiveCommand(manifest)
+    expect(active.id).toBe(id)
+    expect(active.status).toBe('running_command')
+    expect(active.activeCommand).toBe('npm test')
+
+    // 5. Query History
     const history = await queryPeerHistory(manifest, 5)
     expect(history).toHaveLength(1)
     expect(history[0].input).toBe('echo hello')
@@ -112,5 +125,119 @@ describe('Hal MCP Server & Client', () => {
     })
 
     expect(statusCode).toBe(403)
+  })
+
+  it('rejects /message with missing or expired session with 400', async () => {
+    server = await startHalMcpServer({
+      id: 'hal-test0003',
+      name: 'hal-test0003',
+      pid: process.pid,
+      token: 'valid-token',
+      startedAt: new Date().toISOString(),
+      getCwd: () => '/test',
+      getStatus: () => 'idle'
+    })
+
+    const statusCode = await new Promise<number>((resolve) => {
+      const req = http.get(`http://127.0.0.1:${server!.port}/message?sessionId=unknown`, {
+        headers: {
+          Authorization: 'Bearer valid-token'
+        }
+      }, (res) => {
+        resolve(res.statusCode || 0)
+      })
+      req.end()
+    })
+
+    expect(statusCode).toBe(400)
+  })
+
+  it('returns 404 for unknown path', async () => {
+    server = await startHalMcpServer({
+      id: 'hal-test0004',
+      name: 'hal-test0004',
+      pid: process.pid,
+      token: 'valid-token',
+      startedAt: new Date().toISOString(),
+      getCwd: () => '/test',
+      getStatus: () => 'idle'
+    })
+
+    const statusCode = await new Promise<number>((resolve) => {
+      const req = http.get(`http://127.0.0.1:${server!.port}/unknown`, {
+        headers: {
+          Authorization: 'Bearer valid-token'
+        }
+      }, (res) => {
+        resolve(res.statusCode || 0)
+      })
+      req.end()
+    })
+
+    expect(statusCode).toBe(404)
+  })
+
+  it('withPeerClient times out on unresponsive connection', async () => {
+    const fakeServer = http.createServer(() => {
+      // Intentionally do not reply
+    })
+    await new Promise<void>((resolve) => fakeServer.listen(0, '127.0.0.1', () => resolve()))
+    const address = fakeServer.address() as { port: number }
+
+    const manifest: SessionManifest = {
+      id: 'hal-timeout',
+      name: 'hal-timeout',
+      pid: process.pid,
+      port: address.port,
+      token: 'test-tok',
+      cwd: '/test',
+      startedAt: new Date().toISOString()
+    }
+
+    const { withPeerClient } = await import('../src/mcp/client')
+    await expect(withPeerClient(manifest, async () => true, 50)).rejects.toThrow('Timeout connecting')
+
+    await new Promise<void>((resolve) => fakeServer.close(() => resolve()))
+  })
+
+  it('queryPeerDirectory and queryPeerActiveCommand fall back to get_session_activity if specific tool throws', async () => {
+    server = await startHalMcpServer({
+      id: 'hal-fallback-test',
+      name: 'hal-fallback-test',
+      pid: process.pid,
+      token: 'valid-token',
+      startedAt: new Date().toISOString(),
+      getCwd: () => '/fallback/cwd',
+      getStatus: () => 'running_command',
+      getActiveCommand: () => 'make build'
+    })
+
+    const manifest: SessionManifest = {
+      id: 'hal-fallback-test',
+      name: 'hal-fallback-test',
+      pid: process.pid,
+      port: server.port,
+      token: 'valid-token',
+      cwd: '/fallback/cwd',
+      startedAt: new Date().toISOString()
+    }
+
+    // Call queryPeerDirectory with mock client tool call error
+    const { Client } = await import('@modelcontextprotocol/sdk/client/index.js')
+    const originalCallTool = Client.prototype.callTool
+    const failFirst = true
+    vi.spyOn(Client.prototype, 'callTool').mockImplementation(async function(params: { name: string, arguments?: Record<string, unknown> }) {
+      if ((params.name === 'get_session_directory' || params.name === 'get_active_command') && failFirst) {
+        throw new Error('Tool not implemented')
+      }
+      return originalCallTool.apply(this, [params])
+    })
+
+    const dir = await queryPeerDirectory(manifest)
+    expect(dir.cwd).toBe('/fallback/cwd')
+
+    const active = await queryPeerActiveCommand(manifest)
+    expect(active.status).toBe('running_command')
+    expect(active.activeCommand).toBe('make build')
   })
 })

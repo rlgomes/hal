@@ -23,6 +23,17 @@ export interface SessionActivity {
   recentOutput?: string
 }
 
+export interface SessionDirectory {
+  id: string
+  cwd: string
+}
+
+export interface SessionActiveCommand {
+  id: string
+  status: SessionState
+  activeCommand?: string
+}
+
 export interface SessionHistoryItem {
   timestamp: string
   input: string
