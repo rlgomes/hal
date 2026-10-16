@@ -1,6 +1,6 @@
 import { tool } from '@langchain/core/tools'
 import { z } from 'zod'
-import { listActiveSessions } from '../mcp/registry'
+import { listActiveSessions, isProcessAlive, unregisterSession } from '../mcp/registry'
 import { queryPeerActivity, queryPeerHistory, queryPeerInfo, queryPeerDirectory, queryPeerActiveCommand } from '../mcp/client'
 import { SessionManifest } from '../mcp/types'
 
@@ -82,6 +82,10 @@ export function getPeerTools(context: PeerToolsContext = {}) {
               url: session.url
             }
           } catch {
+            if (!isProcessAlive(session.pid)) {
+              unregisterSession(session.id)
+              return null
+            }
             return {
               id: session.id,
               name: session.name,
@@ -94,7 +98,12 @@ export function getPeerTools(context: PeerToolsContext = {}) {
         })
       )
 
-      return JSON.stringify(summaries, null, 2)
+      const validSummaries = summaries.filter((s): s is NonNullable<typeof s> => s !== null)
+      if (validSummaries.length === 0) {
+        return 'No other Hal shell sessions are currently running on this machine.'
+      }
+
+      return JSON.stringify(validSummaries, null, 2)
     },
     {
       name: 'list_peer_sessions',

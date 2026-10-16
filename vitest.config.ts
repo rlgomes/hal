@@ -1,4 +1,12 @@
 import { defineConfig } from 'vitest/config'
+import * as path from 'path'
+import * as fs from 'fs'
+
+const coverageDir = path.resolve(process.cwd(), 'coverage/tmp')
+if (!fs.existsSync(coverageDir)) {
+  fs.mkdirSync(coverageDir, { recursive: true })
+}
+process.env.NODE_V8_COVERAGE = coverageDir
 
 const testTimeout = process.env.TEST_TIMEOUT
   ? parseInt(process.env.TEST_TIMEOUT, 10)
@@ -8,6 +16,9 @@ export default defineConfig({
   test: {
     globals: false,
     environment: 'node',
+    env: {
+      NODE_V8_COVERAGE: coverageDir
+    },
     include: ['tests/**/*.test.ts', 'tests/**/*.spec.ts'],
     reporters: ['verbose'],
     silent: true,
@@ -17,7 +28,7 @@ export default defineConfig({
     testTimeout,
     coverage: {
       provider: 'v8',
-      reporter: ['text', 'text-summary'],
+      reporter: ['text', 'text-summary', 'html'],
       thresholds: {
         lines: 95
       }

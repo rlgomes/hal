@@ -2,8 +2,8 @@ import { describe, test, expect } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import * as pty from 'node-pty'
 import stripAnsi from 'strip-ansi'
+import { spawnHal } from './util'
 
 describe('Echo Task Creation', () => {
   test('creates task to run echo "hello world" every 5 minutes without template placeholders', async () => {
@@ -14,10 +14,7 @@ describe('Echo Task Creation', () => {
       let rawOutput = ''
       let resolved = false
 
-      const proc = pty.spawn('node', ['./dist/index.js', '--config', tmpConfigDir, initialPrompt], {
-        name: 'xterm-color',
-        env: { ...process.env }
-      })
+      const proc = spawnHal(['--config', tmpConfigDir, initialPrompt])
 
       const timeout = setTimeout(() => {
         proc.kill()

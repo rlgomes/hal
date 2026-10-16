@@ -15,7 +15,7 @@ import { ShellHistory } from './history'
 import { Spinner } from './spinner'
 import { InteractionHandler } from './interaction'
 import { RoutineScheduler } from './routines/scheduler'
-import { generateSessionId, generateSessionToken, registerSession, unregisterSession, updateSessionCwd } from './mcp/registry'
+import { cleanStaleSessions, generateSessionId, generateSessionToken, registerSession, unregisterSession, updateSessionCwd } from './mcp/registry'
 import { startHalMcpServer, RunningMcpServer } from './mcp/server'
 import { SessionState } from './mcp/types'
 
@@ -182,6 +182,8 @@ export class ShellSession implements InteractionHandler {
   async start() {
     await this.brain.init()
 
+    cleanStaleSessions()
+
     this.mcpServer = await startHalMcpServer({
       id: this.sessionId,
       name: this.sessionId,
@@ -249,8 +251,10 @@ export class ShellSession implements InteractionHandler {
     })
 
     // Setup input handling
-    this.wasRaw = process.stdin.isRaw
-    process.stdin.setRawMode(true)
+    this.wasRaw = !!process.stdin.isRaw
+    if (typeof process.stdin.setRawMode === 'function') {
+      process.stdin.setRawMode(true)
+    }
     process.stdin.resume()
     process.stdin.setEncoding('utf8')
 
@@ -269,6 +273,8 @@ export class ShellSession implements InteractionHandler {
     process.on('exit', this.exitHandler)
     process.on('SIGINT', this.signalHandler)
     process.on('SIGTERM', this.signalHandler)
+    process.on('SIGHUP', this.signalHandler)
+    process.on('SIGQUIT', this.signalHandler)
   }
 
 
@@ -723,6 +729,8 @@ export class ShellSession implements InteractionHandler {
     process.off('exit', this.exitHandler)
     process.off('SIGINT', this.signalHandler)
     process.off('SIGTERM', this.signalHandler)
+    process.off('SIGHUP', this.signalHandler)
+    process.off('SIGQUIT', this.signalHandler)
 
     if (this.responseDeliveryTimer) {
       clearTimeout(this.responseDeliveryTimer)

@@ -1,11 +1,10 @@
 import { test, expect } from 'vitest'
 
-import * as pty from 'node-pty'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 
-import { hal, TEST_TIMEOUT } from './util'
+import { hal, spawnHal, TEST_TIMEOUT } from './util'
 
 test('hal will prompt the user to run a command', async () => {
   const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-config-'))
@@ -29,10 +28,8 @@ test('prevent nested hal shells', async () => {
     }, TEST_TIMEOUT)
 
     // Start hal shell without args
-    const proc = pty.spawn('hal', [], {
-      name: 'xterm-color', 
-      env: { ...process.env, SHELL: 'bash' },
-      cwd: process.cwd()
+    const proc = spawnHal([], {
+      env: { SHELL: 'bash' }
     })
 
     proc.onData(data => {
@@ -65,10 +62,8 @@ test('hal shell can query history interactively', async () => {
     }, TEST_TIMEOUT)
 
     // Start hal shell without args
-    const proc = pty.spawn('hal', [], {
-      name: 'xterm-color', 
-      env: { ...process.env, SHELL: 'bash' },
-      cwd: process.cwd()
+    const proc = spawnHal([], {
+      env: { SHELL: 'bash' }
     })
 
     proc.onData(data => {
@@ -111,10 +106,8 @@ test('hal shell can process short queries', async () => {
       reject(new Error('Test timed out. Output:\\n' + output))
     }, TEST_TIMEOUT)
 
-    const proc = pty.spawn('hal', [], {
-      name: 'xterm-color', 
-      env: { ...process.env, SHELL: 'bash' },
-      cwd: process.cwd()
+    const proc = spawnHal([], {
+      env: { SHELL: 'bash' }
     })
 
     proc.onData(data => {
@@ -133,7 +126,7 @@ test('hal shell can process short queries', async () => {
 
       if (halTriggered && (output.toLowerCase().includes('hello') || output.toLowerCase().includes('hi') || output.includes('assist you'))) {
         clearTimeout(timeout)
-        proc.write('\\x04')
+        proc.write('\x04')
         resolve()
       }
     })

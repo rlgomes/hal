@@ -12,6 +12,9 @@ import {
   unregisterSession,
   updateSessionCwd,
   getSessionManifest,
+  parseProcessState,
+  isZombieProcess,
+  cleanStaleSessions,
   listActiveSessions
 } from '../src/mcp/registry'
 import { SessionManifest } from '../src/mcp/types'
@@ -161,5 +164,131 @@ describe('MCP Registry', () => {
       throw unexpectedError
     })
     expect(() => isProcessAlive(1234)).toThrow('Generic error')
+  })
+
+  it('rejects invalid or non-positive PIDs in isProcessAlive', () => {
+    expect(isProcessAlive(0)).toBe(false)
+    expect(isProcessAlive(-123)).toBe(false)
+    expect(isProcessAlive(NaN)).toBe(false)
+    expect(isProcessAlive(1.5)).toBe(false)
+  })
+
+  it('parses process state correctly from Linux stat content', () => {
+    expect(parseProcessState('1234 (bash) S 1 1234 1234 ...')).toBe('S')
+    expect(parseProcessState('5555 (bash) Z 1 5555 5555 ...')).toBe('Z')
+    expect(parseProcessState('7777 (dead) X 1 7777 7777 ...')).toBe('X')
+    // Command with nested parentheses in comm
+    expect(parseProcessState('9999 (node (worker)) R 1 9999 9999 ...')).toBe('R')
+    // Malformed stat
+    expect(parseProcessState('no close paren at all')).toBe('')
+  })
+
+  it('identifies zombie or defunct processes via isZombieProcess and isProcessAlive', () => {
+    const originalPlatform = process.platform
+    try {
+      Object.defineProperty(process, 'platform', { value: 'linux' })
+
+      // Mock readStat returning zombie state
+      const zombieStatReader = () => '5555 (bash) Z 1 5555 5555 ...'
+      expect(isZombieProcess(5555, zombieStatReader)).toBe(true)
+
+      // Mock readStat returning running state
+      const runningStatReader = () => '5555 (bash) S 1 5555 5555 ...'
+      expect(isZombieProcess(5555, runningStatReader)).toBe(false)
+
+      // Mock readStat throwing error (e.g. process vanished)
+      const errorStatReader = () => { throw new Error('ENOENT') }
+      expect(isZombieProcess(5555, errorStatReader)).toBe(true)
+
+      // Verify isProcessAlive respects checkZombie returning true
+      expect(isProcessAlive(process.pid, () => true)).toBe(false)
+      expect(isProcessAlive(process.pid, () => false)).toBe(true)
+    } finally {
+      Object.defineProperty(process, 'platform', { value: originalPlatform })
+    }
+  })
+
+  it('cleans stale and corrupted sessions via cleanStaleSessions', () => {
+    const sessionsDir = getSessionsDir()
+    fs.mkdirSync(sessionsDir, { recursive: true })
+
+    const liveSession: SessionManifest = {
+      id: 'hal-live1111',
+      name: 'hal-live1111',
+      pid: process.pid,
+      port: 1111,
+      token: 'tok1',
+      cwd: '/live',
+      startedAt: new Date().toISOString()
+    }
+    const deadSession: SessionManifest = {
+      id: 'hal-dead2222',
+      name: 'hal-dead2222',
+      pid: 99999999,
+      port: 2222,
+      token: 'tok2',
+      cwd: '/dead',
+      startedAt: new Date().toISOString()
+    }
+
+    registerSession(liveSession)
+    registerSession(deadSession)
+
+    // Write a corrupted/invalid JSON session file
+    const corruptedPath = path.join(sessionsDir, 'hal-corrupted.json')
+    fs.writeFileSync(corruptedPath, '{"broken json: true', 'utf-8')
+
+    // Write a non-manifest json file
+    const emptyPath = path.join(sessionsDir, 'hal-invalid.json')
+    fs.writeFileSync(emptyPath, '{"notAManifest": true}', 'utf-8')
+
+    expect(fs.existsSync(corruptedPath)).toBe(true)
+    expect(fs.existsSync(emptyPath)).toBe(true)
+
+    const cleaned = cleanStaleSessions()
+    expect(cleaned).toContain('hal-dead2222')
+    expect(cleaned).toContain('hal-corrupted')
+    expect(cleaned).toContain('hal-invalid')
+    expect(cleaned).not.toContain('hal-live1111')
+
+    expect(fs.existsSync(corruptedPath)).toBe(false)
+    expect(fs.existsSync(emptyPath)).toBe(false)
+    expect(fs.existsSync(path.join(sessionsDir, `${deadSession.id}.json`))).toBe(false)
+    expect(fs.existsSync(path.join(sessionsDir, `${liveSession.id}.json`))).toBe(true)
+  })
+
+  it('cleanStaleSessions respects excludeId', () => {
+    const deadSession: SessionManifest = {
+      id: 'hal-dead3333',
+      name: 'hal-dead3333',
+      pid: 99999999,
+      port: 3333,
+      token: 'tok3',
+      cwd: '/dead',
+      startedAt: new Date().toISOString()
+    }
+    registerSession(deadSession)
+
+    const deadPath = path.join(getSessionsDir(), `${deadSession.id}.json`)
+    expect(fs.existsSync(deadPath)).toBe(true)
+
+    const cleaned = cleanStaleSessions('hal-dead3333')
+    expect(cleaned).toEqual([])
+    expect(fs.existsSync(deadPath)).toBe(true)
+  })
+
+  it('cleanStaleSessions returns empty list if sessions dir does not exist', () => {
+    setHalDir(path.join(tmpDir, 'does-not-exist'))
+    expect(cleanStaleSessions()).toEqual([])
+  })
+
+  it('getSessionManifest prunes corrupted files and returns null', () => {
+    const sessionsDir = getSessionsDir()
+    fs.mkdirSync(sessionsDir, { recursive: true })
+    const brokenPath = path.join(sessionsDir, 'hal-broken.json')
+    fs.writeFileSync(brokenPath, '{ invalid json', 'utf-8')
+
+    expect(getSessionManifest('hal-broken')).toBeNull()
+    expect(fs.existsSync(brokenPath)).toBe(false)
   })
 })

@@ -2,8 +2,8 @@ import { describe, test, expect } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import * as pty from 'node-pty'
 import stripAnsi from 'strip-ansi'
+import { spawnHal } from './util'
 
 describe('interactive', () => {
   test('starts with simple prompt "hel lets create a task", prompts user for info, and saves ROUTINE.md', async () => {
@@ -15,10 +15,7 @@ describe('interactive', () => {
       let turn = 0
       let resolved = false
 
-      const proc = pty.spawn('hal', ['--config', tmpConfigDir, initialPrompt], {
-        name: 'xterm-color',
-        env: { ...process.env }
-      })
+      const proc = spawnHal(['--config', tmpConfigDir, initialPrompt])
 
       const timeout = setTimeout(() => {
         proc.kill()

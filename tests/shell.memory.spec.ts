@@ -1,11 +1,10 @@
 import { test, expect } from 'vitest'
 
-import * as pty from 'node-pty'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 
-import { hal, TEST_TIMEOUT } from './util'
+import { hal, spawnHal, TEST_TIMEOUT } from './util'
 
 test('hal can remember and recall information using config between sessions', async () => {
   const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-memory-'))
@@ -32,10 +31,8 @@ test('hal can remember and recall information using config within the same sessi
       reject(new Error('Test timed out'))
     }, TEST_TIMEOUT)
 
-    const proc = pty.spawn('hal', ['--config', tmpConfigDir], {
-      name: 'xterm-color',
-      env: { ...process.env, SHELL: 'bash' },
-      cwd: process.cwd()
+    const proc = spawnHal(['--config', tmpConfigDir], {
+      env: { SHELL: 'bash' }
     })
 
     let initialized = false

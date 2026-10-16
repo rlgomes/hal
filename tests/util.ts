@@ -1,8 +1,38 @@
 import * as pty from 'node-pty'
+import * as path from 'path'
+import * as fs from 'fs'
 
 export const TEST_TIMEOUT = process.env.TEST_TIMEOUT
   ? parseInt(process.env.TEST_TIMEOUT, 10)
   : (process.env.CI ? 300_000 : 120_000)
+
+export function getCoverageDir(): string {
+  const dir = process.env.NODE_V8_COVERAGE
+    ? path.resolve(process.env.NODE_V8_COVERAGE)
+    : path.resolve(process.cwd(), 'coverage/tmp')
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true })
+  }
+  return dir
+}
+
+export function getTestEnv(extraEnv: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
+  return {
+    ...process.env,
+    NODE_V8_COVERAGE: getCoverageDir(),
+    ...extraEnv
+  }
+}
+
+export function spawnHal(args: string[] = [], options: pty.IPtyForkOptions = {}) {
+  const env = getTestEnv(options.env)
+  return pty.spawn('hal', args, {
+    name: 'xterm-color',
+    cwd: process.cwd(),
+    ...options,
+    env
+  })
+}
 
 export async function hal({
   args = [] as string[],
@@ -14,12 +44,7 @@ export async function hal({
   env?: NodeJS.ProcessEnv
 } = {}): Promise<{ output: string, exitCode: number }> {
   return new Promise((resolve) => {
-    const testEnv = {
-      ...env, 
-      NODE_V8_COVERAGE: env.NODE_V8_COVERAGE || './coverage/tmp'
-    }
-
-    const proc = pty.spawn('hal', args, { name: 'xterm-color', env: testEnv })
+    const proc = spawnHal(args, { env })
 
     proc.write(input)
     // EOF to close the stdin

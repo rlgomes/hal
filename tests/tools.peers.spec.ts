@@ -114,6 +114,29 @@ describe('Peer Tools', () => {
     expect(parsed[1].cwd).toBe('/workspace/peer2')
   })
 
+  it('list_peer_sessions prunes and omits dead session when queryPeerActivity fails and process is dead', async () => {
+    const deadPeer: SessionManifest = {
+      id: 'hal-dying-peer',
+      name: 'hal-dying-peer',
+      pid: 88888888,
+      port: 54321,
+      token: 'peer-token',
+      cwd: '/workspace/dying',
+      startedAt: '2026-10-14T10:00:00.000Z'
+    }
+    registerSession(deadPeer)
+
+    vi.spyOn(clientModule, 'queryPeerActivity').mockRejectedValueOnce(new Error('Connection refused'))
+
+    const tools = getPeerTools()
+    const listTool = tools.find(t => t.name === 'list_peer_sessions')!
+    const result = await listTool.invoke({})
+
+    expect(result).toBe('No other Hal shell sessions are currently running on this machine.')
+    const sessionsDir = path.join(tmpDir, 'sessions')
+    expect(fs.existsSync(path.join(sessionsDir, `${deadPeer.id}.json`))).toBe(false)
+  })
+
   it('inspect_peer_session returns error when session is not found', async () => {
     const tools = getPeerTools()
     const inspectTool = tools.find(t => t.name === 'inspect_peer_session')!
