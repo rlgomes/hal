@@ -1,0 +1,36 @@
+src/brain.ts
+  h_f290e669d7cd1b 240
+src/mcp/registry.ts
+  h_f290e669d7cd1b 4,21-58,71-72,98-100,105-115,120-122,127-145,148-152,159,161-168,173,178-180,182-186,189-190,194-242
+src/shell.ts
+  h_f290e669d7cd1b 18,185-186,254-257,276-277,732-733
+src/tools/peers.ts
+  h_f290e669d7cd1b 3,85-88,101-106
+tests/mcp.registry.spec.ts
+  h_f290e669d7cd1b 15-17,168-293
+tests/routine.echo.spec.ts
+  h_f290e669d7cd1b 6,17
+tests/routine.interactive.spec.ts
+  h_f290e669d7cd1b 6,18
+tests/shell.memory.spec.ts
+  h_f290e669d7cd1b 7,34-35
+tests/shell.spec.ts
+  h_f290e669d7cd1b 7,31-32,65-66,109-110,129
+tests/tools.peers.spec.ts
+  h_f290e669d7cd1b 117-139
+tests/util.ts
+  h_f290e669d7cd1b 2-3,9-36,47
+vitest.config.ts
+  h_f290e669d7cd1b 2-9,19-21,31
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2616c79d02e46ddc405aa90071bc9205e1678fb8",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
