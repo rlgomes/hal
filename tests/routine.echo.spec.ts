@@ -3,7 +3,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import stripAnsi from 'strip-ansi'
-import { spawnHal } from './util'
+import { spawnHal, TEST_TIMEOUT } from './util'
 
 describe('Echo Task Creation', () => {
   test('creates task to run echo "hello world" every 5 minutes without template placeholders', async () => {
@@ -20,7 +20,7 @@ describe('Echo Task Creation', () => {
         proc.kill()
         fs.rmSync(tmpConfigDir, { recursive: true, force: true })
         reject(new Error(`Test timed out. Output received:\n${stripAnsi(rawOutput)}`))
-      }, 35000)
+      }, TEST_TIMEOUT - 5000)
 
       proc.onData((data) => {
         rawOutput += data
@@ -70,5 +70,5 @@ describe('Echo Task Creation', () => {
         }
       })
     })
-  }, 40000)
+  }, TEST_TIMEOUT)
 })

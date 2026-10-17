@@ -27,8 +27,13 @@ export interface RoutineCreatorOptions {
   interaction?: InteractionHandler
 }
 
+const EXIT_WORDS = new Set(['exit', 'quit', 'cancel', 'q'])
 const CONFIRM_WORDS = new Set(['y', 'yes', 'save', 'confirm', 'ok', 'proceed'])
 const CONFIRM_PHRASES = ['save it', 'save this', 'looks good', 'please save']
+
+export function isExitInput(input: string): boolean {
+  return EXIT_WORDS.has(input.trim().toLowerCase())
+}
 
 export function extractCancelTag(text: string): boolean {
   return text.includes('<<<CANCEL_ROUTINE>>>')
@@ -338,6 +343,11 @@ export async function runRoutineCreatorInteractive(
         .replace(/<<<CANCEL_ROUTINE>>>/g, '')
         .trim()
 
+      if (extractCancelTag(responseText) || /routine (?:has been |was )?cancel(?:l)?ed/i.test(responseText)) {
+        interaction.writeLine(chalk.gray('Routine creation cancelled.'))
+        return false
+      }
+
       if (cleanedText) {
         interaction.writeLine(chalk.cyan('Hal:') + ' ' + cleanedText + '\n')
       }
@@ -353,6 +363,11 @@ export async function runRoutineCreatorInteractive(
       }
 
       const trimmedInput = userInput.trim()
+
+      if (isExitInput(trimmedInput)) {
+        interaction.writeLine(chalk.gray('Routine creation cancelled.'))
+        return false
+      }
 
       if (isConfirmationInput(trimmedInput)) {
         if (!lastDraftContent || !lastRoutineId) {

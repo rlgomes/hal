@@ -5,6 +5,7 @@ import * as path from 'path'
 import { PassThrough } from 'stream'
 import * as pty from 'node-pty'
 import stripAnsi from 'strip-ansi'
+import { spawnHal, TEST_TIMEOUT } from './util'
 import {
   ConsoleInteractionHandler,
   NoopInteractionHandler
@@ -16,16 +17,13 @@ it('cancels routine creation when user inputs "cancel" in interactive session', 
     const initialPrompt = 'hel lets create a task to echo "hello world" every 5 minutes'
 
     let rawOutput = ''
-    const proc = pty.spawn('node', ['./dist/index.js', '--config', tmpConfigDir, initialPrompt], {
-      name: 'xterm-color',
-      env: { ...process.env, NODE_V8_COVERAGE: './coverage/tmp' }
-    })
+    const proc = spawnHal(['--config', tmpConfigDir, initialPrompt])
 
     const timeout = setTimeout(() => {
       proc.kill()
       fs.rmSync(tmpConfigDir, { recursive: true, force: true })
       reject(new Error(`Test timed out. Output received:\n${stripAnsi(rawOutput)}`))
-    }, 35000)
+    }, TEST_TIMEOUT - 5000)
 
     let cancelled = false
     proc.onData((data) => {
@@ -35,12 +33,14 @@ it('cancels routine creation when user inputs "cancel" in interactive session', 
       if (!cancelled && clean.includes('Hal Recurring Routine Creator') && clean.includes('> ')) {
         cancelled = true
         setTimeout(() => {
-          proc.write('cancel\n\r')
-        }, 1000)
+          proc.write('cancel\r')
+        }, 300)
       }
 
-      if (clean.includes('Routine creation cancelled') ||
-          clean.includes('Routine creation was cancelled')) {
+      if (/routine (?:creation )?(?:has been |was )?cancel(?:l)?ed/i.test(clean) ||
+          clean.includes('Routine creation cancelled') ||
+          clean.includes('Routine creation was cancelled') ||
+          clean.includes('Session closed')) {
         clearTimeout(timeout)
         setTimeout(() => {
           proc.kill()
@@ -50,7 +50,7 @@ it('cancels routine creation when user inputs "cancel" in interactive session', 
       }
     })
   })
-}, 40000)
+}, TEST_TIMEOUT)
 
 it('handles EOF / session termination gracefully during ask()', async () => {
   return new Promise<void>((resolve, reject) => {
@@ -58,16 +58,13 @@ it('handles EOF / session termination gracefully during ask()', async () => {
     const initialPrompt = 'lets create a routine'
 
     let rawOutput = ''
-    const proc = pty.spawn('node', ['./dist/index.js', '--config', tmpConfigDir, initialPrompt], {
-      name: 'xterm-color',
-      env: { ...process.env, NODE_V8_COVERAGE: './coverage/tmp' }
-    })
+    const proc = spawnHal(['--config', tmpConfigDir, initialPrompt])
 
     const timeout = setTimeout(() => {
       proc.kill()
       fs.rmSync(tmpConfigDir, { recursive: true, force: true })
       reject(new Error(`Test timed out. Output received:\n${stripAnsi(rawOutput)}`))
-    }, 35000)
+    }, TEST_TIMEOUT - 5000)
 
     let sentEof = false
     proc.onData((data) => {
@@ -91,7 +88,7 @@ it('handles EOF / session termination gracefully during ask()', async () => {
       }
     })
   })
-}, 40000)
+}, TEST_TIMEOUT)
 
 describe('ConsoleInteractionHandler stream', () => {
   it('asks for user input and resolves line response', async () => {

@@ -3,7 +3,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import stripAnsi from 'strip-ansi'
-import { spawnHal } from './util'
+import { spawnHal, TEST_TIMEOUT } from './util'
 
 describe('interactive', () => {
   test('starts with simple prompt "hel lets create a task", prompts user for info, and saves ROUTINE.md', async () => {
@@ -21,7 +21,7 @@ describe('interactive', () => {
         proc.kill()
         fs.rmSync(tmpConfigDir, { recursive: true, force: true })
         reject(new Error(`Test timed out waiting for interactive routine creation (turn ${turn}). Output:\n${stripAnsi(rawOutput)}`))
-      }, 50000)
+      }, TEST_TIMEOUT - 5000)
 
       proc.onData((data) => {
         rawOutput += data
@@ -65,5 +65,5 @@ describe('interactive', () => {
         }
       })
     })
-  }, 60000)
+  }, TEST_TIMEOUT)
 })

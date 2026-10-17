@@ -8,7 +8,8 @@ import {
   runRoutineCreatorInteractive,
   extractSaveTag,
   extractCancelTag,
-  isConfirmationInput
+  isConfirmationInput,
+  isExitInput
 } from '../src/routines/creator'
 import { loadRoutine, listRoutines } from '../src/routines/storage'
 import { setHalDir } from '../src/config'
@@ -134,6 +135,13 @@ describe('routines', () => {
     expect(isConfirmationInput('no, change the schedule')).toBe(false)
   })
 
+  it('detects standard exit words', () => {
+    expect(isExitInput('exit')).toBe(true)
+    expect(isExitInput('quit')).toBe(true)
+    expect(isExitInput('cancel')).toBe(true)
+    expect(isExitInput('q')).toBe(true)
+    expect(isExitInput('proceed')).toBe(false)
+  })
 
   it('detects <<<CANCEL_ROUTINE>>> tag in responses', () => {
     expect(extractCancelTag('Cancelled by user: <<<CANCEL_ROUTINE>>>')).toBe(true)
