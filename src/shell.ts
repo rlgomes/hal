@@ -66,6 +66,7 @@ export class ShellSession implements InteractionHandler {
   private spinner: Spinner
   private sessionId: string
   private sessionToken: string
+  private shell: string
   private startedAt = new Date().toISOString()
   private mcpServer: RunningMcpServer | null = null
   private lastKeypressTime = Date.now()
@@ -95,6 +96,13 @@ export class ShellSession implements InteractionHandler {
   }
 
   constructor(options: ShellOptions = {}) {
+    const shell = process.env.SHELL || 'bash'
+    const isZsh = path.basename(shell).includes('zsh')
+    const shellArgs = isZsh ? ['-o', 'histignorespace'] : []
+    const cleanEnv: Record<string, string> = {}
+    const cols = process.stdout.columns || 80
+    const rows = process.stdout.rows || 24
+
     this.llmOptions = options
     this.rawShortcut = options.shortcut
     this.shortcutSequence = parseShortcutToSequence(options.shortcut)
@@ -106,30 +114,25 @@ export class ShellSession implements InteractionHandler {
     this.history = new ShellHistory(this.brain.llm)
     this.spinner = new Spinner()
     this.routineScheduler = new RoutineScheduler()
-
-    const shell = process.env.SHELL || 'bash'
+    this.shell = shell
 
     // Initialize headless terminal for state tracking
     this.terminal = new Terminal({
-      cols: process.stdout.columns || 80,
-      rows: process.stdout.rows || 24,
+      cols,
+      rows,
       allowProposedApi: true
     })
 
     this.setupIpcServer()
 
-    const cleanEnv: Record<string, string> = {}
     for (const [key, value] of Object.entries(process.env)) {
       if (value !== undefined) {
         cleanEnv[key] = String(value)
       }
     }
 
-    const cols = process.stdout.columns || 80
-    const rows = process.stdout.rows || 24
-
     // Spawn PTY
-    this.ptyProcess = pty.spawn(shell, [], {
+    this.ptyProcess = pty.spawn(this.shell, shellArgs, {
       name: 'xterm-256color',
       cols,
       rows,
@@ -211,7 +214,6 @@ export class ShellSession implements InteractionHandler {
     if (this.rawShortcut && this.shortcutSequence) {
       shortcutMsg = `press ${this.rawShortcut} or ` + shortcutMsg
     }
-    console.log(chalk.yellow('[WIP] Hal Multi-Shell MCP is active'))
     console.log(chalk.green(`Starting Hal Shell [${this.sessionId}]... (${shortcutMsg.charAt(0).toUpperCase() + shortcutMsg.slice(1)} to ask AI)`))
 
     // Pipe PTY output to stdout and headless terminal
@@ -279,6 +281,12 @@ export class ShellSession implements InteractionHandler {
 
 
 
+  private getShellHistoryCommand(command: string): string {
+    const escaped = `'${command.replace(/'/g, '\'\\\'\'')}'`
+    const isZsh = path.basename(this.shell).includes('zsh')
+    return isZsh ? ` print -s -- ${escaped}` : `history -s -- ${escaped}`
+  }
+
   private flushHistory() {
     // eslint-disable-next-line no-control-regex
     const inputCleaned = this.pendingInput.replace(/[\x00-\x1F\x7F]/g, '').trim()
@@ -296,6 +304,7 @@ export class ShellSession implements InteractionHandler {
     }
 
     this.history.logCommandHistory(entry)
+    this.pendingInput = ''
   }
 
   async ask(promptText: string): Promise<string | null> {
@@ -339,20 +348,41 @@ export class ShellSession implements InteractionHandler {
   private async handleInput(chunk: string) {
     this.lastKeypressTime = Date.now()
 
+    if (!this.waitingForCommandConfirm && chunk.length > 1 && chunk.includes('\r') && !chunk.startsWith('\x1b')) {
+      const crIndex = chunk.indexOf('\r')
+      const before = chunk.slice(0, crIndex)
+      const after = chunk.slice(crIndex + 1)
+      if (before) {
+        const previewInput = stripAnsi(this.inputBuffer + before).trim()
+        if (!this.activeInteractionPrompt && previewInput.startsWith('hal ')) {
+          this.inputBuffer += before
+          process.stdout.write(before)
+          this.terminal.write(before)
+        } else {
+          await this.handleInput(before)
+        }
+      }
+      await this.handleInput('\r')
+      if (after) {
+        await this.handleInput(after)
+      }
+      return
+    }
+
     if (this.activeInteractionPrompt) {
       if (chunk === '\r' || chunk === '\n') {
-        process.stdout.write('\n')
         const answer = this.interactionBuffer
-        this.interactionBuffer = ''
         const callback = this.activeInteractionPrompt
+        process.stdout.write('\n')
+        this.interactionBuffer = ''
         this.activeInteractionPrompt = null
         callback(answer)
         return
       }
       if (chunk === '\u0003') { // Ctrl+C
+        const callback = this.activeInteractionPrompt
         process.stdout.write('^C\n')
         this.interactionBuffer = ''
-        const callback = this.activeInteractionPrompt
         this.activeInteractionPrompt = null
         callback(null)
         return
@@ -379,6 +409,9 @@ export class ShellSession implements InteractionHandler {
       const key = chunk.toLowerCase()
       if (key === 'y' || key === '\r' || key === '\n') {
         process.stdout.write('y\n')
+        this.pendingInput = this.pendingCommand
+        this.pendingStartTime = new Date()
+        this.outputBuffer = ''
         this.executeCommand(this.pendingCommand)
       } else {
         process.stdout.write(key === '\x03' ? '^C\n' : 'n\n')
@@ -414,24 +447,32 @@ export class ShellSession implements InteractionHandler {
     }
 
     if (chunk === '\r') {
-      this.flushHistory()
-      this.pendingInput = this.inputBuffer
-      this.pendingStartTime = this.commandStartTime
-
       const input = stripAnsi(this.inputBuffer).trim()
+
       if (input.startsWith('hal ')) {
         const query = input.slice(4).trim()
+        const historyCmd = this.getShellHistoryCommand(input)
 
         if (this.isProcessing) {
           this.queryQueue.push(query)
+          this.suppressOutput = true
+          this.ptyProcess.write(`\x15${historyCmd}\r`)
+          setTimeout(() => {
+            this.suppressOutput = false
+            this.ptyProcess.write('\r')
+          }, 50)
         } else {
+          this.flushHistory()
+          this.pendingInput = this.inputBuffer
+          this.pendingStartTime = this.commandStartTime
+
           this.isProcessing = true
           this.pendingResponse = ''
           this.pendingCommand = ''
           this.spinner.start()
 
           this.suppressOutput = true
-          this.ptyProcess.write('\x15')
+          this.ptyProcess.write(`\x15${historyCmd}\r`)
 
           setTimeout(() => {
             this.suppressOutput = false
@@ -447,6 +488,10 @@ export class ShellSession implements InteractionHandler {
         this.commandStartTime = new Date()
         return
       }
+
+      this.flushHistory()
+      this.pendingInput = this.inputBuffer
+      this.pendingStartTime = this.commandStartTime
 
       // Show the command running in the status bar
       if (input) {
@@ -604,6 +649,13 @@ export class ShellSession implements InteractionHandler {
       return
     }
 
+    if (!this.pendingInput.trim().startsWith('hal ')) {
+      this.flushHistory()
+      this.pendingInput = `hal ${query}`
+      this.pendingStartTime = new Date()
+      this.outputBuffer = ''
+    }
+
     try {
       const stream = this.brain.think(query)
 
@@ -674,8 +726,11 @@ export class ShellSession implements InteractionHandler {
     }
 
     if (this.pendingResponse) {
+      this.outputBuffer += `\n${this.pendingResponse}`
       process.stdout.write(`\n${this.pendingResponse}`)
     }
+    this.flushHistory()
+    this.outputBuffer = ''
     this.pendingResponse = ''
     this.isProcessing = false
 

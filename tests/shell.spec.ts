@@ -96,17 +96,20 @@ test('hal shell can query history interactively', async () => {
   })
 }, TEST_TIMEOUT)
 
-test('hal shell can process short queries', async () => {
+test('hal shell can process short queries and records them in shell history', async () => {
   return new Promise<void>((resolve, reject) => {
+    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-short-'))
     let output = ''
     let initialized = false
     let halTriggered = false
+    let historyChecked = false
 
     const timeout = setTimeout(() => {
+      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
       reject(new Error('Test timed out. Output:\\n' + output))
     }, TEST_TIMEOUT)
 
-    const proc = spawnHal([], {
+    const proc = spawnHal(['--config', tmpConfigDir], {
       env: { SHELL: 'bash' }
     })
 
@@ -124,12 +127,36 @@ test('hal shell can process short queries', async () => {
         halTriggered = true
       }
 
-      if (halTriggered && (output.toLowerCase().includes('hello') || output.toLowerCase().includes('hi') || output.includes('assist you'))) {
+      const afterHalHi = halTriggered ? output.slice(output.indexOf('hal hi') + 'hal hi'.length) : ''
+      if (halTriggered && !historyChecked && /\bhello\b|\bhi\b|assist|help/i.test(afterHalHi)) {
+        historyChecked = true
+        setTimeout(() => {
+          proc.write('history | tail -n 5 && echo "SHELL_HISTORY_""DONE"\r')
+        }, 100)
+      }
+
+      if (historyChecked && output.includes('SHELL_HISTORY_DONE')) {
         clearTimeout(timeout)
         proc.write('\x04')
-        resolve()
+        try {
+          const afterCheck = output.slice(output.indexOf('history | tail -n 5'))
+          expect(afterCheck).toContain('hal hi')
+
+          const dateStr = new Date().toISOString().split('T')[0]
+          const historyFile = path.join(tmpConfigDir, 'history', dateStr, 'history.json')
+          expect(fs.existsSync(historyFile)).toBe(true)
+          const historyContent = fs.readFileSync(historyFile, 'utf8')
+          expect(historyContent).toContain('hal hi')
+
+          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+          resolve()
+        } catch (err) {
+          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+          reject(err)
+        }
       }
     })
   })
 }, TEST_TIMEOUT)
+
 

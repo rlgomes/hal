@@ -7,6 +7,7 @@ import { getTools } from './tools/index'
 import { ShellHistory } from './history'
 import { isRoutineCreationIntent } from './routines/prompts'
 import {
+  AIMessage,
   HumanMessage,
   ToolMessage,
   SystemMessage,
@@ -237,7 +238,7 @@ Do NOT attempt to interactively prompt the user, ask questions, or create, recre
 
 SYSTEM DIRECTIVE:
 You MUST prioritize your actions in the following order:
- 1. TOOLS: always try to find a specific tool to satisfy the user prompt. When the user asks to create, schedule, add, or set up a recurring routine, invoke create_routine. When the user asks what routines exist, are configured, scheduled, or running, or asks about routine status, invoke list_routines or get_routine. When the user asks about other Hal sessions, active shells, what directory other shells are in, whether other shells are running commands, how many sessions exist, or what other shells are doing, invoke list_peer_sessions, inspect_peer_session, get_peer_directory, or get_peer_active_command. When presenting active sessions from list_peer_sessions, output them as a clean bulleted list (e.g. • <id> (PID: <pid>) - <cwd> - started <time> ago). When searching for skills, invoke search_skills.
+ 1. TOOLS: always try to find a specific tool to satisfy the user prompt. When the user asks to create, schedule, add, or set up a recurring routine, invoke create_routine. When the user asks what routines exist, are configured, scheduled, or running, or asks about routine status, invoke list_routines or get_routine. When the user asks about other Hal sessions, active shells, what directory other shells are in, whether other shells are running commands, how many sessions exist, or what other shells are doing, invoke list_peer_sessions, inspect_peer_session, get_peer_directory, or get_peer_active_command. When searching for skills, invoke search_skills.
  2. SKILLS: attempt to find a skill locally or search for one that can satisfy the user prompt.
  3. MEMORY: LASTLY, use the search memory tool to attempt to satisfy the user prompt.`
       }
@@ -328,7 +329,7 @@ You MUST prioritize your actions in the following order:
 
         for await (const response of parsedStream) {
           if (response.type === 'tool_call') {
-            toolCallsToExecute.push(response)
+            toolCallsToExecute.push({ ...response, id: response.id || uuidv4() })
           } else if (response.type === 'stats') {
             totalTokensIn += response.tokensIn
             totalTokensOut += response.tokensOut
@@ -344,8 +345,7 @@ You MUST prioritize your actions in the following order:
           // Model made tool calls
           const latestTurnMessages: BaseMessage[] = []
           /* eslint-disable @typescript-eslint/no-explicit-any */
-          const assistantMessage = {
-            role: 'assistant' as any,
+          const assistantMessage = new AIMessage({
             content: streamChunkResponse,
             tool_calls: toolCallsToExecute.map(tc => {
               if (tc.type !== 'tool_call') return null
@@ -353,9 +353,9 @@ You MUST prioritize your actions in the following order:
               if (typeof args === 'string') {
                 args = JSON.parse(args) 
               }
-              return { name: tc.name, args, id: tc.id || uuidv4() }
+              return { name: tc.name, args, id: tc.id! }
             }).filter(Boolean) as any
-          } as any
+          })
           
           latestTurnMessages.push(assistantMessage)
           /* eslint-enable @typescript-eslint/no-explicit-any */
@@ -372,7 +372,7 @@ You MUST prioritize your actions in the following order:
             }
 
             const selectedTool = toolsByName[toolCall.name]
-            const callId = toolCall.id || uuidv4()
+            const callId = toolCall.id!
 
             if (selectedTool) {
               if (process.env.DEBUG) {

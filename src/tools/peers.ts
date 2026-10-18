@@ -132,7 +132,7 @@ export function getPeerTools(context: PeerToolsContext = {}) {
       name: 'inspect_peer_session',
       description: 'Inspects a specific Hal shell session by ID or PID (or inspects other active session(s) if sessionId is omitted) to discover what it is currently doing, its active command, status, current directory, and recent terminal output.',
       schema: z.object({
-        sessionId: z.string().optional().describe('The session ID (e.g. "hal-a7f3b89c") or PID of the Hal shell session to inspect. If omitted, other active session(s) will be inspected.')
+        sessionId: z.string().optional().describe('The session ID or PID of the Hal shell session to inspect. If omitted, other active session(s) will be inspected.')
       })
     }
   )

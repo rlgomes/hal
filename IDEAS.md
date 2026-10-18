@@ -1,7 +1,3 @@
-* I want every hal shell to expose an MCP server (with some secret) so it
-  can auto discover the other jarivs shells on the same network and talk between
-  them to figure out who's running on which machine (hostname is enough for now).
-
 * I want hal to listen to what is being done by the user and even identify
 issues and save the user such as copying and pasting something nasty like so:
 
