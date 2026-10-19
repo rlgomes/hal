@@ -82,7 +82,7 @@ export class Spinner {
 
     if (activeColor === 'green') {
       eye = chalk.bold.greenBright(eyeGlyph)
-      msg = chalk.dim(activeMsg)
+      msg = chalk.green(activeMsg)
     } else if (activeColor === 'orange' || activeColor === 'yellow') {
       eye = chalk.bold.hex('#FFA500')(eyeGlyph)
       msg = chalk.hex('#FFA500')(activeMsg)
