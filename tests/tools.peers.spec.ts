@@ -57,12 +57,13 @@ describe('Peer Tools', () => {
 
     const tools = getPeerTools({ sessionId: currentSessionId })
     const listTool = tools.find(t => t.name === 'list_peer_sessions')!
+    expect(listTool.metadata).toEqual({ directUIOutput: true, breaksLoop: true })
     const result = await listTool.invoke({})
 
-    const parsed = JSON.parse(result)
-    expect(parsed).toHaveLength(1)
-    expect(parsed[0].id).toBe('hal-peer9999')
-    expect(parsed[0].cwd).toBe('/workspace/peer')
+    expect(result).toContain('Active Hal shell session:')
+    expect(result).toContain('hal-peer9999')
+    expect(result).toContain('/workspace/peer')
+    expect(result).not.toContain(currentSessionId)
   })
 
   it('list_peer_sessions enriches sessions with live activity and handles failures gracefully', async () => {
@@ -107,11 +108,12 @@ describe('Peer Tools', () => {
     const listTool = tools.find(t => t.name === 'list_peer_sessions')!
     const result = await listTool.invoke({})
 
-    const parsed = JSON.parse(result)
-    expect(parsed).toHaveLength(2)
-    expect(parsed[0].cwd).toBe('/workspace/current-dir')
-    expect(parsed[0].status).toBe('running_command')
-    expect(parsed[1].cwd).toBe('/workspace/peer2')
+    expect(result).toContain('Active Hal shell sessions (2):')
+    expect(result).toContain('hal-peer1')
+    expect(result).toContain('/workspace/current-dir')
+    expect(result).toContain('running "npm run dev"')
+    expect(result).toContain('hal-peer2')
+    expect(result).toContain('/workspace/peer2')
   })
 
   it('list_peer_sessions prunes and omits dead session when queryPeerActivity fails and process is dead', async () => {

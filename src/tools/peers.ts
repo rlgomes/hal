@@ -13,6 +13,20 @@ function findMatchingSession(idOrPid: string, sessions: SessionManifest[]): Sess
   return sessions.find(s => s.id.toLowerCase() === normalized || String(s.pid) === normalized)
 }
 
+function formatPeerSession(s: {
+  id: string
+  pid: number
+  cwd: string
+  status?: string
+  activeCommand?: string
+}): string {
+  let statusText = s.status || 'idle'
+  if (s.status === 'running_command' && s.activeCommand) {
+    statusText = `running "${s.activeCommand}"`
+  }
+  return `  • ${s.id} (PID ${s.pid}): ${statusText} in ${s.cwd}`
+}
+
 async function querySingleOrAll<T>(
   context: PeerToolsContext,
   sessionId: string | undefined,
@@ -103,12 +117,18 @@ export function getPeerTools(context: PeerToolsContext = {}) {
         return 'No other Hal shell sessions are currently running on this machine.'
       }
 
-      return JSON.stringify(validSummaries, null, 2)
+      const header = validSummaries.length === 1
+        ? 'Active Hal shell session:'
+        : `Active Hal shell sessions (${validSummaries.length}):`
+      const formattedLines = validSummaries.map(formatPeerSession)
+
+      return `${header}\n${formattedLines.join('\n')}`
     },
     {
       name: 'list_peer_sessions',
       description: 'Lists all other active Hal shell sessions running on this machine, including their ID, PID, current working directory, status (idle, running_command, etc.), and any currently running command.',
-      schema: z.object({})
+      schema: z.object({}),
+      metadata: { directUIOutput: true, breaksLoop: true }
     }
   )
 
