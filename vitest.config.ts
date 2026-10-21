@@ -12,6 +12,13 @@ const testTimeout = process.env.TEST_TIMEOUT
   ? parseInt(process.env.TEST_TIMEOUT, 10)
   : (process.env.CI ? 300 * 1000 : 120 * 1000)
 
+// Clear Hal shell environment variables so running tests inside Hal does not interfere
+delete process.env.HAL_SHELL
+delete process.env.HAL_SHELL_SOCKET
+delete process.env.HAL_SESSION_ID
+delete process.env.HAL_CONFIG
+delete process.env.HAL_CONFIG_FILE
+
 export default defineConfig({
   test: {
     globals: false,

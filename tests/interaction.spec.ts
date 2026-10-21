@@ -3,7 +3,6 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { PassThrough } from 'stream'
-import * as pty from 'node-pty'
 import stripAnsi from 'strip-ansi'
 import { spawnHal, TEST_TIMEOUT } from './util'
 import {
