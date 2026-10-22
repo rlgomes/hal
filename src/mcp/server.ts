@@ -2,7 +2,7 @@ import * as http from 'http'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js'
 import { z } from 'zod'
-import { SessionState, SessionHistoryItem } from './types'
+import { SessionState, SessionHistoryItem, SessionCommandResult } from './types'
 
 export interface McpServerOptions {
   id: string
@@ -15,6 +15,7 @@ export interface McpServerOptions {
   getActiveCommand?: () => string | undefined
   getRecentOutput?: () => string | undefined
   getHistory?: (limit: number) => SessionHistoryItem[]
+  executeCommand?: (command: string) => Promise<SessionCommandResult> | SessionCommandResult
 }
 
 export interface RunningMcpServer {
@@ -120,6 +121,31 @@ export function startHalMcpServer(options: McpServerOptions): Promise<RunningMcp
         const history = options.getHistory ? options.getHistory(count) : []
         return {
           content: [{ type: 'text', text: JSON.stringify(history, null, 2) }]
+        }
+      }
+    )
+
+    server.tool(
+      'execute_command',
+      'Execute a command in this Hal shell session',
+      {
+        command: z.string().describe('The command to execute in this shell session')
+      },
+      async ({ command }) => {
+        if (!options.executeCommand) {
+          return {
+            content: [{
+              type: 'text',
+              text: JSON.stringify({
+                success: false,
+                error: 'Command execution is not supported on this session'
+              }, null, 2)
+            }]
+          }
+        }
+        const result = await options.executeCommand(command)
+        return {
+          content: [{ type: 'text', text: JSON.stringify(result, null, 2) }]
         }
       }
     )

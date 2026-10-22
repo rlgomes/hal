@@ -1,6 +1,6 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js'
-import { SessionManifest, SessionActivity, SessionDirectory, SessionActiveCommand } from './types'
+import { SessionManifest, SessionActivity, SessionDirectory, SessionActiveCommand, SessionCommandResult } from './types'
 
 export async function withPeerClient<T>(
   manifest: SessionManifest,
@@ -114,6 +114,20 @@ export async function queryPeerHistory(manifest: SessionManifest, limit = 10): P
       arguments: { limit }
     })
     const text = (result.content as Array<{ type: string, text: string }>)[0]?.text || '[]'
+    return JSON.parse(text)
+  })
+}
+
+export async function executePeerCommand(
+  manifest: SessionManifest,
+  command: string
+): Promise<SessionCommandResult> {
+  return withPeerClient(manifest, async (client) => {
+    const result = await client.callTool({
+      name: 'execute_command',
+      arguments: { command }
+    })
+    const text = (result.content as Array<{ type: string, text: string }>)[0]?.text || '{}'
     return JSON.parse(text)
   })
 }

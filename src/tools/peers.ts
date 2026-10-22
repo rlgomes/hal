@@ -1,7 +1,7 @@
 import { tool } from '@langchain/core/tools'
 import { z } from 'zod'
 import { listActiveSessions, isProcessAlive, unregisterSession } from '../mcp/registry'
-import { queryPeerActivity, queryPeerHistory, queryPeerInfo, queryPeerDirectory, queryPeerActiveCommand } from '../mcp/client'
+import { queryPeerActivity, queryPeerHistory, queryPeerInfo, queryPeerDirectory, queryPeerActiveCommand, executePeerCommand } from '../mcp/client'
 import { SessionManifest } from '../mcp/types'
 
 export interface PeerToolsContext {
@@ -236,12 +236,61 @@ export function getPeerTools(context: PeerToolsContext = {}) {
     }
   )
 
+  const executePeerCommandTool = tool(
+    async ({ sessionId, command }) => {
+      const activeSessions = listActiveSessions(context.sessionId)
+
+      let targetSession: SessionManifest | undefined
+
+      if (sessionId) {
+        targetSession = findMatchingSession(sessionId, listActiveSessions())
+        if (!targetSession) {
+          return `Hal session "${sessionId}" was not found. Use list_peer_sessions to view active sessions.`
+        }
+        if (context.sessionId && targetSession.id === context.sessionId) {
+          return 'Cannot execute peer command on the current session. Use execute_command instead.'
+        }
+      } else {
+        if (activeSessions.length === 0) {
+          return 'No other Hal shell sessions are currently running on this machine.'
+        }
+        if (activeSessions.length === 1) {
+          targetSession = activeSessions[0]
+        } else {
+          return 'Multiple peer sessions are running. Please specify the sessionId to target.'
+        }
+      }
+
+      try {
+        const result = await executePeerCommand(targetSession, command)
+        return JSON.stringify(result, null, 2)
+      } catch (err: unknown) {
+        if (!isProcessAlive(targetSession.pid)) {
+          unregisterSession(targetSession.id)
+        }
+        return JSON.stringify({
+          sessionId: targetSession.id,
+          error: err instanceof Error ? err.message : String(err)
+        }, null, 2)
+      }
+    },
+    {
+      name: 'execute_peer_command',
+      description: 'Executes a command in another Hal shell session by ID or PID (or targets the only other active session if sessionId is omitted).',
+      schema: z.object({
+        command: z.string().describe('The command to execute in the peer shell session'),
+        sessionId: z.string().optional().describe('The session ID or PID of the Hal shell session to execute the command in. If omitted and only one peer session exists, it will target that session.')
+      })
+    }
+  )
+
   return [
     listPeerSessionsTool,
     inspectPeerSessionTool,
     getPeerDirectoryTool,
     getPeerActiveCommandTool,
     getPeerHistoryTool,
-    getPeerInfoTool
+    getPeerInfoTool,
+    executePeerCommandTool
   ]
 }

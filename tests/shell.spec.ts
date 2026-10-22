@@ -5,6 +5,8 @@ import * as os from 'os'
 import * as path from 'path'
 
 import { hal, spawnHal, TEST_TIMEOUT } from './util'
+import { setHalDir } from '../src/config'
+import { getPeerTools } from '../src/tools/peers'
 
 test('hal will prompt the user to run a command', async () => {
   const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-config-'))
@@ -137,7 +139,10 @@ test('hal shell can process short queries and records them in shell history', as
 
       if (historyChecked && output.includes('SHELL_HISTORY_DONE')) {
         clearTimeout(timeout)
-        proc.write('\x04')
+        proc.onExit(() => {
+          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+          resolve()
+        })
         try {
           const afterCheck = output.slice(output.indexOf('history | tail -n 5'))
           expect(afterCheck).toContain('hal hi')
@@ -148,9 +153,9 @@ test('hal shell can process short queries and records them in shell history', as
           const historyContent = fs.readFileSync(historyFile, 'utf8')
           expect(historyContent).toContain('hal hi')
 
-          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-          resolve()
+          proc.write('\x04')
         } catch (err) {
+          proc.write('\x04')
           fs.rmSync(tmpConfigDir, { recursive: true, force: true })
           reject(err)
         }
@@ -158,5 +163,68 @@ test('hal shell can process short queries and records them in shell history', as
     })
   })
 }, TEST_TIMEOUT)
+
+test('hal shell supports executing commands from peer sessions via execute_peer_command', async () => {
+  const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-peer-shell-'))
+  return new Promise<void>((resolve, reject) => {
+    let output = ''
+    let executed = false
+
+    const timeout = setTimeout(() => {
+      proc.kill()
+      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+      reject(new Error('Test timed out. Output:\n' + output))
+    }, TEST_TIMEOUT)
+
+    const proc = spawnHal(['--config', tmpConfigDir], {
+      env: { SHELL: 'bash' }
+    })
+
+    proc.onData(async (data) => {
+      output += data
+
+      if (!executed && (output.includes('Starting Hal Shell') || output.includes('Idle'))) {
+        executed = true
+
+        try {
+          const sessionsDir = path.join(tmpConfigDir, 'sessions')
+          const files = fs.readdirSync(sessionsDir).filter(f => f.endsWith('.json'))
+          expect(files.length).toBeGreaterThan(0)
+
+          const manifestPath = path.join(sessionsDir, files[0])
+          const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
+
+          setHalDir(tmpConfigDir)
+          const peerTools = getPeerTools({ sessionId: 'hal-other-session' })
+          const execTool = peerTools.find(t => t.name === 'execute_peer_command')!
+          expect(execTool).toBeDefined()
+
+          const resultStr = await execTool.invoke({
+            sessionId: manifest.id,
+            command: 'echo "HAL_PEER_CMD_SUCCESS"'
+          })
+          const result = JSON.parse(resultStr)
+          expect(result.success).toBe(true)
+          expect(result.message).toContain('HAL_PEER_CMD_SUCCESS')
+        } catch (err) {
+          clearTimeout(timeout)
+          proc.kill()
+          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+          reject(err)
+        }
+      }
+
+      if (output.includes('HAL_PEER_CMD_SUCCESS')) {
+        clearTimeout(timeout)
+        proc.onExit(() => {
+          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+          resolve()
+        })
+        proc.write('\x04')
+      }
+    })
+  })
+}, TEST_TIMEOUT)
+
 
 

@@ -197,7 +197,8 @@ export class ShellSession implements InteractionHandler {
       getStatus: () => this.getSessionStatus(),
       getActiveCommand: () => this.getActiveCommand(),
       getRecentOutput: () => this.getRecentOutput(),
-      getHistory: (limit: number) => this.getRecentHistory(limit)
+      getHistory: (limit: number) => this.getRecentHistory(limit),
+      executeCommand: (command: string) => this.executeRemoteCommand(command)
     })
 
     registerSession({
@@ -639,6 +640,14 @@ export class ShellSession implements InteractionHandler {
       input: e.input,
       output: e.output
     }))
+  }
+
+  private executeRemoteCommand(command: string) {
+    this.ptyProcess.write(command + '\r')
+    return {
+      success: true,
+      message: `Command "${command}" sent to session ${this.sessionId}`
+    }
   }
 
   private async processQuery(query: string) {

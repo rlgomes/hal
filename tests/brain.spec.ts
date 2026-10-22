@@ -184,6 +184,10 @@ describe('extractRegexToolCall', () => {
     const cmdRes = extractRegexToolCall('get_peer_active_command()')
     expect(cmdRes?.name).toBe('get_peer_active_command')
     expect(JSON.parse(cmdRes?.args || '{}')).toEqual({})
+
+    const execRes = extractRegexToolCall('execute_peer_command("echo hello")')
+    expect(execRes?.name).toBe('execute_peer_command')
+    expect(JSON.parse(execRes?.args || '{}')).toEqual({ command: 'echo hello' })
   })
 })
 

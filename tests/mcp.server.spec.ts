@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import http from 'http'
 import { startHalMcpServer, RunningMcpServer } from '../src/mcp/server'
-import { queryPeerActivity, queryPeerHistory, queryPeerInfo, queryPeerDirectory, queryPeerActiveCommand } from '../src/mcp/client'
+import { queryPeerActivity, queryPeerHistory, queryPeerInfo, queryPeerDirectory, queryPeerActiveCommand, executePeerCommand } from '../src/mcp/client'
 import { SessionManifest } from '../src/mcp/types'
 
 let server: RunningMcpServer | null = null
@@ -239,5 +239,65 @@ describe('Hal MCP Server & Client', () => {
     const active = await queryPeerActiveCommand(manifest)
     expect(active.status).toBe('running_command')
     expect(active.activeCommand).toBe('make build')
+  })
+
+  it('execute_command executes command when handler is provided and reports error when not', async () => {
+    let executedCommand = ''
+    server = await startHalMcpServer({
+      id: 'hal-exec-test',
+      name: 'hal-exec-test',
+      pid: process.pid,
+      token: 'valid-token',
+      startedAt: new Date().toISOString(),
+      getCwd: () => '/exec/cwd',
+      getStatus: () => 'idle',
+      executeCommand: async (cmd: string) => {
+        executedCommand = cmd
+        return { success: true, message: `Command "${cmd}" executed` }
+      }
+    })
+
+    const manifest: SessionManifest = {
+      id: 'hal-exec-test',
+      name: 'hal-exec-test',
+      pid: process.pid,
+      port: server.port,
+      token: 'valid-token',
+      cwd: '/exec/cwd',
+      startedAt: new Date().toISOString()
+    }
+
+    const result = await executePeerCommand(manifest, 'echo "test"')
+    expect(result.success).toBe(true)
+    expect(result.message).toBe('Command "echo "test"" executed')
+    expect(executedCommand).toBe('echo "test"')
+
+    await server.close()
+    server = null
+
+    // Server without executeCommand handler
+    server = await startHalMcpServer({
+      id: 'hal-noexec-test',
+      name: 'hal-noexec-test',
+      pid: process.pid,
+      token: 'valid-token',
+      startedAt: new Date().toISOString(),
+      getCwd: () => '/exec/cwd',
+      getStatus: () => 'idle'
+    })
+
+    const noExecManifest: SessionManifest = {
+      id: 'hal-noexec-test',
+      name: 'hal-noexec-test',
+      pid: process.pid,
+      port: server.port,
+      token: 'valid-token',
+      cwd: '/exec/cwd',
+      startedAt: new Date().toISOString()
+    }
+
+    const noExecResult = await executePeerCommand(noExecManifest, 'ls')
+    expect(noExecResult.success).toBe(false)
+    expect(noExecResult.error).toContain('not supported')
   })
 })

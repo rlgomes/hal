@@ -39,3 +39,10 @@ export interface SessionHistoryItem {
   input: string
   output?: string
 }
+
+export interface SessionCommandResult {
+  success: boolean
+  message?: string
+  error?: string
+}
+

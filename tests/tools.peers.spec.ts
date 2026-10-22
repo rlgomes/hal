@@ -4,6 +4,7 @@ import * as os from 'os'
 import * as path from 'path'
 import { setHalDir } from '../src/config'
 import { registerSession } from '../src/mcp/registry'
+import * as registryModule from '../src/mcp/registry'
 import { getPeerTools } from '../src/tools/peers'
 import { SessionManifest } from '../src/mcp/types'
 import * as clientModule from '../src/mcp/client'
@@ -492,5 +493,104 @@ describe('Peer Tools', () => {
     const parsed = JSON.parse(result)
     expect(parsed).toHaveLength(1)
     expect(parsed[0].input).toBe('git status')
+  })
+
+  it('execute_peer_command handles empty, not found, self, multiple, single, and errors', async () => {
+    const tools = getPeerTools({ sessionId: 'hal-current-session' })
+    const execTool = tools.find(t => t.name === 'execute_peer_command')!
+    expect(execTool).toBeDefined()
+
+    // 1. Empty (no peer sessions)
+    const emptyResult = await execTool.invoke({ command: 'echo hi' })
+    expect(emptyResult).toBe('No other Hal shell sessions are currently running on this machine.')
+
+    // 2. Not found
+    const notFoundResult = await execTool.invoke({ sessionId: 'hal-nonexistent', command: 'echo hi' })
+    expect(notFoundResult).toContain('not found')
+
+    // Current session registered
+    const currentManifest: SessionManifest = {
+      id: 'hal-current-session',
+      name: 'hal-current-session',
+      pid: process.pid,
+      port: 54320,
+      token: 'tok-curr',
+      cwd: '/workspace/curr',
+      startedAt: '2026-10-14T10:00:00.000Z'
+    }
+    registerSession(currentManifest)
+
+    // 3. Target is self
+    const selfResult = await execTool.invoke({ sessionId: 'hal-current-session', command: 'echo hi' })
+    expect(selfResult).toContain('Cannot execute peer command on the current session')
+
+    const peer1: SessionManifest = {
+      id: 'hal-peer-alpha',
+      name: 'hal-peer-alpha',
+      pid: process.pid,
+      port: 54321,
+      token: 'tok1',
+      cwd: '/workspace/alpha',
+      startedAt: '2026-10-14T10:00:00.000Z'
+    }
+    registerSession(peer1)
+
+    // 4. Single peer session with omitted sessionId
+    const execSpy = vi.spyOn(clientModule, 'executePeerCommand').mockResolvedValueOnce({
+      success: true,
+      message: 'Command "pwd" sent to session hal-peer-alpha'
+    })
+
+    const singleOmittedResult = await execTool.invoke({ command: 'pwd' })
+    expect(execSpy).toHaveBeenCalledWith(peer1, 'pwd')
+    expect(JSON.parse(singleOmittedResult).success).toBe(true)
+
+    // 5. Multiple peers with omitted sessionId
+    const peer2: SessionManifest = {
+      id: 'hal-peer-beta',
+      name: 'hal-peer-beta',
+      pid: process.pid,
+      port: 54322,
+      token: 'tok2',
+      cwd: '/workspace/beta',
+      startedAt: '2026-10-14T10:00:00.000Z'
+    }
+    registerSession(peer2)
+
+    const multiOmittedResult = await execTool.invoke({ command: 'ls' })
+    expect(multiOmittedResult).toBe('Multiple peer sessions are running. Please specify the sessionId to target.')
+
+    // 6. Explicit sessionId target
+    vi.spyOn(clientModule, 'executePeerCommand').mockResolvedValueOnce({
+      success: true,
+      message: 'Command "git status" sent to session hal-peer-beta'
+    })
+
+    const explicitResult = await execTool.invoke({ sessionId: 'hal-peer-beta', command: 'git status' })
+    expect(JSON.parse(explicitResult).message).toContain('hal-peer-beta')
+
+    // 7. Error handling when peer client throws and process is dead
+    const deadPeer: SessionManifest = {
+      id: 'hal-peer-dead',
+      name: 'hal-peer-dead',
+      pid: process.pid,
+      port: 54323,
+      token: 'tok-dead',
+      cwd: '/workspace/dead',
+      startedAt: '2026-10-14T10:00:00.000Z'
+    }
+    registerSession(deadPeer)
+
+    vi.spyOn(clientModule, 'executePeerCommand').mockRejectedValueOnce(new Error('Connection refused'))
+    vi.spyOn(registryModule, 'isProcessAlive').mockReturnValue(false)
+
+    const deadResult = await execTool.invoke({ sessionId: 'hal-peer-dead', command: 'echo dead' })
+    const parsedDead = JSON.parse(deadResult)
+    expect(parsedDead.sessionId).toBe('hal-peer-dead')
+    expect(parsedDead.error).toBe('Connection refused')
+
+    // Verify dead peer was unregistered
+    const lookupAfterDead = await execTool.invoke({ sessionId: 'hal-peer-dead', command: 'echo retry' })
+    expect(lookupAfterDead).toContain('not found')
   })
 })
