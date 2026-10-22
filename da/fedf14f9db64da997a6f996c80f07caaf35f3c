@@ -1,0 +1,32 @@
+src/brain.ts
+  h_f290e669d7cd1b 108-109,242
+src/mcp/client.ts
+  h_f290e669d7cd1b 3,120-133
+src/mcp/server.ts
+  h_f290e669d7cd1b 5,18,128-152
+src/mcp/types.ts
+  h_f290e669d7cd1b 42-48
+src/shell.ts
+  h_f290e669d7cd1b 200-201,645-652
+src/tools/peers.ts
+  h_f290e669d7cd1b 4,239-286,293-294
+tests/brain.spec.ts
+  h_f290e669d7cd1b 187-190
+tests/mcp.server.spec.ts
+  h_f290e669d7cd1b 4,243-302
+tests/shell.spec.ts
+  h_f290e669d7cd1b 8-9,142-145,156-158,160-208,210-211,216-224,230
+tests/tools.peers.spec.ts
+  h_f290e669d7cd1b 7,497-595
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dafedf14f9db64da997a6f996c80f07caaf35f3c",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
