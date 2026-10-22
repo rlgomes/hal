@@ -17,6 +17,7 @@ export interface SessionActivity {
   pid: number
   cwd: string
   status: SessionState
+  isFocused?: boolean
   activeCommand?: string
   startedAt: string
   uptimeSeconds: number

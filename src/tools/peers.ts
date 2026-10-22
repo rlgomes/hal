@@ -18,13 +18,15 @@ function formatPeerSession(s: {
   pid: number
   cwd: string
   status?: string
+  isFocused?: boolean
   activeCommand?: string
 }): string {
   let statusText = s.status || 'idle'
   if (s.status === 'running_command' && s.activeCommand) {
     statusText = `running "${s.activeCommand}"`
   }
-  return `  • ${s.id} (PID ${s.pid}): ${statusText} in ${s.cwd}`
+  const focusText = s.isFocused !== undefined ? (s.isFocused ? ' (focused)' : ' (unfocused)') : ''
+  return `  • ${s.id} (PID ${s.pid}): ${statusText}${focusText} in ${s.cwd}`
 }
 
 async function querySingleOrAll<T>(
@@ -91,6 +93,7 @@ export function getPeerTools(context: PeerToolsContext = {}) {
               pid: session.pid,
               cwd: activity.cwd || session.cwd,
               status: activity.status,
+              isFocused: activity.isFocused,
               activeCommand: activity.activeCommand,
               startedAt: session.startedAt,
               url: session.url

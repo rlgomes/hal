@@ -97,6 +97,7 @@ describe('Peer Tools', () => {
           pid: s.pid,
           cwd: '/workspace/current-dir',
           status: 'running_command',
+          isFocused: true,
           activeCommand: 'npm run dev',
           startedAt: s.startedAt,
           uptimeSeconds: 50
@@ -112,7 +113,7 @@ describe('Peer Tools', () => {
     expect(result).toContain('Active Hal shell sessions (2):')
     expect(result).toContain('hal-peer1')
     expect(result).toContain('/workspace/current-dir')
-    expect(result).toContain('running "npm run dev"')
+    expect(result).toContain('running "npm run dev" (focused)')
     expect(result).toContain('hal-peer2')
     expect(result).toContain('/workspace/peer2')
   })

@@ -69,6 +69,7 @@ export class ShellSession implements InteractionHandler {
   private shell: string
   private startedAt = new Date().toISOString()
   private mcpServer: RunningMcpServer | null = null
+  private isFocused = true
   private lastKeypressTime = Date.now()
   private deliveryTimeout: NodeJS.Timeout | null = null
   private pendingResponse = ''
@@ -195,6 +196,7 @@ export class ShellSession implements InteractionHandler {
       startedAt: this.startedAt,
       getCwd: () => this.getShellCwd(),
       getStatus: () => this.getSessionStatus(),
+      getIsFocused: () => this.isFocused,
       getActiveCommand: () => this.getActiveCommand(),
       getRecentOutput: () => this.getRecentOutput(),
       getHistory: (limit: number) => this.getRecentHistory(limit),
@@ -210,6 +212,11 @@ export class ShellSession implements InteractionHandler {
       cwd: this.getShellCwd(),
       startedAt: this.startedAt
     })
+
+    // Enable terminal focus reporting if running in an interactive terminal
+    if (process.stdout.isTTY) {
+      process.stdout.write('\x1b[?1004h')
+    }
 
     let shortcutMsg = 'type "hal <query>"'
     if (this.rawShortcut && this.shortcutSequence) {
@@ -346,7 +353,24 @@ export class ShellSession implements InteractionHandler {
     this.spinner.stop()
   }
 
-  private async handleInput(chunk: string) {
+  private async handleInput(rawChunk: string) {
+    let chunk = rawChunk
+
+    if (chunk.includes('\x1b[I') || chunk.includes('\x1b[O')) {
+      const lastIn = chunk.lastIndexOf('\x1b[I')
+      const lastOut = chunk.lastIndexOf('\x1b[O')
+      if (lastIn > lastOut) {
+        this.isFocused = true
+      } else if (lastOut > lastIn) {
+        this.isFocused = false
+      }
+      // eslint-disable-next-line no-control-regex
+      chunk = chunk.replace(/\x1b\[[IO]/g, '')
+      if (!chunk) {
+        return
+      }
+    }
+
     this.lastKeypressTime = Date.now()
 
     if (!this.waitingForCommandConfirm && chunk.length > 1 && chunk.includes('\r') && !chunk.startsWith('\x1b')) {
@@ -560,6 +584,10 @@ export class ShellSession implements InteractionHandler {
     if (this.waitingForCommandConfirm || this.activeInteractionPrompt) return 'waiting_input'
     if (this.isCommandRunning()) return 'running_command'
     return 'idle'
+  }
+
+  getIsFocused(): boolean {
+    return this.isFocused
   }
 
   private getShellCwd(): string {
@@ -782,6 +810,9 @@ export class ShellSession implements InteractionHandler {
     }
 
     try {
+      if (process.stdout.isTTY) {
+        process.stdout.write('\x1b[?1004l')
+      }
       if (process.stdin.isTTY) {
         process.stdin.setRawMode(this.wasRaw)
         process.stdin.pause()

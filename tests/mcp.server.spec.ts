@@ -28,6 +28,7 @@ describe('Hal MCP Server & Client', () => {
       startedAt,
       getCwd: () => '/workspace/test',
       getStatus: () => 'running_command',
+      getIsFocused: () => false,
       getActiveCommand: () => 'npm test',
       getRecentOutput: () => 'line 1\nline 2',
       getHistory: (limit) => [
@@ -50,6 +51,7 @@ describe('Hal MCP Server & Client', () => {
     expect(info.id).toBe(id)
     expect(info.cwd).toBe('/workspace/test')
     expect(info.status).toBe('running_command')
+    expect(info.isFocused).toBe(false)
     expect(info.activeCommand).toBe('npm test')
 
     // 2. Query Activity
@@ -57,6 +59,7 @@ describe('Hal MCP Server & Client', () => {
     expect(activity.id).toBe(id)
     expect(activity.activeCommand).toBe('npm test')
     expect(activity.status).toBe('running_command')
+    expect(activity.isFocused).toBe(false)
     expect(activity.recentOutput).toBe('line 1\nline 2')
 
     // 3. Query Directory

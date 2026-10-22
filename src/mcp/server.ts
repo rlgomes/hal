@@ -12,6 +12,7 @@ export interface McpServerOptions {
   startedAt: string
   getCwd: () => string
   getStatus: () => SessionState
+  getIsFocused?: () => boolean
   getActiveCommand?: () => string | undefined
   getRecentOutput?: () => string | undefined
   getHistory?: (limit: number) => SessionHistoryItem[]
@@ -48,6 +49,7 @@ export function startHalMcpServer(options: McpServerOptions): Promise<RunningMcp
           uptimeSeconds,
           shell: process.env.SHELL || 'bash',
           status: options.getStatus(),
+          isFocused: options.getIsFocused ? options.getIsFocused() : undefined,
           activeCommand: options.getActiveCommand ? options.getActiveCommand() : undefined
         }
         return {
@@ -68,6 +70,7 @@ export function startHalMcpServer(options: McpServerOptions): Promise<RunningMcp
           pid: options.pid,
           cwd: options.getCwd(),
           status: options.getStatus(),
+          isFocused: options.getIsFocused ? options.getIsFocused() : undefined,
           activeCommand: options.getActiveCommand ? options.getActiveCommand() : undefined,
           startedAt: options.startedAt,
           uptimeSeconds,
