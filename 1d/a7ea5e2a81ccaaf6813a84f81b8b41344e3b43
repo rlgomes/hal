@@ -1,0 +1,19 @@
+tests/shell.focus.spec.ts
+  s_ee0c4fc7791653::t_03c283675aa340 1-94
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1da7ea5e2a81ccaaf6813a84f81b8b41344e3b43",
+  "prompts": {},
+  "sessions": {
+    "s_ee0c4fc7791653": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "96da3fa8-e79a-4595-8c12-43f97dda52d0",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
