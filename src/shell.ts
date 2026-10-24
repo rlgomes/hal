@@ -18,32 +18,13 @@ import { RoutineScheduler } from './routines/scheduler'
 import { cleanStaleSessions, generateSessionId, generateSessionToken, registerSession, unregisterSession, updateSessionCwd } from './mcp/registry'
 import { startHalMcpServer, RunningMcpServer } from './mcp/server'
 import { SessionState } from './mcp/types'
+import { loadConfig, isCommandAllowed, PermissionsConfig, parseShortcutToSequence } from './config'
 
 const { Terminal } = headless
 
 export interface ShellOptions extends LLMOptions {
   shortcut?: string
-}
-
-function parseShortcutToSequence(shortcut?: string): string | null {
-  if (!shortcut) return null
-
-  const lower = shortcut.toLowerCase()
-  if (lower.startsWith('ctrl+')) {
-    const char = lower.slice(5)
-    if (char.length === 1 && char >= 'a' && char <= 'z') {
-      // ctrl+a maps to \x01, ctrl+z maps to \x1a
-      const code = char.charCodeAt(0) - 'a'.charCodeAt(0) + 1
-      return String.fromCharCode(code)
-    }
-  } else if (lower.startsWith('alt+')) {
-    const char = lower.slice(4)
-    if (char.length === 1) {
-      // alt+a maps to \x1ba
-      return '\x1b' + char
-    }
-  }
-  return null
+  permissions?: PermissionsConfig
 }
 
 export class ShellSession implements InteractionHandler {
@@ -74,6 +55,7 @@ export class ShellSession implements InteractionHandler {
   private deliveryTimeout: NodeJS.Timeout | null = null
   private pendingResponse = ''
   private pendingCommand = ''
+  private permissions?: PermissionsConfig
   private responseDeliveryTimer: NodeJS.Timeout | null = null
   private isProcessing = false
   private responseReadyForDelivery = false
@@ -104,9 +86,11 @@ export class ShellSession implements InteractionHandler {
     const cols = process.stdout.columns || 80
     const rows = process.stdout.rows || 24
 
+    const shortcut = options.shortcut !== undefined ? options.shortcut : 'alt+h'
     this.llmOptions = options
-    this.rawShortcut = options.shortcut
-    this.shortcutSequence = parseShortcutToSequence(options.shortcut)
+    this.rawShortcut = shortcut || undefined
+    this.shortcutSequence = parseShortcutToSequence(shortcut)
+    this.permissions = options.permissions ?? loadConfig().permissions
 
     this.sessionId = generateSessionId()
     this.sessionToken = generateSessionToken()
@@ -460,7 +444,7 @@ export class ShellSession implements InteractionHandler {
       return
     }
 
-    if ((this.shortcutSequence && chunk === this.shortcutSequence) || chunk === '\n') {
+    if (this.shortcutSequence && chunk === this.shortcutSequence) {
       if (this.inputBuffer.trim()) {
         // eslint-disable-next-line no-control-regex
         this.savedInput = this.inputBuffer.replace(/[\x00-\x1F\x7F]/g, '')
@@ -678,6 +662,10 @@ export class ShellSession implements InteractionHandler {
     }
   }
 
+  private isCommandAutoAllowed(command: string): boolean {
+    return isCommandAllowed(command, this.permissions ?? loadConfig().permissions)
+  }
+
   private async processQuery(query: string) {
     if (!query) {
       this.isProcessing = false
@@ -727,7 +715,11 @@ export class ShellSession implements InteractionHandler {
       }
 
       if (this.pendingCommand) {
-        this.pendingResponse += chalk.yellow(`> Execute: ${this.pendingCommand}? (Y/n) `)
+        if (this.isCommandAutoAllowed(this.pendingCommand)) {
+          this.pendingResponse += chalk.yellow(`> Auto-executing: ${this.pendingCommand}\n`)
+        } else {
+          this.pendingResponse += chalk.yellow(`> Execute: ${this.pendingCommand}? (Y/n) `)
+        }
       }
       this.responseReadyForDelivery = true
       this.scheduleDelivery()
@@ -774,7 +766,23 @@ export class ShellSession implements InteractionHandler {
     this.spinner.idle(true)
 
     if (this.pendingCommand) {
-      this.waitingForCommandConfirm = true
+      if (this.isCommandAutoAllowed(this.pendingCommand)) {
+        const cmd = this.pendingCommand
+        this.pendingCommand = ''
+        this.pendingInput = cmd
+        this.pendingStartTime = new Date()
+        this.outputBuffer = ''
+        this.executeCommand(cmd)
+        this.ptyProcess.write('\r')
+        if (this.savedInput) {
+          this.inputBuffer = this.savedInput
+          this.ptyProcess.write(this.savedInput)
+          this.savedInput = ''
+        }
+        setTimeout(() => this.processNextQuery(), 10)
+      } else {
+        this.waitingForCommandConfirm = true
+      }
     } else {
       this.ptyProcess.write('\r') // send Enter to get a new prompt
       if (this.savedInput) {

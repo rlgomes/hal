@@ -1,8 +1,8 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { formatRoutineDefinition, parseRoutineMarkdown, extractRoutineDefinition, isTemplatePlaceholder } from '../src/routines/format'
+import { formatRoutineDefinition, parseRoutineMarkdown, parseRoutineFrontmatter, parseRoutineFallback, extractRoutineDefinition, isTemplatePlaceholder } from '../src/routines/format'
 import { saveRoutine, loadRoutine, listRoutines, getRoutineFilePath } from '../src/routines/storage'
 import { isRoutineCreationIntent } from '../src/routines/prompts'
 import { RoutineDefinition } from '../src/routines/types'
@@ -241,6 +241,38 @@ steps:
   it('extracts routine definition from raw text and returns null for invalid text', () => {
     expect(extractRoutineDefinition('')).toBeNull()
     expect(extractRoutineDefinition('Just random conversational text without routine definitions.')).toBeNull()
+
+    // Conversational text with markdown bold bullet points does not trigger YAML warnings and returns null
+    const conversationalBullets = `Hal: Sure, I'll create a recurring routine for updating Brew packages. Let's start by defining the routine details:
+
+- **ID**: \`update_brew\`
+- **Title**: \`Brew Update & Upgrade Routine\`
+- **Cadence**: \`*/5 * * * *\` (Every 5 minutes)
+- **Objective**: \`Ensure brew packages are up to date\`
+
+Now, let's draft the ROUTINE.md file with these details. Ready to proceed?`
+    const warningSpy = vi.spyOn(process, 'emitWarning')
+    expect(extractRoutineDefinition(conversationalBullets)).toBeNull()
+    expect(parseRoutineFrontmatter(conversationalBullets)).toBeNull()
+    expect(warningSpy).not.toHaveBeenCalled()
+    warningSpy.mockRestore()
+
+    // Test parseRoutineFallback directly with step list
+    const fallbackText = `
+title: "Fallback Task"
+id: 'fallback-task'
+cadence: '*/10 * * * *'
+objective: "Fallback Objective"
+steps:
+  - 'echo step 1'
+  - "echo step 2"
+  - 
+`
+    const fallbackParsed = parseRoutineFallback(fallbackText)
+    expect(fallbackParsed?.id).toBe('fallback-task')
+    expect(fallbackParsed?.title).toBe('Fallback Task')
+    expect(fallbackParsed?.steps).toEqual(['echo step 1', 'echo step 2'])
+    expect(parseRoutineFallback('no match here')).toBeNull()
 
     // Plain text frontmatter without code fence
     const rawFm = `---

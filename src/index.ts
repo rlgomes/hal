@@ -36,7 +36,7 @@ program
   .command('init')
   .description('Initialize default skills')
   .action(async () => {
-    const { getHalDir } = await import('./config')
+    const { getHalDir, ensureSettingsFile } = await import('./config')
     const halDir = getHalDir()
     const mdPath = path.join(halDir, 'brainstem.md')
 
@@ -47,6 +47,8 @@ program
     if (!fs.existsSync(mdPath)) {
       fs.writeFileSync(mdPath, '- Write the current date and time to /tmp/brainstem-bg-test.txt\n')
     }
+
+    ensureSettingsFile(halDir)
 
     console.log(chalk.green(`Initialized default skills and configuration in ${halDir}`))
   })
@@ -87,7 +89,8 @@ program
         process.exit(1)
       }
       const shellSession = new ShellSession({
-        shortcut: config.shortcut
+        shortcut: config.shortcut,
+        permissions: config.permissions
       })
       await shellSession.start()
       return
@@ -112,7 +115,7 @@ program
 
     try {
       const stream = brain.think(input)
-      const success = await executeBrainStream(stream, { interactive: true })
+      const success = await executeBrainStream(stream, { interactive: true, permissions: config.permissions })
 
       if (!success) {
         process.exit(-1)

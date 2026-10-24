@@ -48,6 +48,122 @@ describe('config', () => {
     expect(output).toContain(`Initialized default skills and configuration in ${customDir}`)
     expect(fs.existsSync(customDir)).toBe(true)
     expect(fs.existsSync(path.join(customDir, 'brainstem.md'))).toBe(true)
+    expect(fs.existsSync(path.join(customDir, 'settings.yaml'))).toBe(true)
+  })
+
+  it('correctly extracts auto-run commands from various permissions formats', async () => {
+    const { getAutoRunCommands } = await import('../src/config')
+
+    expect(getAutoRunCommands(undefined)).toEqual([])
+    expect(getAutoRunCommands({})).toEqual([])
+
+    // Standard auto_run array
+    expect(getAutoRunCommands({ auto_run: ['ls', 'whoami'] })).toEqual(['ls', 'whoami'])
+
+    // CamelCase autoRun array
+    expect(getAutoRunCommands({ autoRun: ['ls', 'pwd'] })).toEqual(['ls', 'pwd'])
+
+    // allowed_commands array
+    expect(getAutoRunCommands({ allowed_commands: ['date'] })).toEqual(['date'])
+
+    // Nested commands object
+    expect(getAutoRunCommands({
+      commands: {
+        auto_run: ['ls'],
+        allow: ['whoami']
+      }
+    })).toEqual(['ls', 'whoami'])
+
+    // Array under commands key
+    expect(getAutoRunCommands({ commands: ['echo', 'pwd'] })).toEqual(['echo', 'pwd'])
+
+    // Deduplication and empty string filtering
+    expect(getAutoRunCommands({
+      auto_run: ['ls', '', 123 as unknown as string],
+      commands: { auto_run: ['ls', 'whoami', null as unknown as string] }
+    })).toEqual(['ls', 'whoami'])
+  })
+
+  it('validates allowed commands and rejects unsafe commands or shell injections', async () => {
+    const { isCommandAllowed } = await import('../src/config')
+    const permissions = {
+      auto_run: ['ls', 'whoami', 'pwd', 'git status']
+    }
+
+    // Exact matches
+    expect(isCommandAllowed('ls', permissions)).toBe(true)
+    expect(isCommandAllowed('whoami', permissions)).toBe(true)
+    expect(isCommandAllowed('pwd', permissions)).toBe(true)
+
+    // With flags and arguments
+    expect(isCommandAllowed('ls -la', permissions)).toBe(true)
+    expect(isCommandAllowed('ls -lah /tmp', permissions)).toBe(true)
+    expect(isCommandAllowed('/bin/ls -la', permissions)).toBe(true)
+    expect(isCommandAllowed('/usr/bin/whoami', permissions)).toBe(true)
+
+    // Multi-word prefix
+    expect(isCommandAllowed('git status', permissions)).toBe(true)
+    expect(isCommandAllowed('git status --short', permissions)).toBe(true)
+    expect(isCommandAllowed('git commit -m "test"', permissions)).toBe(false)
+
+    // Disallowed commands
+    expect(isCommandAllowed('rm -rf /', permissions)).toBe(false)
+    expect(isCommandAllowed('cat /etc/passwd', permissions)).toBe(false)
+    expect(isCommandAllowed('lsof', permissions)).toBe(false)
+
+    // Malicious shell chaining or substitution attempts
+    expect(isCommandAllowed('ls; rm -rf /', permissions)).toBe(false)
+    expect(isCommandAllowed('ls && rm -rf /', permissions)).toBe(false)
+    expect(isCommandAllowed('ls || rm -rf /', permissions)).toBe(false)
+    expect(isCommandAllowed('ls | bash', permissions)).toBe(false)
+    expect(isCommandAllowed('ls & evil', permissions)).toBe(false)
+    expect(isCommandAllowed('ls > /tmp/out', permissions)).toBe(false)
+    expect(isCommandAllowed('ls < /tmp/in', permissions)).toBe(false)
+    expect(isCommandAllowed('ls `whoami`', permissions)).toBe(false)
+    expect(isCommandAllowed('ls $(whoami)', permissions)).toBe(false)
+    expect(isCommandAllowed('ls\nrm -rf /', permissions)).toBe(false)
+
+    // Empty or invalid inputs
+    expect(isCommandAllowed('', permissions)).toBe(false)
+    expect(isCommandAllowed('   ', permissions)).toBe(false)
+    expect(isCommandAllowed('ls', undefined)).toBe(false)
+    expect(isCommandAllowed('ls', {})).toBe(false)
+  })
+
+  it('ensureSettingsFile creates settings.yaml with default template when missing', async () => {
+    const { ensureSettingsFile, DEFAULT_SETTINGS_TEMPLATE } = await import('../src/config')
+    const testDir = path.join(tempDir, 'ensure-test')
+    const createdPath = ensureSettingsFile(testDir)
+
+    expect(fs.existsSync(createdPath)).toBe(true)
+    const content = fs.readFileSync(createdPath, 'utf-8')
+    expect(content).toBe(DEFAULT_SETTINGS_TEMPLATE)
+    expect(content).toContain('auto_run:')
+    expect(content).toContain('- ls')
+    expect(content).toContain('- whoami')
+
+    // Calling again does not overwrite existing content
+    fs.writeFileSync(createdPath, 'custom: true\n')
+    ensureSettingsFile(testDir)
+    expect(fs.readFileSync(createdPath, 'utf-8')).toBe('custom: true\n')
+
+    // Calling ensureSettingsFile without arguments uses getHalDir()
+    process.env.HAL_CONFIG = path.join(tempDir, 'default-hal-dir')
+    const defaultEnsurePath = ensureSettingsFile()
+    expect(fs.existsSync(defaultEnsurePath)).toBe(true)
+    delete process.env.HAL_CONFIG
+  })
+
+  it('parses shortcuts correctly and supports alt+h default', async () => {
+    const { parseShortcutToSequence } = await import('../src/config')
+    expect(parseShortcutToSequence('alt+h')).toBe('\x1bh')
+    expect(parseShortcutToSequence('Alt+H')).toBe('\x1bh')
+    expect(parseShortcutToSequence('ctrl+a')).toBe('\x01')
+    expect(parseShortcutToSequence('ctrl+z')).toBe('\x1a')
+    expect(parseShortcutToSequence('none')).toBeNull()
+    expect(parseShortcutToSequence('')).toBeNull()
+    expect(parseShortcutToSequence(undefined)).toBeNull()
+    expect(parseShortcutToSequence('unknown')).toBeNull()
   })
 
   // To achieve accurate coverage reports in Vitest, we also test the functions

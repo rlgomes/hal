@@ -3,16 +3,73 @@ import * as path from 'path'
 import * as os from 'os'
 import * as YAML from 'yaml'
 
+export interface PermissionsConfig {
+  auto_run?: string[]
+  autoRun?: string[]
+  allowed_commands?: string[]
+  allowedCommands?: string[]
+  commands?: string[] | {
+    auto_run?: string[]
+    autoRun?: string[]
+    allow?: string[]
+    allowed_commands?: string[]
+    [key: string]: unknown
+  }
+  [key: string]: unknown
+}
+
 export interface Config {
   model?: string
   showThinking?: boolean
   shortcut?: string
+  permissions?: PermissionsConfig
 }
 
 export const HAL_DIR_ENV = 'HAL_CONFIG'
 
+export const DEFAULT_SETTINGS_TEMPLATE = `# Hal configuration file
+
+# Default model (optional)
+# model: gemini/gemini-2.5-flash
+
+# Show LLM thinking process (optional)
+# showThinking: false
+
+# Quick activation shortcut (default: alt+h)
+shortcut: alt+h
+
+# Permissions configuration
+permissions:
+  # Commands that can be automatically executed without user confirmation
+  auto_run:
+    - ls
+    - whoami
+    - pwd
+`
+
 export function getHalDir(): string {
   return process.env[HAL_DIR_ENV] || path.join(os.homedir(), '.hal')
+}
+
+export function parseShortcutToSequence(shortcut?: string): string | null {
+  if (!shortcut || shortcut === 'none') return null
+
+  const lower = shortcut.toLowerCase()
+  if (lower.startsWith('ctrl+')) {
+    const char = lower.slice(5)
+    if (char.length === 1 && char >= 'a' && char <= 'z') {
+      // ctrl+a maps to \x01, ctrl+z maps to \x1a
+      const code = char.charCodeAt(0) - 'a'.charCodeAt(0) + 1
+      return String.fromCharCode(code)
+    }
+  } else if (lower.startsWith('alt+')) {
+    const char = lower.slice(4)
+    if (char.length === 1) {
+      // alt+a maps to \x1ba
+      return '\x1b' + char
+    }
+  }
+  return null
 }
 
 export function setHalDir(dir: string): void {
@@ -21,6 +78,18 @@ export function setHalDir(dir: string): void {
 
 export function getConfigPath(): string {
   return process.env.HAL_CONFIG_FILE || path.join(getHalDir(), 'settings.yaml')
+}
+
+export function ensureSettingsFile(dir?: string): string {
+  const targetDir = dir || getHalDir()
+  const settingsPath = path.join(targetDir, 'settings.yaml')
+  if (!fs.existsSync(targetDir)) {
+    fs.mkdirSync(targetDir, { recursive: true })
+  }
+  if (!fs.existsSync(settingsPath)) {
+    fs.writeFileSync(settingsPath, DEFAULT_SETTINGS_TEMPLATE)
+  }
+  return settingsPath
 }
 
 export function loadConfig(): Config {
@@ -32,4 +101,66 @@ export function loadConfig(): Config {
   const fileContent = fs.readFileSync(configFile, 'utf-8')
   return YAML.parse(fileContent) || {}
 }
+
+export function getAutoRunCommands(permissions?: PermissionsConfig): string[] {
+  if (!permissions) return []
+  const list: string[] = []
+
+  const addItems = (items: unknown) => {
+    if (Array.isArray(items)) {
+      for (const item of items) {
+        if (typeof item === 'string') {
+          list.push(item.trim())
+        }
+      }
+    }
+  }
+
+  addItems(permissions.auto_run)
+  addItems(permissions.autoRun)
+  addItems(permissions.allowed_commands)
+  addItems(permissions.allowedCommands)
+
+  if (Array.isArray(permissions.commands)) {
+    addItems(permissions.commands)
+  } else if (permissions.commands && typeof permissions.commands === 'object') {
+    addItems(permissions.commands.auto_run)
+    addItems(permissions.commands.autoRun)
+    addItems(permissions.commands.allow)
+    addItems(permissions.commands.allowed_commands)
+  }
+
+  return [...new Set(list.filter(Boolean))]
+}
+
+export function isCommandAllowed(command: string, permissions?: PermissionsConfig): boolean {
+  if (!command || typeof command !== 'string') return false
+  const trimmed = command.trim()
+  if (!trimmed) return false
+
+  const autoRunList = getAutoRunCommands(permissions)
+  if (autoRunList.length === 0) return false
+
+  const dangerousPatterns = /[;&|`$\n><]/
+  if (dangerousPatterns.test(trimmed)) {
+    return false
+  }
+
+  const tokens = trimmed.split(/\s+/)
+  const firstToken = tokens[0]
+  const baseCommand = path.basename(firstToken)
+
+  return autoRunList.some(allowed => {
+    const allowedTrimmed = allowed.trim()
+    if (!allowedTrimmed) return false
+
+    if (trimmed === allowedTrimmed) return true
+    if (trimmed.startsWith(allowedTrimmed + ' ')) return true
+    if (firstToken === allowedTrimmed) return true
+    if (baseCommand === allowedTrimmed) return true
+
+    return false
+  })
+}
+
 

@@ -45,6 +45,18 @@ export function sanitizeYaml(yaml: string): string {
     .join('\n')
 }
 
+function safeYamlParse(text: string): Record<string, unknown> | null {
+  try {
+    const res = YAML.parse(text, { logLevel: 'silent' })
+    if (res && typeof res === 'object' && !Array.isArray(res)) {
+      return res as Record<string, unknown>
+    }
+  } catch {
+    return null
+  }
+  return null
+}
+
 export function parseRoutineFallback(text: string): Record<string, unknown> | null {
   const idMatch = text.match(/(?:^|\n)\s*id:\s*["']?([a-zA-Z0-9_-]+)["']?/i)
   const titleMatch = text.match(/(?:^|\n)\s*title:\s*["']?([^\r\n"']+)["']?/i)
@@ -95,28 +107,12 @@ export function parseRoutineFrontmatter(content: string): RoutineDefinition | nu
     }
   }
 
-  let parsed: Record<string, unknown> | null = null
-  try {
-    parsed = YAML.parse(yamlText)
-  } catch {
-    try {
-      parsed = YAML.parse(sanitizeYaml(yamlText))
-    } catch {
-      try {
-        parsed = YAML.parse(trimmed)
-      } catch {
-        try {
-          parsed = YAML.parse(sanitizeYaml(trimmed))
-        } catch {
-          parsed = parseRoutineFallback(yamlText) || parseRoutineFallback(trimmed)
-        }
-      }
-    }
-  }
-
-  if (!parsed) {
-    parsed = parseRoutineFallback(yamlText) || parseRoutineFallback(trimmed)
-  }
+  const parsed = safeYamlParse(yamlText) ||
+    safeYamlParse(sanitizeYaml(yamlText)) ||
+    safeYamlParse(trimmed) ||
+    safeYamlParse(sanitizeYaml(trimmed)) ||
+    parseRoutineFallback(yamlText) ||
+    parseRoutineFallback(trimmed)
 
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     return null
@@ -201,9 +197,11 @@ export function extractRoutineDefinition(text: string): { id: string; content: s
     }
   }
 
-  const directParsed = parseRoutineFrontmatter(text)
-  if (directParsed && directParsed.id && directParsed.title && !isTemplatePlaceholder(directParsed.title)) {
-    return { id: directParsed.id, content: formatRoutineDefinition(directParsed) }
+  if (/^(?:id|title|cadence|objective)\s*:/m.test(text)) {
+    const directParsed = parseRoutineFrontmatter(text)
+    if (directParsed && directParsed.id && directParsed.title && !isTemplatePlaceholder(directParsed.title)) {
+      return { id: directParsed.id, content: formatRoutineDefinition(directParsed) }
+    }
   }
 
   return null
