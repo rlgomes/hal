@@ -1,0 +1,48 @@
+Test Suite Performance & Coverage Analysis (Oct 2026)
+======================================================
+Baseline Metrics:
+- Total Duration: 58.56s (Tests: 52.63s, Import: 2.61s, Transform: 272ms)
+- Results: 29 passed, 1 skipped (279 tests passed, 64 skipped)
+- Line Coverage: 96.53% (threshold: 95%)
+
+Top 10 Slowest Test Files (~86% of total runtime):
+1. tests/routines.creator.spec.ts (8.35s - 18 tests) - Real LLM inference calls
+2. tests/brain.spec.ts (6.20s - 45 tests) - Tool execution & unmocked fallback
+3. tests/shell.skills.spec.ts (5.18s - 2 tests) - Real `npx skills` child processes
+4. tests/interaction.spec.ts (4.69s - 8 tests) - Spawning full PTY CLI sessions
+5. tests/shell.spec.ts (4.50s - 5 tests) - PTY integration tests
+6. tests/skills.sh.spec.ts (4.24s - 1 test) - 5x `npx skills` subprocesses
+7. tests/memory.spec.ts (3.57s - 19 tests) - Hardcoded `setTimeout(3000)`
+8. tests/shell.memory.spec.ts (3.34s - 2 tests) - PTY integration tests
+9. tests/routine.interactive.spec.ts (3.33s - 1 test) - PTY CLI routine creation
+10. tests/routine.echo.spec.ts (2.69s - 1 test) - PTY CLI routine creation
+
+Top Slowest Individual Tests:
+- 4.24s: [tests/skills.sh.spec.ts] find, install, list, update and read a skill directly using tools
+- 3.33s: [tests/routine.interactive.spec.ts] simple prompt to routine creation
+- 3.22s: [tests/shell.skills.spec.ts] install and list skills tool end-to-end
+- 3.01s: [tests/memory.spec.ts] consolidateInBackground executes consolidation with real LLM
+- 2.78s: [tests/interaction.spec.ts] cancels routine creation when user inputs "cancel" in interactive session
+- 2.69s: [tests/routine.echo.spec.ts] creates echo task every 5 minutes
+- 2.29s: [tests/routines.creator.spec.ts] interactively updates routine with user feedback before saving
+- 2.14s: [tests/routines.creator.spec.ts] routes creation from brain prompt to creator and saves routine
+- 2.07s: [tests/brain.spec.ts] handles routine creation intent fallback when LLM yields no tool call
+- 1.96s: [tests/shell.skills.spec.ts] search_skills tool end-to-end
+- 1.90s: [tests/interaction.spec.ts] handles EOF / session termination gracefully during ask()
+- 1.71s: [tests/brain.spec.ts] yields direct UI output when tool has directUIOutput metadata (triggers npx skills update)
+
+Root Causes:
+1. Real `npx skills` child process execution (~11.1s total across tests)
+2. Fixed sleep timeouts (e.g. 3000ms in memory.spec.ts, ~4.5s total)
+3. Full PTY CLI sessions spawned for assertions testable in-process (~10.5s total)
+4. Real LLM inference in tests asserting non-LLM control flow (~6.0s total)
+
+Speedup Opportunities (preserving >=95% line coverage):
+- P1: tests/memory.spec.ts: Replace setTimeout(3000) with completion polling (~2.8s savings)
+- P2: tests/brain.spec.ts: Use lightweight test tool instead of update_skills in directUIOutput test (~1.7s savings)
+- P3: tests/brain.spec.ts: Mock fallback stream in routine creation intent (~2.0s savings)
+- P4: tests/stdin.pause.spec.ts: Mock think stream for stdin check (~1.2s savings)
+- P5: tests/interaction.spec.ts: Convert PTY cancel/EOF tests to stream tests (~4.0s savings)
+- P6: tests/config.spec.ts: Test config directly with loadConfig/getConfig (~1.4s savings)
+- P7: tests/skills.sh.spec.ts: Mock execPromise to avoid npx network/subprocess calls (~3.5s savings)
+Estimated suite reduction: ~16-20+ seconds without coverage loss.
