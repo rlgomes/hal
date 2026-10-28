@@ -6,6 +6,13 @@ export const TEST_TIMEOUT = process.env.TEST_TIMEOUT
   ? parseInt(process.env.TEST_TIMEOUT, 10)
   : (process.env.CI ? 300_000 : 120_000)
 
+export function isMockLLM(): boolean {
+  if (process.env.REAL_LLM === 'true') {
+    return false
+  }
+  return process.env.MOCK_LLM === 'true' || process.env.CI === 'true' || process.env.GITHUB_ACTIONS === 'true'
+}
+
 export function getCoverageDir(): string {
   const dir = process.env.NODE_V8_COVERAGE
     ? path.resolve(process.env.NODE_V8_COVERAGE)

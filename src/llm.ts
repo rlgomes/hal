@@ -3,13 +3,20 @@ import { BaseChatModel } from '@langchain/core/language_models/chat_models'
 import { ChatGoogleGenerativeAI } from '@langchain/google-genai'
 import chalk from 'chalk'
 
-
 import { Measure } from './perf'
+import { MockChatModel } from './mock-llm'
 
 import * as fs from 'fs'
 import * as path from 'path'
 import { fileURLToPath } from 'url'
 import * as crypto from 'crypto'
+
+export function isMockLLM(): boolean {
+  if (process.env.REAL_LLM === 'true' || process.env.MOCK_LLM === 'false') {
+    return false
+  }
+  return process.env.MOCK_LLM === 'true' || process.env.CI === 'true' || process.env.GITHUB_ACTIONS === 'true'
+}
 
 export interface LLMOptions {
   model?: string       // Fallback raw model
@@ -85,16 +92,25 @@ export class LLM {
     }
 
     if (this.isOverride && globalModel) {
-      if (globalModel.startsWith('ollama/')) {
+      if (globalModel.startsWith('mock/')) {
+        provider = 'mock'
+        modelName = globalModel.replace('mock/', '')
+      } else if (globalModel.startsWith('ollama/')) {
         provider = 'ollama'
         modelName = globalModel.replace('ollama/', '')
       } else if (globalModel.startsWith('gemini/')) {
         provider = 'gemini'
         modelName = globalModel.replace('gemini/', '')
+      } else if (isMockLLM()) {
+        provider = 'mock'
+        modelName = globalModel
       } else {
         provider = 'ollama'
         modelName = globalModel
       }
+    } else if (isMockLLM()) {
+      provider = 'mock'
+      modelName = 'mock'
     } else if (options.agentName) {
       provider = 'ollama'
       const modelfilePath = this.getModelfilePath(options.agentName)
@@ -114,7 +130,9 @@ export class LLM {
     this.provider = provider
     this.modelName = modelName
 
-    if (provider === 'gemini') {
+    if (provider === 'mock') {
+      this.delegate = new MockChatModel()
+    } else if (provider === 'gemini') {
       this.delegate = new ChatGoogleGenerativeAI({
         model: modelName,
         apiKey: process.env.GOOGLE_API_KEY
@@ -137,6 +155,9 @@ export class LLM {
 
   @Measure()
   async preload(): Promise<void> {
+    if (this.provider === 'mock') {
+      return
+    }
     if (this.provider === 'ollama') {
       const response = await fetch('http://127.0.0.1:11434/api/tags')
       if (response.ok) {

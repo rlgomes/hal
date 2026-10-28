@@ -5,6 +5,7 @@ import { setHalDir } from '../src/config'
 import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'
+import { isMockLLM } from './util'
 
 let tmpDir: string
 const originalEnv = { ...process.env }
@@ -208,10 +209,10 @@ describe('consolidation', () => {
     memory.consolidateInBackground(llm)
 
     // Wait a short moment for async background execution to complete
-    await new Promise(resolve => setTimeout(resolve, 3000))
+    await new Promise((resolve) => setTimeout(resolve, isMockLLM() ? 50 : 3000))
 
-    const facts = memory.getAll().map(e => e.fact)
-    expect(facts.some(f => f.toLowerCase().includes('backend'))).toBe(true)
+    const facts = memory.getAll().map((e) => e.fact)
+    expect(facts.some((f) => f.toLowerCase().includes('backend'))).toBe(true)
   })
 
   it('deduplicates when older duplicate entry comes after newer duplicate entry', () => {

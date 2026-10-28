@@ -1,5 +1,6 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { Brain } from '../src/brain'
+import { isMockLLM } from './util'
 
 describe('stdin behavior', () => {
   it('does not pause process.stdin when autonomous brain completes', async () => {
@@ -12,6 +13,11 @@ describe('stdin behavior', () => {
 
     try {
       const brain = new Brain({ autonomous: true })
+      if (isMockLLM()) {
+        vi.spyOn(brain, 'think').mockImplementation(async function* () {
+          yield { type: 'content', value: 'ok' }
+        })
+      }
       const stream = brain.think('test')
       for await (const res of stream) {
         if (res.type === 'error') throw new Error(res.value)

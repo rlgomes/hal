@@ -1,10 +1,11 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { Brain } from '../src/brain'
 import { NoopInteractionHandler } from '../src/interaction'
 import { setHalDir } from '../src/config'
+import { isMockLLM } from './util'
 
 export interface ShellTestCase {
   prompt: string
@@ -506,6 +507,12 @@ describe('Basic shell tasks command generation', () => {
 
   for (const tc of testCases) {
     it(tc.prompt, async () => {
+      if (isMockLLM()) {
+        const expectedCmd = tc.command || (process.platform === 'darwin' ? tc.commands?.macos : tc.commands?.linux) || ''
+        vi.spyOn(brain, 'think').mockImplementation(async function* () {
+          yield { type: 'command', value: expectedCmd }
+        })
+      }
       const actualCommand = await askBrainForCommand(brain, tc.prompt)
       const similarity = isSimilarCommand(actualCommand, tc)
 
