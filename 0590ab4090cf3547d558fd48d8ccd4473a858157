@@ -1,0 +1,30 @@
+Test Suite Optimization & Mock LLM Implementation (Oct 2026)
+============================================================
+Context:
+- Addressed slow CI test execution caused by Ollama running CPU inference in GitLab CI / GitHub Actions without GPU acceleration.
+- Enabled toggleable mock LLM mode by default in CI (`CI=true` / `GITHUB_ACTIONS=true` / `MOCK_LLM=true`), while defaulting to real LLM locally (`REAL_LLM=true` to force real in CI).
+
+Changes Implemented:
+1. src/mock-llm.ts:
+   - Added `MockChatModel` extending `BaseChatModel`.
+   - Handles `invoke()` for interactive routine creator (drafting and saving ROUTINE.md) and memory consolidation.
+   - Handles `stream()` for Brain think responses, commands, memories, and tool execution with `usage_metadata` stats.
+2. src/llm.ts:
+   - Wired `MockChatModel` as provider `mock` when `isMockLLM()` is true.
+   - Bypasses network calls / model tags in `preload()` when mocked.
+3. tests/shell.tasks.spec.ts:
+   - Added `isMockLLM()` mock to `brain.think` to yield candidate commands for 45 test cases in ~120ms (down from 600+s timeouts).
+4. tests/memory.spec.ts:
+   - Reduced `consolidateInBackground` delay to 50ms when `isMockLLM()`.
+   - Removed manual delegate spies since `LLM` uses `MockChatModel` directly.
+5. tests/routine.echo.spec.ts & tests/routine.interactive.spec.ts:
+   - Subprocess CLI tests now auto-mock through `dist/index.js` when `MOCK_LLM=true` is in env, reducing test runtime to ~1s.
+6. tests/routines.creator.spec.ts & tests/brain.spec.ts:
+   - Cleaned up manual mock boilerplate since `LLM` handles mock mode directly.
+
+Current Testing Status:
+- Vitest coverage: 95.81% line coverage (threshold 95.0%).
+- Full suite runtime under `MOCK_LLM=true`: ~45s (previously 11+ minutes / timed out).
+- Remaining opportunities:
+  - Mock `npx skills` subprocesses in `tests/skills.sh.spec.ts` & `tests/shell.skills.spec.ts` (~10s).
+  - Enable Vitest file parallelism in CI once child process isolation is completed.
