@@ -130,6 +130,7 @@ describe('Peer Tools', () => {
     }
     registerSession(deadPeer)
 
+    vi.spyOn(registryModule, 'listActiveSessions').mockReturnValueOnce([deadPeer])
     vi.spyOn(clientModule, 'queryPeerActivity').mockRejectedValueOnce(new Error('Connection refused'))
 
     const tools = getPeerTools()
@@ -319,13 +320,17 @@ describe('Peer Tools', () => {
     const specificFallback = await dirTool.invoke({ sessionId: 'hal-dir-1' })
     expect(JSON.parse(specificFallback).cwd).toBe('/workspace/dir1')
 
-    // 4. Single session omitted with success
+    // 4. Single session omitted with success and error fallback
     vi.spyOn(clientModule, 'queryPeerDirectory').mockResolvedValueOnce({
       id: 'hal-dir-1',
       cwd: '/workspace/dir1-updated'
     })
     const singleResult = await dirTool.invoke({})
     expect(JSON.parse(singleResult).cwd).toBe('/workspace/dir1-updated')
+
+    vi.spyOn(clientModule, 'queryPeerDirectory').mockRejectedValueOnce(new Error('single fail'))
+    const singleFallback = await dirTool.invoke({})
+    expect(JSON.parse(singleFallback).cwd).toBe('/workspace/dir1')
 
     // 5. Multiple sessions omitted
     const peer2: SessionManifest = {

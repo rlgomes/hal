@@ -203,6 +203,12 @@ describe('MCP Registry', () => {
       // Verify isProcessAlive respects checkZombie returning true
       expect(isProcessAlive(process.pid, () => true)).toBe(false)
       expect(isProcessAlive(process.pid, () => false)).toBe(true)
+
+      Object.defineProperty(process, 'platform', { value: 'darwin' })
+      expect(isZombieProcess(99999999)).toBe(true)
+
+      Object.defineProperty(process, 'platform', { value: 'win32' })
+      expect(isZombieProcess(process.pid)).toBe(false)
     } finally {
       Object.defineProperty(process, 'platform', { value: originalPlatform })
     }
@@ -282,13 +288,24 @@ describe('MCP Registry', () => {
     expect(cleanStaleSessions()).toEqual([])
   })
 
-  it('getSessionManifest prunes corrupted files and returns null', () => {
+  it('getSessionManifest prunes corrupted, missing-pid, and dead-pid files and returns null', () => {
     const sessionsDir = getSessionsDir()
     fs.mkdirSync(sessionsDir, { recursive: true })
     const brokenPath = path.join(sessionsDir, 'hal-broken.json')
+    const noPidPath = path.join(sessionsDir, 'hal-nopid.json')
+    const deadPidPath = path.join(sessionsDir, 'hal-deadpid.json')
+
     fs.writeFileSync(brokenPath, '{ invalid json', 'utf-8')
+    fs.writeFileSync(noPidPath, JSON.stringify({ id: 'hal-nopid' }), 'utf-8')
+    fs.writeFileSync(deadPidPath, JSON.stringify({ id: 'hal-deadpid', pid: 99999999 }), 'utf-8')
 
     expect(getSessionManifest('hal-broken')).toBeNull()
     expect(fs.existsSync(brokenPath)).toBe(false)
+
+    expect(getSessionManifest('hal-nopid')).toBeNull()
+    expect(fs.existsSync(noPidPath)).toBe(false)
+
+    expect(getSessionManifest('hal-deadpid')).toBeNull()
+    expect(fs.existsSync(deadPidPath)).toBe(false)
   })
 })

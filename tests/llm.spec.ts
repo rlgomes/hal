@@ -40,10 +40,16 @@ describe('LLM instantiation', () => {
     expect(llm.getDelegate()).toBeInstanceOf(ChatOllama)
   })
 
-  it('instantiates MockChatModel when MOCK_LLM is true', () => {
+  it('instantiates MockChatModel when MOCK_LLM is true or model starts with mock/', () => {
+    const mockPrefixed = new LLM({ model: 'mock/test' })
+    expect(mockPrefixed.getDelegate()).toBeInstanceOf(MockChatModel)
+
     process.env.MOCK_LLM = 'true'
     const llm = new LLM()
     expect(llm.getDelegate()).toBeInstanceOf(MockChatModel)
+
+    const llmWithModel = new LLM({ model: 'custom-model' })
+    expect(llmWithModel.getDelegate()).toBeInstanceOf(MockChatModel)
   })
 
   it('extracts system prompt from Modelfile when agentName is provided', () => {
@@ -169,7 +175,7 @@ describe('LLM preload', () => {
     process.env.DEBUG = 'true'
     vi.mocked(fs.existsSync).mockReturnValue(true)
     vi.mocked(fs.readFileSync).mockReturnValue(
-      'FROM qwen2.5:1.5b\nPARAMETER num_ctx 4096\nPARAMETER temperature 0.7\nPARAMETER flag true\nPARAMETER disabled false'
+      'FROM qwen2.5:1.5b\nPARAMETER num_ctx 4096\nPARAMETER temperature 0.7\nPARAMETER flag true\nPARAMETER disabled false\nPARAMETER stop Observation:'
     )
 
     const mockFetch = vi.fn().mockResolvedValue({ ok: true })
@@ -187,7 +193,7 @@ describe('LLM preload', () => {
     expect(mockFetch).toHaveBeenCalledTimes(3)
     expect(mockFetch).toHaveBeenNthCalledWith(2, 'http://127.0.0.1:11434/api/create', expect.objectContaining({
       method: 'POST',
-      body: expect.stringContaining('"parameters":{"num_ctx":4096,"temperature":0.7,"flag":true,"disabled":false}')
+      body: expect.stringContaining('"parameters":{"num_ctx":4096,"temperature":0.7,"flag":true,"disabled":false,"stop":"Observation:"}')
     }))
     delete process.env.DEBUG
   })
@@ -417,6 +423,9 @@ describe('MockChatModel', () => {
 
     const nameWithMemory = await collectStream('what is my name?\n\nRelevant Context from Memory:\n- my name is foobar')
     expect(nameWithMemory[0].content).toContain('foobar')
+
+    const nameWithoutMemory = await collectStream('what is my name?')
+    expect(nameWithoutMemory[0].content).toContain('Your name is foobar.')
 
     const fallback = await collectStream('something unknown')
     expect(fallback[0].content).toContain('Mock response for')

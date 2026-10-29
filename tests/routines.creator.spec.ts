@@ -13,8 +13,9 @@ import {
 } from '../src/routines/creator'
 import { loadRoutine, listRoutines } from '../src/routines/storage'
 import { setHalDir } from '../src/config'
-import { InteractionHandler } from '../src/interaction'
+import { InteractionHandler, ConsoleInteractionHandler } from '../src/interaction'
 import { Brain } from '../src/brain'
+import { LLM } from '../src/llm'
 import { TEST_TIMEOUT } from './util'
 
 class TestInteractionHandler implements InteractionHandler {
@@ -94,6 +95,9 @@ describe('routines', () => {
     expect(echoRoutine?.id).toBe('echo-hello-world')
     expect(echoRoutine?.title).toBe('Echo Hello World')
     expect(echoRoutine?.steps).toContain('echo "hello world"')
+
+    const multiStepEcho = synthesizeRoutineFromConversation([], 'run `curl http://example.com` and echo "done" every 5 minutes')
+    expect(multiStepEcho?.steps).toEqual(['curl http://example.com', 'echo "done"'])
   })
 
   it('synthesizes weekday cadence fallback when no interval or daily matches', () => {
@@ -128,6 +132,7 @@ describe('routines', () => {
   })
 
   it('detects standard confirmation words and phrases', () => {
+    expect(isConfirmationInput('')).toBe(false)
     expect(isConfirmationInput('yes')).toBe(true)
     expect(isConfirmationInput('y')).toBe(true)
     expect(isConfirmationInput('save it')).toBe(true)
@@ -269,4 +274,88 @@ describe('routines', () => {
     const routine = loadRoutine(routines[0], tmpDir)
     expect(routine).not.toBeNull()
   }, TEST_TIMEOUT)
+
+  it('handles array content, tool_calls (cancel_routine and save_routine), save/cancel tags, and fallback synthesis', async () => {
+    // 1. Array content + cancel_routine tool_call with default interaction cleanup
+    const closeSpy = vi.spyOn(ConsoleInteractionHandler.prototype, 'close').mockImplementation(() => {})
+    vi.spyOn(ConsoleInteractionHandler.prototype, 'writeLine').mockImplementation(() => {})
+    vi.spyOn(ConsoleInteractionHandler.prototype, 'startProgress').mockImplementation(() => {})
+    vi.spyOn(ConsoleInteractionHandler.prototype, 'stopProgress').mockImplementation(() => {})
+
+    const invokeMock = vi.fn()
+      .mockResolvedValueOnce({
+        content: ['Part 1 ', { text: 'Part 2' }, {}],
+        tool_calls: [{ name: 'cancel_routine', args: {} }]
+      })
+      .mockResolvedValueOnce({
+        content: 'Saving via tool',
+        tool_calls: [{ name: 'save_routine', args: { id: 'wrong-id', content: '# Tool Saved' } }]
+      })
+      .mockResolvedValueOnce({
+        content: '<<<SAVE_ROUTINE>>>\n{"id": "wrong-tag-id", "content": "# Tag Saved"}\n<<<END_SAVE_ROUTINE>>>'
+      })
+      .mockResolvedValueOnce({
+        content: 'Aborted <<<CANCEL_ROUTINE>>>'
+      })
+      .mockResolvedValueOnce({
+        content: '```markdown\n---\nid: draft-old-id\ntitle: Draft Routine\ncadence: `0 0 * * *` (Midnight)\nobjective: Test overrides\nsteps:\n  - echo hi\n---\n```'
+      })
+      .mockResolvedValueOnce({
+        content: 'What would you like to confirm?'
+      })
+
+    vi.spyOn(LLM.prototype, 'getDelegate').mockReturnValue({
+      bindTools: () => ({ invoke: invokeMock })
+    } as unknown as ReturnType<LLM['getDelegate']>)
+
+    const cancelToolRes = await runRoutineCreatorInteractive('test prompt', { baseDir: tmpDir })
+    expect(cancelToolRes).toBe(false)
+    expect(closeSpy).toHaveBeenCalled()
+
+    // 2. save_routine tool_call with explicit (id: ...) override
+    const interaction2 = new TestInteractionHandler([])
+    const saveToolRes = await runRoutineCreatorInteractive('create task (id: explicit-tool-id)', {
+      interaction: interaction2,
+      baseDir: tmpDir
+    })
+    expect(saveToolRes).toBe(true)
+    expect(loadRoutine('explicit-tool-id', tmpDir)).toBe('# Tool Saved\n')
+
+    // 3. <<<SAVE_ROUTINE>>> tag with explicit (id: ...) override
+    const interaction3 = new TestInteractionHandler([])
+    const saveTagRes = await runRoutineCreatorInteractive('create task (id: explicit-tag-id)', {
+      interaction: interaction3,
+      baseDir: tmpDir
+    })
+    expect(saveTagRes).toBe(true)
+    expect(loadRoutine('explicit-tag-id', tmpDir)).toBe('# Tag Saved\n')
+
+    // 4. <<<CANCEL_ROUTINE>>> tag in response text
+    const interaction4 = new TestInteractionHandler([])
+    const cancelTagRes = await runRoutineCreatorInteractive('create task', {
+      interaction: interaction4,
+      baseDir: tmpDir
+    })
+    expect(cancelTagRes).toBe(false)
+
+    // 5. Drafted routine with explicitId and explicitCron overrides
+    const interaction5 = new TestInteractionHandler(['yes'])
+    const draftOverrideRes = await runRoutineCreatorInteractive('create task (id: overridden-draft-id) cron "0 9 * * 1-5"', {
+      interaction: interaction5,
+      baseDir: tmpDir
+    })
+    expect(draftOverrideRes).toBe(true)
+    const overriddenDraft = loadRoutine('overridden-draft-id', tmpDir)
+    expect(overriddenDraft).toContain('0 9 * * 1-5')
+
+    // 6. Confirmation fallback synthesis when LLM did not output a draft markdown block
+    const interaction6 = new TestInteractionHandler(['yes'])
+    const fallbackSynthRes = await runRoutineCreatorInteractive('run `echo hello` (id: synth-fallback-id) cron "0 6 * * *"', {
+      interaction: interaction6,
+      baseDir: tmpDir
+    })
+    expect(fallbackSynthRes).toBe(true)
+    const synthSaved = loadRoutine('synth-fallback-id', tmpDir)
+    expect(synthSaved).toContain('0 6 * * *')
+  })
 })

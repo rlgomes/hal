@@ -70,9 +70,10 @@ describe('extractCron', () => {
     expect(extractCron("run task on '@hourly' every hour")).toBe('0 * * * *')
   })
 
-  it('extracts aliases from text', () => {
+  it('extracts aliases and unquoted 5-part cron expressions from text', () => {
     expect(extractCron('run this @daily')).toBe('0 0 * * *')
     expect(extractCron('run this @hourly')).toBe('0 * * * *')
+    expect(extractCron('0 8 * * 1-5')).toBe('0 8 * * 1-5')
   })
 
   it('returns null when no valid cron is found', () => {
@@ -96,6 +97,7 @@ describe('extractCronFromCadence', () => {
     expect(extractCronFromCadence('@hourly')).toBe('0 * * * *')
     expect(extractCronFromCadence('`0 * *` (Invalid code block)')).toBeNull()
     expect(extractCronFromCadence('Invalid cadence without cron')).toBeNull()
+    expect(extractCronFromCadence('')).toBeNull()
   })
 })
 
@@ -121,6 +123,7 @@ describe('matchesCron', () => {
   })
 
   it('returns false for invalid cron expressions', () => {
+    expect(matchesCron('', new Date())).toBe(false)
     expect(matchesCron('invalid cron', new Date())).toBe(false)
     expect(matchesCron('*/0 7 * * *', new Date())).toBe(false)
   })

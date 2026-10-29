@@ -154,7 +154,7 @@ steps: "curl http://localhost/test"
 ---`)
     expect(singleStep?.steps).toEqual(['curl http://localhost/test'])
 
-    // Filters out '...' and placeholders from steps array
+    // Filters out '...' and placeholders from steps array and handles object steps
     const filteredSteps = parseRoutineMarkdown(`---
 id: filtered-steps
 title: Filtered Steps
@@ -162,11 +162,12 @@ cadence: 0 0 * * *
 objective: Test filter
 steps:
   - "valid command"
+  - run: echo sub
   - "..."
   - "<placeholder-step>"
   - ""
 ---`)
-    expect(filteredSteps?.steps).toEqual(['valid command'])
+    expect(filteredSteps?.steps).toEqual(['valid command', 'run: echo sub'])
   })
 
   it('extracts routine definition from LLM markdown code blocks without closing frontmatter delimiter', () => {

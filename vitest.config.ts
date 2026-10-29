@@ -87,7 +87,7 @@ export default defineConfig({
       provider: 'v8',
       reporter: ['text', 'text-summary', 'html'],
       thresholds: {
-        lines: 95
+        lines: 98
       }
     }
   },

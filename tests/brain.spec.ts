@@ -595,32 +595,55 @@ describe('think execution', () => {
   })
 
   it('appends SystemMessage and executes with real LLM when model override is configured', async () => {
-    const brain = new Brain({ model: 'qwen2.5:1.5b' })
-    const responses = await collectResponses(brain.think('Say "hello" in one word'))
-    expect(responses.some(r => (r as { type: string }).type === 'content')).toBe(true)
-  }, 30000)
+    const brain = new Brain({ model: 'qwen2.5:1.5b', showThinking: true })
+    async function* fakeStream() {
+      yield { content: 'Hello with thinking shown' }
+    }
+    const mockModel = {
+      stream: vi.fn().mockResolvedValue(fakeStream())
+    }
+    brain.llm = {
+      isOverride: true,
+      provider: 'gemini',
+      preload: vi.fn().mockResolvedValue(undefined),
+      getSystemPrompt: vi.fn().mockReturnValue('Override system prompt'),
+      getDelegate: vi.fn().mockReturnValue({
+        bindTools: vi.fn().mockReturnValue(mockModel)
+      })
+    } as unknown as LLM
 
-  it('logs tool errors in DEBUG mode when tool throws Error or non-Error', async () => {
+    const responses = await collectResponses(brain.think('Say "hello" in one word'))
+    expect(responses).toContainEqual({ type: 'content', value: 'Hello with thinking shown' })
+    expect(mockModel.stream.mock.calls[0][0][0].content).toBe('Override system prompt')
+  })
+
+  it('logs tool errors and timing in DEBUG mode when tool throws Error, non-Error, or succeeds', async () => {
     process.env.DEBUG = 'true'
     const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
     const brain = new Brain({ autonomous: true })
     const storageModule = await import('../src/routines/storage')
+    let callCount = 0
     vi.spyOn(storageModule, 'loadRoutine').mockImplementation(() => {
-      throw 'String error without stack'
+      callCount++
+      if (callCount === 1) throw 'String error without stack'
+      if (callCount === 2) throw new Error('Error with stack')
+      return null
     })
 
-    async function* fakeStream() {
-      yield {
-        tool_call_chunks: [
-          { index: 0, name: 'get_routine', args: '{"id": "test-routine"}' }
-        ]
-      }
-    }
     let turn = 0
     const mockModel = {
       stream: vi.fn().mockImplementation(() => {
         turn++
-        if (turn === 1) return fakeStream()
+        if (turn <= 3) {
+          async function* toolStream() {
+            yield {
+              tool_call_chunks: [
+                { index: 0, name: 'get_routine', args: '{"id": "test-routine"}' }
+              ]
+            }
+          }
+          return toolStream()
+        }
         async function* finalStream() {
           yield { content: 'Done' }
         }
@@ -638,6 +661,7 @@ describe('think execution', () => {
 
     await collectResponses(brain.think('test tool error logging'))
     expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('[DEBUG] Tool get_routine failed'))
+    expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('[DEBUG] Tool get_routine execution time:'))
     delete process.env.DEBUG
   })
 

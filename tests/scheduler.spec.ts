@@ -515,6 +515,9 @@ steps:
 
     const { Brain } = await import('../src/brain')
     vi.spyOn(Brain.prototype, 'think').mockImplementation(async function* () {
+      yield { type: 'command', value: 'echo fail' }
+      yield { type: 'output', value: 'command output' }
+      yield { type: 'content', value: 'partial summary' }
       yield { type: 'error', value: 'Step command failed with exit 1' }
     })
 

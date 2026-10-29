@@ -74,6 +74,9 @@ steps:
     expect(result).toBe(`Routine successfully saved to ${expectedPath}`)
     expect(fs.existsSync(expectedPath)).toBe(true)
     expect(fs.readFileSync(expectedPath, 'utf8')).toBe(content)
+
+    const cancelTool = tools.find(t => t.name === 'cancel_routine')!
+    expect(await cancelTool.invoke({})).toBe('Routine creation cancelled.')
   })
 })
 
