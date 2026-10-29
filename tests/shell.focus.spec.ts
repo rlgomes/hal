@@ -52,7 +52,7 @@ describe('Hal Shell Focus Tracking', () => {
             proc.write('\x1b[O')
 
             // Wait a brief moment for the event to be processed
-            await new Promise(r => setTimeout(r, 200))
+            await new Promise(r => setTimeout(r, 5))
 
             const unfocusedActivity = await queryPeerActivity(manifest)
             expect(unfocusedActivity.isFocused).toBe(false)
@@ -61,32 +61,30 @@ describe('Hal Shell Focus Tracking', () => {
             proc.write('\x1b[Iecho "HAL_FOCUS_RECOVERED"\r')
 
             // Wait a brief moment and verify focus is restored
-            await new Promise(r => setTimeout(r, 200))
+            await new Promise(r => setTimeout(r, 5))
 
             const refocusedActivity = await queryPeerActivity(manifest)
             expect(refocusedActivity.isFocused).toBe(true)
+
+            clearTimeout(timeout)
+            proc.onExit(() => {
+              try {
+                // Verify focus reporting disable sequence was emitted upon exit
+                expect(output).toContain('\x1b[?1004l')
+                fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+                resolve()
+              } catch (err) {
+                fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+                reject(err)
+              }
+            })
+            proc.write('\x04')
           } catch (err) {
             clearTimeout(timeout)
             proc.kill()
             fs.rmSync(tmpConfigDir, { recursive: true, force: true })
             reject(err)
           }
-        }
-
-        if (output.includes('HAL_FOCUS_RECOVERED')) {
-          clearTimeout(timeout)
-          proc.onExit(() => {
-            try {
-              // Verify focus reporting disable sequence was emitted upon exit
-              expect(output).toContain('\x1b[?1004l')
-              fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-              resolve()
-            } catch (err) {
-              fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-              reject(err)
-            }
-          })
-          proc.write('\x04')
         }
       })
     })

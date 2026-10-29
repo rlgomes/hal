@@ -31,9 +31,7 @@ it('cancels routine creation when user inputs "cancel" in interactive session', 
 
       if (!cancelled && clean.includes('Hal Recurring Routine Creator') && clean.includes('> ')) {
         cancelled = true
-        setTimeout(() => {
-          proc.write('cancel\r')
-        }, 300)
+        proc.write('cancel\r')
       }
 
       if (/routine (?:creation )?(?:has been |was )?cancel(?:l)?ed/i.test(clean) ||
@@ -41,11 +39,9 @@ it('cancels routine creation when user inputs "cancel" in interactive session', 
           clean.includes('Routine creation was cancelled') ||
           clean.includes('Session closed')) {
         clearTimeout(timeout)
-        setTimeout(() => {
-          proc.kill()
-          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-          resolve()
-        }, 200)
+        proc.kill()
+        fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+        resolve()
       }
     })
   })
@@ -72,18 +68,14 @@ it('handles EOF / session termination gracefully during ask()', async () => {
 
       if (!sentEof && clean.includes('Hal Recurring Routine Creator') && clean.includes('> ')) {
         sentEof = true
-        setTimeout(() => {
-          proc.write('\x04')
-        }, 150)
+        proc.write('\x04')
       }
 
       if (clean.includes('Session closed')) {
         clearTimeout(timeout)
-        setTimeout(() => {
-          proc.kill()
-          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-          resolve()
-        }, 200)
+        proc.kill()
+        fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+        resolve()
       }
     })
   })

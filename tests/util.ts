@@ -25,8 +25,10 @@ export function getCoverageDir(): string {
 
 export function getTestEnv(extraEnv: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {
-    ...process.env,
-    NODE_V8_COVERAGE: getCoverageDir()
+    ...process.env
+  }
+  if (process.env.NODE_V8_COVERAGE) {
+    env.NODE_V8_COVERAGE = getCoverageDir()
   }
   delete env.HAL_SHELL
   delete env.HAL_SHELL_SOCKET

@@ -41,11 +41,12 @@ test('prevent nested hal shells', async () => {
         initialized = true
         setTimeout(() => {
           proc.write('hal\r')
-        }, 100)
+        }, 10)
       }
 
       if (output.includes('Nested shell sessions are not supported.')) {
         clearTimeout(timeout)
+        proc.kill()
         resolve()
       }
     })
@@ -77,8 +78,8 @@ test('hal shell can query history interactively', async () => {
           proc.write('ls src\r')
           setTimeout(() => {
             proc.write('ls \r')
-          }, 100)
-        }, 100)
+          }, 10)
+        }, 10)
       }
 
       // Step 2: Once the test string is echoed and appears in output
@@ -92,6 +93,7 @@ test('hal shell can query history interactively', async () => {
       if (halTriggered && output.split('ALBATROSS').length > 2) {
         clearTimeout(timeout)
         proc.write('\x04')
+        proc.kill()
         resolve()
       }
     })
@@ -122,7 +124,7 @@ test('hal shell can process short queries and records them in shell history', as
         initialized = true
         setTimeout(() => {
           proc.write('hal hi\r')
-        }, 100)
+        }, 10)
       }
 
       if (!halTriggered && output.includes('hal hi')) {
@@ -134,7 +136,7 @@ test('hal shell can process short queries and records them in shell history', as
         historyChecked = true
         setTimeout(() => {
           proc.write('history | tail -n 5 && echo "SHELL_HISTORY_""DONE"\r')
-        }, 100)
+        }, 10)
       }
 
       if (historyChecked && output.includes('SHELL_HISTORY_DONE')) {

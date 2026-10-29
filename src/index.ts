@@ -2,10 +2,7 @@
 import { Command } from 'commander'
 import chalk from 'chalk'
 
-import { Brain } from './brain'
 import { loadConfig, setHalDir } from './config'
-import { executeBrainStream } from './executor'
-import { ShellSession } from './shell'
 
 import * as fs from 'fs'
 import * as net from 'net'
@@ -88,6 +85,7 @@ program
         console.error(chalk.red('Nested shell sessions are not supported.'))
         process.exit(1)
       }
+      const { ShellSession } = await import('./shell')
       const shellSession = new ShellSession({
         shortcut: config.shortcut,
         permissions: config.permissions
@@ -111,6 +109,10 @@ program
       return
     }
 
+    const [{ Brain }, { executeBrainStream }] = await Promise.all([
+      import('./brain'),
+      import('./executor')
+    ])
     const brain = new Brain()
 
     try {

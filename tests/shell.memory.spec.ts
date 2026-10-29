@@ -44,24 +44,22 @@ test('hal can remember and recall information using config within the same sessi
         initialized = true
         setTimeout(() => {
           proc.write('hal remember my name is foobar\r')
-        }, 100)
+        }, 10)
       }
 
       if (initialized && !prompted && output.includes('Memory updated')) {
         prompted = true
         setTimeout(() => {
           proc.write('hal what is my name\r')
-        }, 100)
+        }, 10)
       }
 
       const secondQueryIdx = output.indexOf('what is my name')
       if (secondQueryIdx !== -1 && /foobar/i.test(output.slice(secondQueryIdx + 'what is my name'.length))) {
         clearTimeout(timeout)
         proc.kill()
-        setTimeout(() => {
-          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-          resolve()
-        }, 100)
+        fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+        resolve()
       }
     })
   })

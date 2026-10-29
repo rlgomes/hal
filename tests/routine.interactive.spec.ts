@@ -32,18 +32,14 @@ describe('interactive', () => {
           turn = 1
           // Verify Hal prompted the user for information
           expect(clean.toLowerCase()).toMatch(/task|define|create|details|what/i)
-          setTimeout(() => {
-            proc.write('Synthetic Endpoint Health Monitor (id: job-daily-health-check). Schedule is cron "0 8 * * 1-5", tools are bash, curl, slack_notifier. Objective is verify production synthetic endpoint uptime.\r')
-          }, 150)
+          proc.write('Synthetic Endpoint Health Monitor (id: job-daily-health-check). Schedule is cron "0 8 * * 1-5", tools are bash, curl, slack_notifier. Objective is verify production synthetic endpoint uptime.\r')
           return
         }
 
         // Turn 1: Hal presented the draft and asked for confirmation
         if (turn === 1 && (clean.includes('details you provided') || clean.includes('save') || clean.includes('Would you like to save') || clean.includes('task definition:')) && clean.lastIndexOf('> ') > clean.indexOf('Synthetic Endpoint')) {
           turn = 2
-          setTimeout(() => {
-            proc.write('yes, save it\r')
-          }, 150)
+          proc.write('yes, save it\r')
           return
         }
 
@@ -52,16 +48,14 @@ describe('interactive', () => {
         if (!resolved && (fs.existsSync(routineFilePath) || clean.includes('saved to'))) {
           resolved = true
           clearTimeout(timeout)
-          setTimeout(() => {
-            proc.kill()
-            expect(fs.existsSync(routineFilePath)).toBe(true)
-            const content = fs.readFileSync(routineFilePath, 'utf8')
-            expect(content).toContain('job-daily-health-check')
-            expect(content).toContain('---')
-            expect(content).toContain('0 8 * * 1-5')
-            fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-            resolve()
-          }, 200)
+          proc.kill()
+          expect(fs.existsSync(routineFilePath)).toBe(true)
+          const content = fs.readFileSync(routineFilePath, 'utf8')
+          expect(content).toContain('job-daily-health-check')
+          expect(content).toContain('---')
+          expect(content).toContain('0 8 * * 1-5')
+          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+          resolve()
         }
       })
     })

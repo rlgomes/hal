@@ -9,7 +9,7 @@ import { spawnSync, execSync } from 'child_process'
 
 import type { Terminal as TerminalType } from '@xterm/headless'
 import chalk from 'chalk'
-import { LLMOptions } from './llm'
+import { LLMOptions, isMockLLM } from './llm'
 import { Brain } from './brain'
 import { ShellHistory } from './history'
 import { Spinner } from './spinner'
@@ -81,7 +81,7 @@ export class ShellSession implements InteractionHandler {
   constructor(options: ShellOptions = {}) {
     const shell = process.env.SHELL || 'bash'
     const isZsh = path.basename(shell).includes('zsh')
-    const shellArgs = isZsh ? ['-o', 'histignorespace'] : []
+    const shellArgs = isZsh ? ['-o', 'histignorespace'] : (isMockLLM() ? ['--norc', '--noprofile'] : [])
     const cleanEnv: Record<string, string> = {}
     const cols = process.stdout.columns || 80
     const rows = process.stdout.rows || 24
@@ -193,7 +193,7 @@ export class ShellSession implements InteractionHandler {
       pid: process.pid,
       port: this.mcpServer.port,
       token: this.sessionToken,
-      cwd: this.getShellCwd(),
+      cwd: process.cwd(),
       startedAt: this.startedAt
     })
 
@@ -228,7 +228,7 @@ export class ShellSession implements InteractionHandler {
         if (!this.isCommandRunning()) {
           this.spinner.idle(true)
         }
-      }, process.platform === 'linux' ? 50 : this.idleTimeoutMs)
+      }, process.platform === 'linux' || isMockLLM() ? 50 : this.idleTimeoutMs)
     })
 
     this.ptyProcess.onExit(() => {
@@ -241,7 +241,7 @@ export class ShellSession implements InteractionHandler {
       }
       this.cleanup()
       this.terminal.dispose()
-      setTimeout(() => process.exit(0), 10)
+      setTimeout(() => process.exit(0), isMockLLM() ? 0 : 10)
     })
 
     // Setup input handling
@@ -461,6 +461,7 @@ export class ShellSession implements InteractionHandler {
       if (input.startsWith('hal ')) {
         const query = input.slice(4).trim()
         const historyCmd = this.getShellHistoryCommand(input)
+        const historyDelay = isMockLLM() ? 5 : 50
 
         if (this.isProcessing) {
           this.queryQueue.push(query)
@@ -469,7 +470,7 @@ export class ShellSession implements InteractionHandler {
           setTimeout(() => {
             this.suppressOutput = false
             this.ptyProcess.write('\r')
-          }, 50)
+          }, historyDelay)
         } else {
           this.flushHistory()
           this.pendingInput = this.inputBuffer
@@ -488,8 +489,8 @@ export class ShellSession implements InteractionHandler {
             this.ptyProcess.write('\r')
             setTimeout(() => {
               this.processQuery(query)
-            }, 50)
-          }, 50)
+            }, historyDelay)
+          }, historyDelay)
         }
 
         this.inputBuffer = ''
@@ -520,7 +521,7 @@ export class ShellSession implements InteractionHandler {
     }
 
     this.ptyProcess.write(chunk)
-    if (chunk === '\r') {
+    if (chunk === '\r' && !isMockLLM()) {
       setTimeout(() => {
         this.getShellCwd()
       }, 50)
@@ -540,6 +541,7 @@ export class ShellSession implements InteractionHandler {
     if (this.waitingForCommandConfirm) return false
     if (this.activeInteractionPrompt) return false
     if (this.isProcessing) return true
+    if (isMockLLM()) return false
 
     if (process.platform === 'darwin') {
       try {
@@ -577,7 +579,7 @@ export class ShellSession implements InteractionHandler {
   private getShellCwd(): string {
     let currentCwd = process.cwd()
 
-    if (this.ptyProcess && this.ptyProcess.pid) {
+    if (!isMockLLM() && this.ptyProcess && this.ptyProcess.pid) {
       if (process.platform === 'darwin') {
         try {
           const output = execSync(`lsof -a -p ${this.ptyProcess.pid} -d cwd -Fn`, {
@@ -615,6 +617,9 @@ export class ShellSession implements InteractionHandler {
     }
     if (this.waitingForCommandConfirm) {
       return this.pendingCommand ? `confirm execution: ${this.pendingCommand}` : undefined
+    }
+    if (isMockLLM()) {
+      return undefined
     }
 
     if (process.platform === 'darwin' || process.platform === 'linux') {
@@ -739,12 +744,13 @@ export class ShellSession implements InteractionHandler {
 
     if (!this.responseReadyForDelivery) return
 
+    const requiredIdleMs = isMockLLM() ? 0 : 500
     const idleTime = Date.now() - this.lastKeypressTime
-    if (idleTime >= 500) {
+    if (idleTime >= requiredIdleMs) {
       this.responseReadyForDelivery = false
       this.deliverResponse()
     } else {
-      this.deliveryTimeout = setTimeout(() => this.scheduleDelivery(), 500 - idleTime)
+      this.deliveryTimeout = setTimeout(() => this.scheduleDelivery(), requiredIdleMs - idleTime)
     }
   }
 

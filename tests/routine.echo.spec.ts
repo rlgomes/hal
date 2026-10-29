@@ -12,6 +12,7 @@ describe('Echo Task Creation', () => {
       const initialPrompt = 'create a task to run echo "hello world" every 5 minutes'
 
       let rawOutput = ''
+      let confirmed = false
       let resolved = false
 
       const proc = spawnHal(['--config', tmpConfigDir, initialPrompt])
@@ -26,10 +27,9 @@ describe('Echo Task Creation', () => {
         rawOutput += data
         const clean = stripAnsi(rawOutput)
 
-        if (clean.includes('> ') && !clean.includes('yes, save it')) {
-          setTimeout(() => {
-            proc.write('yes, save it\r')
-          }, 200)
+        if (!confirmed && clean.includes('> ')) {
+          confirmed = true
+          proc.write('yes, save it\r')
         }
 
         const routinesDir = path.join(tmpConfigDir, 'routines')
@@ -43,25 +43,23 @@ describe('Echo Task Creation', () => {
                 if (!resolved) {
                   resolved = true
                   clearTimeout(timeout)
-                  setTimeout(() => {
-                    proc.kill()
-                    try {
-                      // Verify NO template placeholders remain
-                      expect(content).not.toContain('<Descriptive Title')
-                      expect(content).not.toContain('<cron-expression')
-                      expect(content).not.toContain('<Clear summary')
-                      expect(content).not.toContain('<kebab-case-id')
-                      expect(content).not.toContain('descriptive-title-e-g-daily-morning-briefing')
-                      // Verify actual details
-                      expect(content).toContain('*/5 * * * *')
-                      expect(content).toMatch(/echo\s+['"]hello world['"]/i)
-                      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-                      resolve()
-                    } catch (err) {
-                      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-                      reject(err)
-                    }
-                  }, 200)
+                  proc.kill()
+                  try {
+                    // Verify NO template placeholders remain
+                    expect(content).not.toContain('<Descriptive Title')
+                    expect(content).not.toContain('<cron-expression')
+                    expect(content).not.toContain('<Clear summary')
+                    expect(content).not.toContain('<kebab-case-id')
+                    expect(content).not.toContain('descriptive-title-e-g-daily-morning-briefing')
+                    // Verify actual details
+                    expect(content).toContain('*/5 * * * *')
+                    expect(content).toMatch(/echo\s+['"]hello world['"]/i)
+                    fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+                    resolve()
+                  } catch (err) {
+                    fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+                    reject(err)
+                  }
                 }
                 return
               }
