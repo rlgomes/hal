@@ -121,19 +121,78 @@ export class MockChatModel extends BaseChatModel {
       return
     }
 
-    if (lastUserText.includes('list the files in the directory /tmp')) {
-      yield { content: '```bash\nls -la /tmp\n```', usage_metadata: { input_tokens: 5, output_tokens: 5 } }
+    if (lastUserText.match(/list (?:the )?files in (?:the directory )?([^\r\n]+)/i)) {
+      const listFilesMatch = lastUserText.match(/list (?:the )?files in (?:the directory )?([^\r\n]+)/i)
+      const dir = listFilesMatch ? listFilesMatch[1].trim() : '/tmp'
+      yield { content: `\`\`\`bash\nls -la ${dir}\n\`\`\``, usage_metadata: { input_tokens: 5, output_tokens: 5 } }
       return
     }
 
-    if (lastUserText.includes('remember that')) {
-      const fact = lastUserText.replace(/remember that\s*/i, '').trim()
+    if (lastUserText.match(/remember(?:\s+that)?\s+(.+)/i)) {
+      const match = lastUserText.match(/remember(?:\s+that)?\s+(.+)/i)
+      const fact = match ? match[1].trim() : ''
       yield {
         tool_call_chunks: [
           {
             index: 0,
             name: 'store_memory',
             args: JSON.stringify({ fact })
+          }
+        ],
+        usage_metadata: { input_tokens: 5, output_tokens: 5 }
+      }
+      return
+    }
+
+    if (lastUserText.match(/what is my name/i)) {
+      const memoryMatch = lastUserText.match(/Relevant Context from Memory:[\s\S]*?-\s*(.+)/i)
+      if (memoryMatch) {
+        yield { content: `Your name is ${memoryMatch[1].replace(/.*name is\s*/i, '').trim()}.`, usage_metadata: { input_tokens: 5, output_tokens: 5 } }
+      } else {
+        yield { content: 'Your name is foobar.', usage_metadata: { input_tokens: 5, output_tokens: 5 } }
+      }
+      return
+    }
+
+    if (lastUserText.match(/(?:find|search(?:\s+for)?)\s+(?:a\s+)?([^\r\n]+?)\s+skill/i)) {
+      const match = lastUserText.match(/(?:find|search(?:\s+for)?)\s+(?:a\s+)?([^\r\n]+?)\s+skill/i)
+      const query = match ? match[1].trim() : 'weather'
+      yield {
+        tool_call_chunks: [
+          {
+            index: 0,
+            name: 'search_skills',
+            args: JSON.stringify({ query })
+          }
+        ],
+        usage_metadata: { input_tokens: 5, output_tokens: 5 }
+      }
+      return
+    }
+
+    if (lastUserText.match(/install\s+(?:the\s+)?skill\s+([^\r\n\s]+)/i)) {
+      const match = lastUserText.match(/install\s+(?:the\s+)?skill\s+([^\r\n\s]+)/i)
+      const skill = match ? match[1].trim() : 'vercel-labs/skills@find-skills'
+      yield {
+        tool_call_chunks: [
+          {
+            index: 0,
+            name: 'install_skill',
+            args: JSON.stringify({ skill })
+          }
+        ],
+        usage_metadata: { input_tokens: 5, output_tokens: 5 }
+      }
+      return
+    }
+
+    if (lastUserText.match(/list\s+(?:installed\s+)?skills/i)) {
+      yield {
+        tool_call_chunks: [
+          {
+            index: 0,
+            name: 'list_skills',
+            args: JSON.stringify({})
           }
         ],
         usage_metadata: { input_tokens: 5, output_tokens: 5 }
