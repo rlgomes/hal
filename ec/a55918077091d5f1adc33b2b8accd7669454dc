@@ -1,0 +1,14 @@
+vitest.config.ts
+  h_f290e669d7cd1b 1,89-92
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "eca55918077091d5f1adc33b2b8accd7669454dc",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
