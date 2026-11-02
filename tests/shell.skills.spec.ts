@@ -10,7 +10,18 @@ describe('Skills CLI', () => {
 
     // We pass the prompt to hal and let the LLM use the tool
     const { output, exitCode } = await hal({
-      args: ['--config', tmpConfigDir, 'find a weather skill']
+      args: ['--config', tmpConfigDir, 'find a weather skill'],
+      env: {
+        HAL_MOCK_RULES: JSON.stringify([
+          {
+            match: 'find a weather skill',
+            response: {
+              tool_calls: [{ name: 'search_skills', args: { query: 'weather' } }]
+            },
+            once: true
+          }
+        ])
+      }
     })
 
     expect(exitCode).toBe(0)
@@ -30,10 +41,32 @@ describe('Skills CLI', () => {
       { output: listOutput, exitCode: listExitCode }
     ] = await Promise.all([
       hal({
-        args: ['--config', tmpConfigDir, 'install the skill vercel-labs/skills@find-skills']
+        args: ['--config', tmpConfigDir, 'install the skill vercel-labs/skills@find-skills'],
+        env: {
+          HAL_MOCK_RULES: JSON.stringify([
+            {
+              match: 'install the skill',
+              response: {
+                tool_calls: [{ name: 'install_skill', args: { skill: 'vercel-labs/skills@find-skills' } }]
+              },
+              once: true
+            }
+          ])
+        }
       }),
       hal({
-        args: ['--config', tmpConfigDir2, 'list installed skills']
+        args: ['--config', tmpConfigDir2, 'list installed skills'],
+        env: {
+          HAL_MOCK_RULES: JSON.stringify([
+            {
+              match: 'list installed skills',
+              response: {
+                tool_calls: [{ name: 'list_skills', args: {} }]
+              },
+              once: true
+            }
+          ])
+        }
       })
     ])
 

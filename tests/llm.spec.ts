@@ -354,37 +354,88 @@ describe('MockChatModel', () => {
     const model = new MockChatModel()
     expect(model._llmType()).toBe('mock')
 
+    model.addResponse('Say hello', 'Hello from mock')
     const bound = model.bindTools([])
     expect(bound.tools).toEqual([])
 
-    const result = await model._generate([new HumanMessage('Say hello')])
-    expect(result.generations[0].text).toBe('What task would you like to create? Please define the details.')
+    const result = await bound._generate([new HumanMessage('Say hello')])
+    expect(result.generations[0].text).toBe('Hello from mock')
   })
 
-  it('handles exit input and memory consolidation keywords in invoke', async () => {
+  it('handles matching rules, tool calls, and fallbacks in invoke', async () => {
     const model = new MockChatModel()
+
+    model.addResponse('cancel', {
+      content: 'Routine creation cancelled.',
+      tool_calls: [{ name: 'cancel_routine', args: {} }]
+    })
+    model.addResponse(/alice/i, 'Bob in Seattle')
+    model.addResponse(
+      (text) => text.includes('custom-func'),
+      () => 'dynamic response'
+    )
 
     const exitMsg = await model.invoke([new HumanMessage('cancel')])
     expect(exitMsg.content).toContain('Routine creation cancelled')
+    expect(exitMsg.tool_calls?.[0].name).toBe('cancel_routine')
 
     const aliceMsg = await model.invoke([new HumanMessage('Alice and Bob live here')])
-    expect(aliceMsg.content).toContain('Bob')
+    expect(aliceMsg.content).toBe('Bob in Seattle')
 
-    const modeMsg = await model.invoke([new HumanMessage('light mode or dark mode')])
-    expect(modeMsg.content).toContain('dark mode')
+    const funcMsg = await model.invoke([new HumanMessage('this has custom-func')])
+    expect(funcMsg.content).toBe('dynamic response')
 
-    const brewMsg = await model.invoke([new HumanMessage('echo hello every 5 minutes no brew upgrade')])
-    expect(brewMsg.content).toContain('Here are the details')
-
-    const confirmMsg = await model.invoke([
-      new HumanMessage('create a task to run echo test every 5 minutes'),
-      new HumanMessage('yes')
-    ])
-    expect(confirmMsg.content).toContain('Saving routine')
+    const fallbackMsg = await model.invoke([new HumanMessage('unknown query')])
+    expect(fallbackMsg.content).toContain('Mock response for unknown query')
   })
 
-  it('streams responses for commands, memories, and skills', async () => {
+  it('supports static rules, env rules, and clearing rules', async () => {
+    MockChatModel.resetRules()
+    MockChatModel.addResponse('global-query', 'global answer', { once: true })
+
     const model = new MockChatModel()
+    const res1 = await model.invoke([new HumanMessage('test global-query')])
+    expect(res1.content).toBe('global answer')
+
+    const res2 = await model.invoke([new HumanMessage('test global-query')])
+    expect(res2.content).toContain('Mock response')
+
+    model.addResponse('local-once', 'local single', { once: true })
+    expect((await model.invoke([new HumanMessage('local-once')])).content).toBe('local single')
+    expect((await model.invoke([new HumanMessage('local-once')])).content).toContain('Mock response')
+
+    model.addResponse('local-query', 'local answer')
+    expect((await model.invoke([new HumanMessage('local-query')])).content).toBe('local answer')
+    model.clearResponses()
+    expect((await model.invoke([new HumanMessage('local-query')])).content).toContain('Mock response')
+
+    // Test HAL_MOCK_RULES env loading
+    process.env.HAL_MOCK_RULES = JSON.stringify([
+      { match: 'env-key', response: 'env-val' },
+      { invalid: true }
+    ])
+    const envModel = new MockChatModel()
+    expect((await envModel.invoke([new HumanMessage('env-key')])).content).toBe('env-val')
+
+    process.env.HAL_MOCK_RULES = 'not-valid-json'
+    const fallbackEnvModel = new MockChatModel()
+    expect((await fallbackEnvModel.invoke([new HumanMessage('anything')])).content).toContain('Mock response')
+    delete process.env.HAL_MOCK_RULES
+
+    MockChatModel.resetRules()
+  })
+
+  it('streams responses for commands, memories, and skills based on configured rules', async () => {
+    const model = new MockChatModel()
+    model.addResponse('Say hello', 'Hello')
+    model.addResponse('What is my favorite color?', 'Your favorite color is crimson.')
+    model.addResponse('run echo 1', '```bash\necho 1\n```')
+    model.addResponse('install the skill', {
+      tool_calls: [{ name: 'install_skill', args: { skill: 'my-skill' } }]
+    })
+    model.addResponse('remember my name', {
+      tool_calls: [{ name: 'store_memory', args: { fact: 'my name is foobar' } }]
+    })
 
     async function collectStream(text: string) {
       const chunks = []
@@ -403,31 +454,13 @@ describe('MockChatModel', () => {
     const echo = await collectStream('run echo 1')
     expect(echo[0].content).toContain('echo 1')
 
-    const create = await collectStream('create a task')
-    expect(create[0].content).toContain('I can help you create that routine')
-
     const install = await collectStream('install the skill my-skill')
     expect(install[0].tool_call_chunks?.[0].name).toBe('install_skill')
-
-    const list = await collectStream('list installed skills')
-    expect(list[0].tool_call_chunks?.[0].name).toBe('list_skills')
-
-    const listFiles = await collectStream('list the files in /tmp')
-    expect(listFiles[0].content).toContain('ls -la /tmp')
-
-    const searchSkills = await collectStream('find a weather skill')
-    expect(searchSkills[0].tool_call_chunks?.[0].name).toBe('search_skills')
 
     const remember = await collectStream('remember my name is foobar')
     expect(remember[0].tool_call_chunks?.[0].name).toBe('store_memory')
 
-    const nameWithMemory = await collectStream('what is my name?\n\nRelevant Context from Memory:\n- my name is foobar')
-    expect(nameWithMemory[0].content).toContain('foobar')
-
-    const nameWithoutMemory = await collectStream('what is my name?')
-    expect(nameWithoutMemory[0].content).toContain('Your name is foobar.')
-
     const fallback = await collectStream('something unknown')
-    expect(fallback[0].content).toContain('Mock response for')
+    expect(fallback[0].content).toContain('Mock response for something unknown')
   })
 })

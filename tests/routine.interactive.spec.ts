@@ -15,7 +15,22 @@ describe('interactive', () => {
       let turn = 0
       let resolved = false
 
-      const proc = spawnHal(['--config', tmpConfigDir, initialPrompt])
+      const rules = [
+        {
+          match: 'lets create a task',
+          response: 'What task would you like to create? Please define the details.'
+        },
+        {
+          match: 'Synthetic Endpoint Health Monitor',
+          response: 'Here are the details you provided for the task definition:\n\n```markdown\n---\nid: job-daily-health-check\ntitle: Synthetic Endpoint Health Monitor\ncadence: `0 8 * * 1-5` (At 08:00 AM, Monday through Friday)\nobjective: verify production synthetic endpoint uptime\nsteps:\n  - bash\n  - curl\n  - slack_notifier\n---\n```\n\nWould you like to save this routine?'
+        }
+      ]
+
+      const proc = spawnHal(['--config', tmpConfigDir, initialPrompt], {
+        env: {
+          HAL_MOCK_RULES: JSON.stringify(rules)
+        }
+      })
 
       const timeout = setTimeout(() => {
         proc.kill()

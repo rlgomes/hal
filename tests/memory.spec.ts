@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { MemoryManager } from '../src/memory'
 import { LLM } from '../src/llm'
+import { MockChatModel } from '../src/mock-llm'
 import { setHalDir } from '../src/config'
 import * as fs from 'fs'
 import * as path from 'path'
@@ -172,6 +173,11 @@ describe('consolidation', () => {
     const memory = new MemoryManager()
     const llm = new LLM()
 
+    if (isMockLLM()) {
+      const mock = llm.getDelegate() as MockChatModel
+      mock.addResponse('Alice', JSON.stringify(['My name is Bob', 'I live in Seattle']))
+    }
+
     memory.store('My name is Alice')
     memory.store('My name is Bob')
     memory.store('I live in Seattle')
@@ -186,6 +192,11 @@ describe('consolidation', () => {
   it('consolidates updated preferences and distinct facts using the real LLM', async () => {
     const memory = new MemoryManager()
     const llm = new LLM()
+
+    if (isMockLLM()) {
+      const mock = llm.getDelegate() as MockChatModel
+      mock.addResponse('light mode', JSON.stringify(['User prefers dark mode', 'User default shell is zsh']))
+    }
 
     memory.store('User prefers light mode')
     memory.store('User prefers dark mode')
@@ -202,6 +213,11 @@ describe('consolidation', () => {
   it('consolidateInBackground executes consolidation with real LLM', async () => {
     const memory = new MemoryManager()
     const llm = new LLM()
+
+    if (isMockLLM()) {
+      const mock = llm.getDelegate() as MockChatModel
+      mock.addResponse('frontend', JSON.stringify(['User switched to backend']))
+    }
 
     memory.store('User works in frontend')
     memory.store('User switched to backend')

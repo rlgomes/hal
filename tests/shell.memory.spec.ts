@@ -10,10 +10,29 @@ test('hal can remember and recall information using config between sessions', as
   const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-memory-'))
   await hal({
     args: ['--config', tmpConfigDir, 'remember my name is foobar'],
+    env: {
+      HAL_MOCK_RULES: JSON.stringify([
+        {
+          match: 'remember my name is foobar',
+          response: {
+            tool_calls: [{ name: 'store_memory', args: { fact: 'my name is foobar' } }]
+          },
+          once: true
+        }
+      ])
+    }
   })
 
   const remembered = await hal({
     args: ['--config', tmpConfigDir, 'what is my name?'],
+    env: {
+      HAL_MOCK_RULES: JSON.stringify([
+        {
+          match: 'what is my name',
+          response: 'Your name is foobar.'
+        }
+      ])
+    }
   })
 
   expect(remembered.output).toMatch(/.*foobar.*/i)
@@ -32,7 +51,22 @@ test('hal can remember and recall information using config within the same sessi
     }, TEST_TIMEOUT)
 
     const proc = spawnHal(['--config', tmpConfigDir], {
-      env: { SHELL: 'bash' }
+      env: {
+        SHELL: 'bash',
+        HAL_MOCK_RULES: JSON.stringify([
+          {
+            match: 'remember my name is foobar',
+            response: {
+              tool_calls: [{ name: 'store_memory', args: { fact: 'my name is foobar' } }]
+            },
+            once: true
+          },
+          {
+            match: 'what is my name',
+            response: 'Your name is foobar.'
+          }
+        ])
+      }
     })
 
     let initialized = false

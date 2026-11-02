@@ -11,6 +11,8 @@ import {
   extractFallbackToolCall
 } from '../src/brain'
 import { LLM } from '../src/llm'
+import { MockChatModel } from '../src/mock-llm'
+import { isMockLLM } from './util'
 import { setHalDir } from '../src/config'
 import { InteractionHandler } from '../src/interaction'
 import * as creatorModule from '../src/routines/creator'
@@ -64,6 +66,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  MockChatModel.resetRules()
   process.env = { ...originalEnv }
   fs.rmSync(tmpDir, { recursive: true, force: true })
   vi.restoreAllMocks()
@@ -305,6 +308,9 @@ describe('think execution', () => {
   }
 
   it('yields conversational content and stats from stream with real LLM', async () => {
+    if (isMockLLM()) {
+      MockChatModel.addRule(/Say hello/i, 'Hello')
+    }
     const brain = new Brain({ showThinking: true })
     const responses = await collectResponses(brain.think('Say hello in one word'))
 
@@ -313,6 +319,9 @@ describe('think execution', () => {
   })
 
   it('injects relevant memories into prompt and real LLM utilizes memory context', async () => {
+    if (isMockLLM()) {
+      MockChatModel.addRule(/favorite color/i, 'Your favorite color is crimson.')
+    }
     const brain = new Brain()
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const memManager = (brain as any).memoryManager
@@ -329,6 +338,9 @@ describe('think execution', () => {
   })
 
   it('yields terminal commands to user shell in interactive mode with real LLM', async () => {
+    if (isMockLLM()) {
+      MockChatModel.addRule(/list the files/i, '```bash\nls -la /tmp\n```')
+    }
     const brain = new Brain({ autonomous: false })
     const responses = await collectResponses(brain.think('list the files in the directory /tmp'))
 
@@ -342,6 +354,11 @@ describe('think execution', () => {
   })
 
   it('executes store_memory tool with real LLM in autonomous mode', async () => {
+    if (isMockLLM()) {
+      MockChatModel.addRule(/remember that.*ALPHA_77/i, {
+        tool_calls: [{ name: 'store_memory', args: { fact: 'the project code is ALPHA_77' } }]
+      }, { once: true })
+    }
     const brain = new Brain({ autonomous: true })
     const responses = await collectResponses(brain.think('remember that the project code is ALPHA_77'))
 
@@ -528,6 +545,9 @@ describe('think execution', () => {
   })
 
   it('exercises DEBUG mode tool execution with real LLM', async () => {
+    if (isMockLLM()) {
+      MockChatModel.addRule('run echo 1', '```bash\necho 1\n```', { once: true })
+    }
     process.env.DEBUG = 'true'
     const brain = new Brain({ autonomous: true })
     const responses = await collectResponses(brain.think('run echo 1'))

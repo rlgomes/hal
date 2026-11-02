@@ -13,6 +13,15 @@ test('hal will prompt the user to run a command', async () => {
   const { output } = await hal({
     input: 'Y',
     args: ['--config', tmpConfigDir, 'list the files in /tmp/foobar'],
+    env: {
+      HAL_MOCK_RULES: JSON.stringify([
+        {
+          match: 'list the files in /tmp/foobar',
+          response: '```bash\nls -la /tmp/foobar\n```',
+          once: true
+        }
+      ])
+    }
   })
   expect(output).toMatch(/.*Execute:.*ls.*\/tmp\/foobar.*/)
   expect(output).toMatch(/ls.*\/tmp\/foobar.* No such file or directory.*/)
