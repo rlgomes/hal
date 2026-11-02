@@ -1,4 +1,4 @@
-import { defineConfig } from 'vitest/config'
+import { defineConfig, configDefaults } from 'vitest/config'
 import * as path from 'path'
 import * as fs from 'fs'
 import * as os from 'os'
@@ -86,6 +86,10 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       reporter: ['text', 'text-summary', 'html'],
+      exclude: [
+        ...configDefaults.coverage.exclude,
+        'tests/**'
+      ],
       thresholds: {
         lines: 98
       }
