@@ -106,7 +106,8 @@ export function extractRegexToolCall(content: string, autonomous = false): ToolC
     get_peer_active_command: 'sessionId',
     get_peer_history: 'sessionId',
     get_peer_info: 'sessionId',
-    execute_peer_command: 'command'
+    execute_peer_command: 'command',
+    check_command_security: 'command'
   }
   let matchedToolName = ''
   let matchedArgs = ''

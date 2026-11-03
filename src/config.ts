@@ -18,11 +18,74 @@ export interface PermissionsConfig {
   [key: string]: unknown
 }
 
+export interface SecurityConfig {
+  enabled?: boolean
+  alert_on_harmful?: boolean
+  alertOnHarmful?: boolean
+  detect_homoglyphs?: boolean
+  detectHomoglyphs?: boolean
+  detect_invisible?: boolean
+  detectInvisible?: boolean
+  detect_pastejacking?: boolean
+  detectPastejacking?: boolean
+  blocked_commands?: string[]
+  blockedCommands?: string[]
+  dangerous_patterns?: string[]
+  dangerousPatterns?: string[]
+  [key: string]: unknown
+}
+
+export interface ResolvedSecurityConfig {
+  enabled: boolean
+  alertOnHarmful: boolean
+  detectHomoglyphs: boolean
+  detectInvisible: boolean
+  detectPastejacking: boolean
+  blockedCommands: string[]
+  dangerousPatterns: string[]
+}
+
+export function getSecurityConfig(config?: Config | SecurityConfig): ResolvedSecurityConfig {
+  const sec: SecurityConfig = (config && 'security' in config ? ((config as Config).security || {}) : (config as SecurityConfig || {}))
+  const enabled = sec.enabled !== false
+  const alertOnHarmful = sec.alertOnHarmful !== false && sec.alert_on_harmful !== false
+  const detectHomoglyphs = sec.detectHomoglyphs !== false && sec.detect_homoglyphs !== false
+  const detectInvisible = sec.detectInvisible !== false && sec.detect_invisible !== false
+  const detectPastejacking = sec.detectPastejacking !== false && sec.detect_pastejacking !== false
+  const blockedList: string[] = []
+  const patternList: string[] = []
+
+  if (Array.isArray(sec.blockedCommands)) {
+    blockedList.push(...sec.blockedCommands)
+  }
+  if (Array.isArray(sec.blocked_commands)) {
+    blockedList.push(...sec.blocked_commands)
+  }
+
+  if (Array.isArray(sec.dangerousPatterns)) {
+    patternList.push(...sec.dangerousPatterns)
+  }
+  if (Array.isArray(sec.dangerous_patterns)) {
+    patternList.push(...sec.dangerous_patterns)
+  }
+
+  return {
+    enabled,
+    alertOnHarmful,
+    detectHomoglyphs,
+    detectInvisible,
+    detectPastejacking,
+    blockedCommands: [...new Set(blockedList.map(s => s.trim()).filter(Boolean))],
+    dangerousPatterns: [...new Set(patternList.map(s => s.trim()).filter(Boolean))]
+  }
+}
+
 export interface Config {
   model?: string
   showThinking?: boolean
   shortcut?: string
   permissions?: PermissionsConfig
+  security?: SecurityConfig
 }
 
 export const HAL_DIR_ENV = 'HAL_CONFIG'
@@ -45,6 +108,15 @@ permissions:
     - ls
     - whoami
     - pwd
+
+# Security configuration (Security-minded agent protection)
+security:
+  # Protect against harmful commands and homoglyph attacks
+  enabled: true
+  alert_on_harmful: true
+  detect_homoglyphs: true
+  detect_invisible: true
+  detect_pastejacking: true
 `
 
 export function getHalDir(): string {

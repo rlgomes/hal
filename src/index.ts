@@ -88,7 +88,8 @@ program
       const { ShellSession } = await import('./shell')
       const shellSession = new ShellSession({
         shortcut: config.shortcut,
-        permissions: config.permissions
+        permissions: config.permissions,
+        security: config.security
       })
       await shellSession.start()
       return
@@ -117,7 +118,11 @@ program
 
     try {
       const stream = brain.think(input)
-      const success = await executeBrainStream(stream, { interactive: true, permissions: config.permissions })
+      const success = await executeBrainStream(stream, {
+        interactive: true,
+        permissions: config.permissions,
+        security: config.security
+      })
 
       if (!success) {
         process.exit(-1)

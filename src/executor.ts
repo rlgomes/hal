@@ -1,12 +1,14 @@
 import chalk from 'chalk'
 import { spawnSync } from 'child_process'
 import { BrainResponse } from './brain'
-import { loadConfig, isCommandAllowed, PermissionsConfig } from './config'
+import { loadConfig, isCommandAllowed, PermissionsConfig, SecurityConfig } from './config'
+import { checkCommandSecurity, formatSecurityAlert } from './security'
 
 export interface ExecutorOptions {
   interactive?: boolean
   socketPath?: string
   permissions?: PermissionsConfig
+  security?: SecurityConfig
 }
 
 export async function executeBrainStream(
@@ -14,7 +16,9 @@ export async function executeBrainStream(
   options: ExecutorOptions = {}
 ): Promise<boolean> {
   let failure = false
-  const permissions = options.permissions ?? loadConfig().permissions
+  const config = loadConfig()
+  const permissions = options.permissions ?? config.permissions
+  const security = options.security ?? config.security
 
   for await (const response of stream) {
     switch (response.type) {
@@ -28,10 +32,32 @@ export async function executeBrainStream(
       case 'command': {
         const command = response.value
         if (options.interactive && process.stdin.isTTY) {
-          const autoAllowed = isCommandAllowed(command, permissions)
+          const securityCheck = checkCommandSecurity(command, security)
+          const isHarmful = !securityCheck.isSafe
+          const autoAllowed = !isHarmful && isCommandAllowed(command, permissions)
           let confirm = autoAllowed
 
-          if (!autoAllowed) {
+          if (isHarmful) {
+            process.stdout.write(formatSecurityAlert(command, securityCheck) + '\n')
+            process.stdout.write('Do you want to proceed with executing this command? (y/N) ')
+            confirm = await new Promise<boolean>((resolve) => {
+              const wasRaw = process.stdin.isRaw
+              process.stdin.setRawMode(true)
+              process.stdin.resume()
+              process.stdin.once('data', (data) => {
+                process.stdin.setRawMode(wasRaw)
+                process.stdin.pause()
+                const key = data.toString().toLowerCase()
+                if (key === '\u0003') { // Ctrl+C
+                  process.stdout.write('^C\n')
+                  process.exit(0)
+                }
+                const isYes = key === 'y'
+                process.stdout.write(isYes ? 'y\n' : 'n\n')
+                resolve(isYes)
+              })
+            })
+          } else if (!autoAllowed) {
             console.log(chalk.bold.yellow('\n> Execute: ') + chalk.cyan(command) + chalk.bold.yellow(' ?'))
             process.stdout.write('Do you want to run this command? (Y/n) ')
             confirm = await new Promise<boolean>((resolve) => {

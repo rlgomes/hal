@@ -237,5 +237,115 @@ test('hal shell supports executing commands from peer sessions via execute_peer_
   })
 }, TEST_TIMEOUT)
 
+test('hal shell alerts on homoglyph command and aborts on user decline', async () => {
+  return new Promise<void>((resolve, reject) => {
+    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-sec-'))
+    let output = ''
+    let initialized = false
+    let commandSent = false
+    let aborted = false
+
+    const timeout = setTimeout(() => {
+      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+      reject(new Error('Test timed out. Output:\n' + output))
+    }, TEST_TIMEOUT)
+
+    const proc = spawnHal(['--config', tmpConfigDir], {
+      env: { SHELL: 'bash' }
+    })
+
+    proc.onData((data) => {
+      output += data
+
+      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Idle'))) {
+        initialized = true
+        setTimeout(() => {
+          // Send command with Cyrillic 'а' (\u0430)
+          commandSent = true
+          proc.write('c\u0430t /etc/passwd\r')
+        }, 50)
+      }
+
+      if (commandSent && !aborted && output.includes('SECURITY ALERT') && output.includes('Do you want to proceed')) {
+        aborted = true
+        setTimeout(() => {
+          // Send 'n' to decline execution
+          proc.write('n')
+        }, 50)
+      }
+
+      if (aborted && output.includes('Command execution aborted by user')) {
+        clearTimeout(timeout)
+        proc.onExit(() => {
+          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+          resolve()
+        })
+        proc.write('\x04')
+      }
+    })
+  })
+}, TEST_TIMEOUT)
+
+test('hal shell rejects dangerous remote commands via MCP tool', async () => {
+  return new Promise<void>((resolve, reject) => {
+    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-sec-remote-'))
+    let output = ''
+    let executed = false
+
+    const timeout = setTimeout(() => {
+      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+      reject(new Error('Test timed out. Output:\n' + output))
+    }, TEST_TIMEOUT)
+
+    const proc = spawnHal(['--config', tmpConfigDir], {
+      env: { SHELL: 'bash' }
+    })
+
+    proc.onData(async (data) => {
+      output += data
+
+      if (!executed && (output.includes('Starting Hal Shell') || output.includes('Idle'))) {
+        executed = true
+
+        try {
+          const sessionsDir = path.join(tmpConfigDir, 'sessions')
+          const files = fs.readdirSync(sessionsDir).filter(f => f.endsWith('.json'))
+          expect(files.length).toBeGreaterThan(0)
+
+          const manifestPath = path.join(sessionsDir, files[0])
+          const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
+
+          setHalDir(tmpConfigDir)
+          const peerTools = getPeerTools({ sessionId: 'hal-remote-tester' })
+          const execTool = peerTools.find(t => t.name === 'execute_peer_command')!
+          expect(execTool).toBeDefined()
+
+          // Attempt to execute a dangerous command remotely
+          const resultStr = await execTool.invoke({
+            sessionId: manifest.id,
+            command: 'rm -rf /'
+          })
+          const result = JSON.parse(resultStr)
+          expect(result.success).toBe(false)
+          expect(result.message).toContain('rejected by Hal security policy')
+
+          clearTimeout(timeout)
+          proc.onExit(() => {
+            fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+            resolve()
+          })
+          proc.write('\x04')
+        } catch (err) {
+          clearTimeout(timeout)
+          proc.kill()
+          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+          reject(err)
+        }
+      }
+    })
+  })
+}, TEST_TIMEOUT)
+
+
 
 

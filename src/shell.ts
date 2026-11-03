@@ -18,13 +18,15 @@ import { RoutineScheduler } from './routines/scheduler'
 import { cleanStaleSessions, generateSessionId, generateSessionToken, registerSession, unregisterSession, updateSessionCwd } from './mcp/registry'
 import { startHalMcpServer, RunningMcpServer } from './mcp/server'
 import { SessionState } from './mcp/types'
-import { loadConfig, isCommandAllowed, PermissionsConfig, parseShortcutToSequence } from './config'
+import { loadConfig, isCommandAllowed, PermissionsConfig, parseShortcutToSequence, SecurityConfig, ResolvedSecurityConfig, getSecurityConfig } from './config'
+import { SecurityAgent, SecurityCheckResult } from './security'
 
 const { Terminal } = headless
 
 export interface ShellOptions extends LLMOptions {
   shortcut?: string
   permissions?: PermissionsConfig
+  security?: SecurityConfig
 }
 
 export class ShellSession implements InteractionHandler {
@@ -68,6 +70,12 @@ export class ShellSession implements InteractionHandler {
   private commandPollTimer: NodeJS.Timeout | null = null
   private activeInteractionPrompt: ((answer: string | null) => void) | null = null
   private interactionBuffer = ''
+  private securityConfig: ResolvedSecurityConfig
+  private securityAgent: SecurityAgent
+  private waitingForSecurityConfirm = false
+  private pendingSecurityCommand = ''
+  private pendingSecurityResult: SecurityCheckResult | null = null
+  private pendingSecurityContinuation?: () => Promise<void> | void
 
   private exitHandler = () => {
     this.cleanup()
@@ -87,10 +95,13 @@ export class ShellSession implements InteractionHandler {
     const rows = process.stdout.rows || 24
 
     const shortcut = options.shortcut !== undefined ? options.shortcut : 'alt+h'
+    const config = loadConfig()
     this.llmOptions = options
     this.rawShortcut = shortcut || undefined
     this.shortcutSequence = parseShortcutToSequence(shortcut)
-    this.permissions = options.permissions ?? loadConfig().permissions
+    this.permissions = options.permissions ?? config.permissions
+    this.securityConfig = getSecurityConfig(options.security ?? config.security)
+    this.securityAgent = new SecurityAgent(this.securityConfig)
 
     this.sessionId = generateSessionId()
     this.sessionToken = generateSessionToken()
@@ -357,24 +368,63 @@ export class ShellSession implements InteractionHandler {
 
     this.lastKeypressTime = Date.now()
 
-    if (!this.waitingForCommandConfirm && chunk.length > 1 && chunk.includes('\r') && !chunk.startsWith('\x1b')) {
-      const crIndex = chunk.indexOf('\r')
-      const before = chunk.slice(0, crIndex)
-      const after = chunk.slice(crIndex + 1)
-      if (before) {
-        const previewInput = stripAnsi(this.inputBuffer + before).trim()
-        if (!this.activeInteractionPrompt && previewInput.startsWith('hal ')) {
-          this.inputBuffer += before
-          process.stdout.write(before)
-          this.terminal.write(before)
+    if (this.waitingForSecurityConfirm) {
+      const key = chunk.toLowerCase()
+      if (key === 'y') {
+        process.stdout.write('y\n')
+        const cmd = this.pendingSecurityCommand
+        const continuation = this.pendingSecurityContinuation
+        this.waitingForSecurityConfirm = false
+        this.pendingSecurityCommand = ''
+        this.pendingSecurityResult = null
+        this.pendingSecurityContinuation = undefined
+
+        if (continuation) {
+          await continuation()
         } else {
-          await this.handleInput(before)
+          this.flushHistory()
+          this.pendingInput = cmd
+          this.pendingStartTime = this.commandStartTime
+          if (cmd) {
+            this.spinner.running(cmd)
+          }
+          this.inputBuffer = ''
+          this.outputBuffer = ''
+          this.commandStartTime = new Date()
+          this.ptyProcess.write('\r')
+        }
+      } else {
+        process.stdout.write(key === '\x03' ? '^C\n' : 'n\n')
+        process.stdout.write(chalk.red('Command execution aborted by user.\n'))
+        this.waitingForSecurityConfirm = false
+        this.pendingSecurityCommand = ''
+        this.pendingSecurityResult = null
+        this.pendingSecurityContinuation = undefined
+        this.inputBuffer = ''
+        this.outputBuffer = ''
+        this.ptyProcess.write('\x15\x03')
+        this.spinner.idle(true)
+      }
+      return
+    }
+
+    if (!this.waitingForCommandConfirm && !this.waitingForSecurityConfirm && chunk.length > 1 && (chunk.includes('\r') || chunk.includes('\n')) && !chunk.startsWith('\x1b')) {
+      if (this.securityConfig.enabled) {
+        const pasteCheck = this.securityAgent.checkPaste(chunk)
+        if (!pasteCheck.isSafe) {
+          this.spinner.stop()
+          const alert = this.securityAgent.formatAlert(chunk.trim(), pasteCheck)
+          process.stdout.write(alert + '\n' + chalk.yellow('Do you want to proceed with executing this pasted content? (y/N) '))
+          this.waitingForSecurityConfirm = true
+          this.pendingSecurityCommand = chunk.trim()
+          this.pendingSecurityResult = pasteCheck
+          this.pendingSecurityContinuation = async () => {
+            await this.processPastedChunk(chunk)
+          }
+          return
         }
       }
-      await this.handleInput('\r')
-      if (after) {
-        await this.handleInput(after)
-      }
+      await this.processPastedChunk(chunk)
       return
     }
 
@@ -415,8 +465,12 @@ export class ShellSession implements InteractionHandler {
     }
 
     if (this.waitingForCommandConfirm) {
+      const securityCheck = this.securityConfig.enabled ? this.securityAgent.checkCommand(this.pendingCommand) : { isSafe: true }
+      const isHarmful = !securityCheck.isSafe
       const key = chunk.toLowerCase()
-      if (key === 'y' || key === '\r' || key === '\n') {
+      const confirmed = isHarmful ? (key === 'y') : (key === 'y' || key === '\r' || key === '\n')
+
+      if (confirmed) {
         process.stdout.write('y\n')
         this.pendingInput = this.pendingCommand
         this.pendingStartTime = new Date()
@@ -499,6 +553,19 @@ export class ShellSession implements InteractionHandler {
         return
       }
 
+      if (this.securityConfig.enabled && input) {
+        const securityCheck = this.securityAgent.checkCommand(input)
+        if (!securityCheck.isSafe) {
+          this.spinner.stop()
+          const alert = this.securityAgent.formatAlert(input, securityCheck)
+          process.stdout.write(alert + '\n' + chalk.yellow('Do you want to proceed with executing this command? (y/N) '))
+          this.waitingForSecurityConfirm = true
+          this.pendingSecurityCommand = input
+          this.pendingSecurityResult = securityCheck
+          return
+        }
+      }
+
       this.flushHistory()
       this.pendingInput = this.inputBuffer
       this.pendingStartTime = this.commandStartTime
@@ -527,6 +594,30 @@ export class ShellSession implements InteractionHandler {
       }, 50)
     }
   }
+
+  private async processPastedChunk(chunk: string) {
+    const splitChar = chunk.includes('\r') ? '\r' : '\n'
+    const crIndex = chunk.indexOf(splitChar)
+    const before = chunk.slice(0, crIndex)
+    const after = chunk.slice(crIndex + 1)
+
+    if (before) {
+      const previewInput = stripAnsi(this.inputBuffer + before).trim()
+      if (!this.activeInteractionPrompt && previewInput.startsWith('hal ')) {
+        this.inputBuffer += before
+        process.stdout.write(before)
+        this.terminal.write(before)
+      } else {
+        await this.handleInput(before)
+      }
+    }
+
+    await this.handleInput('\r')
+    if (after) {
+      await this.handleInput(after)
+    }
+  }
+
   private processNextQuery() {
     if (this.isProcessing || this.queryQueue.length === 0) return
     const query = this.queryQueue.shift()!
@@ -539,6 +630,7 @@ export class ShellSession implements InteractionHandler {
 
   private isCommandRunning(): boolean {
     if (this.waitingForCommandConfirm) return false
+    if (this.waitingForSecurityConfirm) return false
     if (this.activeInteractionPrompt) return false
     if (this.isProcessing) return true
     if (isMockLLM()) return false
@@ -567,7 +659,7 @@ export class ShellSession implements InteractionHandler {
 
   private getSessionStatus(): SessionState {
     if (this.isProcessing) return 'thinking'
-    if (this.waitingForCommandConfirm || this.activeInteractionPrompt) return 'waiting_input'
+    if (this.waitingForCommandConfirm || this.waitingForSecurityConfirm || this.activeInteractionPrompt) return 'waiting_input'
     if (this.isCommandRunning()) return 'running_command'
     return 'idle'
   }
@@ -618,6 +710,9 @@ export class ShellSession implements InteractionHandler {
     if (this.waitingForCommandConfirm) {
       return this.pendingCommand ? `confirm execution: ${this.pendingCommand}` : undefined
     }
+    if (this.waitingForSecurityConfirm) {
+      return this.pendingSecurityCommand ? `security alert confirm: ${this.pendingSecurityCommand}` : undefined
+    }
     if (isMockLLM()) {
       return undefined
     }
@@ -660,6 +755,15 @@ export class ShellSession implements InteractionHandler {
   }
 
   private executeRemoteCommand(command: string) {
+    if (this.securityConfig.enabled) {
+      const securityCheck = this.securityAgent.checkCommand(command)
+      if (!securityCheck.isSafe) {
+        return {
+          success: false,
+          message: `Command "${command}" was rejected by Hal security policy: ${securityCheck.warningSummary}`
+        }
+      }
+    }
     this.ptyProcess.write(command + '\r')
     return {
       success: true,
@@ -720,7 +824,13 @@ export class ShellSession implements InteractionHandler {
       }
 
       if (this.pendingCommand) {
-        if (this.isCommandAutoAllowed(this.pendingCommand)) {
+        const securityCheck = this.securityConfig.enabled ? this.securityAgent.checkCommand(this.pendingCommand) : { isSafe: true, riskLevel: 'none' as const, issues: [], warningSummary: '' }
+        const isHarmful = !securityCheck.isSafe
+
+        if (isHarmful) {
+          this.pendingResponse += '\n' + this.securityAgent.formatAlert(this.pendingCommand, securityCheck) + '\n'
+          this.pendingResponse += chalk.yellow(`> Execute potentially harmful command: ${this.pendingCommand}? (y/N) `)
+        } else if (this.isCommandAutoAllowed(this.pendingCommand)) {
           this.pendingResponse += chalk.yellow(`> Auto-executing: ${this.pendingCommand}\n`)
         } else {
           this.pendingResponse += chalk.yellow(`> Execute: ${this.pendingCommand}? (Y/n) `)
@@ -772,7 +882,10 @@ export class ShellSession implements InteractionHandler {
     this.spinner.idle(true)
 
     if (this.pendingCommand) {
-      if (this.isCommandAutoAllowed(this.pendingCommand)) {
+      const securityCheck = this.securityConfig.enabled ? this.securityAgent.checkCommand(this.pendingCommand) : { isSafe: true, riskLevel: 'none' as const, issues: [], warningSummary: '' }
+      const isHarmful = !securityCheck.isSafe
+
+      if (!isHarmful && this.isCommandAutoAllowed(this.pendingCommand)) {
         const cmd = this.pendingCommand
         this.pendingCommand = ''
         this.pendingInput = cmd

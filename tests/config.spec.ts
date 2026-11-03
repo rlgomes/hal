@@ -193,4 +193,29 @@ describe('config', () => {
     
     delete process.env.HAL_CONFIG
   })
+
+  it('resolves security config with defaults and custom options', async () => {
+    const { getSecurityConfig } = await import('../src/config')
+    const defaults = getSecurityConfig()
+    expect(defaults.enabled).toBe(true)
+    expect(defaults.alertOnHarmful).toBe(true)
+    expect(defaults.detectHomoglyphs).toBe(true)
+    expect(defaults.detectInvisible).toBe(true)
+    expect(defaults.detectPastejacking).toBe(true)
+    expect(defaults.blockedCommands).toEqual([])
+    expect(defaults.dangerousPatterns).toEqual([])
+
+    const custom = getSecurityConfig({
+      security: {
+        enabled: false,
+        alert_on_harmful: false,
+        blocked_commands: ['npm publish'],
+        dangerous_patterns: ['DROP TABLE']
+      }
+    })
+    expect(custom.enabled).toBe(false)
+    expect(custom.alertOnHarmful).toBe(false)
+    expect(custom.blockedCommands).toEqual(['npm publish'])
+    expect(custom.dangerousPatterns).toEqual(['DROP TABLE'])
+  })
 })
