@@ -1,0 +1,34 @@
+src/brain.ts
+  h_f290e669d7cd1b 109-110
+src/config.ts
+  h_f290e669d7cd1b 21-82,88,111-119
+src/executor.ts
+  h_f290e669d7cd1b 4-5,11,19-21,35-37,40-60
+src/index.ts
+  h_f290e669d7cd1b 91-92,121-125
+src/security.ts
+  h_f290e669d7cd1b 1-595
+src/shell.ts
+  h_f290e669d7cd1b 21-22,29,73-78,98,102-104,371-383,385-394,396-406,408-425,427,468-469,471-473,556-568,597-620,633,662,713-715,758-766,827-833,885-888
+src/tools/index.ts
+  h_f290e669d7cd1b 10,27-28
+src/tools/security.ts
+  h_f290e669d7cd1b 1-39
+tests/config.spec.ts
+  h_f290e669d7cd1b 196-220
+tests/security.spec.ts
+  h_f290e669d7cd1b 1-320
+tests/shell.spec.ts
+  h_f290e669d7cd1b 240-349
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1d34f812e2c76a501a20af73de82ce82adb389df",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
