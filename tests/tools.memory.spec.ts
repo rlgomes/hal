@@ -1,4 +1,11 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import {
+  describe,
+  it,
+  expect,
+  vi,
+  beforeEach,
+  afterEach
+} from 'vitest'
 import { getMemoryTools } from '../src/tools/memory'
 import { MemoryManager } from '../src/memory'
 import { ShellHistory } from '../src/history'

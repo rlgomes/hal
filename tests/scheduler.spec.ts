@@ -1,4 +1,11 @@
-import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest'
+import {
+  describe,
+  test,
+  expect,
+  vi,
+  beforeEach,
+  afterEach
+} from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
@@ -11,7 +18,12 @@ import {
   appendRoutineDailyLog,
   sendDesktopNotification
 } from '../src/routines/scheduler'
-import { saveRoutine, getRoutinesBaseDir, loadRoutine, listRoutines } from '../src/routines/storage'
+import {
+  saveRoutine,
+  getRoutinesBaseDir,
+  loadRoutine,
+  listRoutines
+} from '../src/routines/storage'
 import { setHalDir } from '../src/config'
 
 let tmpDir: string

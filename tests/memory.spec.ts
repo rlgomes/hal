@@ -1,4 +1,11 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import {
+  describe,
+  it,
+  expect,
+  vi,
+  beforeEach,
+  afterEach
+} from 'vitest'
 import { MemoryManager } from '../src/memory'
 import { LLM } from '../src/llm'
 import { MockChatModel } from '../src/mock-llm'

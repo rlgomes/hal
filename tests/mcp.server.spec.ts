@@ -1,7 +1,23 @@
-import { describe, it, expect, afterEach, vi } from 'vitest'
+import {
+  describe,
+  it,
+  expect,
+  afterEach,
+  vi
+} from 'vitest'
 import http from 'http'
-import { startHalMcpServer, RunningMcpServer } from '../src/mcp/server'
-import { queryPeerActivity, queryPeerHistory, queryPeerInfo, queryPeerDirectory, queryPeerActiveCommand, executePeerCommand } from '../src/mcp/client'
+import {
+  startHalMcpServer,
+  RunningMcpServer
+} from '../src/mcp/server'
+import {
+  queryPeerActivity,
+  queryPeerHistory,
+  queryPeerInfo,
+  queryPeerDirectory,
+  queryPeerActiveCommand,
+  executePeerCommand
+} from '../src/mcp/client'
 import { SessionManifest } from '../src/mcp/types'
 
 let server: RunningMcpServer | null = null

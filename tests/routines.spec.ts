@@ -1,9 +1,28 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import {
+  describe,
+  it,
+  expect,
+  beforeEach,
+  afterEach,
+  vi
+} from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { formatRoutineDefinition, parseRoutineMarkdown, parseRoutineFrontmatter, parseRoutineFallback, extractRoutineDefinition, isTemplatePlaceholder } from '../src/routines/format'
-import { saveRoutine, loadRoutine, listRoutines, getRoutineFilePath } from '../src/routines/storage'
+import {
+  formatRoutineDefinition,
+  parseRoutineMarkdown,
+  parseRoutineFrontmatter,
+  parseRoutineFallback,
+  extractRoutineDefinition,
+  isTemplatePlaceholder
+} from '../src/routines/format'
+import {
+  saveRoutine,
+  loadRoutine,
+  listRoutines,
+  getRoutineFilePath
+} from '../src/routines/storage'
 import { isRoutineCreationIntent } from '../src/routines/prompts'
 import { RoutineDefinition } from '../src/routines/types'
 

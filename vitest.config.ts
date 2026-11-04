@@ -1,4 +1,7 @@
-import { defineConfig, configDefaults } from 'vitest/config'
+import {
+  defineConfig,
+  configDefaults
+} from 'vitest/config'
 import * as path from 'path'
 import * as fs from 'fs'
 

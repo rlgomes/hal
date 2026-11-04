@@ -1,5 +1,9 @@
 import { BaseChatModel } from '@langchain/core/language_models/chat_models'
-import { AIMessage, BaseMessage, SystemMessage } from '@langchain/core/messages'
+import {
+  AIMessage,
+  BaseMessage,
+  SystemMessage
+} from '@langchain/core/messages'
 import { ChatResult } from '@langchain/core/outputs'
 
 export type MockResponse =

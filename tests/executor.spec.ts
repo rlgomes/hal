@@ -1,4 +1,11 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import {
+  describe,
+  it,
+  expect,
+  vi,
+  beforeEach,
+  afterEach
+} from 'vitest'
 import { BrainResponse } from '../src/brain'
 
 const { mockSpawnSync, mockCreateConnection } = vi.hoisted(() => ({

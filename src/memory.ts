@@ -1,8 +1,14 @@
 import * as fs from 'fs'
 import * as path from 'path'
 import { getHalDir } from './config'
-import { createStore, Store } from 'tinybase'
-import { HumanMessage, SystemMessage } from '@langchain/core/messages'
+import {
+  createStore,
+  Store
+} from 'tinybase'
+import {
+  HumanMessage,
+  SystemMessage
+} from '@langchain/core/messages'
 import type { LLM } from './llm'
 
 export interface MemoryEntry {

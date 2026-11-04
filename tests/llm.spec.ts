@@ -1,4 +1,11 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import {
+  describe,
+  it,
+  expect,
+  vi,
+  beforeEach,
+  afterEach
+} from 'vitest'
 import { HumanMessage } from '@langchain/core/messages'
 import { LLM } from '../src/llm'
 import { MockChatModel } from '../src/mock-llm'

@@ -1,7 +1,15 @@
 import chalk from 'chalk'
-import { Config, SecurityConfig, ResolvedSecurityConfig, getSecurityConfig } from './config'
+import {
+  Config,
+  SecurityConfig,
+  ResolvedSecurityConfig,
+  getSecurityConfig
+} from './config'
 import { LLM } from './llm'
-import { HumanMessage, SystemMessage } from '@langchain/core/messages'
+import {
+  HumanMessage,
+  SystemMessage
+} from '@langchain/core/messages'
 
 export type SecurityRiskLevel = 'none' | 'low' | 'medium' | 'high' | 'critical'
 

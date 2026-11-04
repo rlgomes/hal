@@ -1,8 +1,18 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import {
+  describe,
+  it,
+  expect,
+  beforeEach,
+  afterEach,
+  vi
+} from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { HumanMessage, AIMessage } from '@langchain/core/messages'
+import {
+  HumanMessage,
+  AIMessage
+} from '@langchain/core/messages'
 import {
   synthesizeRoutineFromConversation,
   runRoutineCreatorInteractive,
@@ -11,9 +21,15 @@ import {
   isConfirmationInput,
   isExitInput
 } from '../src/routines/creator'
-import { loadRoutine, listRoutines } from '../src/routines/storage'
+import {
+  loadRoutine,
+  listRoutines
+} from '../src/routines/storage'
 import { setHalDir } from '../src/config'
-import { InteractionHandler, ConsoleInteractionHandler } from '../src/interaction'
+import {
+  InteractionHandler,
+  ConsoleInteractionHandler
+} from '../src/interaction'
 import { Brain } from '../src/brain'
 import { LLM } from '../src/llm'
 import { TEST_TIMEOUT } from './util'

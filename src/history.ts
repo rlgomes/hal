@@ -3,7 +3,10 @@ import * as path from 'path'
 
 import { getHalDir } from './config'
 import { Measure } from './perf'
-import { createStore, Store } from 'tinybase'
+import {
+  createStore,
+  Store
+} from 'tinybase'
 
 export interface HistoryEntry {
   timestamp: string

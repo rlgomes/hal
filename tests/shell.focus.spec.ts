@@ -1,8 +1,15 @@
-import { describe, it, expect } from 'vitest'
+import {
+  describe,
+  it,
+  expect
+} from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { spawnHal, TEST_TIMEOUT } from './util'
+import {
+  spawnHal,
+  TEST_TIMEOUT
+} from './util'
 import { setHalDir } from '../src/config'
 import { queryPeerActivity } from '../src/mcp/client'
 import { SessionManifest } from '../src/mcp/types'

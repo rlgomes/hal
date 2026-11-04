@@ -3,12 +3,19 @@ import * as os from 'os'
 import * as path from 'path'
 import { spawn } from 'child_process'
 import { getHalDir } from '../config'
-import { listRoutines, loadRoutine, getRoutineFilePath } from './storage'
+import {
+  listRoutines,
+  loadRoutine,
+  getRoutineFilePath
+} from './storage'
 import { parseRoutineMarkdown } from './format'
 import { RoutineDefinition } from './types'
 import { Brain } from '../brain'
 import { NoopInteractionHandler } from '../interaction'
-import { extractCronFromCadence, matchesCron } from './cron'
+import {
+  extractCronFromCadence,
+  matchesCron
+} from './cron'
 
 export { extractCronFromCadence, matchesCron }
 

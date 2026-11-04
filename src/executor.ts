@@ -1,8 +1,16 @@
 import chalk from 'chalk'
 import { spawnSync } from 'child_process'
 import { BrainResponse } from './brain'
-import { loadConfig, isCommandAllowed, PermissionsConfig, SecurityConfig } from './config'
-import { checkCommandSecurity, formatSecurityAlert } from './security'
+import {
+  loadConfig,
+  isCommandAllowed,
+  PermissionsConfig,
+  SecurityConfig
+} from './config'
+import {
+  checkCommandSecurity,
+  formatSecurityAlert
+} from './security'
 
 export interface ExecutorOptions {
   interactive?: boolean

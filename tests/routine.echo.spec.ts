@@ -1,9 +1,16 @@
-import { describe, test, expect } from 'vitest'
+import {
+  describe,
+  test,
+  expect
+} from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import stripAnsi from 'strip-ansi'
-import { spawnHal, TEST_TIMEOUT } from './util'
+import {
+  spawnHal,
+  TEST_TIMEOUT
+} from './util'
 
 describe('Echo Task Creation', () => {
   test('creates task to run echo "hello world" every 5 minutes without template placeholders', async () => {

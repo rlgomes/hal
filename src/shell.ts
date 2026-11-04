@@ -1,25 +1,57 @@
 import * as pty from 'node-pty'
 import headless from '@xterm/headless'
-import { existsSync, unlinkSync, readFileSync, readlinkSync } from 'fs'
+import {
+  existsSync,
+  unlinkSync,
+  readFileSync,
+  readlinkSync
+} from 'fs'
 import * as net from 'net'
 import * as os from 'os'
 import * as path from 'path'
 import stripAnsi from 'strip-ansi'
-import { spawnSync, execSync } from 'child_process'
+import {
+  spawnSync,
+  execSync
+} from 'child_process'
 
 import type { Terminal as TerminalType } from '@xterm/headless'
 import chalk from 'chalk'
-import { LLMOptions, isMockLLM } from './llm'
+import {
+  LLMOptions,
+  isMockLLM
+} from './llm'
 import { Brain } from './brain'
 import { ShellHistory } from './history'
 import { Spinner } from './spinner'
 import { InteractionHandler } from './interaction'
 import { RoutineScheduler } from './routines/scheduler'
-import { cleanStaleSessions, generateSessionId, generateSessionToken, registerSession, unregisterSession, updateSessionCwd } from './mcp/registry'
-import { startHalMcpServer, RunningMcpServer } from './mcp/server'
+import {
+  cleanStaleSessions,
+  generateSessionId,
+  generateSessionToken,
+  registerSession,
+  unregisterSession,
+  updateSessionCwd
+} from './mcp/registry'
+import {
+  startHalMcpServer,
+  RunningMcpServer
+} from './mcp/server'
 import { SessionState } from './mcp/types'
-import { loadConfig, isCommandAllowed, PermissionsConfig, parseShortcutToSequence, SecurityConfig, ResolvedSecurityConfig, getSecurityConfig } from './config'
-import { SecurityAgent, SecurityCheckResult } from './security'
+import {
+  loadConfig,
+  isCommandAllowed,
+  PermissionsConfig,
+  parseShortcutToSequence,
+  SecurityConfig,
+  ResolvedSecurityConfig,
+  getSecurityConfig
+} from './config'
+import {
+  SecurityAgent,
+  SecurityCheckResult
+} from './security'
 
 const { Terminal } = headless
 

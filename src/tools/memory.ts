@@ -1,6 +1,9 @@
 import { tool } from '@langchain/core/tools'
 import { z } from 'zod'
-import { MemoryManager, MemoryEntry } from '../memory'
+import {
+  MemoryManager,
+  MemoryEntry
+} from '../memory'
 import { ShellHistory } from '../history'
 
 export function getMemoryTools(context: { memoryManager: MemoryManager, shellHistory: ShellHistory }) {

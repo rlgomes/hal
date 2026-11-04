@@ -1,4 +1,8 @@
-import { describe, test, expect } from 'vitest'
+import {
+  describe,
+  test,
+  expect
+} from 'vitest'
 import { TEST_TIMEOUT } from './util'
 import { getSkillTools } from '../src/tools/skills'
 

@@ -3,10 +3,18 @@ import * as os from 'os'
 import * as path from 'path'
 import { tool } from '@langchain/core/tools'
 import { z } from 'zod'
-import { saveRoutine, loadRoutine, listRoutines, getRoutineDir } from '../routines/storage'
+import {
+  saveRoutine,
+  loadRoutine,
+  listRoutines,
+  getRoutineDir
+} from '../routines/storage'
 import { parseRoutineMarkdown } from '../routines/format'
 import { runRoutineCreatorInteractive } from '../routines/creator'
-import { InteractionHandler, ConsoleInteractionHandler } from '../interaction'
+import {
+  InteractionHandler,
+  ConsoleInteractionHandler
+} from '../interaction'
 
 export function resolveStatePath(id: string, stateFile?: string): string | null {
   if (!stateFile) return null

@@ -1,6 +1,12 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js'
-import { SessionManifest, SessionActivity, SessionDirectory, SessionActiveCommand, SessionCommandResult } from './types'
+import {
+  SessionManifest,
+  SessionActivity,
+  SessionDirectory,
+  SessionActiveCommand,
+  SessionCommandResult
+} from './types'
 
 export async function withPeerClient<T>(
   manifest: SessionManifest,

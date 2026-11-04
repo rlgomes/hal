@@ -2,7 +2,10 @@ import { MemoryManager } from './memory'
 import { SkillManager } from './skills'
 import { LLM } from './llm'
 import chalk from 'chalk'
-import { Measure, logPerf } from './perf'
+import {
+  Measure,
+  logPerf
+} from './perf'
 import { getTools } from './tools/index'
 import { ShellHistory } from './history'
 import { isRoutineCreationIntent } from './routines/prompts'
@@ -17,7 +20,11 @@ import {
 import { v4 as uuidv4 } from 'uuid'
 import { exec } from 'child_process'
 
-import { InteractionHandler, ConsoleInteractionHandler, NoopInteractionHandler } from './interaction'
+import {
+  InteractionHandler,
+  ConsoleInteractionHandler,
+  NoopInteractionHandler
+} from './interaction'
 
 export interface BrainOptions {
   showThinking?: boolean

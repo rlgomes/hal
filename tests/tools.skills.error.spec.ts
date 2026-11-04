@@ -1,4 +1,9 @@
-import { describe, test, expect, vi } from 'vitest'
+import {
+  describe,
+  test,
+  expect,
+  vi
+} from 'vitest'
 import { getSkillTools } from '../src/tools/skills'
 
 vi.mock('child_process', () => {

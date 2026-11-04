@@ -1,4 +1,9 @@
-import { describe, it, expect, vi } from 'vitest'
+import {
+  describe,
+  it,
+  expect,
+  vi
+} from 'vitest'
 import { getExecutionTools } from '../src/tools/execution'
 import { executeBrainStream } from '../src/executor'
 import { BrainResponse } from '../src/brain'

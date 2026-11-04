@@ -1,5 +1,15 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { logPerf, Measure } from '../src/perf'
+import {
+  describe,
+  it,
+  expect,
+  vi,
+  beforeEach,
+  afterEach
+} from 'vitest'
+import {
+  logPerf,
+  Measure
+} from '../src/perf'
 import { performance } from 'perf_hooks'
 
 describe('logPerf', () => {

@@ -1,8 +1,15 @@
-import { describe, test, expect } from 'vitest'
+import {
+  describe,
+  test,
+  expect
+} from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { hal, TEST_TIMEOUT } from './util'
+import {
+  hal,
+  TEST_TIMEOUT
+} from './util'
 
 describe('Skills CLI', () => {
   test('search_skills tool end-to-end', async () => {

@@ -1,10 +1,18 @@
-import { describe, it, expect, vi } from 'vitest'
+import {
+  describe,
+  it,
+  expect,
+  vi
+} from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { PassThrough } from 'stream'
 import stripAnsi from 'strip-ansi'
-import { spawnHal, TEST_TIMEOUT } from './util'
+import {
+  spawnHal,
+  TEST_TIMEOUT
+} from './util'
 import {
   ConsoleInteractionHandler,
   NoopInteractionHandler

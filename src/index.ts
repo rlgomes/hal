@@ -2,7 +2,10 @@
 import { Command } from 'commander'
 import chalk from 'chalk'
 
-import { loadConfig, setHalDir } from './config'
+import {
+  loadConfig,
+  setHalDir
+} from './config'
 
 import * as fs from 'fs'
 import * as net from 'net'

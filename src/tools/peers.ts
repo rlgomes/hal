@@ -1,7 +1,18 @@
 import { tool } from '@langchain/core/tools'
 import { z } from 'zod'
-import { listActiveSessions, isProcessAlive, unregisterSession } from '../mcp/registry'
-import { queryPeerActivity, queryPeerHistory, queryPeerInfo, queryPeerDirectory, queryPeerActiveCommand, executePeerCommand } from '../mcp/client'
+import {
+  listActiveSessions,
+  isProcessAlive,
+  unregisterSession
+} from '../mcp/registry'
+import {
+  queryPeerActivity,
+  queryPeerHistory,
+  queryPeerInfo,
+  queryPeerDirectory,
+  queryPeerActiveCommand,
+  executePeerCommand
+} from '../mcp/client'
 import { SessionManifest } from '../mcp/types'
 
 export interface PeerToolsContext {

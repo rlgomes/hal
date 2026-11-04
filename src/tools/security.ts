@@ -1,7 +1,13 @@
 import { tool } from '@langchain/core/tools'
 import { z } from 'zod'
-import { checkCommandSecurity, SecurityCheckResult } from '../security'
-import { Config, loadConfig } from '../config'
+import {
+  checkCommandSecurity,
+  SecurityCheckResult
+} from '../security'
+import {
+  Config,
+  loadConfig
+} from '../config'
 
 export function getSecurityTools(context: { config?: Config } = {}) {
   const checkCommandSecurityTool = tool(

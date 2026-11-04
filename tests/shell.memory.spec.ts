@@ -1,10 +1,17 @@
-import { test, expect } from 'vitest'
+import {
+  test,
+  expect
+} from 'vitest'
 
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 
-import { hal, spawnHal, TEST_TIMEOUT } from './util'
+import {
+  hal,
+  spawnHal,
+  TEST_TIMEOUT
+} from './util'
 
 test('hal can remember and recall information using config between sessions', async () => {
   const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-memory-'))
