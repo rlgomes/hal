@@ -1,0 +1,27 @@
+#!/bin/sh
+if [ "$1" = "skills" ]; then
+  case "$2" in
+    find)
+      echo "Install with npx skills add <owner/repo@skill>"
+      echo "vercel-labs/skills@find-skills - weather and $3"
+      exit 0
+      ;;
+    add)
+      echo "Installed $4"
+      exit 0
+      ;;
+    ls)
+      echo "vercel-labs/skills@find-skills"
+      exit 0
+      ;;
+    update)
+      echo "Updated skills"
+      exit 0
+      ;;
+    remove)
+      echo "Removed $3"
+      exit 0
+      ;;
+  esac
+fi
+exit 0
