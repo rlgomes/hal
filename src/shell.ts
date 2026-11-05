@@ -406,6 +406,7 @@ export class ShellSession implements InteractionHandler {
         process.stdout.write('y\n')
         const cmd = this.pendingSecurityCommand
         const continuation = this.pendingSecurityContinuation
+        const result = this.pendingSecurityResult
         this.waitingForSecurityConfirm = false
         this.pendingSecurityCommand = ''
         this.pendingSecurityResult = null
@@ -414,16 +415,23 @@ export class ShellSession implements InteractionHandler {
         if (continuation) {
           await continuation()
         } else {
+          const commandToRun = (result?.normalizedCommand && result.normalizedCommand !== cmd)
+            ? result.normalizedCommand
+            : cmd
           this.flushHistory()
-          this.pendingInput = cmd
+          this.pendingInput = commandToRun
           this.pendingStartTime = this.commandStartTime
-          if (cmd) {
-            this.spinner.running(cmd)
+          if (commandToRun) {
+            this.spinner.running(commandToRun)
           }
           this.inputBuffer = ''
           this.outputBuffer = ''
           this.commandStartTime = new Date()
-          this.ptyProcess.write('\r')
+          if (commandToRun !== cmd) {
+            this.ptyProcess.write(`\x15${commandToRun}\r`)
+          } else {
+            this.ptyProcess.write('\r')
+          }
         }
       } else {
         process.stdout.write(key === '\x03' ? '^C\n' : 'n\n')
@@ -446,12 +454,19 @@ export class ShellSession implements InteractionHandler {
         if (!pasteCheck.isSafe) {
           this.spinner.stop()
           const alert = this.securityAgent.formatAlert(chunk.trim(), pasteCheck)
-          process.stdout.write(alert + '\n' + chalk.yellow('Do you want to proceed with executing this pasted content? (y/N) '))
+          const isCorrected = Boolean(pasteCheck.normalizedCommand && pasteCheck.normalizedCommand !== chunk.trim())
+          const promptText = isCorrected
+            ? 'Do you want to proceed with executing the corrected pasted content? (y/N) '
+            : 'Do you want to proceed with executing this pasted content? (y/N) '
+          process.stdout.write(alert + '\n' + chalk.yellow(promptText))
           this.waitingForSecurityConfirm = true
           this.pendingSecurityCommand = chunk.trim()
           this.pendingSecurityResult = pasteCheck
           this.pendingSecurityContinuation = async () => {
-            await this.processPastedChunk(chunk)
+            const textToProcess = (pasteCheck.normalizedCommand && pasteCheck.normalizedCommand !== chunk.trim())
+              ? (chunk.endsWith('\r') || chunk.endsWith('\n') ? pasteCheck.normalizedCommand + (chunk.includes('\r') ? '\r' : '\n') : pasteCheck.normalizedCommand)
+              : chunk
+            await this.processPastedChunk(textToProcess)
           }
           return
         }
@@ -504,10 +519,13 @@ export class ShellSession implements InteractionHandler {
 
       if (confirmed) {
         process.stdout.write('y\n')
-        this.pendingInput = this.pendingCommand
+        const commandToRun = (securityCheck.normalizedCommand && securityCheck.normalizedCommand !== this.pendingCommand)
+          ? securityCheck.normalizedCommand
+          : this.pendingCommand
+        this.pendingInput = commandToRun
         this.pendingStartTime = new Date()
         this.outputBuffer = ''
-        this.executeCommand(this.pendingCommand)
+        this.executeCommand(commandToRun)
       } else {
         process.stdout.write(key === '\x03' ? '^C\n' : 'n\n')
         this.ptyProcess.write('\r') // send Enter to get a new prompt
@@ -590,7 +608,11 @@ export class ShellSession implements InteractionHandler {
         if (!securityCheck.isSafe) {
           this.spinner.stop()
           const alert = this.securityAgent.formatAlert(input, securityCheck)
-          process.stdout.write(alert + '\n' + chalk.yellow('Do you want to proceed with executing this command? (y/N) '))
+          const isCorrected = Boolean(securityCheck.normalizedCommand && securityCheck.normalizedCommand !== input)
+          const promptText = isCorrected
+            ? 'Do you want to proceed with executing the corrected command? (y/N) '
+            : 'Do you want to proceed with executing this command? (y/N) '
+          process.stdout.write(alert + '\n' + chalk.yellow(promptText))
           this.waitingForSecurityConfirm = true
           this.pendingSecurityCommand = input
           this.pendingSecurityResult = securityCheck
@@ -861,7 +883,11 @@ export class ShellSession implements InteractionHandler {
 
         if (isHarmful) {
           this.pendingResponse += '\n' + this.securityAgent.formatAlert(this.pendingCommand, securityCheck) + '\n'
-          this.pendingResponse += chalk.yellow(`> Execute potentially harmful command: ${this.pendingCommand}? (y/N) `)
+          const isCorrected = Boolean(securityCheck.normalizedCommand && securityCheck.normalizedCommand !== this.pendingCommand)
+          const promptText = isCorrected
+            ? `> Execute corrected command: ${securityCheck.normalizedCommand}? (y/N) `
+            : `> Execute potentially harmful command: ${this.pendingCommand}? (y/N) `
+          this.pendingResponse += chalk.yellow(promptText)
         } else if (this.isCommandAutoAllowed(this.pendingCommand)) {
           this.pendingResponse += chalk.yellow(`> Auto-executing: ${this.pendingCommand}\n`)
         } else {

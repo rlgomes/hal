@@ -239,7 +239,7 @@ describe('security module', () => {
       expect(alert).toContain('SECURITY ALERT')
       expect(alert).toContain('c\u0430t /etc/passwd')
       expect(alert).toContain('Homoglyph character detected')
-      expect(alert).toContain('ASCII Equivalent (Normalized)')
+      expect(alert).toContain('Corrected Command to Execute')
       expect(alert).toContain('cat /etc/passwd')
     })
   })
@@ -322,6 +322,38 @@ describe('security module', () => {
       const combinedOutput = stdoutChunks.join('')
       expect(combinedOutput).toContain('SECURITY ALERT')
       expect(combinedOutput).toContain('Do you want to proceed with executing this command?')
+    })
+
+    it('prompts to execute corrected command when homoglyphs are detected', async () => {
+      const stdoutChunks: string[] = []
+      vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
+        stdoutChunks.push(chunk.toString())
+        return true
+      })
+
+      async function* stream(): AsyncGenerator<BrainResponse> {
+        yield { type: 'command', value: 'c\u0430t /etc/passwd' }
+      }
+
+      process.stdin.setRawMode = vi.fn()
+      process.stdin.resume = vi.fn()
+      process.stdin.pause = vi.fn()
+      process.stdin.once = vi.fn().mockImplementation((event, callback) => {
+        if (event === 'data') {
+          setTimeout(() => callback(Buffer.from('n')), 5)
+        }
+        return process.stdin
+      })
+
+      const success = await executeBrainStream(stream(), {
+        interactive: true
+      })
+
+      expect(success).toBe(true)
+      const combinedOutput = stdoutChunks.join('')
+      expect(combinedOutput).toContain('SECURITY ALERT')
+      expect(combinedOutput).toContain('Corrected Command to Execute')
+      expect(combinedOutput).toContain('Do you want to proceed with executing the corrected command?')
     })
   })
 })

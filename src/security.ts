@@ -535,7 +535,7 @@ export function formatSecurityAlert(command: string, result: SecurityCheckResult
   let output = `${header}\n${cmdDisplay}\n\n${chalk.white.bold('  Issues Identified:')}\n${issueLines}`
 
   if (result.normalizedCommand && result.normalizedCommand !== command) {
-    output += `\n\n${chalk.magenta.bold('  ASCII Equivalent (Normalized): ')}${chalk.white(result.normalizedCommand)}`
+    output += `\n\n${chalk.magenta.bold('  Corrected Command to Execute: ')}${chalk.white(result.normalizedCommand)}`
   }
 
   return output

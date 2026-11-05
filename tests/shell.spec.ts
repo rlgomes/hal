@@ -282,6 +282,8 @@ test('hal shell alerts on homoglyph command and aborts on user decline', async (
       }
 
       if (aborted && output.includes('Command execution aborted by user')) {
+        expect(output).toContain('Corrected Command to Execute')
+        expect(output).toContain('Do you want to proceed with executing the corrected')
         clearTimeout(timeout)
         proc.onExit(() => {
           fs.rmSync(tmpConfigDir, { recursive: true, force: true })

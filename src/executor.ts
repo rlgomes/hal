@@ -47,7 +47,11 @@ export async function executeBrainStream(
 
           if (isHarmful) {
             process.stdout.write(formatSecurityAlert(command, securityCheck) + '\n')
-            process.stdout.write('Do you want to proceed with executing this command? (y/N) ')
+            const isCorrected = Boolean(securityCheck.normalizedCommand && securityCheck.normalizedCommand !== command)
+            const promptText = isCorrected
+              ? 'Do you want to proceed with executing the corrected command? (y/N) '
+              : 'Do you want to proceed with executing this command? (y/N) '
+            process.stdout.write(promptText)
             confirm = await new Promise<boolean>((resolve) => {
               const wasRaw = process.stdin.isRaw
               process.stdin.setRawMode(true)
@@ -90,18 +94,21 @@ export async function executeBrainStream(
           }
 
           if (confirm) {
+            const commandToRun = (securityCheck.normalizedCommand && securityCheck.normalizedCommand !== command)
+              ? securityCheck.normalizedCommand
+              : command
             const socketPath = options.socketPath || process.env.HAL_SHELL_SOCKET
             if (socketPath) {
               // If running inside hal shell, send command to the outer PTY via IPC
               const net = await import('net')
               await new Promise<void>((resolve) => {
                 const client = net.createConnection(socketPath, () => {
-                  client.write(command)
+                  client.write(commandToRun)
                   client.end()
                 })
                 client.on('error', (err) => {
                   console.error(chalk.red(`\nFailed to inject command to shell: ${err.message}`))
-                  spawnSync(command, { shell: true, stdio: 'inherit' })
+                  spawnSync(commandToRun, { shell: true, stdio: 'inherit' })
                 })
                 client.on('close', () => {
                   process.exit(0)
@@ -110,7 +117,7 @@ export async function executeBrainStream(
               })
             } else {
               // Not in shell session, spawn directly
-              spawnSync(command, { shell: true, stdio: 'inherit' })
+              spawnSync(commandToRun, { shell: true, stdio: 'inherit' })
             }
           }
         } else {
