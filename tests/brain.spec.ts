@@ -15,7 +15,8 @@ import {
   extractMarkdownCommand,
   extractJsonToolCall,
   extractRegexToolCall,
-  extractFallbackToolCall
+  extractFallbackToolCall,
+  formatToolOutputForLLM
 } from '../src/brain'
 import { LLM } from '../src/llm'
 import { MockChatModel } from '../src/mock-llm'
@@ -77,6 +78,45 @@ afterEach(() => {
   process.env = { ...originalEnv }
   fs.rmSync(tmpDir, { recursive: true, force: true })
   vi.restoreAllMocks()
+})
+
+describe('formatToolOutputForLLM', () => {
+  it('returns empty string when input is empty', () => {
+    expect(formatToolOutputForLLM('')).toBe('')
+  })
+
+  it('preserves short outputs unchanged', () => {
+    const shortText = 'Command completed successfully.\nLine 2\nLine 3'
+    expect(formatToolOutputForLLM(shortText)).toBe(shortText)
+  })
+
+  it('collapses terminal carriage-return progress bars', () => {
+    const rawProgress = 'Downloading 10%\rDownloading 50%\rDownloading 100%\nDone!'
+    const result = formatToolOutputForLLM(rawProgress)
+    expect(result).toBe('Downloading 100%\nDone!')
+  })
+
+  it('truncates output exceeding maxLines and keeps head and tail with marker', () => {
+    const lines = Array.from({ length: 150 }, (_, i) => `Line ${i + 1}`)
+    const fullText = lines.join('\n')
+    const result = formatToolOutputForLLM(fullText, 5000, 30)
+
+    expect(result.length).toBeLessThan(fullText.length)
+    expect(result).toContain('Line 1')
+    expect(result).toContain('Line 10')
+    expect(result).toContain('Output truncated:')
+    expect(result).toContain('Line 150')
+  })
+
+  it('truncates output exceeding maxChars and keeps head and tail with marker', () => {
+    const longText = 'a'.repeat(10000)
+    const result = formatToolOutputForLLM(longText, 1000, 50)
+
+    expect(result.length).toBeLessThan(2000)
+    expect(result).toContain('Output truncated:')
+    expect(result.startsWith('aaaa')).toBe(true)
+    expect(result.endsWith('aaaa')).toBe(true)
+  })
 })
 
 describe('extractMarkdownCommand', () => {

@@ -153,7 +153,30 @@ describe('routines', () => {
     expect(isConfirmationInput('y')).toBe(true)
     expect(isConfirmationInput('save it')).toBe(true)
     expect(isConfirmationInput('looks good')).toBe(true)
+    expect(isConfirmationInput('yes, save it')).toBe(true)
+    expect(isConfirmationInput('looks good, save it')).toBe(true)
+    expect(isConfirmationInput('please save')).toBe(true)
+    expect(isConfirmationInput('ok')).toBe(true)
+    expect(isConfirmationInput('sure')).toBe(true)
     expect(isConfirmationInput('no, change the schedule')).toBe(false)
+    expect(isConfirmationInput("don't save it")).toBe(false)
+    expect(isConfirmationInput('brew update && brew upgrade -y')).toBe(false)
+    expect(isConfirmationInput('brew upgrade -y')).toBe(false)
+    expect(isConfirmationInput('save output to file.txt')).toBe(false)
+  })
+
+  it('synthesizes routine from interactive user steps and AI details', () => {
+    const messages = [
+      new HumanMessage('lets create a routine to brew update and brew upgrade every 4 hours'),
+      new AIMessage('Sure, I will help you create a recurring routine for updating and upgrading your system. Let\'s start by defining the routine details:\n\n- **ID**: `routine-brew-update-upgrade`\n- **Objective**: "Update and upgrade the system"'),
+      new HumanMessage('brew update && brew upgrade -y')
+    ]
+    const synthesized = synthesizeRoutineFromConversation(messages, 'lets create a routine to brew update and brew upgrade every 4 hours')
+    expect(synthesized).not.toBeNull()
+    expect(synthesized?.id).toBe('routine-brew-update-upgrade')
+    expect(synthesized?.objective).toBe('Update and upgrade the system')
+    expect(synthesized?.cadence).toContain('0 */4 * * *')
+    expect(synthesized?.steps).toEqual(['brew update', 'brew upgrade -y'])
   })
 
   it('detects standard exit words', () => {
@@ -199,6 +222,54 @@ describe('routines', () => {
     expect(routine).not.toBeNull()
     expect(routine).toContain('brew update')
   }, TEST_TIMEOUT)
+
+  it('does not treat commands with flags like -y as confirmation and saves routine with provided steps', async () => {
+    const interaction = new TestInteractionHandler([
+      'brew update && brew upgrade -y',
+      'yes, save it'
+    ])
+
+    const result = await runRoutineCreatorInteractive(
+      'lets create a routine to brew update and brew upgrade every 4 hours',
+      {
+        interaction,
+        baseDir: tmpDir
+      }
+    )
+
+    expect(result).toBe(true)
+    const routines = listRoutines(tmpDir)
+    expect(routines.length).toBeGreaterThan(0)
+    const routine = loadRoutine(routines[0], tmpDir)
+    expect(routine).not.toBeNull()
+    expect(routine).toContain('brew update')
+    expect(routine).not.toContain('Execute scheduled routine command.')
+  }, TEST_TIMEOUT)
+
+  it('corrects drafted cadence when model hallucinates 4th minute instead of 4 hours', async () => {
+    const invokeMock = vi.fn().mockResolvedValueOnce({
+      content: '```markdown\n---\nid: brew-update-upgrade\ntitle: Brew Update Upgrade\ncadence: "4 * * * *"\nobjective: Update and upgrade brew packages\nsteps:\n  - brew update && brew upgrade -y\n---\n```\nWould you like to save this routine?'
+    })
+
+    vi.spyOn(LLM.prototype, 'getDelegate').mockReturnValue({
+      bindTools: () => ({ invoke: invokeMock })
+    } as unknown as ReturnType<LLM['getDelegate']>)
+
+    const interaction = new TestInteractionHandler(['yes, save it'])
+    const result = await runRoutineCreatorInteractive(
+      'lets create a routine to run "brew update && brew upgrade -y" every 4 hours',
+      {
+        interaction,
+        baseDir: tmpDir
+      }
+    )
+
+    expect(result).toBe(true)
+    const content = loadRoutine('brew-update-upgrade', tmpDir)
+    expect(content).not.toBeNull()
+    expect(content).toContain('0 */4 * * *')
+    expect(content).not.toContain('4 * * * *')
+  })
 
   it('interactively creates and saves a routine using the real LLM and user confirmation', async () => {
     const interaction = new TestInteractionHandler([

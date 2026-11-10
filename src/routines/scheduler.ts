@@ -144,6 +144,13 @@ export class RoutineScheduler {
     const tag = routineId ? ` [${routineId}]` : ''
     const lines = message.split(/\r?\n/)
     const entries = lines
+      .map(line => {
+        if (line.includes('\r')) {
+          const parts = line.split('\r').filter(Boolean)
+          return parts.length > 0 ? parts[parts.length - 1] : ''
+        }
+        return line
+      })
       .filter(line => line.trim().length > 0)
       .map(line => `[${timestamp}] [${level}]${tag} ${line}\n`)
       .join('')

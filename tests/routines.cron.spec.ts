@@ -8,7 +8,8 @@ import {
   describeCron,
   extractCron,
   extractCronFromCadence,
-  matchesCron
+  matchesCron,
+  normalizeCadence
 } from '../src/routines/cron'
 
 describe('isValidCron', () => {
@@ -130,5 +131,33 @@ describe('matchesCron', () => {
     expect(matchesCron('', new Date())).toBe(false)
     expect(matchesCron('invalid cron', new Date())).toBe(false)
     expect(matchesCron('*/0 7 * * *', new Date())).toBe(false)
+  })
+})
+
+describe('normalizeCadence', () => {
+  it('corrects minute-column hallucination when user requested every N hours', () => {
+    const fromMinuteMistake = normalizeCadence('4 * * * *', 'lets create a routine to run "brew update && brew upgrade -y" every 4 hours')
+    expect(fromMinuteMistake).toBe('`0 */4 * * *` (Every 4 hours)')
+
+    const fromStepMistake = normalizeCadence('*/4 * * * *', 'every 4 hours')
+    expect(fromStepMistake).toBe('`0 */4 * * *` (Every 4 hours)')
+
+    const fromEveryMinuteOfHour = normalizeCadence('* */4 * * *', 'every 4 hours')
+    expect(fromEveryMinuteOfHour).toBe('`0 */4 * * *` (Every 4 hours)')
+  })
+
+  it('corrects hour-column hallucination when user requested every N minutes', () => {
+    const fromHourMistake = normalizeCadence('0 */15 * * *', 'every 15 minutes')
+    expect(fromHourMistake).toBe('`*/15 * * * *` (Every 15 minutes)')
+  })
+
+  it('preserves valid explicit cron and adds description', () => {
+    const cronExplicit = normalizeCadence('0 0 * * 0', 'run cleanup cron "0 0 * * 0"')
+    expect(cronExplicit).toBe('`0 0 * * 0` (At 12:00 AM, only on Sunday)')
+  })
+
+  it('handles natural language daily and hourly', () => {
+    expect(normalizeCadence('', 'check backup daily')).toBe('`0 8 * * *` (Daily at 08:00)')
+    expect(normalizeCadence('', 'check health every hour')).toBe('`0 * * * *` (Every hour)')
   })
 })

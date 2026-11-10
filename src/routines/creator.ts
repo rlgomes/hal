@@ -21,8 +21,7 @@ import {
   ConsoleInteractionHandler
 } from '../interaction'
 import {
-  extractCron,
-  describeCron
+  normalizeCadence
 } from './cron'
 
 export interface RoutineCreatorOptions {
@@ -34,8 +33,30 @@ export interface RoutineCreatorOptions {
 }
 
 const EXIT_WORDS = new Set(['exit', 'quit', 'cancel', 'q'])
-const CONFIRM_WORDS = new Set(['y', 'yes', 'save', 'confirm', 'ok', 'proceed'])
-const CONFIRM_PHRASES = ['save it', 'save this', 'looks good', 'please save']
+const CONFIRM_EXACT_WORDS = new Set([
+  'y',
+  'yes',
+  'ok',
+  'okay',
+  'sure',
+  'yep',
+  'yeah',
+  'confirm',
+  'proceed',
+  'save',
+  'lgtm',
+  'approved',
+  'perfect',
+  'done'
+])
+const CONFIRM_PHRASE_PATTERNS = [
+  /^(?:yes|y|ok|okay|sure|yep|yeah)\s*,?\s*(?:save(?:\s+it|\s+this|\s+routine)?|looks?\s+good|proceed|confirm|please|go\s+ahead|that\s+works)$/i,
+  /^(?:please\s+)?save\s+(?:it|this|routine|now)(?:\s+please)?$/i,
+  /^please\s+save$/i,
+  /^looks?\s+(?:good(?:\s+to\s+me)?|great|fine)(?:\s*,?\s*save\s+it)?$/i,
+  /^sounds?\s+(?:good|great)$/i,
+  /^(?:go\s+ahead|go\s+for\s+it|all\s+good)$/i
+]
 
 export function isExitInput(input: string): boolean {
   return EXIT_WORDS.has(input.trim().toLowerCase())
@@ -46,13 +67,29 @@ export function extractCancelTag(text: string): boolean {
 }
 
 export function isConfirmationInput(input: string): boolean {
-  const clean = input.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim()
+  const trimmed = input.trim()
+  if (!trimmed) return false
+
+  if (/\b(no|not|don'?t|dont|never|stop|abort|cancel|change|instead|wait)\b/i.test(trimmed)) {
+    return false
+  }
+
+  if (/[&|;<>]|--?\w+/i.test(trimmed)) {
+    return false
+  }
+
+  if (/^(?:brew|npm|pnpm|yarn|git|curl|wget|docker|python|node|sh|bash|apt|apt-get|systemctl|cat|echo|chmod|chown)\b/i.test(trimmed)) {
+    return false
+  }
+
+  const clean = trimmed.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim()
   if (!clean) return false
-  const words = clean.split(' ')
-  if (words.some((w) => CONFIRM_WORDS.has(w))) {
+
+  if (CONFIRM_EXACT_WORDS.has(clean)) {
     return true
   }
-  return CONFIRM_PHRASES.some((phrase) => clean.includes(phrase))
+
+  return CONFIRM_PHRASE_PATTERNS.some((pattern) => pattern.test(trimmed) || pattern.test(clean))
 }
 
 export function extractSaveTag(text: string): { id: string; content: string } | null {
@@ -75,37 +112,47 @@ export function extractSaveTag(text: string): { id: string; content: string } | 
 }
 
 function extractCadenceString(text: string): string {
-  const explicitCron = extractCron(text)
-  if (explicitCron) {
-    const desc = describeCron(explicitCron)
-    return desc ? `\`${explicitCron}\` (${desc})` : `\`${explicitCron}\``
-  }
-
-  const minMatch = text.match(/every\s+(\d+)\s+minutes?/i)
-  if (minMatch) {
-    return `\`*/${minMatch[1]} * * * *\` (Every ${minMatch[1]} minutes)`
-  }
-
-  const hourMatch = text.match(/every\s+(\d+)\s+hours?/i)
-  if (hourMatch) {
-    return `\`0 */${hourMatch[1]} * * *\` (Every ${hourMatch[1]} hours)`
-  }
-
-  if (/daily|every\s+day/i.test(text)) {
-    return '`0 8 * * *` (Daily at 08:00)'
-  }
-
-  return '`0 8 * * 1-5` (Monday through Friday at 08:00)'
+  return normalizeCadence('', text)
 }
 
 function extractField(text: string, fieldName: string): string | null {
-  const pattern = new RegExp(`(?:^|\\n)\\s*(?:[-*]|\\d+\\.)?\\s*(?:\\*\\*${fieldName}(?::\\*\\*|\\*\\*:?)|${fieldName}:)[\\s*\`]*([^\\r\\n"']+)`, 'i')
+  const pattern = new RegExp(
+    `(?:^|\\n)\\s*(?:[-*]|\\d+\\.)?\\s*(?:\\*\\*${fieldName}[:\\s]*\\*\\*[:\\s]*|${fieldName}:)\\s*([^\r\n]+)`,
+    'i'
+  )
   const match = text.match(pattern)
-  return match ? match[1].trim() : null
+  if (!match) return null
+  const raw = match[1].trim()
+  const cleaned = raw.replace(/^[`"']+|[`"']+$/g, '').trim()
+  return cleaned || null
 }
 
 function extractStepsFromText(text: string): string[] {
   const steps: string[] = []
+
+  const addStep = (raw: string) => {
+    let cleaned = raw.trim().replace(/^[`"']|[`"']$/g, '').trim()
+    cleaned = cleaned.replace(/^(?:run|execute)\s+/i, '').trim()
+    if (
+      cleaned &&
+      cleaned !== '...' &&
+      !/^(a|an|the|this|that|task|routine|job|command|script)$/i.test(cleaned)
+    ) {
+      if (steps.includes(cleaned)) return
+
+      const prefixIdx = steps.findIndex((s) => cleaned.startsWith(`${s} `) || cleaned.startsWith(`${s}-`))
+      if (prefixIdx !== -1) {
+        steps[prefixIdx] = cleaned
+        return
+      }
+
+      if (steps.some((s) => s.startsWith(`${cleaned} `) || s.startsWith(`${cleaned}-`))) {
+        return
+      }
+
+      steps.push(cleaned)
+    }
+  }
 
   const stepsBlockMatch = text.match(/(?:^|\n)\s*(?:steps|executionSteps):\s*\n((?:\s*-\s*[^\r\n]+\r?\n?)+)/i)
   if (stepsBlockMatch) {
@@ -113,27 +160,46 @@ function extractStepsFromText(text: string): string[] {
     for (const l of lines) {
       const itemMatch = l.match(/^\s*-\s*(.+)$/)
       if (itemMatch) {
-        const raw = itemMatch[1].trim().replace(/^["']|["']$/g, '')
-        if (raw && !steps.includes(raw) && raw !== '...') {
-          steps.push(raw)
-        }
+        addStep(itemMatch[1])
       }
     }
   }
 
-  const quotedCommands = text.matchAll(/(?:run|execute)\s+(?:an?\s+)?(`[^`]+`|"[^"]+"[a-zA-Z0-9_\-\s]*|'[^']+'[a-zA-Z0-9_\-\s]*)/gi)
-  for (const cmd of quotedCommands) {
-    const raw = cmd[1].replace(/^[`"']|[`"']$/g, '').trim()
-    if (raw && !steps.includes(raw) && !raw.toLowerCase().startsWith('echo')) {
-      steps.push(raw)
+  const lines = text.split(/\r?\n/)
+  for (const line of lines) {
+    const trimmed = line.trim().replace(/^>\s*/, '')
+    if (/^(?:brew|npm|pnpm|yarn|git|curl|wget|docker|python|node|sh|bash|apt|apt-get|systemctl)\b/i.test(trimmed)) {
+      if (trimmed.includes('&&')) {
+        const parts = trimmed.split('&&')
+        for (const p of parts) {
+          addStep(p)
+        }
+      } else {
+        addStep(trimmed)
+      }
     }
   }
 
-  const unquotedCommands = text.matchAll(/(?:run|execute)\s+(?:an?\s+)?([a-zA-Z0-9_./-]+(?:\s+[a-zA-Z0-9_./-]+)*?)(?=\s+(?:every|daily|each|cron|at|on\b)|[.,;\r\n]|$)/gi)
+  const quotedCommands = text.matchAll(/(?:to\s+(?:run|execute)|run|execute|to)\s+(?:an?\s+)?(`[^`]+`|"[^"]+"[a-zA-Z0-9_\-\s]*|'[^']+'[a-zA-Z0-9_\-\s]*)/gi)
+  for (const cmd of quotedCommands) {
+    const raw = cmd[1].replace(/^[`"']|[`"']$/g, '').trim()
+    if (!raw.toLowerCase().startsWith('echo')) {
+      addStep(raw)
+    }
+  }
+
+  const unquotedCommands = text.matchAll(/(?:to\s+(?:run|execute)|run|execute|to)\s+(?:an?\s+)?([a-zA-Z0-9_./-]+(?:\s+[a-zA-Z0-9_./-]+)*?)(?=\s+(?:every|daily|each|cron|at|on\b)|[.,;\r\n]|$)/gi)
   for (const m of unquotedCommands) {
     const raw = m[1].trim()
-    if (raw && !steps.includes(raw) && !raw.toLowerCase().startsWith('echo') && !/^(a|an|the|this|that|task|routine|job|command|script)$/i.test(raw)) {
-      steps.push(raw)
+    if (!raw.toLowerCase().startsWith('echo')) {
+      if (raw.includes(' and ')) {
+        const sub = raw.split(/\s+and\s+/)
+        for (const s of sub) {
+          addStep(s)
+        }
+      } else {
+        addStep(raw)
+      }
     }
   }
 
@@ -176,7 +242,10 @@ function deriveTitle(title: string, steps: string[], objective: string): string 
 }
 
 function deriveId(id: string, title: string): string {
-  if (id) return id
+  if (id) {
+    const cleaned = id.toLowerCase().replace(/[^a-z0-9_-]+/g, '').replace(/^-|-$/g, '')
+    if (cleaned) return cleaned
+  }
   return title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 }
 
@@ -328,16 +397,12 @@ export async function runRoutineCreatorInteractive(
       if (drafted) {
         const allText = [initialPrompt, ...nonSystemMessages.map((m) => (typeof m.content === 'string' ? m.content : ''))].join(' ')
         const explicitId = allText.match(/\(id:\s*([a-zA-Z0-9_-]+)\)/i)?.[1]
-        const explicitCron = extractCron(allText)
 
         const routineObj = parseRoutineMarkdown(drafted.content) || drafted
         if (explicitId && routineObj.id !== explicitId) {
           routineObj.id = explicitId
         }
-        if (explicitCron && !routineObj.cadence.includes(explicitCron)) {
-          const desc = routineObj.cadence.replace(/^`[^`]+`\s*/, '').trim() || describeCron(explicitCron)
-          routineObj.cadence = desc ? `\`${explicitCron}\` (${desc.replace(/^\(|\)$/g, '')})` : `\`${explicitCron}\``
-        }
+        routineObj.cadence = normalizeCadence(routineObj.cadence, allText)
         lastRoutineId = routineObj.id
         lastDraftContent = formatRoutineDefinition(routineObj as RoutineDefinition)
       }
@@ -376,23 +441,29 @@ export async function runRoutineCreatorInteractive(
       }
 
       if (isConfirmationInput(trimmedInput)) {
+        const currentNonSystemMessages = activeMessages.filter((m) => !(m instanceof SystemMessage))
+        const currentAiText = currentNonSystemMessages
+          .filter((m) => m instanceof AIMessage)
+          .map((m) => (typeof m.content === 'string' ? m.content : ''))
+          .join('\n')
+
         if (!lastDraftContent || !lastRoutineId) {
-          const fallbackDraft = (previousAiText ? extractRoutineDefinition(previousAiText) : null) ||
-            synthesizeRoutineFromConversation(nonSystemMessages, initialPrompt)
+          const fallbackDraft = (currentAiText ? extractRoutineDefinition(currentAiText) : null) ||
+            synthesizeRoutineFromConversation(currentNonSystemMessages, initialPrompt)
           if (fallbackDraft) {
-            const allText = [initialPrompt, ...nonSystemMessages.map((m) => (typeof m.content === 'string' ? m.content : ''))].join(' ')
+            const allText = [initialPrompt, ...currentNonSystemMessages.map((m) => (typeof m.content === 'string' ? m.content : ''))].join(' ')
             const explicitId = allText.match(/\(id:\s*([a-zA-Z0-9_-]+)\)/i)?.[1]
-            const explicitCron = extractCron(allText)
             const routineObj = ('content' in fallbackDraft ? parseRoutineMarkdown(fallbackDraft.content) : fallbackDraft) || fallbackDraft
             if (explicitId) {
               routineObj.id = explicitId
             }
-            if (explicitCron) {
-              const desc = routineObj.cadence.replace(/^`[^`]+`\s*/, '').trim() || describeCron(explicitCron)
-              routineObj.cadence = desc ? `\`${explicitCron}\` (${desc.replace(/^\(|\)$/g, '')})` : `\`${explicitCron}\``
+            routineObj.cadence = normalizeCadence(routineObj.cadence, allText)
+            const hasRealSteps = routineObj.steps && routineObj.steps.length > 0 &&
+              !(routineObj.steps.length === 1 && routineObj.steps[0] === 'Execute scheduled routine command.')
+            if (hasRealSteps || ('content' in fallbackDraft)) {
+              lastRoutineId = routineObj.id
+              lastDraftContent = formatRoutineDefinition(routineObj as RoutineDefinition)
             }
-            lastRoutineId = routineObj.id
-            lastDraftContent = formatRoutineDefinition(routineObj as RoutineDefinition)
           }
         }
         if (lastDraftContent && lastRoutineId) {

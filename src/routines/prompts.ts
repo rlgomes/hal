@@ -42,11 +42,32 @@ steps:
   - echo "hello world"
 ---
 
+# CRON & CADENCE FORMAT RULES:
+Cron expressions have 5 standard fields:
+  minute (0 - 59)
+  hour (0 - 23)
+  day of month (1 - 31)
+  month (1 - 12)
+  day of week (0 - 7, 0 or 7 = Sunday)
+
+CRITICAL CADENCE EXAMPLES:
+- "every N hours" (e.g. every 4 hours) MUST BE: "0 */N * * * (Every N hours)"
+  Example for every 4 hours: "0 */4 * * * (Every 4 hours)"
+  WARNING: DO NOT write "4 * * * *" or "*/4 * * * *" for hourly intervals!
+  "4 * * * *" means at the 4th minute of every hour, NOT every 4 hours!
+  "*/4 * * * *" means every 4 minutes, NOT every 4 hours!
+  To run every N hours, column 1 (minute) MUST be 0 and column 2 (hour) MUST be */N: "0 */N * * *"
+- "every N minutes" (e.g. every 5 minutes) MUST BE: "*/N * * * * (Every N minutes)"
+- "every hour" / hourly MUST BE: "0 * * * * (Every hour)"
+- "daily" / "every day" MUST BE: "0 8 * * * (Daily at 08:00)"
+- "weekdays" / Monday-Friday: "0 8 * * 1-5 (Monday through Friday at 08:00)"
+Always include the human-readable description in parentheses after the cron: "<cron> (<description>)".
+
 CRITICAL INSTRUCTIONS:
 - Every field (id, title, cadence, objective, steps) MUST be populated with real, concrete values derived from the user request.
 - You must replace all <...> placeholders (<ROUTINE_ID>, <TITLE>, <CADENCE>, <OBJECTIVE>, <STEP_...>) with concrete values; NEVER output angle-bracketed placeholders.
 - id must be a kebab-case identifier (lowercase letters, numbers, and hyphens).
-- cadence must be quoted if it contains asterisks or special characters, e.g. "*/5 * * * *".
+- cadence must be quoted if it contains asterisks or special characters, e.g. "0 */4 * * *".
 - If the user asks to run a command (such as echo "hello world"), include that exact command in the steps.
 `
 

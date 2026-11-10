@@ -121,3 +121,55 @@ export function matchesCron(cronExpr: string, date: Date = new Date()): boolean 
     return false
   }
 }
+
+export function normalizeCadence(cadence: string, referenceText?: string): string {
+  const textToAnalyze = `${referenceText || ''} ${cadence || ''}`
+
+  const hourMatch = textToAnalyze.match(/every\s+(\d+)\s+hours?/i)
+  const minMatch = textToAnalyze.match(/every\s+(\d+)\s+minutes?/i)
+  const explicitUserCron = referenceText ? extractCron(referenceText) : null
+
+  const cron = extractCronFromCadence(cadence) || extractCron(cadence) || explicitUserCron
+
+  if (hourMatch) {
+    const h = hourMatch[1]
+    const isColumnMistake = !cron ||
+      cron === `${h} * * * *` ||
+      cron === `*/${h} * * * *` ||
+      cron === `* */${h} * * *` ||
+      cron === `0 ${h} * * *` ||
+      cron.startsWith(`${h} `) ||
+      cron.startsWith(`*/${h} `)
+
+    if (isColumnMistake || (!explicitUserCron && cron !== `0 */${h} * * *`)) {
+      return `\`0 */${h} * * *\` (Every ${h} hours)`
+    }
+  }
+
+  if (minMatch) {
+    const m = minMatch[1]
+    const isColumnMistake = !cron ||
+      cron === `0 */${m} * * *` ||
+      cron === `${m} * * * *` ||
+      cron === `0 ${m} * * *`
+
+    if (isColumnMistake || (!explicitUserCron && cron !== `*/${m} * * * *`)) {
+      return `\`*/${m} * * * *\` (Every ${m} minutes)`
+    }
+  }
+
+  if (cron) {
+    const desc = describeCron(cron)
+    return desc ? `\`${cron}\` (${desc})` : `\`${cron}\``
+  }
+
+  if (/daily|every\s+day/i.test(textToAnalyze)) {
+    return '`0 8 * * *` (Daily at 08:00)'
+  }
+
+  if (/hourly|every\s+hour/i.test(textToAnalyze)) {
+    return '`0 * * * *` (Every hour)'
+  }
+
+  return '`0 8 * * 1-5` (Monday through Friday at 08:00)'
+}

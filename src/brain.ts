@@ -47,6 +47,54 @@ export interface ParseOptions {
 export type ToolCall = { type: 'tool_call', name: string, args: string, id?: string }
 export type ParsedResponse = BrainResponse | ToolCall
 
+export function formatToolOutputForLLM(
+  text: string,
+  maxChars = 3000,
+  maxLines = 60
+): string {
+  if (!text) return ''
+
+  const normalized = text
+    .split(/\r?\n/)
+    .map((line) => {
+      if (line.includes('\r')) {
+        const parts = line.split('\r').filter(Boolean)
+        return parts.length > 0 ? parts[parts.length - 1] : ''
+      }
+      return line
+    })
+    .join('\n')
+
+  const lines = normalized.split('\n')
+  if (normalized.length <= maxChars && lines.length <= maxLines) {
+    return normalized
+  }
+
+  const headLinesCount = Math.floor(maxLines / 3)
+  const tailLinesCount = maxLines - headLinesCount
+
+  const headLines = lines.slice(0, headLinesCount)
+  const tailLines = lines.slice(-tailLinesCount)
+  const omittedLines = lines.length - headLinesCount - tailLinesCount
+
+  const headLimit = Math.floor(maxChars * 0.4)
+  const tailLimit = Math.floor(maxChars * 0.6)
+
+  let headText = headLines.join('\n')
+  let tailText = tailLines.join('\n')
+
+  if (headText.length > headLimit) {
+    headText = headText.slice(0, headLimit)
+  }
+  if (tailText.length > tailLimit) {
+    tailText = tailText.slice(-tailLimit)
+  }
+
+  const omittedChars = normalized.length - headText.length - tailText.length
+
+  return `${headText}\n\n[... Output truncated: ${omittedLines > 0 ? `${omittedLines} lines and ` : ''}${omittedChars} characters omitted to preserve LLM context ...]\n\n${tailText}`
+}
+
 export function extractMarkdownCommand(content: string): ToolCall | null {
   const markdownMatch = content.match(/```(?:bash|sh|shell)\s*\n([\s\S]*?)\n```/)
   if (!markdownMatch) return null
@@ -241,6 +289,7 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
 SYSTEM DIRECTIVE:
 You are Hal operating in autonomous routine execution mode.
 Execute the requested steps directly and systematically using the available execution tools (such as execute_command).
+Keep execution summaries concise. Do NOT echo or repeat large command output back to the user.
 Do NOT attempt to interactively prompt the user, ask questions, or create, recreate, or schedule routines.`
       } else {
         systemPromptSuffix += `
@@ -324,8 +373,16 @@ You MUST prioritize your actions in the following order:
       let totalTokensOut = 0
       const startTime = Date.now()
 
+      let turns = 0
+      const maxTurns = 25
+
       // Loop to allow model to call tools, receive output, and continue
       for (; ;) {
+        turns++
+        if (turns > maxTurns) {
+          yield { type: 'error', value: 'Maximum tool execution turns exceeded.' }
+          break
+        }
         if (process.env.DEBUG) {
           console.log(chalk.green('--- DEBUG: Sending Messages to LLM ---'))
           messages.forEach((m, i) => {
@@ -411,7 +468,7 @@ You MUST prioritize your actions in the following order:
                   yield { type: 'command', value: cmd }
                   try {
                     const execResult = await new Promise<{ stdout: string; stderr: string; status: number }>((resolve) => {
-                      exec(cmd, { encoding: 'utf8' }, (error, stdout, stderr) => {
+                      exec(cmd, { encoding: 'utf8', maxBuffer: 15 * 1024 * 1024 }, (error, stdout, stderr) => {
                         resolve({
                           stdout: stdout || '',
                           stderr: stderr || '',
@@ -424,7 +481,7 @@ You MUST prioritize your actions in the following order:
                     const resultText = output.trim() ? output : statusText
                     yield { type: 'output', value: resultText }
                     const tm = new ToolMessage({
-                      content: resultText,
+                      content: formatToolOutputForLLM(resultText),
                       tool_call_id: callId
                     })
                     latestTurnMessages.push(tm)
@@ -432,7 +489,7 @@ You MUST prioritize your actions in the following order:
                     const errMsg = err instanceof Error ? err.message : String(err)
                     yield { type: 'error', value: `Execution error: ${errMsg}` }
                     const tm = new ToolMessage({
-                      content: `Execution error: ${errMsg}`,
+                      content: formatToolOutputForLLM(`Execution error: ${errMsg}`),
                       tool_call_id: callId
                     })
                     latestTurnMessages.push(tm)
@@ -464,7 +521,7 @@ You MUST prioritize your actions in the following order:
                   }
                   
                   const tm = new ToolMessage({
-                    content: resultStr,
+                    content: formatToolOutputForLLM(resultStr),
                     tool_call_id: callId
                   })
                   latestTurnMessages.push(tm)
