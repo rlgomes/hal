@@ -272,9 +272,9 @@ export class ShellSession implements InteractionHandler {
       startedAt: this.startedAt
     })
 
-    // Enable terminal focus reporting if running in an interactive terminal
+    // Enable terminal focus reporting and modifier key recognition (modifyOtherKeys / Kitty)
     if (process.stdout.isTTY) {
-      process.stdout.write('\x1b[?1004h')
+      process.stdout.write('\x1b[?1004h\x1b[>4;2m\x1b[=1u')
     }
 
     let shortcutMsg = 'type "hal <query>"'
@@ -469,7 +469,7 @@ export class ShellSession implements InteractionHandler {
     const typoCorrection = findCommandTypoCorrection(target.command, target.output, target.exitCode)
     if (typoCorrection) {
       this.pendingFixCommand = typoCorrection.corrected
-      this.spinner.fix(`Fix: ${typoCorrection.label} • Ctrl+Enter to run`)
+      this.spinner.fix(`Fix: ${typoCorrection.label} • Tab to accept • Ctrl+Enter to run`)
 
       if (!ambient) {
         process.stdout.write(chalk.cyan(`\n[hal] Detected misspelled command: ${chalk.bold(target.command)} -> ${chalk.bold(typoCorrection.corrected)}\n`))
@@ -530,7 +530,7 @@ export class ShellSession implements InteractionHandler {
 
         this.pendingFixCommand = commandToRun
         const label = cleanSolution ? cleanSolution : commandToRun
-        this.spinner.fix(`Fix: ${label} • Ctrl+Enter to run`)
+        this.spinner.fix(`Fix: ${label} • Tab to accept • Ctrl+Enter to run`)
 
         if (!ambient) {
           if (!securityCheck.isSafe) {
@@ -798,14 +798,29 @@ export class ShellSession implements InteractionHandler {
       return
     }
 
+    // Tab accepts the fix and pushes it to the shell prompt so the user can inspect/edit or hit Enter
+    if (this.pendingFixCommand && chunk === '\t' && !this.inputBuffer.trim()) {
+      const commandToRun = this.pendingFixCommand
+      this.pendingFixCommand = ''
+      this.lastFailedCommand = null
+      this.spinner.idle(true)
+      this.inputBuffer = commandToRun
+      this.ptyProcess.write(`\x15${commandToRun}`)
+      return
+    }
+
+    // Ctrl+Enter / Option+Enter pushes the command to the shell prompt and executes it
     if (this.pendingFixCommand && this.isFixAcceptShortcut(chunk)) {
       const commandToRun = this.pendingFixCommand
       this.pendingFixCommand = ''
       this.lastFailedCommand = null
       this.spinner.running(commandToRun)
-      this.inputBuffer = ''
+      this.inputBuffer = commandToRun
       this.outputBuffer = ''
-      this.ptyProcess.write(`\x15${commandToRun}\r`)
+      this.ptyProcess.write(`\x15${commandToRun}`)
+      setTimeout(() => {
+        this.ptyProcess.write('\r')
+      }, isMockLLM() ? 5 : 30)
       return
     }
 
@@ -1293,7 +1308,7 @@ export class ShellSession implements InteractionHandler {
 
     try {
       if (process.stdout.isTTY) {
-        process.stdout.write('\x1b[?1004l')
+        process.stdout.write('\x1b[?1004l\x1b[>4;0m\x1b[<u')
       }
       if (process.stdin.isTTY) {
         process.stdin.setRawMode(this.wasRaw)

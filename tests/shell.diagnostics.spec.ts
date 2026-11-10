@@ -236,3 +236,52 @@ test('hal shell diagnoses failed command via "hal ?" manual query', async () => 
   })
 }, 20000)
 
+test('hal shell accepts fix and pushes command to shell prompt via Tab', async () => {
+  return new Promise<void>((resolve, reject) => {
+    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-diag-tab-'))
+    let output = ''
+    let step = 0
+
+    const timeout = setTimeout(() => {
+      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+      reject(new Error(`Test timed out at step ${step}. Output:\n${output}`))
+    }, 15000)
+
+    const proc = spawnHal(['--config', tmpConfigDir], {
+      env: {
+        SHELL: 'bash'
+      }
+    })
+
+    proc.onData((data) => {
+      output += data
+
+      if (step === 0 && (output.includes('Starting Hal Shell') || output.includes('Idle'))) {
+        step = 1
+        setTimeout(() => {
+          proc.write('gti status\r')
+        }, 100)
+      }
+
+      if (step === 1 && (output.includes('Fix: git status') || output.includes('Tab to accept'))) {
+        step = 2
+        setTimeout(() => {
+          // Press Tab to push the command to the shell prompt
+          proc.write('\t')
+        }, 150)
+      }
+
+      // Step 2: The command git status should appear in the shell line
+      if (step === 2 && output.includes('git status')) {
+        step = 3
+        clearTimeout(timeout)
+        proc.onExit(() => {
+          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+          resolve()
+        })
+        proc.kill()
+      }
+    })
+  })
+}, 20000)
+
