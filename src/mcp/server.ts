@@ -19,6 +19,8 @@ export interface McpServerOptions {
   getIsFocused?: () => boolean
   getActiveCommand?: () => string | undefined
   getRecentOutput?: () => string | undefined
+  getLastFailedCommand?: () => unknown
+  getPendingFix?: () => string | undefined
   getHistory?: (limit: number) => SessionHistoryItem[]
   executeCommand?: (command: string) => Promise<SessionCommandResult> | SessionCommandResult
 }
@@ -113,6 +115,30 @@ export function startHalMcpServer(options: McpServerOptions): Promise<RunningMcp
         }
         return {
           content: [{ type: 'text', text: JSON.stringify(active, null, 2) }]
+        }
+      }
+    )
+
+    server.tool(
+      'get_failed_command',
+      'Get details about the last failed command in this shell session (if any)',
+      {},
+      async () => {
+        const failed = options.getLastFailedCommand ? options.getLastFailedCommand() : null
+        return {
+          content: [{ type: 'text', text: JSON.stringify(failed, null, 2) }]
+        }
+      }
+    )
+
+    server.tool(
+      'get_pending_fix',
+      'Get any pending ambient fix suggested by Hal for the last failed command',
+      {},
+      async () => {
+        const fix = options.getPendingFix ? options.getPendingFix() : null
+        return {
+          content: [{ type: 'text', text: JSON.stringify({ pendingFix: fix }, null, 2) }]
         }
       }
     )

@@ -50,6 +50,14 @@ export class Spinner {
     this.refresh()
   }
 
+  fix(message = 'Fix available') {
+    this.state = 'done'
+    this.color = 'orange'
+    this.message = message
+    this.context = ''
+    this.refresh()
+  }
+
   stop(finalChar?: string, color: SpinnerColor = 'green', message?: string) {
     if (this.state !== 'busy') return
     this.state = 'done'

@@ -124,6 +124,15 @@ describe('spinner', () => {
     expect(output).toContain('⦿')
   })
 
+  it('sets orange HAL eye when fix() is called with fix message', () => {
+    const spinner = new Spinner()
+    spinner.fix('Fix: mkdir -p /tmp/foo • Ctrl+Enter to run')
+    expect(spinner.isActive()).toBe(false)
+    const output = getLastRenderedBar()
+    expect(output).toContain('Fix: mkdir -p /tmp/foo • Ctrl+Enter to run')
+    expect(output).toContain('⦿')
+  })
+
   it('renders red HAL eye when stop() is called with red color or default Error message', () => {
     const spinner = new Spinner()
     spinner.start()

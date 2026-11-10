@@ -1,0 +1,238 @@
+import {
+  test,
+  expect
+} from 'vitest'
+
+import * as fs from 'fs'
+import * as os from 'os'
+import * as path from 'path'
+
+import {
+  spawnHal
+} from './util'
+import {
+  getDiagnosticsConfig,
+  DiagnosticsConfig
+} from '../src/config'
+import { Brain } from '../src/brain'
+import { MockChatModel } from '../src/mock-llm'
+
+test('getDiagnosticsConfig returns default and resolved options', () => {
+  const def = getDiagnosticsConfig()
+  expect(def.enabled).toBe(true)
+  expect(def.autoDiagnose).toBe(true)
+  expect(def.shortcut).toBe('none')
+
+  const custom: DiagnosticsConfig = {
+    enabled: false,
+    auto_diagnose: false,
+    shortcut: 'alt+d'
+  }
+  const resolved = getDiagnosticsConfig(custom)
+  expect(resolved.enabled).toBe(false)
+  expect(resolved.autoDiagnose).toBe(false)
+  expect(resolved.shortcut).toBe('alt+d')
+})
+
+test('Brain.diagnose generates failure diagnostic prompt', async () => {
+  process.env.MODEL = 'mock/default'
+  MockChatModel.resetRules()
+  MockChatModel.addRule(
+    'cat /nonexistent',
+    'The file does not exist.\n```bash\ntouch /nonexistent\n```'
+  )
+
+  const brain = new Brain()
+  const responses: string[] = []
+
+  try {
+    const stream = brain.diagnose({
+      command: 'cat /nonexistent',
+      output: 'cat: /nonexistent: No such file or directory',
+      exitCode: 1,
+      cwd: '/tmp'
+    })
+
+    for await (const res of stream) {
+      responses.push(JSON.stringify(res))
+    }
+
+    expect(responses.some(r => r.includes('The file does not exist') || r.includes('touch /nonexistent'))).toBe(true)
+  } finally {
+    delete process.env.MODEL
+    MockChatModel.resetRules()
+    brain.close()
+  }
+})
+
+test('hal shell automatically indicates fix in status bar on failure and accepts via Ctrl+Enter', async () => {
+  return new Promise<void>((resolve, reject) => {
+    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-diag-auto-status-'))
+    let output = ''
+    let step = 0
+
+    const timeout = setTimeout(() => {
+      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+      reject(new Error(`Test timed out at step ${step}. Output:\n${output}`))
+    }, 15000)
+
+    const mockRules = [
+      {
+        match: 'auto_fail_test_dir',
+        response: 'Create directory\n```bash\nmkdir -p /tmp/auto_fail_test_dir\n```'
+      }
+    ]
+
+    const proc = spawnHal(['--config', tmpConfigDir], {
+      env: {
+        SHELL: 'bash',
+        MODEL: 'mock/default',
+        HAL_MOCK_RULES: JSON.stringify(mockRules)
+      }
+    })
+
+    proc.onData((data) => {
+      output += data
+
+      if (step === 0 && (output.includes('Starting Hal Shell') || output.includes('Idle'))) {
+        step = 1
+        setTimeout(() => {
+          // Run failing command
+          proc.write('ls /tmp/auto_fail_test_dir\r')
+        }, 100)
+      }
+
+      // Hal should update status bar with Fix and Ctrl+Enter prompt
+      if (step === 1 && output.includes('Fix:') && output.includes('Ctrl+Enter')) {
+        step = 2
+        setTimeout(() => {
+          // Send Ctrl+Enter (\n) to accept fix
+          proc.write('\n')
+        }, 100)
+      }
+
+      // Hal should have executed the fix command
+      if (step === 2 && output.includes('mkdir -p /tmp/auto_fail_test_dir')) {
+        step = 3
+        clearTimeout(timeout)
+        proc.onExit(() => {
+          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+          resolve()
+        })
+        proc.kill()
+      }
+    })
+  })
+}, 20000)
+
+test('hal shell automatically diagnoses misspelled command and executes fix via Ctrl+Enter', async () => {
+  return new Promise<void>((resolve, reject) => {
+    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-diag-typo-'))
+    let output = ''
+    let step = 0
+
+    const timeout = setTimeout(() => {
+      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+      reject(new Error(`Test timed out at step ${step}. Output:\n${output}`))
+    }, 15000)
+
+    const proc = spawnHal(['--config', tmpConfigDir], {
+      env: {
+        SHELL: 'bash'
+      }
+    })
+
+    proc.onData((data) => {
+      output += data
+
+      if (step === 0 && (output.includes('Starting Hal Shell') || output.includes('Idle'))) {
+        step = 1
+        setTimeout(() => {
+          // Run misspelled command: gti --version
+          proc.write('gti --version\r')
+        }, 100)
+      }
+
+      // Step 1: Status bar indicates Fix: git --version • Ctrl+Enter to run
+      if (step === 1 && (output.includes('Fix: git --version') || output.includes('Ctrl+Enter to run'))) {
+        step = 2
+        setTimeout(() => {
+          // Press Ctrl+Enter (\n) to accept and execute the corrected command
+          proc.write('\n')
+        }, 150)
+      }
+
+      // Step 2: The corrected git command was executed and git version output appears
+      if (step === 2 && (output.includes('git version') || output.includes('git --version'))) {
+        step = 3
+        clearTimeout(timeout)
+        proc.onExit(() => {
+          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+          resolve()
+        })
+        proc.kill()
+      }
+    })
+  })
+}, 20000)
+
+test('hal shell diagnoses failed command via "hal ?" manual query', async () => {
+  return new Promise<void>((resolve, reject) => {
+    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-diag-query-'))
+    const settingsFile = path.join(tmpConfigDir, 'settings.yaml')
+    // Temporarily disable auto_diagnose to test manual trigger
+    fs.writeFileSync(settingsFile, 'diagnostics:\n  enabled: true\n  auto_diagnose: false\n')
+
+    let output = ''
+    let step = 0
+
+    const timeout = setTimeout(() => {
+      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+      reject(new Error(`Test timed out at step ${step}. Output:\n${output}`))
+    }, 15000)
+
+    const mockRules = [
+      {
+        match: 'missing_hal_test',
+        response: 'Missing file detected.\n```bash\necho fixed\n```'
+      }
+    ]
+
+    const proc = spawnHal(['--config', tmpConfigDir], {
+      env: {
+        SHELL: 'bash',
+        MODEL: 'mock/default',
+        HAL_MOCK_RULES: JSON.stringify(mockRules)
+      }
+    })
+
+    proc.onData((data) => {
+      output += data
+
+      if (step === 0 && (output.includes('Starting Hal Shell') || output.includes('Idle'))) {
+        step = 1
+        setTimeout(() => {
+          proc.write('ls /tmp/missing_hal_test_dir\r')
+        }, 100)
+      }
+
+      if (step === 1 && output.includes('missing_hal_test_dir')) {
+        step = 2
+        setTimeout(() => {
+          proc.write('hal ?\r')
+        }, 200)
+      }
+
+      if (step === 2 && (output.includes('Diagnosing failure for:') || output.includes('Missing file detected') || output.includes('echo fixed'))) {
+        step = 3
+        clearTimeout(timeout)
+        proc.onExit(() => {
+          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+          resolve()
+        })
+        proc.kill()
+      }
+    })
+  })
+}, 20000)
+

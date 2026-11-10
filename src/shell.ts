@@ -46,19 +46,32 @@ import {
   parseShortcutToSequence,
   SecurityConfig,
   ResolvedSecurityConfig,
-  getSecurityConfig
+  getSecurityConfig,
+  DiagnosticsConfig,
+  ResolvedDiagnosticsConfig,
+  getDiagnosticsConfig
 } from './config'
 import {
   SecurityAgent,
   SecurityCheckResult
 } from './security'
+import { findCommandTypoCorrection } from './typos'
 
 const { Terminal } = headless
+
+export interface LastCommandInfo {
+  command: string
+  output: string
+  exitCode?: number
+  cwd: string
+  timestamp: Date
+}
 
 export interface ShellOptions extends LLMOptions {
   shortcut?: string
   permissions?: PermissionsConfig
   security?: SecurityConfig
+  diagnostics?: DiagnosticsConfig
 }
 
 export class ShellSession implements InteractionHandler {
@@ -73,6 +86,13 @@ export class ShellSession implements InteractionHandler {
   private llmOptions: LLMOptions
   private shortcutSequence: string | null = null
   private rawShortcut: string | undefined
+  private diagnosticsConfig: ResolvedDiagnosticsConfig
+  private diagnosticsRawShortcut: string | undefined
+  private diagnosticsShortcutSequence: string | null = null
+  private lastCommand: LastCommandInfo | null = null
+  private lastFailedCommand: LastCommandInfo | null = null
+  private lastExitCode: number | null = null
+  private pendingFixCommand: string = ''
   private ipcServer: net.Server | null = null
   private socketPath: string | null = null
   private brain: Brain
@@ -135,6 +155,11 @@ export class ShellSession implements InteractionHandler {
     this.securityConfig = getSecurityConfig(options.security ?? config.security)
     this.securityAgent = new SecurityAgent(this.securityConfig)
 
+    const diagConfig = options.diagnostics ?? config.diagnostics
+    this.diagnosticsConfig = getDiagnosticsConfig(diagConfig)
+    this.diagnosticsRawShortcut = this.diagnosticsConfig.shortcut
+    this.diagnosticsShortcutSequence = parseShortcutToSequence(this.diagnosticsRawShortcut)
+
     this.sessionId = generateSessionId()
     this.sessionToken = generateSessionToken()
 
@@ -157,6 +182,11 @@ export class ShellSession implements InteractionHandler {
       if (value !== undefined) {
         cleanEnv[key] = String(value)
       }
+    }
+
+    if (!isZsh) {
+      const pc = 'printf "\\033]133;D;%d\\007" "$?"'
+      cleanEnv.PROMPT_COMMAND = cleanEnv.PROMPT_COMMAND ? `${pc}; ${cleanEnv.PROMPT_COMMAND}` : pc
     }
 
     // Spawn PTY
@@ -226,6 +256,8 @@ export class ShellSession implements InteractionHandler {
       getIsFocused: () => this.isFocused,
       getActiveCommand: () => this.getActiveCommand(),
       getRecentOutput: () => this.getRecentOutput(),
+      getLastFailedCommand: () => this.lastFailedCommand,
+      getPendingFix: () => this.pendingFixCommand || undefined,
       getHistory: (limit: number) => this.getRecentHistory(limit),
       executeCommand: (command: string) => this.executeRemoteCommand(command)
     })
@@ -257,9 +289,24 @@ export class ShellSession implements InteractionHandler {
     this.ptyProcess.onData((data) => {
       if (this.suppressOutput) return
 
-      this.outputBuffer += data
-      process.stdout.write(data)
-      this.terminal.write(data)
+      let processData = data
+      // eslint-disable-next-line no-control-regex
+      const osc133Matches = [...data.matchAll(/\x1b\]133;D(?:;(-?\d+))?(?:\x07|\x1b\\)/g)]
+      if (osc133Matches.length > 0) {
+        for (const match of osc133Matches) {
+          const codeStr = match[1]
+          const code = codeStr !== undefined ? parseInt(codeStr, 10) : 0
+          this.handleExitCode(code)
+        }
+        // eslint-disable-next-line no-control-regex
+        processData = data.replace(/\x1b\]133;D(?:;(-?\d+))?(?:\x07|\x1b\\)/g, '')
+      }
+
+      if (!processData) return
+
+      this.outputBuffer += processData
+      process.stdout.write(processData)
+      this.terminal.write(processData)
       
       if (debounceRefresh) clearTimeout(debounceRefresh)
       debounceRefresh = setTimeout(() => {
@@ -269,7 +316,9 @@ export class ShellSession implements InteractionHandler {
       if (idleTimer) clearTimeout(idleTimer)
       idleTimer = setTimeout(() => {
         if (!this.isCommandRunning()) {
-          this.spinner.idle(true)
+          if (!this.lastFailedCommand && !this.pendingFixCommand) {
+            this.spinner.idle(true)
+          }
         }
       }, process.platform === 'linux' || isMockLLM() ? 50 : this.idleTimeoutMs)
     })
@@ -306,12 +355,213 @@ export class ShellSession implements InteractionHandler {
     // Start routine background scheduler
     this.routineScheduler.start()
 
+    if (!isMockLLM() && (path.basename(this.shell).includes('zsh') || path.basename(this.shell).includes('bash'))) {
+      this.setupShellIntegration()
+    }
+
     // Clean up terminal settings on process exit/signals
     process.on('exit', this.exitHandler)
     process.on('SIGINT', this.signalHandler)
     process.on('SIGTERM', this.signalHandler)
     process.on('SIGHUP', this.signalHandler)
     process.on('SIGQUIT', this.signalHandler)
+  }
+
+  private setupShellIntegration() {
+    const isZsh = path.basename(this.shell).includes('zsh')
+    const hookCmd = isZsh
+      ? ' autoload -Uz add-zsh-hook 2>/dev/null; __hal_precmd() { printf "\\033]133;D;%d\\007" "$?"; }; add-zsh-hook precmd __hal_precmd 2>/dev/null || precmd_functions+=(__hal_precmd)'
+      : ' __hal_prompt_cmd() { local ec=$?; printf "\\033]133;D;%d\\007" "$ec"; }; PROMPT_COMMAND="__hal_prompt_cmd${PROMPT_COMMAND:+;$PROMPT_COMMAND}"'
+
+    this.suppressOutput = true
+    this.ptyProcess.write(`\x15${hookCmd}\r`)
+    setTimeout(() => {
+      this.suppressOutput = false
+      this.ptyProcess.write('\r')
+    }, isMockLLM() ? 5 : 50)
+  }
+
+  private handleExitCode(exitCode: number) {
+    this.lastExitCode = exitCode
+    const input = stripAnsi(this.pendingInput).trim()
+
+    if (!input || input.startsWith('hal ') || input === 'hal') {
+      return
+    }
+
+    const output = stripAnsi(this.outputBuffer)
+      .split(/[\r\n]/)
+      .filter(line => line.replace(/[\s]+/g, '').trim() !== '')
+      .join('\n')
+
+    const commandInfo: LastCommandInfo = {
+      command: input,
+      output,
+      exitCode,
+      cwd: this.getShellCwd(),
+      timestamp: new Date()
+    }
+    this.lastCommand = commandInfo
+
+    // Ignore success (0) and user cancellation via Ctrl+C (130) or SIGTERM (143)
+    if (exitCode !== 0 && exitCode !== 130 && exitCode !== 143) {
+      this.lastFailedCommand = commandInfo
+      if (this.diagnosticsConfig.enabled) {
+        if (this.diagnosticsConfig.autoDiagnose && !this.isProcessing) {
+          this.spinner.start('Diagnosing failure')
+          setTimeout(() => {
+            this.diagnoseLastFailure(true)
+          }, isMockLLM() ? 10 : 60)
+        } else {
+          this.spinner.error(`Failed (${exitCode})`)
+        }
+      }
+    } else {
+      this.lastFailedCommand = null
+      this.pendingFixCommand = ''
+      this.spinner.idle(true)
+    }
+  }
+
+  getLastFailedCommand(): LastCommandInfo | null {
+    return this.lastFailedCommand
+  }
+
+  getLastCommand(): LastCommandInfo | null {
+    return this.lastCommand
+  }
+
+  getPendingFixCommand(): string {
+    return this.pendingFixCommand
+  }
+
+  private isFixAcceptShortcut(chunk: string): boolean {
+    return chunk === '\n' ||
+      chunk === '\x1b[13;5u' ||
+      chunk === '\x1b[27;5;13~' ||
+      chunk === '\x1b\r' ||
+      chunk === '\x1b\n'
+  }
+
+  private isDiagnosticsShortcut(chunk: string): boolean {
+    if (!this.diagnosticsConfig.enabled) return false
+    if (this.diagnosticsShortcutSequence && chunk === this.diagnosticsShortcutSequence) {
+      return true
+    }
+    if (this.diagnosticsRawShortcut && this.diagnosticsRawShortcut !== 'none') {
+      if (this.diagnosticsRawShortcut === 'alt+?' && (chunk === '\x1b?' || chunk === '\x1bd')) {
+        return true
+      }
+    }
+    return false
+  }
+
+  async diagnoseLastFailure(ambient = false): Promise<void> {
+    const target = this.lastFailedCommand || this.lastCommand
+    if (!target) {
+      if (!ambient) {
+        process.stdout.write(chalk.yellow('\n[hal] No recent command failure found to diagnose.\n'))
+        this.ptyProcess.write('\r')
+      }
+      return
+    }
+
+    const typoCorrection = findCommandTypoCorrection(target.command, target.output, target.exitCode)
+    if (typoCorrection) {
+      this.pendingFixCommand = typoCorrection.corrected
+      this.spinner.fix(`Fix: ${typoCorrection.label} • Ctrl+Enter to run`)
+
+      if (!ambient) {
+        process.stdout.write(chalk.cyan(`\n[hal] Detected misspelled command: ${chalk.bold(target.command)} -> ${chalk.bold(typoCorrection.corrected)}\n`))
+        this.waitingForCommandConfirm = true
+        process.stdout.write(chalk.yellow(`Execute: ${typoCorrection.corrected}? (Y/n) `))
+      }
+      return
+    }
+
+    this.flushHistory()
+    this.isProcessing = true
+    this.pendingResponse = ''
+    this.pendingCommand = ''
+    this.spinner.start('Diagnosing failure')
+
+    const exitText = target.exitCode !== undefined ? ` (exit ${target.exitCode})` : ''
+    if (!ambient) {
+      process.stdout.write(chalk.cyan(`\n[hal] Diagnosing failure for: ${chalk.bold(target.command)}${exitText}...\n`))
+    }
+
+    try {
+      const stream = this.brain.diagnose(target)
+
+      for await (const response of stream) {
+        switch (response.type) {
+          case 'content':
+          case 'output':
+            this.pendingResponse += response.value
+            break
+          case 'command':
+            this.pendingCommand = response.value
+            break
+          case 'error':
+            if (!ambient) {
+              this.pendingResponse += chalk.red(response.value)
+            }
+            break
+          case 'stats':
+            if (process.env.DEBUG && !ambient) {
+              const timeSec = (response.timeMs / 1000).toFixed(1)
+              this.pendingResponse += chalk.gray(`\n\n[ hal spent ${response.tokensIn} tokens in, ${response.tokensOut} tokens out and took ${timeSec}s to respond ]`)
+            }
+            break
+        }
+      }
+
+      const cleanSolution = stripAnsi(this.pendingResponse)
+        .replace(/```[\s\S]*?```/g, '')
+        .split(/[\r\n]/)
+        .map(l => l.trim())
+        .filter(Boolean)[0] || ''
+
+      if (this.pendingCommand) {
+        const securityCheck = this.securityConfig.enabled ? this.securityAgent.checkCommand(this.pendingCommand) : { isSafe: true }
+        const commandToRun = (securityCheck.normalizedCommand && securityCheck.normalizedCommand !== this.pendingCommand)
+          ? securityCheck.normalizedCommand
+          : this.pendingCommand
+
+        this.pendingFixCommand = commandToRun
+        const label = cleanSolution ? cleanSolution : commandToRun
+        this.spinner.fix(`Fix: ${label} • Ctrl+Enter to run`)
+
+        if (!ambient) {
+          if (!securityCheck.isSafe) {
+            const alert = this.securityAgent.formatAlert(this.pendingCommand, securityCheck)
+            process.stdout.write(alert + '\n')
+          }
+          this.waitingForCommandConfirm = true
+          process.stdout.write(chalk.yellow(`Execute: ${commandToRun}? (Y/n) `))
+        }
+      } else if (cleanSolution) {
+        this.spinner.fix(`Fix: ${cleanSolution}`)
+        if (!ambient) {
+          process.stdout.write(cleanSolution + '\n')
+          this.ptyProcess.write('\r')
+        }
+      } else {
+        this.spinner.error(`Failed (${target.exitCode ?? 1})`)
+        if (!ambient) {
+          this.ptyProcess.write('\r')
+        }
+      }
+    } catch (err: unknown) {
+      this.spinner.error(`Failed (${target.exitCode ?? 1})`)
+      if (!ambient) {
+        const msg = err instanceof Error ? err.message : String(err)
+        process.stdout.write(chalk.red(`\n[hal] Diagnosis error: ${msg}\n`))
+        this.ptyProcess.write('\r')
+      }
+    } finally {
+      this.isProcessing = false
+    }
   }
 
 
@@ -548,6 +798,17 @@ export class ShellSession implements InteractionHandler {
       return
     }
 
+    if (this.pendingFixCommand && this.isFixAcceptShortcut(chunk)) {
+      const commandToRun = this.pendingFixCommand
+      this.pendingFixCommand = ''
+      this.lastFailedCommand = null
+      this.spinner.running(commandToRun)
+      this.inputBuffer = ''
+      this.outputBuffer = ''
+      this.ptyProcess.write(`\x15${commandToRun}\r`)
+      return
+    }
+
     if (this.shortcutSequence && chunk === this.shortcutSequence) {
       if (this.inputBuffer.trim()) {
         // eslint-disable-next-line no-control-regex
@@ -559,11 +820,41 @@ export class ShellSession implements InteractionHandler {
       return
     }
 
+    if (this.isDiagnosticsShortcut(chunk)) {
+      if (this.isProcessing) return
+      if (this.inputBuffer.trim()) {
+        // eslint-disable-next-line no-control-regex
+        this.savedInput = this.inputBuffer.replace(/[\x00-\x1F\x7F]/g, '')
+        this.ptyProcess.write('\x15')
+        this.inputBuffer = ''
+      }
+      await this.diagnoseLastFailure(false)
+      return
+    }
+
     if (chunk === '\r') {
+      this.pendingFixCommand = ''
       const input = stripAnsi(this.inputBuffer).trim()
+
+      if (input === 'hal ?' || input === 'hal wtf' || input === 'hal diagnose') {
+        this.flushHistory()
+        this.inputBuffer = ''
+        this.outputBuffer = ''
+        this.ptyProcess.write('\r')
+        await this.diagnoseLastFailure(false)
+        return
+      }
 
       if (input.startsWith('hal ')) {
         const query = input.slice(4).trim()
+        if (query === '?' || query === 'wtf' || query === 'diagnose') {
+          this.flushHistory()
+          this.inputBuffer = ''
+          this.outputBuffer = ''
+          this.ptyProcess.write('\r')
+          await this.diagnoseLastFailure(false)
+          return
+        }
         const historyCmd = this.getShellHistoryCommand(input)
         const historyDelay = isMockLLM() ? 5 : 50
 
@@ -833,6 +1124,12 @@ export class ShellSession implements InteractionHandler {
     if (!query) {
       this.isProcessing = false
       this.spinner.idle(true)
+      this.processNextQuery()
+      return
+    }
+
+    if (query === '?' || query === 'wtf' || query === 'diagnose') {
+      await this.diagnoseLastFailure()
       this.processNextQuery()
       return
     }

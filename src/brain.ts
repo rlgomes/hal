@@ -264,6 +264,19 @@ You MUST prioritize your actions in the following order:
   }
 
   @Measure()
+  async *diagnose(failure: { command: string, output: string, exitCode?: number, cwd?: string }): AsyncGenerator<BrainResponse> {
+    const promptParts = [
+      `A shell command failed with exit code ${failure.exitCode ?? 'unknown'}. Propose a concise fix for the status bar.`,
+      `Command: ${failure.command}`,
+      failure.cwd ? `Working Directory: ${failure.cwd}` : '',
+      failure.output ? `Output:\n${failure.output.slice(-1000)}` : 'Output:\n(no output produced)'
+    ].filter(Boolean)
+
+    const query = `${promptParts.join('\n')}\n\nAnalyze the failure. If the command failed because a command name, subcommand, or option was misspelled or mistyped (for example "gti" instead of "git", "fnid" instead of "find", or "comit" instead of "commit"), propose the corrected command as the fix.\nProvide a very short solution (under 8 words) followed by the exact shell command in a \`\`\`bash ... \`\`\` block to fix it.`
+    yield* this.think(query)
+  }
+
+  @Measure()
   async *think(input: string): AsyncGenerator<BrainResponse> {
     try {
       await this.init()

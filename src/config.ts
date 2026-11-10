@@ -80,12 +80,40 @@ export function getSecurityConfig(config?: Config | SecurityConfig): ResolvedSec
   }
 }
 
+export interface DiagnosticsConfig {
+  enabled?: boolean
+  auto_diagnose?: boolean
+  autoDiagnose?: boolean
+  shortcut?: string
+  [key: string]: unknown
+}
+
+export interface ResolvedDiagnosticsConfig {
+  enabled: boolean
+  autoDiagnose: boolean
+  shortcut?: string
+}
+
+export function getDiagnosticsConfig(config?: Config | DiagnosticsConfig): ResolvedDiagnosticsConfig {
+  const diag: DiagnosticsConfig = (config && 'diagnostics' in config ? ((config as Config).diagnostics || {}) : (config as DiagnosticsConfig || {}))
+  const enabled = diag.enabled !== false
+  const autoDiagnose = diag.autoDiagnose !== false && diag.auto_diagnose !== false
+  const shortcut = diag.shortcut !== undefined ? diag.shortcut : 'none'
+
+  return {
+    enabled,
+    autoDiagnose,
+    shortcut
+  }
+}
+
 export interface Config {
   model?: string
   showThinking?: boolean
   shortcut?: string
   permissions?: PermissionsConfig
   security?: SecurityConfig
+  diagnostics?: DiagnosticsConfig
 }
 
 export const HAL_DIR_ENV = 'HAL_CONFIG'
@@ -117,6 +145,12 @@ security:
   detect_homoglyphs: true
   detect_invisible: true
   detect_pastejacking: true
+
+# Diagnostics configuration (Automatic command failure assistance)
+diagnostics:
+  # Automatically diagnose command failures and suggest fixes
+  enabled: true
+  auto_diagnose: true
 `
 
 export function getHalDir(): string {
