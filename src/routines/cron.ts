@@ -129,7 +129,7 @@ export function normalizeCadence(cadence: string, referenceText?: string): strin
   const minMatch = textToAnalyze.match(/every\s+(\d+)\s+minutes?/i)
   const explicitUserCron = referenceText ? extractCron(referenceText) : null
 
-  const cron = extractCronFromCadence(cadence) || extractCron(cadence) || explicitUserCron
+  const cron = explicitUserCron || extractCronFromCadence(cadence) || extractCron(cadence)
 
   if (hourMatch) {
     const h = hourMatch[1]

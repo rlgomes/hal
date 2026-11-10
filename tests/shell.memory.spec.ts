@@ -43,7 +43,7 @@ test('hal can remember and recall information using config between sessions', as
   })
 
   expect(remembered.output).toMatch(/.*foobar.*/i)
-  fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+  fs.rmSync(tmpConfigDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 }, TEST_TIMEOUT)
 
 test('hal can remember and recall information using config within the same session', async () => {
@@ -52,9 +52,11 @@ test('hal can remember and recall information using config within the same sessi
     const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-memory-test'))
 
     const timeout = setTimeout(() => {
+      proc.onExit(() => {
+        fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+        reject(new Error('Test timed out'))
+      })
       proc.kill()
-      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-      reject(new Error('Test timed out'))
     }, TEST_TIMEOUT)
 
     const proc = spawnHal(['--config', tmpConfigDir], {
@@ -98,9 +100,11 @@ test('hal can remember and recall information using config within the same sessi
       const secondQueryIdx = output.indexOf('what is my name')
       if (secondQueryIdx !== -1 && /foobar/i.test(output.slice(secondQueryIdx + 'what is my name'.length))) {
         clearTimeout(timeout)
+        proc.onExit(() => {
+          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+          resolve()
+        })
         proc.kill()
-        fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-        resolve()
       }
     })
   })
