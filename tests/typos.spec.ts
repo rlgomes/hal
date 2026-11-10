@@ -110,4 +110,27 @@ test('findCommandTypoCorrection ignores valid commands that fail for runtime rea
   // Relative or absolute script paths
   const scriptPath = findCommandTypoCorrection('./nonexistent.sh', 'bash: ./nonexistent.sh: No such file or directory', 127)
   expect(scriptPath).toBeNull()
+
+  // Empty or whitespace-only inputs
+  expect(findCommandTypoCorrection('')).toBeNull()
+  expect(findCommandTypoCorrection('   ')).toBeNull()
+
+  // Non-typo command exceeding maximum edit distance
+  expect(findCommandTypoCorrection('completelyunrecognizedcommandxyz', '', 127)).toBeNull()
+})
+
+test('findCommandTypoCorrection handles shell suggestion messages and custom tools', () => {
+  // zsh: correct 'gti' to 'git' [nyae]?
+  const zshFix = findCommandTypoCorrection('gti branch', 'zsh: correct \'gti\' to \'git\' [nyae]?', 1)
+  expect(zshFix).not.toBeNull()
+  expect(zshFix?.corrected).toBe('git branch')
+
+  // Subcommand with Did you mean
+  const subFix = findCommandTypoCorrection(
+    'git brnach',
+    'git: \'brnach\' is not a git command. Did you mean this?\n  branch',
+    1
+  )
+  expect(subFix).not.toBeNull()
+  expect(subFix?.corrected).toBe('git branch')
 })

@@ -16,7 +16,8 @@ import {
   queryPeerInfo,
   queryPeerDirectory,
   queryPeerActiveCommand,
-  executePeerCommand
+  executePeerCommand,
+  withPeerClient
 } from '../src/mcp/client'
 import { SessionManifest } from '../src/mcp/types'
 
@@ -47,6 +48,14 @@ describe('Hal MCP Server & Client', () => {
       getIsFocused: () => false,
       getActiveCommand: () => 'npm test',
       getRecentOutput: () => 'line 1\nline 2',
+      getLastFailedCommand: () => ({
+        command: 'cat /bad',
+        output: 'no such file',
+        exitCode: 1,
+        cwd: '/workspace/test',
+        timestamp: new Date()
+      }),
+      getPendingFix: () => 'touch /bad',
       getHistory: (limit) => [
         { timestamp: startedAt, input: 'echo hello', output: 'hello' }
       ].slice(0, limit)
@@ -93,6 +102,20 @@ describe('Hal MCP Server & Client', () => {
     const history = await queryPeerHistory(manifest, 5)
     expect(history).toHaveLength(1)
     expect(history[0].input).toBe('echo hello')
+
+    // 6. Query Last Failed Command
+    const failedCmd = await withPeerClient(manifest, async (client) => {
+      const result = await client.callTool({ name: 'get_failed_command', arguments: {} })
+      return JSON.parse((result.content as Array<{ type: string, text: string }>)[0]?.text || '{}')
+    })
+    expect(failedCmd.command).toBe('cat /bad')
+
+    // 7. Query Pending Fix
+    const pendingFix = await withPeerClient(manifest, async (client) => {
+      const result = await client.callTool({ name: 'get_pending_fix', arguments: {} })
+      return JSON.parse((result.content as Array<{ type: string, text: string }>)[0]?.text || '{}')
+    })
+    expect(pendingFix.pendingFix).toBe('touch /bad')
   })
 
   it('rejects unauthenticated requests with 401', async () => {
@@ -318,5 +341,17 @@ describe('Hal MCP Server & Client', () => {
     const noExecResult = await executePeerCommand(noExecManifest, 'ls')
     expect(noExecResult.success).toBe(false)
     expect(noExecResult.error).toContain('not supported')
+
+    const defaultFailed = await withPeerClient(noExecManifest, async (client) => {
+      const result = await client.callTool({ name: 'get_failed_command', arguments: {} })
+      return JSON.parse((result.content as Array<{ type: string, text: string }>)[0]?.text || 'null')
+    })
+    expect(defaultFailed).toBeNull()
+
+    const defaultFix = await withPeerClient(noExecManifest, async (client) => {
+      const result = await client.callTool({ name: 'get_pending_fix', arguments: {} })
+      return JSON.parse((result.content as Array<{ type: string, text: string }>)[0]?.text || '{}')
+    })
+    expect(defaultFix.pendingFix).toBeNull()
   })
 })
