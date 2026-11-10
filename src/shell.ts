@@ -272,9 +272,9 @@ export class ShellSession implements InteractionHandler {
       startedAt: this.startedAt
     })
 
-    // Enable terminal focus reporting if running in an interactive terminal
+    // Enable terminal focus reporting and ensure Kitty keyboard protocol & modifyOtherKeys are reset
     if (process.stdout.isTTY) {
-      process.stdout.write('\x1b[?1004h\x1b[>4;0m\x1b[<u')
+      process.stdout.write('\x1b[?1004h\x1b[=0u\x1b[<u\x1b[<2u\x1b[>4;0m')
     }
 
     let shortcutMsg = 'type "hal <query>"'
@@ -646,6 +646,22 @@ export class ShellSession implements InteractionHandler {
       if (!chunk) {
         return
       }
+    }
+
+    // Normalize Kitty keyboard protocol (\x1b[<codepoint>;5u) and modifyOtherKeys (\x1b[27;5;<codepoint>~)
+    // so Ctrl+C, Ctrl+D, Ctrl+Z, etc. are delivered as standard ASCII control characters to the PTY
+    if (chunk.includes(';5u') || chunk.includes('27;5;')) {
+      // eslint-disable-next-line no-control-regex
+      chunk = chunk.replace(/\x1b\[(\d+);5u/g, (_, code) => {
+        const num = parseInt(code, 10)
+        if (num === 13) return '\n'
+        return String.fromCharCode(num & 0x1f)
+      // eslint-disable-next-line no-control-regex
+      }).replace(/\x1b\[27;5;(\d+)~/g, (_, code) => {
+        const num = parseInt(code, 10)
+        if (num === 13) return '\n'
+        return String.fromCharCode(num & 0x1f)
+      })
     }
 
     this.lastKeypressTime = Date.now()
@@ -1308,7 +1324,7 @@ export class ShellSession implements InteractionHandler {
 
     try {
       if (process.stdout.isTTY) {
-        process.stdout.write('\x1b[?1004l\x1b[>4;0m\x1b[<u')
+        process.stdout.write('\x1b[?1004l\x1b[=0u\x1b[<u\x1b[<2u\x1b[>4;0m')
       }
       if (process.stdin.isTTY) {
         process.stdin.setRawMode(this.wasRaw)

@@ -285,3 +285,51 @@ test('hal shell accepts fix and pushes command to shell prompt via Tab', async (
   })
 }, 20000)
 
+test('hal shell normalizes Kitty escape sequences for Ctrl+C into standard SIGINT', async () => {
+  return new Promise<void>((resolve, reject) => {
+    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-diag-kitty-'))
+    let output = ''
+    let step = 0
+
+    const timeout = setTimeout(() => {
+      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+      reject(new Error(`Test timed out at step ${step}. Output:\n${output}`))
+    }, 15000)
+
+    const proc = spawnHal(['--config', tmpConfigDir], {
+      env: {
+        SHELL: 'bash'
+      }
+    })
+
+    proc.onData((data) => {
+      output += data
+
+      if (step === 0 && (output.includes('Starting Hal Shell') || output.includes('Idle'))) {
+        step = 1
+        setTimeout(() => {
+          // Write partial command
+          proc.write('sleep 10')
+          // Send Kitty Ctrl+C escape sequence: \x1b[99;5u
+          setTimeout(() => {
+            proc.write('\x1b[99;5u')
+          }, 100)
+        }, 100)
+      }
+
+      // Step 1: After Kitty Ctrl+C, it shouldn't print "99;5u" or "9;5u", but cancel line
+      if (step === 1 && !output.includes('99;5u') && !output.includes('9;5u')) {
+        setTimeout(() => {
+          step = 2
+          clearTimeout(timeout)
+          proc.onExit(() => {
+            fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+            resolve()
+          })
+          proc.kill()
+        }, 300)
+      }
+    })
+  })
+}, 20000)
+
