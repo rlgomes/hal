@@ -4,7 +4,10 @@ import {
   existsSync,
   unlinkSync,
   readFileSync,
-  readlinkSync
+  readlinkSync,
+  mkdtempSync,
+  writeFileSync,
+  rmSync
 } from 'fs'
 import * as net from 'net'
 import * as os from 'os'
@@ -95,6 +98,7 @@ export class ShellSession implements InteractionHandler {
   private pendingFixCommand: string = ''
   private ipcServer: net.Server | null = null
   private socketPath: string | null = null
+  private zshIntegrationDir?: string
   private brain: Brain
   private history: ShellHistory
   private routineScheduler: RoutineScheduler
@@ -184,7 +188,9 @@ export class ShellSession implements InteractionHandler {
       }
     }
 
-    if (!isZsh) {
+    if (isZsh) {
+      this.setupZshIntegration(cleanEnv)
+    } else {
       const pc = 'printf "\\033]133;D;%d\\007" "$?"'
       cleanEnv.PROMPT_COMMAND = cleanEnv.PROMPT_COMMAND ? `${pc}; ${cleanEnv.PROMPT_COMMAND}` : pc
     }
@@ -302,6 +308,13 @@ export class ShellSession implements InteractionHandler {
         processData = data.replace(/\x1b\]133;D(?:;(-?\d+))?(?:\x07|\x1b\\)/g, '')
       }
 
+      if (processData.includes('__hal_precmd') || processData.includes('__hal_prompt_cmd') || processData.includes('add-zsh-hook')) {
+        processData = processData
+          .split(/[\r\n]+/)
+          .filter(line => !line.includes('__hal_precmd') && !line.includes('__hal_prompt_cmd') && !line.includes('add-zsh-hook'))
+          .join('\r\n')
+      }
+
       if (!processData) return
 
       this.outputBuffer += processData
@@ -355,10 +368,6 @@ export class ShellSession implements InteractionHandler {
     // Start routine background scheduler
     this.routineScheduler.start()
 
-    if (!isMockLLM() && (path.basename(this.shell).includes('zsh') || path.basename(this.shell).includes('bash'))) {
-      this.setupShellIntegration()
-    }
-
     // Clean up terminal settings on process exit/signals
     process.on('exit', this.exitHandler)
     process.on('SIGINT', this.signalHandler)
@@ -367,18 +376,33 @@ export class ShellSession implements InteractionHandler {
     process.on('SIGQUIT', this.signalHandler)
   }
 
-  private setupShellIntegration() {
-    const isZsh = path.basename(this.shell).includes('zsh')
-    const hookCmd = isZsh
-      ? ' autoload -Uz add-zsh-hook 2>/dev/null; __hal_precmd() { printf "\\033]133;D;%d\\007" "$?"; }; add-zsh-hook precmd __hal_precmd 2>/dev/null || precmd_functions+=(__hal_precmd)'
-      : ' __hal_prompt_cmd() { local ec=$?; printf "\\033]133;D;%d\\007" "$ec"; }; PROMPT_COMMAND="__hal_prompt_cmd${PROMPT_COMMAND:+;$PROMPT_COMMAND}"'
+  private setupZshIntegration(cleanEnv: Record<string, string>) {
+    const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'hal-zsh-'))
+    const origZdotdir = process.env.ZDOTDIR || ''
+    const userHome = process.env.HOME || os.homedir()
+    const targetDir = origZdotdir || userHome
+    const createRc = (name: string) => `if [ -f "${path.join(targetDir, name)}" ]; then\n  source "${path.join(targetDir, name)}"\nfi\n`
+    const zshrcContent = [
+      origZdotdir ? `export ZDOTDIR="${origZdotdir}"` : 'unset ZDOTDIR',
+      createRc('.zshrc'),
+      'autoload -Uz add-zsh-hook 2>/dev/null',
+      '__hal_precmd() {',
+      '  printf "\\033]133;D;%d\\007" "$?"',
+      '}',
+      'add-zsh-hook precmd __hal_precmd 2>/dev/null || precmd_functions+=(__hal_precmd)\n'
+    ].join('\n')
 
-    this.suppressOutput = true
-    this.ptyProcess.write(`\x15${hookCmd}\r`)
-    setTimeout(() => {
-      this.suppressOutput = false
-      this.ptyProcess.write('\r')
-    }, isMockLLM() ? 5 : 50)
+    this.zshIntegrationDir = tmpDir
+
+    writeFileSync(path.join(tmpDir, '.zshenv'), createRc('.zshenv'))
+    writeFileSync(path.join(tmpDir, '.zprofile'), createRc('.zprofile'))
+    writeFileSync(path.join(tmpDir, '.zlogin'), createRc('.zlogin'))
+    writeFileSync(path.join(tmpDir, '.zshrc'), zshrcContent)
+
+    cleanEnv.ZDOTDIR = tmpDir
+    if (origZdotdir) {
+      cleanEnv.HAL_ORIGINAL_ZDOTDIR = origZdotdir
+    }
   }
 
   private handleExitCode(exitCode: number) {
@@ -1349,6 +1373,9 @@ export class ShellSession implements InteractionHandler {
     }
     if (this.socketPath && existsSync(this.socketPath)) {
       unlinkSync(this.socketPath)
+    }
+    if (this.zshIntegrationDir && existsSync(this.zshIntegrationDir)) {
+      rmSync(this.zshIntegrationDir, { recursive: true, force: true })
     }
     if (this.commandPollTimer) {
       clearInterval(this.commandPollTimer)

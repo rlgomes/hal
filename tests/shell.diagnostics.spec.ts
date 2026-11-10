@@ -333,3 +333,49 @@ test('hal shell normalizes Kitty escape sequences for Ctrl+C into standard SIGIN
   })
 }, 20000)
 
+test('hal shell running zsh does not display integration hook and detects failures', async () => {
+  return new Promise<void>((resolve, reject) => {
+    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-zsh-diag-'))
+    let output = ''
+    let step = 0
+
+    const timeout = setTimeout(() => {
+      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+      reject(new Error(`Test timed out at step ${step}. Output:\n${output}`))
+    }, 15000)
+
+    const proc = spawnHal(['--config', tmpConfigDir], {
+      env: {
+        SHELL: '/bin/zsh'
+      }
+    })
+
+    proc.onData((data) => {
+      output += data
+
+      if (step === 0 && (output.includes('Starting Hal Shell') || output.includes('Idle'))) {
+        step = 1
+        expect(output.includes('autoload -Uz add-zsh-hook')).toBe(false)
+        expect(output.includes('__hal_precmd')).toBe(false)
+
+        setTimeout(() => {
+          proc.write('gti status\r')
+        }, 150)
+      }
+
+      if (step === 1 && (output.includes('Fix: git status') || output.includes('Tab to accept'))) {
+        step = 2
+        expect(output.includes('autoload -Uz add-zsh-hook')).toBe(false)
+        expect(output.includes('__hal_precmd')).toBe(false)
+        clearTimeout(timeout)
+        proc.onExit(() => {
+          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+          resolve()
+        })
+        proc.kill()
+      }
+    })
+  })
+}, 20000)
+
+
