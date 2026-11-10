@@ -1,0 +1,16 @@
+tests/mcp.server.spec.ts
+  h_f290e669d7cd1b 19-20,51-58,105-118,344-355
+tests/typos.spec.ts
+  h_f290e669d7cd1b 113-135
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d1e830751ffaf5c4c1d89adae3d059d78eb3ce0a",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
