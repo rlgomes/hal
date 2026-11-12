@@ -83,9 +83,40 @@ export function getMemoryTools(context: { memoryManager: MemoryManager, shellHis
     }
   )
 
+  const clearCommandHistoryTool = tool(
+    async ({ all, olderThanDays, beforeDate }) => {
+      const days = olderThanDays !== undefined && !isNaN(Number(olderThanDays)) ? Number(olderThanDays) : undefined
+      const isAll = all === true || (all !== false && days === undefined && !beforeDate)
+      const result = context.shellHistory.clearHistory({
+        all: isAll,
+        olderThanDays: days,
+        beforeDate
+      })
+
+      if (result.deletedFolders.length === 0) {
+        return 'No command history files found matching the criteria to delete.'
+      }
+
+      const plural = result.deletedFolders.length === 1 ? 'day' : 'days'
+      const entryPlural = result.deletedEntriesCount === 1 ? 'entry' : 'entries'
+      return `Successfully cleared command history for ${result.deletedFolders.length} ${plural} (${result.deletedEntriesCount} ${entryPlural} removed): ${result.deletedFolders.join(', ')}`
+    },
+    {
+      name: 'clear_command_history',
+      description: 'Clear or delete shell command history files. Use this tool when the user asks to delete, clear, or remove command history (for example: "delete all previous history", "delete all history", "delete history older than a week", or "clear history before <date>").',
+      schema: z.object({
+        all: z.boolean().optional().describe('Set to true to delete all command history files completely.'),
+        olderThanDays: z.union([z.number(), z.string()]).optional().describe('Delete command history older than this number of days (e.g. 7 for older than a week, 1 for previous days before today, 30 for older than a month).'),
+        beforeDate: z.string().optional().describe('Delete command history before this date in YYYY-MM-DD format.')
+      }),
+      metadata: { directUIOutput: true }
+    }
+  )
+
   return [
     storeMemoryTool,
     searchMemoryTool,
-    searchCommandHistoryTool
+    searchCommandHistoryTool,
+    clearCommandHistoryTool
   ]
 }

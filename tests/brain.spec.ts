@@ -23,6 +23,7 @@ import { MockChatModel } from '../src/mock-llm'
 import { isMockLLM } from './util'
 import { setHalDir } from '../src/config'
 import { InteractionHandler } from '../src/interaction'
+import { ShellHistory } from '../src/history'
 import * as creatorModule from '../src/routines/creator'
 
 class MockInteractionHandler implements InteractionHandler {
@@ -238,6 +239,14 @@ describe('extractRegexToolCall', () => {
     const execRes = extractRegexToolCall('execute_peer_command("echo hello")')
     expect(execRes?.name).toBe('execute_peer_command')
     expect(JSON.parse(execRes?.args || '{}')).toEqual({ command: 'echo hello' })
+
+    const clearRes = extractRegexToolCall('clear_command_history("7")')
+    expect(clearRes?.name).toBe('clear_command_history')
+    expect(JSON.parse(clearRes?.args || '{}')).toEqual({ olderThanDays: '7' })
+
+    const clearBareRes = extractRegexToolCall('clear_command_history()')
+    expect(clearBareRes?.name).toBe('clear_command_history')
+    expect(JSON.parse(clearBareRes?.args || '{}')).toEqual({})
   })
 })
 
@@ -414,6 +423,25 @@ describe('think execution', () => {
     const memories = memManager.getAll().map((m: { fact: string }) => m.fact)
 
     expect(memories.some((m: string) => m.includes('ALPHA_77')) || responses.some(r => (r as { type: string }).type === 'command')).toBe(true)
+  })
+
+  it('executes clear_command_history tool when asked to clear history', async () => {
+    if (isMockLLM()) {
+      MockChatModel.addRule(/delete history older than a week/i, {
+        tool_calls: [{ name: 'clear_command_history', args: { olderThanDays: 7 } }]
+      }, { once: true })
+    }
+    const brain = new Brain({ autonomous: true })
+    // Seed history
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const history = (brain as any).history as ShellHistory
+    const oldDate = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString()
+    history.logCommandHistory({ timestamp: oldDate, input: 'old test', output: 'ok' })
+
+    const responses = await collectResponses(brain.think('delete history older than a week'))
+    const output = responses.find(r => (r as { type: string }).type === 'output') as { type: 'output', value: string } | undefined
+    expect(output).toBeDefined()
+    expect(output?.value).toContain('Successfully cleared command history')
   })
 
   it('handles tool execution errors gracefully', async () => {

@@ -19,6 +19,7 @@ describe('Skills CLI', () => {
     const { output, exitCode } = await hal({
       args: ['--config', tmpConfigDir, 'find a weather skill'],
       env: {
+        MODEL: 'mock/default',
         HAL_MOCK_RULES: JSON.stringify([
           {
             match: 'find a weather skill',

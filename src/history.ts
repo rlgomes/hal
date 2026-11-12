@@ -14,6 +14,17 @@ export interface HistoryEntry {
   output: string
 }
 
+export interface ClearHistoryOptions {
+  all?: boolean
+  olderThanDays?: number
+  beforeDate?: string
+}
+
+export interface ClearHistoryResult {
+  deletedFolders: string[]
+  deletedEntriesCount: number
+}
+
 export class ShellHistory {
   private stores: Map<string, Store> = new Map()
   private readonly HISTORY_DIR = process.env.HAL_HISTORY_DIR || path.join(getHalDir(), 'history')
@@ -93,5 +104,66 @@ export class ShellHistory {
       )
     }
     return filtered.slice(-limit)
+  }
+
+  @Measure()
+  clearHistory(options: ClearHistoryOptions = {}): ClearHistoryResult {
+    const deletedFolders: string[] = []
+    let deletedEntriesCount = 0
+    const { all, olderThanDays, beforeDate } = options
+    const isAll = all === true || (all !== false && olderThanDays === undefined && !beforeDate)
+
+    if (!fs.existsSync(this.HISTORY_DIR)) {
+      return { deletedFolders, deletedEntriesCount }
+    }
+
+    let cutoffDateStr: string | null = null
+    if (!isAll) {
+      if (beforeDate) {
+        cutoffDateStr = beforeDate
+      } else if (olderThanDays !== undefined) {
+        const msPerDay = 24 * 60 * 60 * 1000
+        const cutoffTime = Date.now() - olderThanDays * msPerDay
+        cutoffDateStr = new Date(cutoffTime).toISOString().split('T')[0]
+      }
+    }
+
+    const dirEntries = fs.readdirSync(this.HISTORY_DIR, { withFileTypes: true })
+    for (const dirEntry of dirEntries) {
+      if (!dirEntry.isDirectory()) continue
+      const folderName = dirEntry.name
+      const isDateFolder = /^\d{4}-\d{2}-\d{2}$/.test(folderName)
+
+      let shouldDelete = false
+      if (isAll) {
+        shouldDelete = true
+      } else if (cutoffDateStr && isDateFolder) {
+        if (beforeDate) {
+          shouldDelete = folderName < cutoffDateStr
+        } else if (olderThanDays !== undefined) {
+          shouldDelete = olderThanDays === 0 ? folderName < cutoffDateStr : folderName <= cutoffDateStr
+        }
+      }
+
+      if (shouldDelete) {
+        const folderPath = path.join(this.HISTORY_DIR, folderName)
+        const table = this.getStore(folderName).getTable('history') || {}
+        deletedEntriesCount += Object.keys(table).length
+
+        fs.rmSync(folderPath, { recursive: true, force: true })
+        this.stores.delete(folderName)
+        deletedFolders.push(folderName)
+      }
+    }
+
+    if (isAll) {
+      const rootDbFile = path.join(this.HISTORY_DIR, 'history.json')
+      if (fs.existsSync(rootDbFile)) {
+        fs.rmSync(rootDbFile, { force: true })
+      }
+      this.stores.clear()
+    }
+
+    return { deletedFolders, deletedEntriesCount }
   }
 }

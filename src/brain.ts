@@ -151,6 +151,7 @@ export function extractRegexToolCall(content: string, autonomous = false): ToolC
     search_memory: 'query',
     store_memory: 'fact',
     search_command_history: 'query',
+    clear_command_history: 'olderThanDays',
     create_routine: 'prompt',
     save_routine: 'content',
     list_routines: null,
@@ -296,7 +297,7 @@ Do NOT attempt to interactively prompt the user, ask questions, or create, recre
 
 SYSTEM DIRECTIVE:
 You MUST prioritize your actions in the following order:
- 1. TOOLS: always try to find a specific tool to satisfy the user prompt. When the user asks to create, schedule, add, or set up a recurring routine, invoke create_routine. When the user asks what routines exist, are configured, scheduled, or running, or asks about routine status, invoke list_routines or get_routine. When the user asks about other Hal sessions, active shells, what directory other shells are in, whether other shells are running commands, how many sessions exist, or what other shells are doing, invoke list_peer_sessions, inspect_peer_session, get_peer_directory, or get_peer_active_command. When the user asks to execute or run a command in another Hal shell session, invoke execute_peer_command. When searching for skills, invoke search_skills.
+ 1. TOOLS: always try to find a specific tool to satisfy the user prompt. When the user asks to create, schedule, add, or set up a recurring routine, invoke create_routine. When the user asks what routines exist, are configured, scheduled, or running, or asks about routine status, invoke list_routines or get_routine. When the user asks about other Hal sessions, active shells, what directory other shells are in, whether other shells are running commands, how many sessions exist, or what other shells are doing, invoke list_peer_sessions, inspect_peer_session, get_peer_directory, or get_peer_active_command. When the user asks to execute or run a command in another Hal shell session, invoke execute_peer_command. When the user asks to clear, delete, or clean up shell command history (for example "delete all previous history", "delete all history", or "delete history older than a week"), invoke clear_command_history. When searching for skills, invoke search_skills.
  2. SKILLS: attempt to find a skill locally or search for one that can satisfy the user prompt.
  3. MEMORY: LASTLY, use the search memory tool to attempt to satisfy the user prompt.`
       }

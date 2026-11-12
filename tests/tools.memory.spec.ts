@@ -25,7 +25,11 @@ beforeEach(() => {
   mockShellHistory = {
     searchHistory: vi.fn().mockReturnValue([
       { id: 1, command: 'git status', output: 'clean', timestamp: '2026-09-24T12:00:00Z' }
-    ])
+    ]),
+    clearHistory: vi.fn().mockReturnValue({
+      deletedFolders: ['2026-10-01'],
+      deletedEntriesCount: 5
+    })
   }
 })
 
@@ -192,3 +196,91 @@ describe('search_command_history', () => {
     expect(result).toBe('No command history found matching query.')
   })
 })
+
+describe('clear_command_history', () => {
+  it('clears all history when all is true or no arguments provided', async () => {
+    const tools = getMemoryTools({
+      memoryManager: mockMemoryManager as MemoryManager,
+      shellHistory: mockShellHistory as ShellHistory
+    })
+    const clearHistoryTool = tools.find(t => t.name === 'clear_command_history')!
+
+    const result = await clearHistoryTool.invoke({ all: true })
+    expect(mockShellHistory.clearHistory).toHaveBeenCalledWith({
+      all: true,
+      olderThanDays: undefined,
+      beforeDate: undefined
+    })
+    expect(result).toContain('Successfully cleared command history for 1 day (5 entries removed): 2026-10-01')
+
+    await clearHistoryTool.invoke({})
+    expect(mockShellHistory.clearHistory).toHaveBeenCalledWith({
+      all: true,
+      olderThanDays: undefined,
+      beforeDate: undefined
+    })
+  })
+
+  it('clears history older than a week (7 days) with numeric or string days', async () => {
+    mockShellHistory.clearHistory = vi.fn().mockReturnValue({
+      deletedFolders: ['2026-10-01', '2026-10-02'],
+      deletedEntriesCount: 12
+    })
+    const tools = getMemoryTools({
+      memoryManager: mockMemoryManager as MemoryManager,
+      shellHistory: mockShellHistory as ShellHistory
+    })
+    const clearHistoryTool = tools.find(t => t.name === 'clear_command_history')!
+
+    const result = await clearHistoryTool.invoke({ olderThanDays: 7 })
+    expect(mockShellHistory.clearHistory).toHaveBeenCalledWith({
+      all: false,
+      olderThanDays: 7,
+      beforeDate: undefined
+    })
+    expect(result).toBe('Successfully cleared command history for 2 days (12 entries removed): 2026-10-01, 2026-10-02')
+
+    await clearHistoryTool.invoke({ olderThanDays: '7' as unknown as number })
+    expect(mockShellHistory.clearHistory).toHaveBeenCalledWith({
+      all: false,
+      olderThanDays: 7,
+      beforeDate: undefined
+    })
+  })
+
+  it('clears history before a specific date', async () => {
+    mockShellHistory.clearHistory = vi.fn().mockReturnValue({
+      deletedFolders: ['2026-10-01'],
+      deletedEntriesCount: 1
+    })
+    const tools = getMemoryTools({
+      memoryManager: mockMemoryManager as MemoryManager,
+      shellHistory: mockShellHistory as ShellHistory
+    })
+    const clearHistoryTool = tools.find(t => t.name === 'clear_command_history')!
+
+    const result = await clearHistoryTool.invoke({ beforeDate: '2026-10-05' })
+    expect(mockShellHistory.clearHistory).toHaveBeenCalledWith({
+      all: false,
+      olderThanDays: undefined,
+      beforeDate: '2026-10-05'
+    })
+    expect(result).toBe('Successfully cleared command history for 1 day (1 entry removed): 2026-10-01')
+  })
+
+  it('returns fallback message when no command history files matched', async () => {
+    mockShellHistory.clearHistory = vi.fn().mockReturnValue({
+      deletedFolders: [],
+      deletedEntriesCount: 0
+    })
+    const tools = getMemoryTools({
+      memoryManager: mockMemoryManager as MemoryManager,
+      shellHistory: mockShellHistory as ShellHistory
+    })
+    const clearHistoryTool = tools.find(t => t.name === 'clear_command_history')!
+
+    const result = await clearHistoryTool.invoke({ olderThanDays: 30 })
+    expect(result).toBe('No command history files found matching the criteria to delete.')
+  })
+})
+

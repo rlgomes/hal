@@ -54,6 +54,50 @@ program
   })
 
 program
+  .command('history')
+  .description('Manage shell command history')
+  .option('--clear', 'Clear command history')
+  .option('--all', 'Clear all command history')
+  .option('--older-than <days>', 'Clear history older than specified days (e.g. 7 for a week)')
+  .option('--before <date>', 'Clear history before date in YYYY-MM-DD format')
+  .action(async (cmdOptions) => {
+    const { ShellHistory } = await import('./history')
+    const history = new ShellHistory()
+    let olderThanDays: number | undefined
+    if (cmdOptions.olderThan !== undefined) {
+      const parsed = parseInt(String(cmdOptions.olderThan), 10)
+      if (!isNaN(parsed)) olderThanDays = parsed
+    }
+
+    if (!cmdOptions.clear && !cmdOptions.all && olderThanDays === undefined && !cmdOptions.before) {
+      const entries = history.getAllHistory()
+      if (entries.length === 0) {
+        console.log('No command history recorded for today.')
+      } else {
+        entries.slice(-20).forEach((e) => {
+          console.log(`${chalk.gray(e.timestamp)} ${chalk.cyan(e.input)}`)
+        })
+      }
+      return
+    }
+
+    const isAll = Boolean(cmdOptions.all) || (cmdOptions.clear && olderThanDays === undefined && !cmdOptions.before)
+    const result = history.clearHistory({
+      all: isAll,
+      olderThanDays,
+      beforeDate: cmdOptions.before
+    })
+
+    if (result.deletedFolders.length === 0) {
+      console.log('No command history files found matching the criteria.')
+    } else {
+      const plural = result.deletedFolders.length === 1 ? 'day' : 'days'
+      const entryPlural = result.deletedEntriesCount === 1 ? 'entry' : 'entries'
+      console.log(chalk.green(`Cleared command history for ${result.deletedFolders.length} ${plural} (${result.deletedEntriesCount} ${entryPlural} removed): ${result.deletedFolders.join(', ')}`))
+    }
+  })
+
+program
   .argument('[prompt...]', 'The prompt to send to the LLM')
   .option('-d, --debug', 'Show debug info')
   .option('--show-thinking', 'Show reasoning think tags from the LLM')
