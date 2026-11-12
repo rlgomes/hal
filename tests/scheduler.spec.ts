@@ -16,6 +16,8 @@ import {
   getRoutineDailyLogPath,
   getRoutineDailyLogDir,
   appendRoutineDailyLog,
+  cleanRoutineDailyLogs,
+  cleanAllRoutineDailyLogs,
   sendDesktopNotification
 } from '../src/routines/scheduler'
 import {
@@ -609,5 +611,168 @@ steps:
       steps: ['echo new year']
     }, new Date(2026, 5, 15, 12, 0, 0))
     expect(notDue).toBe(false)
+  })
+
+  describe('cleanRoutineDailyLogs & retention', () => {
+    test('returns empty array if routine log directory does not exist', () => {
+      const deleted = cleanRoutineDailyLogs('non-existent-routine', 7, tmpDir)
+      expect(deleted).toEqual([])
+    })
+
+    test('deletes logs older than retention period and preserves recent logs', () => {
+      const routineId = 'cleanup-test-routine'
+      const routineLogDir = getRoutineDailyLogDir(routineId, tmpDir)
+      const baseDate = new Date(2026, 5, 20, 12, 0, 0)
+      const oldLogPath1 = path.join(routineLogDir, '2026-06-10.log')
+      const oldLogPath2 = path.join(routineLogDir, '2026-06-12.log')
+      const boundaryLogPath = path.join(routineLogDir, '2026-06-13.log')
+      const recentLogPath = path.join(routineLogDir, '2026-06-18.log')
+      const nonMatchingFile = path.join(routineLogDir, 'other.log.bak')
+      const subDir = path.join(routineLogDir, 'nested-dir')
+      fs.mkdirSync(subDir, { recursive: true })
+      fs.writeFileSync(oldLogPath1, 'old log 1')
+      fs.writeFileSync(oldLogPath2, 'old log 2')
+      fs.writeFileSync(boundaryLogPath, 'boundary log')
+      fs.writeFileSync(recentLogPath, 'recent log')
+      fs.writeFileSync(nonMatchingFile, 'bak log')
+
+      const deleted = cleanRoutineDailyLogs(routineId, 7, tmpDir, baseDate)
+      expect(deleted).toHaveLength(2)
+      expect(deleted).toContain(oldLogPath1)
+      expect(deleted).toContain(oldLogPath2)
+      expect(fs.existsSync(oldLogPath1)).toBe(false)
+      expect(fs.existsSync(oldLogPath2)).toBe(false)
+      expect(fs.existsSync(boundaryLogPath)).toBe(true)
+      expect(fs.existsSync(recentLogPath)).toBe(true)
+      expect(fs.existsSync(nonMatchingFile)).toBe(true)
+    })
+
+    test('uses config retentionDays when retentionDays is undefined', () => {
+      const routineId = 'config-retention-routine'
+      const routineLogDir = getRoutineDailyLogDir(routineId, tmpDir)
+      const baseDate = new Date(2026, 5, 20, 12, 0, 0)
+      const oldLogPath = path.join(routineLogDir, '2026-06-01.log')
+      const recentLogPath = path.join(routineLogDir, '2026-06-19.log')
+      fs.mkdirSync(routineLogDir, { recursive: true })
+      fs.writeFileSync(oldLogPath, 'old log')
+      fs.writeFileSync(recentLogPath, 'recent log')
+
+      const deleted = cleanRoutineDailyLogs(routineId, undefined, tmpDir, baseDate)
+      expect(deleted).toContain(oldLogPath)
+      expect(fs.existsSync(oldLogPath)).toBe(false)
+      expect(fs.existsSync(recentLogPath)).toBe(true)
+    })
+
+    test('cleanAllRoutineDailyLogs cleans across all routines and ignores non-directories', () => {
+      const baseDate = new Date(2026, 5, 20, 12, 0, 0)
+      const emptyResult = cleanAllRoutineDailyLogs(7, path.join(tmpDir, 'empty-base'), baseDate)
+      expect(emptyResult).toEqual({})
+
+      const routinesLogDir = path.join(tmpDir, 'logs', 'routines')
+      const routine1Dir = path.join(routinesLogDir, 'routine-1')
+      const routine2Dir = path.join(routinesLogDir, 'routine-2')
+      const strayFile = path.join(routinesLogDir, 'stray-file.txt')
+      fs.mkdirSync(routine1Dir, { recursive: true })
+      fs.mkdirSync(routine2Dir, { recursive: true })
+      fs.writeFileSync(strayFile, 'stray file')
+
+      const oldLog1 = path.join(routine1Dir, '2026-06-01.log')
+      const recentLog1 = path.join(routine1Dir, '2026-06-19.log')
+      const oldLog2 = path.join(routine2Dir, '2026-06-05.log')
+      fs.writeFileSync(oldLog1, 'old 1')
+      fs.writeFileSync(recentLog1, 'recent 1')
+      fs.writeFileSync(oldLog2, 'old 2')
+
+      const allDeleted = cleanAllRoutineDailyLogs(7, tmpDir, baseDate)
+      expect(allDeleted['routine-1']).toContain(oldLog1)
+      expect(allDeleted['routine-1']).not.toContain(recentLog1)
+      expect(allDeleted['routine-2']).toContain(oldLog2)
+      expect(fs.existsSync(oldLog1)).toBe(false)
+      expect(fs.existsSync(recentLog1)).toBe(true)
+      expect(fs.existsSync(oldLog2)).toBe(false)
+      expect(fs.existsSync(strayFile)).toBe(true)
+    })
+
+    test('appendRoutineDailyLog triggers cleanRoutineDailyLogs with retentionDays', () => {
+      const routine = {
+        id: 'append-clean-test',
+        title: 'Append Clean Test',
+        cadence: '* * * * *',
+        objective: 'Testing cleanup on append',
+        steps: ['echo 1']
+      }
+      const routineLogDir = getRoutineDailyLogDir(routine.id, tmpDir)
+      const oldLogPath = path.join(routineLogDir, '2026-06-01.log')
+      const appendDate = new Date(2026, 5, 20, 12, 0, 0)
+      fs.mkdirSync(routineLogDir, { recursive: true })
+      fs.writeFileSync(oldLogPath, 'old log')
+
+      const newLogPath = appendRoutineDailyLog(
+        routine,
+        { success: true, output: 'ok', startedAt: '2026-06-20T12:00:00Z', finishedAt: '2026-06-20T12:00:01Z' },
+        tmpDir,
+        appendDate,
+        7
+      )
+      expect(fs.existsSync(newLogPath)).toBe(true)
+      expect(fs.existsSync(oldLogPath)).toBe(false)
+    })
+
+    test('RoutineScheduler exposes logRetentionDays and cleanup methods', () => {
+      const scheduler = new RoutineScheduler({
+        baseDir: tmpDir,
+        logRetentionDays: 14,
+        notificationEnabled: false
+      })
+      expect(scheduler.getLogRetentionDays()).toBe(14)
+
+      const routineId = 'scheduler-clean-routine'
+      const routineLogDir = getRoutineDailyLogDir(routineId, tmpDir)
+      const oldLogPath = path.join(routineLogDir, '2020-01-01.log')
+      fs.mkdirSync(routineLogDir, { recursive: true })
+      fs.writeFileSync(oldLogPath, 'ancient log')
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const logSpy = vi.spyOn(scheduler as any, 'log')
+      const deleted = scheduler.cleanRoutineLogs(routineId)
+      expect(deleted).toContain(oldLogPath)
+      expect(logSpy).toHaveBeenCalledWith('INFO', expect.stringContaining('Cleaned 1 old log file(s) for routine "scheduler-clean-routine"'), routineId)
+
+      // No files left to clean -> log is not called again
+      logSpy.mockClear()
+      const deletedEmpty = scheduler.cleanRoutineLogs(routineId)
+      expect(deletedEmpty).toHaveLength(0)
+      expect(logSpy).not.toHaveBeenCalled()
+
+      // Test cleanAllRoutineLogs
+      const allCleaned = scheduler.cleanAllRoutineLogs()
+      expect(allCleaned[routineId]).toBeDefined()
+    })
+
+    test('RoutineScheduler executeRoutine cleans old logs during execution', async () => {
+      const routineContent = `---
+id: exec-clean-routine
+title: Exec Clean Routine
+cadence: "* * * * *"
+objective: Test log retention on execute
+steps:
+- echo test-clean
+---`
+      saveRoutine('exec-clean-routine', routineContent, tmpDir)
+      const scheduler = new RoutineScheduler({
+        baseDir: tmpDir,
+        logRetentionDays: 7,
+        notificationEnabled: false
+      })
+      const routineLogDir = getRoutineDailyLogDir('exec-clean-routine', tmpDir)
+      const oldLogPath = path.join(routineLogDir, '2020-01-01.log')
+      fs.mkdirSync(routineLogDir, { recursive: true })
+      fs.writeFileSync(oldLogPath, 'ancient log')
+
+      const routine = scheduler.loadAndParseRoutines().get('exec-clean-routine')!
+      await scheduler.executeRoutine(routine)
+
+      expect(fs.existsSync(oldLogPath)).toBe(false)
+    })
   })
 })

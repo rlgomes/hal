@@ -107,6 +107,27 @@ export function getDiagnosticsConfig(config?: Config | DiagnosticsConfig): Resol
   }
 }
 
+export interface RoutinesConfig {
+  log_retention_days?: number
+  logRetentionDays?: number
+  [key: string]: unknown
+}
+
+export interface ResolvedRoutinesConfig {
+  logRetentionDays: number
+}
+
+export function getRoutinesConfig(config?: Config | RoutinesConfig): ResolvedRoutinesConfig {
+  const routines: RoutinesConfig = (config && 'routines' in config ? ((config as Config).routines || {}) : (config as RoutinesConfig || {}))
+  let retention = routines.logRetentionDays ?? routines.log_retention_days
+  if (typeof retention !== 'number' || isNaN(retention) || retention < 0) {
+    retention = 7
+  }
+  return {
+    logRetentionDays: retention
+  }
+}
+
 export interface Config {
   model?: string
   showThinking?: boolean
@@ -114,6 +135,7 @@ export interface Config {
   permissions?: PermissionsConfig
   security?: SecurityConfig
   diagnostics?: DiagnosticsConfig
+  routines?: RoutinesConfig
 }
 
 export const HAL_DIR_ENV = 'HAL_CONFIG'
@@ -151,6 +173,11 @@ diagnostics:
   # Automatically diagnose command failures and suggest fixes
   enabled: true
   auto_diagnose: true
+
+# Routines configuration (Recurring background tasks)
+routines:
+  # Days to retain daily execution logs for routines (default: 7)
+  log_retention_days: 7
 `
 
 export function getHalDir(): string {

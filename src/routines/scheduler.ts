@@ -2,7 +2,11 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { spawn } from 'child_process'
-import { getHalDir } from '../config'
+import {
+  getHalDir,
+  loadConfig,
+  getRoutinesConfig
+} from '../config'
 import {
   listRoutines,
   loadRoutine,
@@ -24,6 +28,7 @@ export interface SchedulerOptions {
   logFile?: string
   checkIntervalMs?: number
   notificationEnabled?: boolean
+  logRetentionDays?: number
 }
 
 export interface RoutineRunResult {
@@ -78,11 +83,76 @@ export function getRoutineDailyLogPath(routineId: string, date: Date = new Date(
   return path.join(dir, `${year}-${month}-${day}.log`)
 }
 
+export function cleanRoutineDailyLogs(
+  routineId: string,
+  retentionDays?: number,
+  baseDir?: string,
+  now: Date = new Date()
+): string[] {
+  const dir = getRoutineDailyLogDir(routineId, baseDir)
+  const deletedFiles: string[] = []
+
+  if (!fs.existsSync(dir)) {
+    return deletedFiles
+  }
+
+  let days = retentionDays
+  if (days === undefined) {
+    const config = loadConfig()
+    const routinesConfig = getRoutinesConfig(config)
+    days = routinesConfig.logRetentionDays
+  }
+
+  const msPerDay = 24 * 60 * 60 * 1000
+  const cutoffTime = now.getTime() - days * msPerDay
+  const cutoffDateStr = new Date(cutoffTime).toISOString().split('T')[0]
+
+  const entries = fs.readdirSync(dir, { withFileTypes: true })
+  for (const entry of entries) {
+    if (!entry.isFile()) continue
+    const match = entry.name.match(/^(\d{4}-\d{2}-\d{2})\.log$/)
+    if (!match) continue
+    const fileDateStr = match[1]
+
+    if (fileDateStr < cutoffDateStr) {
+      const filePath = path.join(dir, entry.name)
+      fs.rmSync(filePath, { force: true })
+      deletedFiles.push(filePath)
+    }
+  }
+
+  return deletedFiles
+}
+
+export function cleanAllRoutineDailyLogs(
+  retentionDays?: number,
+  baseDir?: string,
+  now: Date = new Date()
+): Record<string, string[]> {
+  const halDir = baseDir || getHalDir()
+  const routinesLogDir = path.join(halDir, 'logs', 'routines')
+  const results: Record<string, string[]> = {}
+
+  if (!fs.existsSync(routinesLogDir)) {
+    return results
+  }
+
+  const entries = fs.readdirSync(routinesLogDir, { withFileTypes: true })
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue
+    const routineId = entry.name
+    results[routineId] = cleanRoutineDailyLogs(routineId, retentionDays, baseDir, now)
+  }
+
+  return results
+}
+
 export function appendRoutineDailyLog(
   routine: RoutineDefinition,
   result: { success: boolean; output?: string; error?: string; startedAt: string; finishedAt: string },
   baseDir?: string,
-  date: Date = new Date()
+  date: Date = new Date(),
+  retentionDays?: number
 ): string {
   const filePath = getRoutineDailyLogPath(routine.id, date, baseDir)
   const dir = path.dirname(filePath)
@@ -114,6 +184,8 @@ export function appendRoutineDailyLog(
 
   fs.appendFileSync(filePath, lines.join('\n'), 'utf8')
 
+  cleanRoutineDailyLogs(routine.id, retentionDays, baseDir, date)
+
   return filePath
 }
 
@@ -122,6 +194,7 @@ export class RoutineScheduler {
   private logFilePath: string
   private checkIntervalMs: number
   private notificationEnabled: boolean
+  private logRetentionDays: number
   private timer: NodeJS.Timeout | null = null
   private runningRoutines: Set<string> = new Set()
   private lastRunMinuteMap: Map<string, string> = new Map()
@@ -129,10 +202,29 @@ export class RoutineScheduler {
   private cachedRoutines: Map<string, RoutineDefinition> = new Map()
 
   constructor(options: SchedulerOptions = {}) {
+    const config = loadConfig()
+    const routinesConfig = getRoutinesConfig(config)
     this.baseDir = options.baseDir || getHalDir()
     this.logFilePath = options.logFile || path.join(this.baseDir, 'logs', 'routines.log')
     this.checkIntervalMs = options.checkIntervalMs || 10000
     this.notificationEnabled = options.notificationEnabled !== false
+    this.logRetentionDays = options.logRetentionDays !== undefined ? options.logRetentionDays : routinesConfig.logRetentionDays
+  }
+
+  public getLogRetentionDays(): number {
+    return this.logRetentionDays
+  }
+
+  public cleanRoutineLogs(routineId: string, retentionDays: number = this.logRetentionDays): string[] {
+    const deleted = cleanRoutineDailyLogs(routineId, retentionDays, this.baseDir)
+    if (deleted.length > 0) {
+      this.log('INFO', `Cleaned ${deleted.length} old log file(s) for routine "${routineId}" (retention: ${retentionDays} days)`, routineId)
+    }
+    return deleted
+  }
+
+  public cleanAllRoutineLogs(retentionDays: number = this.logRetentionDays): Record<string, string[]> {
+    return cleanAllRoutineDailyLogs(retentionDays, this.baseDir)
   }
 
   public getLogFilePath(): string {
@@ -285,12 +377,15 @@ export class RoutineScheduler {
         throw new Error(errorMsg)
       }
 
-      const finishedAt = new Date().toISOString()
+      const now = new Date()
+      const finishedAt = now.toISOString()
       const logSummary = finalOutput.trim() || 'Executed steps successfully.'
       const dailyLogPath = appendRoutineDailyLog(
         routine,
         { success: true, output: finalOutput, startedAt, finishedAt },
-        this.baseDir
+        this.baseDir,
+        now,
+        this.logRetentionDays
       )
       this.log('RUN', `Saved routine output to ${dailyLogPath}`, routine.id)
       this.log('RUN', `Routine completed successfully: ${logSummary}`, routine.id)
@@ -305,12 +400,15 @@ export class RoutineScheduler {
         finishedAt
       }
     } catch (err: unknown) {
-      const finishedAt = new Date().toISOString()
+      const now = new Date()
+      const finishedAt = now.toISOString()
       errorMsg = err instanceof Error ? err.message : String(err)
       const dailyLogPath = appendRoutineDailyLog(
         routine,
         { success: false, error: errorMsg, startedAt, finishedAt },
-        this.baseDir
+        this.baseDir,
+        now,
+        this.logRetentionDays
       )
       this.log('ERROR', `Saved routine failure to ${dailyLogPath}`, routine.id)
       this.log('ERROR', `Routine execution failed: ${errorMsg}`, routine.id)

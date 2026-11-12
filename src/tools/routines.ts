@@ -11,6 +11,7 @@ import {
 } from '../routines/storage'
 import { parseRoutineMarkdown } from '../routines/format'
 import { runRoutineCreatorInteractive } from '../routines/creator'
+import { cleanRoutineDailyLogs } from '../routines/scheduler'
 import {
   InteractionHandler,
   ConsoleInteractionHandler
@@ -111,7 +112,26 @@ export function getRoutineTools(context?: { interaction?: InteractionHandler, au
       }
     )
 
-    return [listRoutinesTool, getRoutineTool]
+    const cleanRoutineLogsTool = tool(
+      async ({ id, olderThanDays }) => {
+        const deleted = cleanRoutineDailyLogs(id, olderThanDays)
+        if (deleted.length === 0) {
+          return `No log files found older than ${olderThanDays ?? 'configured retention'} days for routine '${id}'.`
+        }
+        return `Deleted ${deleted.length} log file(s) for routine '${id}': ${deleted.map(f => path.basename(f)).join(', ')}`
+      },
+      {
+        name: 'clean_routine_logs',
+        description: 'Deletes daily log files for a given routine older than 7 days (or configured retention days).',
+        schema: z.object({
+          id: z.string().describe('The identifier of the routine to clean logs for'),
+          olderThanDays: z.number().optional().describe('Number of days to retain logs (defaults to config option: 7)')
+        }),
+        metadata: { directUIOutput: true }
+      }
+    )
+
+    return [listRoutinesTool, getRoutineTool, cleanRoutineLogsTool]
   }
 
   const interaction = context?.interaction || new ConsoleInteractionHandler()
@@ -243,5 +263,24 @@ export function getRoutineTools(context?: { interaction?: InteractionHandler, au
     }
   )
 
-  return [createRoutineTool, saveRoutineTool, cancelRoutineTool, listRoutinesTool, getRoutineTool]
+  const cleanRoutineLogsTool = tool(
+    async ({ id, olderThanDays }) => {
+      const deleted = cleanRoutineDailyLogs(id, olderThanDays)
+      if (deleted.length === 0) {
+        return `No log files found older than ${olderThanDays ?? 'configured retention'} days for routine '${id}'.`
+      }
+      return `Deleted ${deleted.length} log file(s) for routine '${id}': ${deleted.map(f => path.basename(f)).join(', ')}`
+    },
+    {
+      name: 'clean_routine_logs',
+      description: 'Deletes daily log files for a given routine older than 7 days (or configured retention days).',
+      schema: z.object({
+        id: z.string().describe('The identifier of the routine to clean logs for'),
+        olderThanDays: z.number().optional().describe('Number of days to retain logs (defaults to config option: 7)')
+      }),
+      metadata: { directUIOutput: true }
+    }
+  )
+
+  return [createRoutineTool, saveRoutineTool, cancelRoutineTool, listRoutinesTool, getRoutineTool, cleanRoutineLogsTool]
 }

@@ -237,6 +237,35 @@ steps:
     expect(validResult.title).toBe('Valid Auto Routine')
     expect(validResult.state).toBeNull()
   })
+
+  it('clean_routine_logs deletes matching log files or reports none found', async () => {
+    const tools = getRoutineTools()
+    const cleanTool = tools.find(t => t.name === 'clean_routine_logs')!
+    expect(cleanTool).toBeDefined()
+
+    // 1. None found / empty directory
+    const emptyResult = await cleanTool.invoke({ id: 'some-routine' })
+    expect(emptyResult).toBe("No log files found older than configured retention days for routine 'some-routine'.")
+
+    // 2. Log files exist and get cleaned
+    const logDir = path.join(tmpDir, 'logs', 'routines', 'some-routine')
+    fs.mkdirSync(logDir, { recursive: true })
+    fs.writeFileSync(path.join(logDir, '2020-01-01.log'), 'old log')
+
+    const cleanResult = await cleanTool.invoke({ id: 'some-routine', olderThanDays: 7 })
+    expect(cleanResult).toBe("Deleted 1 log file(s) for routine 'some-routine': 2020-01-01.log")
+
+    // 3. Autonomous mode tool works similarly
+    const autoTools = getRoutineTools({ autonomous: true })
+    const autoCleanTool = autoTools.find(t => t.name === 'clean_routine_logs')!
+    expect(autoCleanTool).toBeDefined()
+    const autoEmptyResult = await autoCleanTool.invoke({ id: 'some-routine', olderThanDays: 7 })
+    expect(autoEmptyResult).toBe("No log files found older than 7 days for routine 'some-routine'.")
+
+    fs.writeFileSync(path.join(logDir, '2020-01-02.log'), 'old log 2')
+    const autoCleanResult = await autoCleanTool.invoke({ id: 'some-routine' })
+    expect(autoCleanResult).toBe("Deleted 1 log file(s) for routine 'some-routine': 2020-01-02.log")
+  })
 })
 
 describe('helpers', () => {

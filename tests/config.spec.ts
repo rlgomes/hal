@@ -224,4 +224,31 @@ describe('config', () => {
     expect(custom.blockedCommands).toEqual(['npm publish'])
     expect(custom.dangerousPatterns).toEqual(['DROP TABLE'])
   })
+
+  it('resolves routines config with defaults and custom options', async () => {
+    const { getRoutinesConfig } = await import('../src/config')
+    const defaults = getRoutinesConfig()
+    expect(defaults.logRetentionDays).toBe(7)
+
+    const customSnake = getRoutinesConfig({
+      routines: {
+        log_retention_days: 14
+      }
+    })
+    expect(customSnake.logRetentionDays).toBe(14)
+
+    const customCamel = getRoutinesConfig({
+      routines: {
+        logRetentionDays: 3
+      }
+    })
+    expect(customCamel.logRetentionDays).toBe(3)
+
+    const invalid = getRoutinesConfig({
+      routines: {
+        log_retention_days: -5
+      }
+    })
+    expect(invalid.logRetentionDays).toBe(7)
+  })
 })
