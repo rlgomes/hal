@@ -1,0 +1,28 @@
+src/brain.ts
+  h_f290e669d7cd1b 50-97,292,363-365,368-372,458,471,479,511
+src/routines/creator.ts
+  h_f290e669d7cd1b 24,36-59,70-85,87-88,91-92,115,119-122,124-127,133-156,163-175,177-178,183,186-187,191,194-202,245-248,405,444-449,451-452,454,460-465
+src/routines/cron.ts
+  h_f290e669d7cd1b 124-175
+src/routines/prompts.ts
+  h_f290e669d7cd1b 45-65,70
+src/routines/scheduler.ts
+  h_f290e669d7cd1b 147-153
+tests/brain.spec.ts
+  h_f290e669d7cd1b 18-19,83-121
+tests/routines.creator.spec.ts
+  h_f290e669d7cd1b 156-160,162-179,226-273
+tests/routines.cron.spec.ts
+  h_f290e669d7cd1b 11-12,136-163
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1350e229e426522cf26ae3b98050afd0d71bd66e",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
