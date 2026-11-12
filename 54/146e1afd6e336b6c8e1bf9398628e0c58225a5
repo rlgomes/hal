@@ -1,0 +1,16 @@
+src/mock-llm.ts
+  h_f290e669d7cd1b 124-127,131-133,147-202
+tests/llm.spec.ts
+  h_f290e669d7cd1b 2,4,19,43-48,81,115,216-224,236,345-424
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "54146e1afd6e336b6c8e1bf9398628e0c58225a5",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
