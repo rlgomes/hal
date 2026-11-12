@@ -1,0 +1,24 @@
+src/config.ts
+  h_f290e669d7cd1b 110-130,138,176-180
+src/routines/scheduler.ts
+  h_f290e669d7cd1b 5-9,31,86-149,154-155,187-188,197,205-206,211-227,380-381,386-388,403-404,409-411
+src/tools/routines.ts
+  h_f290e669d7cd1b 14,115-134,266-285
+tests/config.spec.ts
+  h_f290e669d7cd1b 227-253
+tests/scheduler.spec.ts
+  h_f290e669d7cd1b 19-20,615-777
+tests/tools.routines.spec.ts
+  h_f290e669d7cd1b 240-268
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0c6221935d37caa1a24d5b7b4ce37dcf3af2d101",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
