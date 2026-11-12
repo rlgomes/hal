@@ -1,0 +1,47 @@
+Ambient Zero-Click Failure Diagnostics & Misspelled Command Auto-Fix (Nov 2026)
+==================================================================================
+Context:
+- User request: Transform Hal into an ambient, zero-click CLI assistant that automatically makes sense of failed or misspelled commands without blocking interactive terminal input or polluting the terminal scrollback.
+- Approach: Combine fast local zero-latency typo correction with ambient LLM failure diagnosis, displaying the proposed solution in Hal's top status bar and allowing single-stroke execution via Ctrl+Enter.
+
+Changes Implemented:
+1. src/typos.ts (New):
+   - Fast local Damerau-Levenshtein distance calculation supporting adjacent transpositions (distance 1), insertions, deletions, and substitutions.
+   - Common CLI commands dictionary (git, find, cat, grep, cd, ls, docker, kubectl, python, etc.) combined with lazily cached $PATH binaries.
+   - Misspelled executable correction (e.g., 'gti status' -> 'git status', 'fnid . -name *.ts' -> 'find . -name *.ts', 'sl' -> 'ls', 'dc' -> 'cd', 'pyhton' -> 'python', 'dockre' -> 'docker').
+   - Preserves command prefixes including wrapper utilities ('sudo', 'time', 'nohup') and environment variable assignments ('FOO=bar').
+   - Misspelled subcommand correction using CLI output suggestions ('Did you mean...', 'The most similar command is...') and subcommand dictionaries for git, npm, docker, cargo, and kubectl (e.g., 'git comit' -> 'git commit', 'npm intsall' -> 'npm install').
+   - Safely ignores valid commands and relative/absolute script paths that fail for runtime reasons (e.g., missing files).
+
+2. src/spinner.ts:
+   - Added `Spinner.fix(message)` which sets orange eye state and renders the message on line 1 using DEC save/restore cursor codes (`\x1b7` / `\x1b8`) so the prompt cursor position is unaffected.
+
+3. src/shell.ts:
+   - Injected OSC 133 D reporting into zsh ('add-zsh-hook precmd') and bash ('PROMPT_COMMAND') to capture command exit codes transparently.
+   - Filtered out exit code 0 (success) and user cancellations (130 / SIGINT, 143 / SIGTERM).
+   - In ambient mode (`diagnoseLastFailure(true)`), runs silently in the background:
+     * Immediately checks `findCommandTypoCorrection`; if matched, instantly updates status bar to 'Fix: <cmd> • Ctrl+Enter to run ⦿' in 0ms without LLM latency.
+     * Otherwise falls back to `Brain.diagnose`, extracting the 1-line solution and bash fix block.
+   - Keyboard listener in `handleInput` detects Ctrl+Enter (`\n`, CSI u `\x1b[13;5u`, modifyOtherKeys `\x1b[27;5;13~`, or `\x1b\r`) when a pending fix exists, executing `\x15<command>\r` directly in the PTY.
+   - Clears pending fix and restores idle status bar when user presses Enter (`\r`) to type any other command.
+   - Supports manual diagnosis via 'hal ?', 'hal wtf', 'hal diagnose', or Alt+? shortcut.
+
+4. src/brain.ts:
+   - Updated `Brain.diagnose` prompt to explicitly analyze typos, command names, subcommands, and flags, requesting a short solution (<8 words) and bash block.
+
+5. src/mcp/server.ts:
+   - Added `getLastFailedCommand` and `getPendingFix` MCP tools for inspection by other tools or sessions.
+
+6. src/config.ts:
+   - Added `diagnostics` configuration schema: `enabled: true`, `auto_diagnose: true`, `shortcut: 'none'`.
+
+Verification & Test Suite:
+- tests/typos.spec.ts: Unit tests covering Damerau-Levenshtein distance, executable name typos, sudo/env prefixes, CLI subcommands, and runtime non-typos.
+- tests/spinner.spec.ts: Unit test for `spinner.fix()`.
+- tests/shell.diagnostics.spec.ts: Integration tests covering config resolution, Brain.diagnose mock generation, status bar fix rendering, Ctrl+Enter fix execution, typo auto-diagnosis, and manual 'hal ?' query.
+- Full test suite: 32 test files, 330 tests passing with 0 lint errors.
+
+Next Steps / Roadmap for Future Antigravity Sessions:
+1. P1: Viewport / screen buffer capture tool using `this.terminal` in `@xterm/headless` for visual command line context.
+2. P2: Inline '##' command expansion widget in `handleInput` for interactive multi-line LLM prompts directly on the prompt line.
+3. Consider user-configurable fix acceptance shortcuts (e.g. Tab or Ctrl+Y in addition to Ctrl+Enter).
