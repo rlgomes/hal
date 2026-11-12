@@ -1,0 +1,106 @@
+src/brain.ts
+  h_f290e669d7cd1b 5-8,23-27
+src/executor.ts
+  h_f290e669d7cd1b 4-13
+src/history.ts
+  h_f290e669d7cd1b 6-9
+src/index.ts
+  h_f290e669d7cd1b 5-8
+src/mcp/client.ts
+  h_f290e669d7cd1b 3-9
+src/mcp/server.ts
+  h_f290e669d7cd1b 5-9
+src/memory.ts
+  h_f290e669d7cd1b 4-11
+src/mock-llm.ts
+  h_f290e669d7cd1b 2-6
+src/routines/creator.ts
+  h_f290e669d7cd1b 19-26
+src/routines/scheduler.ts
+  h_f290e669d7cd1b 6-10,15-18
+src/security.ts
+  h_f290e669d7cd1b 2-7,9-12
+src/shell.ts
+  h_f290e669d7cd1b 3-8,13-16,20-23,29-40,42-54
+src/tools/memory.ts
+  h_f290e669d7cd1b 3-6
+src/tools/peers.ts
+  h_f290e669d7cd1b 3-15
+src/tools/routines.ts
+  h_f290e669d7cd1b 6-11,14-17
+src/tools/security.ts
+  h_f290e669d7cd1b 3-10
+tests/brain.spec.ts
+  h_f290e669d7cd1b 1-8
+tests/config.spec.ts
+  h_f290e669d7cd1b 1-7
+tests/executor.spec.ts
+  h_f290e669d7cd1b 1-8
+tests/history.spec.ts
+  h_f290e669d7cd1b 1-7
+tests/interaction.spec.ts
+  h_f290e669d7cd1b 1-6,12-15
+tests/llm.spec.ts
+  h_f290e669d7cd1b 1-8
+tests/mcp.registry.spec.ts
+  h_f290e669d7cd1b 1-8
+tests/mcp.server.spec.ts
+  h_f290e669d7cd1b 1-7,9-20
+tests/memory.spec.ts
+  h_f290e669d7cd1b 1-8
+tests/perf.spec.ts
+  h_f290e669d7cd1b 1-12
+tests/routine.echo.spec.ts
+  h_f290e669d7cd1b 1-5,10-13
+tests/routine.interactive.spec.ts
+  h_f290e669d7cd1b 1-5,10-13
+tests/routines.creator.spec.ts
+  h_f290e669d7cd1b 1-8,12-15,24-27,29-32
+tests/routines.cron.spec.ts
+  h_f290e669d7cd1b 1-5
+tests/routines.spec.ts
+  h_f290e669d7cd1b 1-8,12-25
+tests/scheduler.spec.ts
+  h_f290e669d7cd1b 1-8,21-26
+tests/security.spec.ts
+  h_f290e669d7cd1b 1-8
+tests/shell.focus.spec.ts
+  h_f290e669d7cd1b 1-5,9-12
+tests/shell.memory.spec.ts
+  h_f290e669d7cd1b 1-4,10-14
+tests/shell.skills.spec.ts
+  h_f290e669d7cd1b 1-5,9-12
+tests/shell.spec.ts
+  h_f290e669d7cd1b 1-4,10-14
+tests/skills.sh.spec.ts
+  h_f290e669d7cd1b 1-5
+tests/skills.spec.ts
+  h_f290e669d7cd1b 1-5
+tests/spinner.spec.ts
+  h_f290e669d7cd1b 1-8
+tests/stdin.pause.spec.ts
+  h_f290e669d7cd1b 1-6
+tests/tools.execution.spec.ts
+  h_f290e669d7cd1b 1-6
+tests/tools.memory.spec.ts
+  h_f290e669d7cd1b 1-8
+tests/tools.peers.spec.ts
+  h_f290e669d7cd1b 1-8
+tests/tools.routines.spec.ts
+  h_f290e669d7cd1b 1-8
+tests/tools.skills.error.spec.ts
+  h_f290e669d7cd1b 1-6
+vitest.config.ts
+  h_f290e669d7cd1b 1-4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "962ce0f7dbff0c602042e385391ecb1b17c906e5",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
