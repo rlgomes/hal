@@ -1,0 +1,28 @@
+src/mock-llm.ts
+  h_f290e669d7cd1b 5-34,37-38,42-63,85,89-106,108-112,120-130,133-138,141-147,150-156,159,167-168,170,172-176,182-185
+tests/brain.spec.ts
+  h_f290e669d7cd1b 14-15,69,311-313,322-324,341-343,357-361,548-550
+tests/llm.spec.ts
+  h_f290e669d7cd1b 357,361-362,365,368-377,380,383-401,403-405,407-410,412-415,417-425,428,430-438,464
+tests/memory.spec.ts
+  h_f290e669d7cd1b 4,176-180,196-200,217-221
+tests/routine.interactive.spec.ts
+  h_f290e669d7cd1b 18-33
+tests/shell.memory.spec.ts
+  h_f290e669d7cd1b 13-23,28-35,54-69
+tests/shell.skills.spec.ts
+  h_f290e669d7cd1b 13-24,44-55,58-69
+tests/shell.spec.ts
+  h_f290e669d7cd1b 16-24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7d808a8d5b267150d3b6d8dadff52d2afaa0ed8b",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
