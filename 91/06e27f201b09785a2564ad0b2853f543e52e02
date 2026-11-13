@@ -1,0 +1,16 @@
+.github/workflows/ci.yml
+  h_f290e669d7cd1b 37-41
+tests/shell.diagnostics.spec.ts
+  h_f290e669d7cd1b 6,337-349,362
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9106e27f201b09785a2564ad0b2853f543e52e02",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
