@@ -34,5 +34,10 @@ jobs:
           done
           ollama pull qwen2.5:1.5b
 
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zsh
+
       - name: Run tests with coverage
         run: npm run test:coverage

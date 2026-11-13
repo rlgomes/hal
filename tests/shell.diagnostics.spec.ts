@@ -3,6 +3,7 @@ import {
   expect
 } from 'vitest'
 
+import { spawnSync } from 'child_process'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
@@ -333,7 +334,19 @@ test('hal shell normalizes Kitty escape sequences for Ctrl+C into standard SIGIN
   })
 }, 20000)
 
-test('hal shell running zsh does not display integration hook and detects failures', async () => {
+const zshPath = (() => {
+  try {
+    const res = spawnSync('which', ['zsh'], { encoding: 'utf8' })
+    if (res.status === 0 && res.stdout.trim()) {
+      return res.stdout.trim()
+    }
+  } catch {
+    // ignore
+  }
+  return fs.existsSync('/bin/zsh') ? '/bin/zsh' : null
+})()
+
+test.runIf(!!zshPath)('hal shell running zsh does not display integration hook and detects failures', async () => {
   return new Promise<void>((resolve, reject) => {
     const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-zsh-diag-'))
     let output = ''
@@ -346,7 +359,7 @@ test('hal shell running zsh does not display integration hook and detects failur
 
     const proc = spawnHal(['--config', tmpConfigDir], {
       env: {
-        SHELL: '/bin/zsh'
+        SHELL: zshPath!
       }
     })
 
