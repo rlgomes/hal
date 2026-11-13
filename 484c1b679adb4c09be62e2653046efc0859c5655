@@ -1,0 +1,28 @@
+src/brain.ts
+  h_f290e669d7cd1b 154,300
+src/history.ts
+  h_f290e669d7cd1b 17-27,108-168
+src/index.ts
+  h_f290e669d7cd1b 56-99
+src/tools/memory.ts
+  h_f290e669d7cd1b 86-115,119-120
+tests/brain.spec.ts
+  h_f290e669d7cd1b 26,242-249,428-446
+tests/history.spec.ts
+  h_f290e669d7cd1b 12,111-258
+tests/shell.skills.spec.ts
+  h_f290e669d7cd1b 22
+tests/tools.memory.spec.ts
+  h_f290e669d7cd1b 28-32,199-286
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "484c1b679adb4c09be62e2653046efc0859c5655",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
