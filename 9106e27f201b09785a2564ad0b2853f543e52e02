@@ -1,0 +1,42 @@
+Root Cause Analysis: Skill Name Tool Call Hallucination & Silent Output (Nov 2026)
+==================================================================================
+Issue:
+- Asking Hal "what is the caveman skill" results in zero terminal output and a silent exit (code 0).
+
+Underlying Mechanism & Root Cause:
+1. Skill vs Tool Confusion:
+   - Hal dynamically injects installed skills into the system prompt under <skills>...</skills>:
+     Available Skills:
+     <skills>
+     - caveman: Terse caveman voice: answer first, fluff gone, every technical fact kept...
+     </skills>
+   - System directive previously stated:
+     "2. SKILLS: attempt to find a skill locally or search for one that can satisfy the user prompt."
+   - Because Ollama function calling is active via @langchain/ollama, the 1.5B local model
+     (qwen2.5:1.5b) misinterprets the directive and hallucinates the skill name as a tool function:
+     <tool_call>
+     {"name": "caveman", "arguments": {}}
+     </tool_call>
+   - It should have answered conversationally or invoked read_skill_instructions(skill_name="caveman").
+
+2. Ollama Tool Call Sanitization:
+   - When Ollama's API parser processes the streaming response:
+     * It strips <tool_call>...</tool_call> from message.content (leaving content: "").
+     * It validates the function name against the request's registered tools schema (execute_command,
+       read_skill_instructions, store_memory, etc.).
+     * Since "caveman" is not a registered tool, Ollama discards the tool call entirely and returns:
+       { "role": "assistant", "content": "" } with empty tool_calls.
+
+3. Silent Hal Execution:
+   - Hal receives an empty content string with 0 tool calls.
+   - The Brain think loop completes without tool execution or content, yielding only token stats.
+   - Hal exits 0 without writing any response to the terminal.
+
+Solution & Verification:
+- Update Directive 2 in src/brain.ts to explicitly instruct the model:
+  "2. SKILLS: when asked about what a skill is or to use a skill, invoke read_skill_instructions
+   with the skill_name (e.g. read_skill_instructions(skill_name=\"caveman\")), or answer conversationally
+   from the Available Skills descriptions. Skills are NOT tools; NEVER invoke a skill name directly
+   as a function."
+- Verified via live test against Ollama that the model immediately produces conversational answers:
+  "The caveman skill is a terse, caveman voice mode that provides direct, to-the-point answers..."
