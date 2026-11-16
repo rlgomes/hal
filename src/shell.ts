@@ -58,7 +58,7 @@ import {
   SecurityAgent,
   SecurityCheckResult
 } from './security'
-import { findCommandTypoCorrection } from './typos'
+import { analyzeCommandFailure } from './diagnostics'
 
 const { Terminal } = headless
 
@@ -296,13 +296,14 @@ export class ShellSession implements InteractionHandler {
       if (this.suppressOutput) return
 
       let processData = data
+      const exitCodesToHandle: number[] = []
       // eslint-disable-next-line no-control-regex
       const osc133Matches = [...data.matchAll(/\x1b\]133;D(?:;(-?\d+))?(?:\x07|\x1b\\)/g)]
       if (osc133Matches.length > 0) {
         for (const match of osc133Matches) {
           const codeStr = match[1]
           const code = codeStr !== undefined ? parseInt(codeStr, 10) : 0
-          this.handleExitCode(code)
+          exitCodesToHandle.push(code)
         }
         // eslint-disable-next-line no-control-regex
         processData = data.replace(/\x1b\]133;D(?:;(-?\d+))?(?:\x07|\x1b\\)/g, '')
@@ -315,11 +316,17 @@ export class ShellSession implements InteractionHandler {
           .join('\r\n')
       }
 
-      if (!processData) return
+      if (processData) {
+        this.outputBuffer += processData
+        process.stdout.write(processData)
+        this.terminal.write(processData)
+      }
 
-      this.outputBuffer += processData
-      process.stdout.write(processData)
-      this.terminal.write(processData)
+      for (const code of exitCodesToHandle) {
+        this.handleExitCode(code)
+      }
+
+      if (!processData && exitCodesToHandle.length === 0) return
       
       if (debounceRefresh) clearTimeout(debounceRefresh)
       debounceRefresh = setTimeout(() => {
@@ -329,7 +336,7 @@ export class ShellSession implements InteractionHandler {
       if (idleTimer) clearTimeout(idleTimer)
       idleTimer = setTimeout(() => {
         if (!this.isCommandRunning()) {
-          if (!this.lastFailedCommand && !this.pendingFixCommand) {
+          if (!this.pendingFixCommand) {
             this.spinner.idle(true)
           }
         }
@@ -410,6 +417,11 @@ export class ShellSession implements InteractionHandler {
     const input = stripAnsi(this.pendingInput).trim()
 
     if (!input || input.startsWith('hal ') || input === 'hal') {
+      if (exitCode === 0 || exitCode === 130 || exitCode === 143) {
+        this.lastFailedCommand = null
+        this.pendingFixCommand = ''
+        this.spinner.idle(true)
+      }
       return
     }
 
@@ -432,7 +444,7 @@ export class ShellSession implements InteractionHandler {
       this.lastFailedCommand = commandInfo
       if (this.diagnosticsConfig.enabled) {
         if (this.diagnosticsConfig.autoDiagnose && !this.isProcessing) {
-          this.spinner.start('Diagnosing failure')
+          this.spinner.start('Diagnosing failure', true)
           setTimeout(() => {
             this.diagnoseLastFailure(true)
           }, isMockLLM() ? 10 : 60)
@@ -490,15 +502,20 @@ export class ShellSession implements InteractionHandler {
       return
     }
 
-    const typoCorrection = findCommandTypoCorrection(target.command, target.output, target.exitCode)
-    if (typoCorrection) {
-      this.pendingFixCommand = typoCorrection.corrected
-      this.spinner.fix(`Fix: ${typoCorrection.label} • Tab to accept • Alt+Enter to run`)
+    const analysis = analyzeCommandFailure(target.command, target.output, target.exitCode)
+    if (analysis.suggestedCommand) {
+      this.pendingFixCommand = analysis.suggestedCommand
+      const label = analysis.suggestedLabel || analysis.suggestedCommand
+      this.spinner.fix(`Fix: ${label} • Tab to accept • Alt+Enter to run`)
 
       if (!ambient) {
-        process.stdout.write(chalk.cyan(`\n[hal] Detected misspelled command: ${chalk.bold(target.command)} -> ${chalk.bold(typoCorrection.corrected)}\n`))
+        if (analysis.category === 'bad_execution') {
+          process.stdout.write(chalk.cyan(`\n[hal] Detected execution failure: ${chalk.bold(analysis.description)} (not a syntax error)\n`))
+        } else {
+          process.stdout.write(chalk.cyan(`\n[hal] Detected misspelled command: ${chalk.bold(target.command)} -> ${chalk.bold(analysis.suggestedCommand)}\n`))
+        }
         this.waitingForCommandConfirm = true
-        process.stdout.write(chalk.yellow(`Execute: ${typoCorrection.corrected}? (Y/n) `))
+        process.stdout.write(chalk.yellow(`Execute: ${analysis.suggestedCommand}? (Y/n) `))
       }
       return
     }
@@ -507,15 +524,18 @@ export class ShellSession implements InteractionHandler {
     this.isProcessing = true
     this.pendingResponse = ''
     this.pendingCommand = ''
-    this.spinner.start('Diagnosing failure')
+    this.spinner.start('Diagnosing failure', true)
 
     const exitText = target.exitCode !== undefined ? ` (exit ${target.exitCode})` : ''
     if (!ambient) {
-      process.stdout.write(chalk.cyan(`\n[hal] Diagnosing failure for: ${chalk.bold(target.command)}${exitText}...\n`))
+      const typeText = analysis.category === 'bad_execution'
+        ? ` [bad execution: ${analysis.description}]`
+        : (analysis.category === 'bad_command' ? ` [bad command: ${analysis.description}]` : '')
+      process.stdout.write(chalk.cyan(`\n[hal] Diagnosing failure for: ${chalk.bold(target.command)}${exitText}${typeText}...\n`))
     }
 
     try {
-      const stream = this.brain.diagnose(target)
+      const stream = this.brain.diagnose(target, analysis)
 
       for await (const response of stream) {
         switch (response.type) {
@@ -585,6 +605,13 @@ export class ShellSession implements InteractionHandler {
       }
     } finally {
       this.isProcessing = false
+      if (ambient && !this.pendingFixCommand) {
+        setTimeout(() => {
+          if (!this.isCommandRunning() && !this.pendingFixCommand) {
+            this.spinner.idle(true)
+          }
+        }, isMockLLM() ? 50 : 3000)
+      }
     }
   }
 
@@ -712,7 +739,7 @@ export class ShellSession implements InteractionHandler {
           this.pendingInput = commandToRun
           this.pendingStartTime = this.commandStartTime
           if (commandToRun) {
-            this.spinner.running(commandToRun)
+            this.spinner.running(commandToRun, true)
           }
           this.inputBuffer = ''
           this.outputBuffer = ''
@@ -854,7 +881,7 @@ export class ShellSession implements InteractionHandler {
       const commandToRun = this.pendingFixCommand
       this.pendingFixCommand = ''
       this.lastFailedCommand = null
-      this.spinner.running(commandToRun)
+      this.spinner.running(commandToRun, true)
       this.inputBuffer = commandToRun
       this.outputBuffer = ''
       this.ptyProcess.write(`\x15${commandToRun}`)
@@ -972,14 +999,23 @@ export class ShellSession implements InteractionHandler {
 
       // Show the command running in the status bar
       if (input) {
-        this.spinner.running(input)
+        this.spinner.running(input, true)
+      } else if (!this.isCommandRunning()) {
+        this.spinner.idle(true)
       }
 
       this.inputBuffer = ''
       this.outputBuffer = ''
       this.commandStartTime = new Date()
     } else {
-      this.spinner.idle()
+      if (!this.isCommandRunning()) {
+        if (this.pendingFixCommand) {
+          this.pendingFixCommand = ''
+        }
+        this.spinner.idle(true)
+      } else {
+        this.spinner.idle()
+      }
       if (chunk === '\x7f' || chunk === '\b') {
         this.inputBuffer = this.inputBuffer.slice(0, -1)
       } else if (chunk !== '\x1b[A' && chunk !== '\x1b[B' && chunk !== '\x1b[C' && chunk !== '\x1b[D') {

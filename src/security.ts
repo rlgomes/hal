@@ -576,6 +576,14 @@ State whether this command is safe, harmful, or destructive. If harmful, explain
 
     const systemPrompt = new SystemMessage('You are a terminal security auditor. Identify destructive commands, privilege escalation, credential exfiltration, and malicious tricks.')
     const humanPrompt = new HumanMessage(prompt)
+    if (process.env.DEBUG) {
+      console.log(chalk.green('--- DEBUG: Sending Messages to LLM ---'))
+      console.log(chalk.green('[Message 0 - SystemMessage]:'))
+      console.log(chalk.gray(typeof systemPrompt.content === 'string' ? systemPrompt.content : JSON.stringify(systemPrompt.content, null, 2)))
+      console.log(chalk.green('[Message 1 - HumanMessage]:'))
+      console.log(chalk.gray(typeof humanPrompt.content === 'string' ? humanPrompt.content : JSON.stringify(humanPrompt.content, null, 2)))
+      console.log(chalk.green('--------------------------------------'))
+    }
     const response = await delegate.invoke([systemPrompt, humanPrompt])
     const content = typeof response.content === 'string' ? response.content : ''
     const lower = content.toLowerCase()

@@ -286,6 +286,151 @@ test('hal shell accepts fix and pushes command to shell prompt via Tab', async (
   })
 }, 20000)
 
+test('hal shell accepts fix via Tab and runs it with Enter, returning spinner to Idle', async () => {
+  return new Promise<void>((resolve, reject) => {
+    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-diag-tab-enter-'))
+    let output = ''
+    let step = 0
+
+    const timeout = setTimeout(() => {
+      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+      reject(new Error(`Test timed out at step ${step}. Output:\n${output}`))
+    }, 15000)
+
+    const proc = spawnHal(['--config', tmpConfigDir], {
+      env: {
+        SHELL: 'bash'
+      }
+    })
+
+    proc.onData((data) => {
+      output += data
+
+      if (step === 0 && (output.includes('Starting Hal Shell') || output.includes('Idle'))) {
+        step = 1
+        setTimeout(() => {
+          proc.write('fnid src\r')
+        }, 100)
+      }
+
+      if (step === 1 && (output.includes('Fix: find src') || output.includes('Tab to accept'))) {
+        step = 2
+        setTimeout(() => {
+          proc.write('\t')
+          setTimeout(() => {
+            proc.write('\r')
+            step = 3
+          }, 150)
+        }, 150)
+      }
+
+      if (step === 3 && output.includes('Running \'find src\'')) {
+        const afterRunning = output.slice(output.lastIndexOf('Running \'find src\''))
+        if (afterRunning.includes('Idle')) {
+          step = 4
+          clearTimeout(timeout)
+          proc.onExit(() => {
+            fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+            resolve()
+          })
+          proc.kill()
+        }
+      }
+    })
+  })
+}, 20000)
+
+test('hal shell resets status to Idle on user Enter after failed command', async () => {
+  return new Promise<void>((resolve, reject) => {
+    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-diag-fail-idle-'))
+    let output = ''
+    let step = 0
+
+    const timeout = setTimeout(() => {
+      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+      reject(new Error(`Test timed out at step ${step}. Output:\n${output}`))
+    }, 15000)
+
+    const proc = spawnHal(['--config', tmpConfigDir], {
+      env: {
+        SHELL: 'bash'
+      }
+    })
+
+    proc.onData((data) => {
+      output += data
+
+      if (step === 0 && (output.includes('Starting Hal Shell') || output.includes('Idle'))) {
+        step = 1
+        setTimeout(() => {
+          proc.write('false\r')
+        }, 100)
+      }
+
+      if (step === 1 && (output.includes('Running \'false\'') || output.includes('Failed') || output.includes('Diagnosing failure'))) {
+        step = 2
+        setTimeout(() => {
+          // Press Enter on the empty prompt to clear failure and return to Idle
+          proc.write('\r')
+        }, 400)
+      }
+
+      if (step === 2) {
+        const afterStep2 = output.slice(output.lastIndexOf('false'))
+        if (afterStep2.includes('Idle')) {
+          step = 3
+          clearTimeout(timeout)
+          proc.onExit(() => {
+            fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+            resolve()
+          })
+          proc.kill()
+        }
+      }
+    })
+  })
+}, 20000)
+
+test('hal shell diagnoses execution failure like permission denied and suggests sudo', async () => {
+  return new Promise<void>((resolve, reject) => {
+    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-diag-exec-sudo-'))
+    let output = ''
+    let step = 0
+
+    const timeout = setTimeout(() => {
+      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+      reject(new Error(`Test timed out at step ${step}. Output:\n${output}`))
+    }, 15000)
+
+    const proc = spawnHal(['--config', tmpConfigDir], {
+      env: {
+        SHELL: 'bash'
+      }
+    })
+
+    proc.onData((data) => {
+      output += data
+
+      if (step === 0 && (output.includes('Starting Hal Shell') || output.includes('Idle'))) {
+        step = 1
+        setTimeout(() => {
+          proc.write('cat /etc/shadow\r')
+        }, 100)
+      }
+
+      if (step === 1 && (output.includes('Fix: sudo cat /etc/shadow') || output.includes('sudo cat /etc/shadow • Tab to accept'))) {
+        step = 2
+        clearTimeout(timeout)
+        proc.onExit(() => {
+          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+          resolve()
+        })
+        proc.kill()
+      }
+    })
+  })
+}, 20000)
+
 test('hal shell normalizes Kitty escape sequences for Ctrl+C into standard SIGINT', async () => {
   return new Promise<void>((resolve, reject) => {
     const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-diag-kitty-'))

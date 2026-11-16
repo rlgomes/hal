@@ -25,6 +25,10 @@ import {
   ConsoleInteractionHandler,
   NoopInteractionHandler
 } from './interaction'
+import {
+  analyzeCommandFailure,
+  FailureAnalysis
+} from './diagnostics'
 
 export interface BrainOptions {
   showThinking?: boolean
@@ -314,15 +318,30 @@ You MUST prioritize your actions in the following order:
   }
 
   @Measure()
-  async *diagnose(failure: { command: string, output: string, exitCode?: number, cwd?: string }): AsyncGenerator<BrainResponse> {
+  async *diagnose(
+    failure: { command: string, output: string, exitCode?: number, cwd?: string },
+    analysis?: FailureAnalysis
+  ): AsyncGenerator<BrainResponse> {
+    const failureAnalysis = analysis || analyzeCommandFailure(failure.command, failure.output, failure.exitCode)
     const promptParts = [
       `A shell command failed with exit code ${failure.exitCode ?? 'unknown'}. Propose a concise fix for the status bar.`,
       `Command: ${failure.command}`,
       failure.cwd ? `Working Directory: ${failure.cwd}` : '',
-      failure.output ? `Output:\n${failure.output.slice(-1000)}` : 'Output:\n(no output produced)'
+      failure.output ? `Output:\n${failure.output.slice(-1000)}` : 'Output:\n(no output produced)',
+      `Classification: ${failureAnalysis.category === 'bad_execution' ? 'Bad Execution (Runtime / Environmental Failure)' : (failureAnalysis.category === 'bad_command' ? 'Bad Command (Syntax / Option / Typo Error)' : 'Unknown Failure')}`,
+      `Detected Issue: ${failureAnalysis.description} (${failureAnalysis.reason})`
     ].filter(Boolean)
 
-    const query = `${promptParts.join('\n')}\n\nAnalyze the failure. If the command failed because a command name, subcommand, or option was misspelled or mistyped (for example "gti" instead of "git", "fnid" instead of "find", or "comit" instead of "commit"), propose the corrected command as the fix.\nProvide a very short solution (under 8 words) followed by the exact shell command in a \`\`\`bash ... \`\`\` block to fix it.`
+    let guidance = ''
+    if (failureAnalysis.category === 'bad_execution') {
+      guidance = `The command syntax itself is valid, but its execution failed at runtime (${failureAnalysis.description}). Do NOT treat this as a misspelled command or syntax error. Propose an operational or runtime fix (for example, elevating permissions, fixing file paths, installing dependencies, or freeing resources).`
+    } else if (failureAnalysis.category === 'bad_command') {
+      guidance = `The command failed because a command name, subcommand, or option was misspelled or invalid (${failureAnalysis.description}). Propose the corrected command syntax.`
+    } else {
+      guidance = 'Analyze the failure and determine whether it failed due to bad command syntax or runtime execution.'
+    }
+
+    const query = `${promptParts.join('\n')}\n\n${guidance}\nProvide a very short solution (under 8 words) followed by the exact shell command in a \`\`\`bash ... \`\`\` block to fix it.`
     yield* this.think(query)
   }
 
@@ -386,6 +405,11 @@ You MUST prioritize your actions in the following order:
         }
         if (process.env.DEBUG) {
           console.log(chalk.green('--- DEBUG: Sending Messages to LLM ---'))
+          const hasSystemMessage = messages.some((m) => m instanceof SystemMessage)
+          if (!hasSystemMessage && systemPrompt) {
+            console.log(chalk.green('[Message (System / Modelfile) - SystemMessage]:'))
+            console.log(chalk.gray(systemPrompt))
+          }
           messages.forEach((m, i) => {
             console.log(chalk.green(`[Message ${i} - ${m.constructor.name}]:`))
             console.log(chalk.gray(typeof m.content === 'string' ? m.content : JSON.stringify(m.content, null, 2)))

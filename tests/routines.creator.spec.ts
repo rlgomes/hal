@@ -445,4 +445,19 @@ describe('routines', () => {
     const synthSaved = loadRoutine('synth-fallback-id', tmpDir)
     expect(synthSaved).toContain('0 6 * * *')
   })
+
+  it('prints input prompts / messages when debug option is enabled', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const interaction = new TestInteractionHandler(['exit'])
+    await runRoutineCreatorInteractive('test routine debug prompt', {
+      interaction,
+      debug: true,
+      baseDir: tmpDir
+    })
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('--- DEBUG: Sending Messages to LLM ---'))
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('[Message 0 - SystemMessage]:'))
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('[Message 1 - HumanMessage]:'))
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('test routine debug prompt'))
+    logSpy.mockRestore()
+  })
 })

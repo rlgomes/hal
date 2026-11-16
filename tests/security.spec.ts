@@ -261,6 +261,20 @@ describe('security module', () => {
       const result = await agent.analyzeWithLlm('ls -la', llm)
       expect(result.isSafe).toBe(true)
     })
+
+    it('logs prompts in debug mode during analyzeWithLlm', async () => {
+      process.env.DEBUG = 'true'
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+      const agent = new SecurityAgent()
+      const llm = new LLM({ model: 'mock/test-security' })
+
+      await agent.analyzeWithLlm('rm -rf /', llm)
+      expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('--- DEBUG: Sending Messages to LLM ---'))
+      expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('[Message 0 - SystemMessage]:'))
+      expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('[Message 1 - HumanMessage]:'))
+      logSpy.mockRestore()
+      delete process.env.DEBUG
+    })
   })
 
   describe('getSecurityTools', () => {

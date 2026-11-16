@@ -331,7 +331,17 @@ export async function runRoutineCreatorInteractive(
       activeMessages.push(new HumanMessage('I want to create a new recurring routine.'))
     }
 
+    const isDebug = Boolean(options.debug || process.env.DEBUG)
+
     while (true) {
+      if (isDebug) {
+        console.log(chalk.green('--- DEBUG: Sending Messages to LLM ---'))
+        activeMessages.forEach((m, i) => {
+          console.log(chalk.green(`[Message ${i} - ${m.constructor.name}]:`))
+          console.log(chalk.gray(typeof m.content === 'string' ? m.content : JSON.stringify(m.content, null, 2)))
+        })
+        console.log(chalk.green('--------------------------------------'))
+      }
       interaction.startProgress?.('Designing routine...')
       const modelWithTools = llm.getDelegate().bindTools(tools)
       const response = await modelWithTools.invoke(activeMessages)

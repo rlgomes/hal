@@ -629,6 +629,33 @@ describe('think execution', () => {
     expect(responses.some(r => (r as { type: string }).type === 'command' || (r as { type: string }).type === 'content' || (r as { type: string }).type === 'output')).toBe(true)
   })
 
+  it('prints system prompt and input tokens/messages in DEBUG mode', async () => {
+    process.env.DEBUG = 'true'
+    const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const brain = new Brain({ autonomous: true })
+    const mockModel = {
+      stream: vi.fn().mockImplementation(async function* () {
+        yield { content: 'test response' }
+      })
+    }
+    const mockLLM = {
+      preload: vi.fn().mockResolvedValue(undefined),
+      getSystemPrompt: vi.fn().mockReturnValue('Mock system prompt instructions'),
+      getDelegate: vi.fn().mockReturnValue({
+        bindTools: vi.fn().mockReturnValue(mockModel)
+      })
+    } as unknown as LLM
+    brain.llm = mockLLM
+
+    await collectResponses(brain.think('hello test prompt'))
+    expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('--- DEBUG: Sending Messages to LLM ---'))
+    expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('[Message (System / Modelfile) - SystemMessage]:'))
+    expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('Mock system prompt instructions'))
+    expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('[Message 0 - HumanMessage]:'))
+    expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('hello test prompt'))
+    delete process.env.DEBUG
+  })
+
   it('yields stream text before tool execution when both content and tool calls exist', async () => {
     const brain = new Brain({ autonomous: false })
     async function* fakeStream() {

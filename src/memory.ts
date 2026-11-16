@@ -1,5 +1,6 @@
 import * as fs from 'fs'
 import * as path from 'path'
+import chalk from 'chalk'
 import { getHalDir } from './config'
 import {
   createStore,
@@ -132,6 +133,15 @@ Guidelines:
       new SystemMessage(systemPrompt),
       new HumanMessage(userPrompt)
     ]
+
+    if (process.env.DEBUG) {
+      console.log(chalk.green('--- DEBUG: Sending Messages to LLM ---'))
+      messages.forEach((m, i) => {
+        console.log(chalk.green(`[Message ${i} - ${m.constructor.name}]:`))
+        console.log(chalk.gray(typeof m.content === 'string' ? m.content : JSON.stringify(m.content, null, 2)))
+      })
+      console.log(chalk.green('--------------------------------------'))
+    }
 
     const response = await llm.getDelegate().invoke(messages)
     const rawContent = typeof response.content === 'string' ? response.content : JSON.stringify(response.content)

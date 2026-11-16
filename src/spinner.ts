@@ -33,8 +33,8 @@ export class Spinner {
     this.refresh()
   }
 
-  start(message?: string) {
-    if (this.state === 'busy') return
+  start(message?: string, force = false) {
+    if (this.state === 'busy' && !force) return
     this.state = 'busy'
     this.message = message || 'Thinking'
     this.context = ''
