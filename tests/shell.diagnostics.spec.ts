@@ -510,7 +510,8 @@ test.runIf(!!zshPath)('hal shell running zsh does not display integration hook a
 
     const proc = spawnHal(['--config', tmpConfigDir], {
       env: {
-        SHELL: zshPath!
+        SHELL: zshPath!,
+        skip_global_compinit: '1'
       }
     })
 
@@ -555,7 +556,8 @@ test.runIf(!!zshPath)('hal shell running zsh configures noglob alias so question
 
     const proc = spawnHal(['--config', tmpConfigDir], {
       env: {
-        SHELL: zshPath!
+        SHELL: zshPath!,
+        skip_global_compinit: '1'
       }
     })
 

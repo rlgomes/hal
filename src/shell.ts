@@ -402,14 +402,20 @@ export class ShellSession implements InteractionHandler {
       'alias hal=\'noglob hal\'\n'
     ].join('\n')
 
+    const zshenvContent = [
+      'export skip_global_compinit=1',
+      createRc('.zshenv')
+    ].join('\n')
+
     this.zshIntegrationDir = tmpDir
 
-    writeFileSync(path.join(tmpDir, '.zshenv'), createRc('.zshenv'))
+    writeFileSync(path.join(tmpDir, '.zshenv'), zshenvContent)
     writeFileSync(path.join(tmpDir, '.zprofile'), createRc('.zprofile'))
     writeFileSync(path.join(tmpDir, '.zlogin'), createRc('.zlogin'))
     writeFileSync(path.join(tmpDir, '.zshrc'), zshrcContent)
 
     cleanEnv.ZDOTDIR = tmpDir
+    cleanEnv.skip_global_compinit = '1'
     if (origZdotdir) {
       cleanEnv.HAL_ORIGINAL_ZDOTDIR = origZdotdir
     }
