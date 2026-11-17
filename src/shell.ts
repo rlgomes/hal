@@ -116,6 +116,8 @@ export class ShellSession implements InteractionHandler {
   private permissions?: PermissionsConfig
   private responseDeliveryTimer: NodeJS.Timeout | null = null
   private isProcessing = false
+  private isDiagnosing = false
+  private ambientDiagnosisId = 0
   private responseReadyForDelivery = false
   private waitingForCommandConfirm = false
   private idleTimeoutMs = 800
@@ -396,7 +398,8 @@ export class ShellSession implements InteractionHandler {
       '__hal_precmd() {',
       '  printf "\\033]133;D;%d\\007" "$?"',
       '}',
-      'add-zsh-hook precmd __hal_precmd 2>/dev/null || precmd_functions+=(__hal_precmd)\n'
+      'add-zsh-hook precmd __hal_precmd 2>/dev/null || precmd_functions+=(__hal_precmd)',
+      'alias hal=\'noglob hal\'\n'
     ].join('\n')
 
     this.zshIntegrationDir = tmpDir
@@ -502,8 +505,12 @@ export class ShellSession implements InteractionHandler {
       return
     }
 
+    const currentDiagnosisId = ambient ? ++this.ambientDiagnosisId : 0
     const analysis = analyzeCommandFailure(target.command, target.output, target.exitCode)
     if (analysis.suggestedCommand) {
+      if (ambient && currentDiagnosisId !== this.ambientDiagnosisId) {
+        return
+      }
       this.pendingFixCommand = analysis.suggestedCommand
       const label = analysis.suggestedLabel || analysis.suggestedCommand
       this.spinner.fix(`Fix: ${label} • Tab to accept • Alt+Enter to run`)
@@ -521,7 +528,11 @@ export class ShellSession implements InteractionHandler {
     }
 
     this.flushHistory()
-    this.isProcessing = true
+    if (ambient) {
+      this.isDiagnosing = true
+    } else {
+      this.isProcessing = true
+    }
     this.pendingResponse = ''
     this.pendingCommand = ''
     this.spinner.start('Diagnosing failure', true)
@@ -538,6 +549,9 @@ export class ShellSession implements InteractionHandler {
       const stream = this.brain.diagnose(target, analysis)
 
       for await (const response of stream) {
+        if (ambient && currentDiagnosisId !== this.ambientDiagnosisId) {
+          return
+        }
         switch (response.type) {
           case 'content':
           case 'output':
@@ -558,6 +572,10 @@ export class ShellSession implements InteractionHandler {
             }
             break
         }
+      }
+
+      if (ambient && currentDiagnosisId !== this.ambientDiagnosisId) {
+        return
       }
 
       const cleanSolution = stripAnsi(this.pendingResponse)
@@ -604,10 +622,14 @@ export class ShellSession implements InteractionHandler {
         this.ptyProcess.write('\r')
       }
     } finally {
-      this.isProcessing = false
-      if (ambient && !this.pendingFixCommand) {
+      if (ambient) {
+        this.isDiagnosing = false
+      } else {
+        this.isProcessing = false
+      }
+      if (ambient && !this.pendingFixCommand && currentDiagnosisId === this.ambientDiagnosisId) {
         setTimeout(() => {
-          if (!this.isCommandRunning() && !this.pendingFixCommand) {
+          if (!this.isCommandRunning() && !this.pendingFixCommand && currentDiagnosisId === this.ambientDiagnosisId) {
             this.spinner.idle(true)
           }
         }, isMockLLM() ? 50 : 3000)
@@ -895,7 +917,7 @@ export class ShellSession implements InteractionHandler {
       if (this.inputBuffer.trim()) {
         // eslint-disable-next-line no-control-regex
         this.savedInput = this.inputBuffer.replace(/[\x00-\x1F\x7F]/g, '')
-        this.ptyProcess.write('\x15')
+        this.ptyProcess.write('\x05\x15')
       }
       this.inputBuffer = 'hal '
       this.ptyProcess.write('hal ')
@@ -907,7 +929,7 @@ export class ShellSession implements InteractionHandler {
       if (this.inputBuffer.trim()) {
         // eslint-disable-next-line no-control-regex
         this.savedInput = this.inputBuffer.replace(/[\x00-\x1F\x7F]/g, '')
-        this.ptyProcess.write('\x15')
+        this.ptyProcess.write('\x05\x15')
         this.inputBuffer = ''
       }
       await this.diagnoseLastFailure(false)
@@ -916,6 +938,7 @@ export class ShellSession implements InteractionHandler {
 
     if (chunk === '\r') {
       this.pendingFixCommand = ''
+      this.ambientDiagnosisId++
       const input = stripAnsi(this.inputBuffer).trim()
 
       if (input === 'hal ?' || input === 'hal wtf' || input === 'hal diagnose') {
@@ -943,7 +966,7 @@ export class ShellSession implements InteractionHandler {
         if (this.isProcessing) {
           this.queryQueue.push(query)
           this.suppressOutput = true
-          this.ptyProcess.write(`\x15${historyCmd}\r`)
+          this.ptyProcess.write(`\x05\x15${historyCmd}\r`)
           setTimeout(() => {
             this.suppressOutput = false
             this.ptyProcess.write('\r')
@@ -959,7 +982,7 @@ export class ShellSession implements InteractionHandler {
           this.spinner.start()
 
           this.suppressOutput = true
-          this.ptyProcess.write(`\x15${historyCmd}\r`)
+          this.ptyProcess.write(`\x05\x15${historyCmd}\r`)
 
           setTimeout(() => {
             this.suppressOutput = false

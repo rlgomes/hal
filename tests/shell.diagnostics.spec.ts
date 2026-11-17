@@ -367,12 +367,12 @@ test('hal shell resets status to Idle on user Enter after failed command', async
         }, 100)
       }
 
-      if (step === 1 && (output.includes('Running \'false\'') || output.includes('Failed') || output.includes('Diagnosing failure'))) {
+      if (step === 1 && (output.includes('Diagnosing failure') || output.includes('Failed') || output.includes('Fix:'))) {
         step = 2
         setTimeout(() => {
           // Press Enter on the empty prompt to clear failure and return to Idle
           proc.write('\r')
-        }, 400)
+        }, 150)
       }
 
       if (step === 2) {
@@ -394,6 +394,12 @@ test('hal shell resets status to Idle on user Enter after failed command', async
 test('hal shell diagnoses execution failure like permission denied and suggests sudo', async () => {
   return new Promise<void>((resolve, reject) => {
     const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-diag-exec-sudo-'))
+    const unreadableTarget = fs.existsSync('/etc/shadow')
+      ? '/etc/shadow'
+      : (fs.existsSync('/etc/master.passwd') ? '/etc/master.passwd' : path.join(tmpConfigDir, 'unreadable'))
+    if (!fs.existsSync(unreadableTarget)) {
+      fs.writeFileSync(unreadableTarget, 'secret', { mode: 0o000 })
+    }
     let output = ''
     let step = 0
 
@@ -414,11 +420,11 @@ test('hal shell diagnoses execution failure like permission denied and suggests 
       if (step === 0 && (output.includes('Starting Hal Shell') || output.includes('Idle'))) {
         step = 1
         setTimeout(() => {
-          proc.write('cat /etc/shadow\r')
+          proc.write(`cat ${unreadableTarget}\r`)
         }, 100)
       }
 
-      if (step === 1 && (output.includes('Fix: sudo cat /etc/shadow') || output.includes('sudo cat /etc/shadow • Tab to accept'))) {
+      if (step === 1 && (output.includes(`Fix: sudo cat ${unreadableTarget}`) || output.includes(`sudo cat ${unreadableTarget} • Tab to accept`))) {
         step = 2
         clearTimeout(timeout)
         proc.onExit(() => {
@@ -535,5 +541,47 @@ test.runIf(!!zshPath)('hal shell running zsh does not display integration hook a
     })
   })
 }, 20000)
+
+test.runIf(!!zshPath)('hal shell running zsh configures noglob alias so question marks do not trigger glob errors', async () => {
+  return new Promise<void>((resolve, reject) => {
+    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-zsh-noglob-'))
+    let output = ''
+    let step = 0
+
+    const timeout = setTimeout(() => {
+      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+      reject(new Error(`Test timed out at step ${step}. Output:\n${output}`))
+    }, 15000)
+
+    const proc = spawnHal(['--config', tmpConfigDir], {
+      env: {
+        SHELL: zshPath!
+      }
+    })
+
+    proc.onData((data) => {
+      output += data
+
+      if (step === 0 && (output.includes('Starting Hal Shell') || output.includes('Idle'))) {
+        step = 1
+        setTimeout(() => {
+          proc.write('alias hal\r')
+        }, 150)
+      }
+
+      if (step === 1 && output.includes('noglob hal')) {
+        step = 2
+        expect(output.includes('no matches found')).toBe(false)
+        clearTimeout(timeout)
+        proc.onExit(() => {
+          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+          resolve()
+        })
+        proc.kill()
+      }
+    })
+  })
+}, 20000)
+
 
 
