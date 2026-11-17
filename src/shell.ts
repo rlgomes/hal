@@ -52,7 +52,9 @@ import {
   getSecurityConfig,
   DiagnosticsConfig,
   ResolvedDiagnosticsConfig,
-  getDiagnosticsConfig
+  getDiagnosticsConfig,
+  addAllowedCommand,
+  addBlockedCommand
 } from './config'
 import {
   SecurityAgent,
@@ -860,10 +862,10 @@ export class ShellSession implements InteractionHandler {
       const securityCheck = this.securityConfig.enabled ? this.securityAgent.checkCommand(this.pendingCommand) : { isSafe: true }
       const isHarmful = !securityCheck.isSafe
       const key = chunk.toLowerCase()
-      const confirmed = isHarmful ? (key === 'y') : (key === 'y' || key === '\r' || key === '\n')
-
-      if (confirmed) {
-        process.stdout.write('y\n')
+      if (key === 'a') {
+        process.stdout.write('always\n')
+        addAllowedCommand(this.pendingCommand)
+        process.stdout.write(chalk.green(`Added "${this.pendingCommand}" to the allowed commands list.\n`))
         const commandToRun = (securityCheck.normalizedCommand && securityCheck.normalizedCommand !== this.pendingCommand)
           ? securityCheck.normalizedCommand
           : this.pendingCommand
@@ -871,9 +873,27 @@ export class ShellSession implements InteractionHandler {
         this.pendingStartTime = new Date()
         this.outputBuffer = ''
         this.executeCommand(commandToRun)
+      } else if (key === 'b') {
+        process.stdout.write('block\n')
+        addBlockedCommand(this.pendingCommand)
+        process.stdout.write(chalk.red(`Added "${this.pendingCommand}" to the blocked commands list.\n`))
+        this.ptyProcess.write('\r')
       } else {
-        process.stdout.write(key === '\x03' ? '^C\n' : 'n\n')
-        this.ptyProcess.write('\r') // send Enter to get a new prompt
+        const confirmed = isHarmful ? (key === 'y') : (key === 'y' || key === '\r' || key === '\n')
+
+        if (confirmed) {
+          process.stdout.write('y\n')
+          const commandToRun = (securityCheck.normalizedCommand && securityCheck.normalizedCommand !== this.pendingCommand)
+            ? securityCheck.normalizedCommand
+            : this.pendingCommand
+          this.pendingInput = commandToRun
+          this.pendingStartTime = new Date()
+          this.outputBuffer = ''
+          this.executeCommand(commandToRun)
+        } else {
+          process.stdout.write(key === '\x03' ? '^C\n' : 'n\n')
+          this.ptyProcess.write('\r') // send Enter to get a new prompt
+        }
       }
       this.waitingForCommandConfirm = false
       this.pendingCommand = ''

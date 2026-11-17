@@ -214,6 +214,17 @@ export function getConfigPath(): string {
 }
 
 export function ensureSettingsFile(dir?: string): string {
+  if (!dir && process.env.HAL_CONFIG_FILE) {
+    const filePath = process.env.HAL_CONFIG_FILE
+    const parentDir = path.dirname(filePath)
+    if (!fs.existsSync(parentDir)) {
+      fs.mkdirSync(parentDir, { recursive: true })
+    }
+    if (!fs.existsSync(filePath)) {
+      fs.writeFileSync(filePath, DEFAULT_SETTINGS_TEMPLATE)
+    }
+    return filePath
+  }
   const targetDir = dir || getHalDir()
   const settingsPath = path.join(targetDir, 'settings.yaml')
   if (!fs.existsSync(targetDir)) {
@@ -266,24 +277,251 @@ export function getAutoRunCommands(permissions?: PermissionsConfig): string[] {
   return [...new Set(list.filter(Boolean))]
 }
 
-export function isCommandAllowed(command: string, permissions?: PermissionsConfig): boolean {
-  if (!command || typeof command !== 'string') return false
+export const READ_ONLY_TOOLS = new Set([
+  // File and directory inspection
+  'ls',
+  'dir',
+  'vdir',
+  'pwd',
+  'stat',
+  'file',
+  'du',
+  'df',
+  'tree',
+
+  // Text viewing & paging
+  'cat',
+  'head',
+  'tail',
+  'more',
+  'less',
+  'nl',
+  'fold',
+  'column',
+  'bat',
+
+  // Pattern searching & lookup
+  'grep',
+  'egrep',
+  'fgrep',
+  'rgrep',
+  'rg',
+  'ag',
+  'which',
+  'whereis',
+  'type',
+  'whatis',
+  'apropos',
+  'locate',
+  'fd',
+
+  // Text processing & counting
+  'wc',
+  'sort',
+  'uniq',
+  'cut',
+  'comm',
+  'diff',
+  'cmp',
+  'tr',
+  'strings',
+  'od',
+  'hexdump',
+  'xxd',
+  'fmt',
+  'pr',
+  'jq',
+  'yq',
+
+  // User, system & environment information
+  'whoami',
+  'id',
+  'who',
+  'w',
+  'logname',
+  'uname',
+  'hostname',
+  'uptime',
+  'date',
+  'cal',
+  'env',
+  'printenv',
+
+  // Process and resource inspection
+  'ps',
+  'top',
+  'htop',
+  'free',
+  'vmstat',
+  'iostat',
+  'netstat',
+  'ss',
+  'lsof',
+  'pgrep',
+  'lscpu',
+  'lsblk',
+  'lspci',
+  'lsusb',
+  'inxi'
+])
+
+export const READ_ONLY_GIT_SUBCOMMANDS = new Set([
+  'status',
+  'log',
+  'diff',
+  'show',
+  'branch',
+  'tag',
+  'remote',
+  'rev-parse',
+  'describe',
+  'blame',
+  'shortlog',
+  'check-ignore',
+  'ls-files',
+  'ls-remote',
+  'ls-tree',
+  'cat-file'
+])
+
+export function splitPipeline(command: string): string[] | null {
+  const parts: string[] = []
+  let current = ''
+  let inSingleQuote = false
+  let inDoubleQuote = false
+  let escaped = false
+
+  for (let i = 0; i < command.length; i++) {
+    const char = command[i]
+
+    if (escaped) {
+      current += char
+      escaped = false
+      continue
+    }
+
+    if (char === '\\' && !inSingleQuote) {
+      escaped = true
+      current += char
+      continue
+    }
+
+    if (char === '\'' && !inDoubleQuote) {
+      inSingleQuote = !inSingleQuote
+      current += char
+      continue
+    }
+
+    if (char === '"' && !inSingleQuote) {
+      inDoubleQuote = !inDoubleQuote
+      current += char
+      continue
+    }
+
+    // Shell expansions and substitutions are dangerous outside single quotes
+    if (!inSingleQuote && (char === '$' || char === '`')) {
+      return null
+    }
+
+    // Shell operators (chaining, backgrounding, redirection, newlines) outside any quotes
+    if (!inSingleQuote && !inDoubleQuote) {
+      if (char === ';' || char === '&' || char === '>' || char === '<' || char === '\n') {
+        return null
+      }
+
+      if (char === '|') {
+        if (command[i + 1] === '|') {
+          return null
+        }
+        if (!current.trim()) {
+          return null
+        }
+        parts.push(current.trim())
+        current = ''
+        continue
+      }
+    }
+
+    current += char
+  }
+
+  if (inSingleQuote || inDoubleQuote || escaped) {
+    return null
+  }
+
+  if (!current.trim()) {
+    return null
+  }
+
+  parts.push(current.trim())
+  return parts
+}
+
+export function isReadOnlyCommand(command: string): boolean {
   const trimmed = command.trim()
   if (!trimmed) return false
-
-  const autoRunList = getAutoRunCommands(permissions)
-  if (autoRunList.length === 0) return false
-
-  const dangerousPatterns = /[;&|`$\n><]/
-  if (dangerousPatterns.test(trimmed)) {
-    return false
-  }
 
   const tokens = trimmed.split(/\s+/)
   const firstToken = tokens[0]
   const baseCommand = path.basename(firstToken)
 
-  return autoRunList.some(allowed => {
+  // Version or help queries are always read-only
+  if (tokens.length === 2 && (tokens[1] === '--help' || tokens[1] === '-h' || tokens[1] === '--version' || tokens[1] === '-v' || tokens[1] === '-V')) {
+    return true
+  }
+
+  // Find tool: check for destructive or command execution flags
+  if (baseCommand === 'find') {
+    return !/(?:^|\s)(-delete|-exec|-execdir|-ok|-okdir)(?:\s|$)/.test(trimmed)
+  }
+
+  // Sed tool: check for in-place file mutation
+  if (baseCommand === 'sed') {
+    return !/(?:^|\s)(-i|--in-place)(?:\s|$)/.test(trimmed)
+  }
+
+  // Awk tool: check for system execution or output redirection
+  if (baseCommand === 'awk' || baseCommand === 'gawk' || baseCommand === 'mawk' || baseCommand === 'nawk') {
+    return !/\b(system\s*\(|print\s+.*>)/.test(trimmed)
+  }
+
+  // Git tool: only allow read-only subcommands
+  if (baseCommand === 'git') {
+    const gitArgs = tokens.slice(1)
+    let subCommand = ''
+    for (let i = 0; i < gitArgs.length; i++) {
+      const arg = gitArgs[i]
+      if (arg.startsWith('-')) {
+        if ((arg === '-C' || arg === '-c') && i + 1 < gitArgs.length) {
+          i++
+        }
+        continue
+      }
+      subCommand = arg
+      break
+    }
+    if (!subCommand) return false
+    if (READ_ONLY_GIT_SUBCOMMANDS.has(subCommand)) {
+      return true
+    }
+    if (subCommand === 'config') {
+      return gitArgs.some(a => a === '--get' || a === '--list' || a === '-l')
+    }
+    return false
+  }
+
+  return READ_ONLY_TOOLS.has(baseCommand)
+}
+
+function isSingleCommandAllowed(command: string, autoRunList: string[]): boolean {
+  const trimmed = command.trim()
+  if (!trimmed) return false
+
+  const tokens = trimmed.split(/\s+/)
+  const firstToken = tokens[0]
+  const baseCommand = path.basename(firstToken)
+
+  const isUserAllowed = autoRunList.some(allowed => {
     const allowedTrimmed = allowed.trim()
     if (!allowedTrimmed) return false
 
@@ -294,6 +532,241 @@ export function isCommandAllowed(command: string, permissions?: PermissionsConfi
 
     return false
   })
+
+  if (isUserAllowed) {
+    return true
+  }
+
+  return isReadOnlyCommand(trimmed)
+}
+
+export function isCommandAllowed(command: string, permissions?: PermissionsConfig): boolean {
+  if (!command || typeof command !== 'string') return false
+  const trimmed = command.trim()
+  if (!trimmed) return false
+
+  const segments = splitPipeline(trimmed)
+  if (!segments || segments.length === 0) {
+    return false
+  }
+
+  const autoRunList = getAutoRunCommands(permissions)
+  return segments.every(segment => isSingleCommandAllowed(segment, autoRunList))
+}
+
+function getOrInitDoc(customPath?: string): { doc: YAML.Document; targetPath: string } {
+  const targetPath = customPath || ensureSettingsFile()
+  const content = fs.existsSync(targetPath) ? fs.readFileSync(targetPath, 'utf-8') : DEFAULT_SETTINGS_TEMPLATE
+  const doc = YAML.parseDocument(content)
+  return { doc, targetPath }
+}
+
+function getItemListFromDoc(doc: YAML.Document, pathKeys: string[]): string[] {
+  const node = doc.getIn(pathKeys)
+  if (node && typeof node === 'object' && 'items' in node && Array.isArray((node as { items: unknown[] }).items)) {
+    return (node as YAML.YAMLSeq).items
+      .map(item => (item && typeof item === 'object' && 'value' in item ? item.value : item))
+      .filter((val): val is string => typeof val === 'string' && val.trim().length > 0)
+  }
+  return []
+}
+
+export function addAllowedCommand(command: string, customPath?: string): { success: boolean; message: string; commands: string[] } {
+  const trimmed = command ? command.trim() : ''
+  if (!trimmed) {
+    return {
+      success: false,
+      message: 'Command cannot be empty.',
+      commands: []
+    }
+  }
+
+  const { doc, targetPath } = getOrInitDoc(customPath)
+  const existing = getItemListFromDoc(doc, ['permissions', 'auto_run'])
+  if (existing.includes(trimmed)) {
+    return {
+      success: true,
+      message: `Command "${trimmed}" is already in the allowed commands list.`,
+      commands: existing
+    }
+  }
+
+  const list = doc.getIn(['permissions', 'auto_run'])
+  if (list && typeof list === 'object' && 'add' in list && typeof (list as YAML.YAMLSeq).add === 'function') {
+    (list as YAML.YAMLSeq).add(trimmed)
+  } else {
+    doc.setIn(['permissions', 'auto_run'], [trimmed])
+  }
+
+  fs.writeFileSync(targetPath, doc.toString())
+  const updatedDoc = YAML.parseDocument(fs.readFileSync(targetPath, 'utf-8'))
+  const updated = getItemListFromDoc(updatedDoc, ['permissions', 'auto_run'])
+  return {
+    success: true,
+    message: `Added "${trimmed}" to the allowed commands list.`,
+    commands: updated
+  }
+}
+
+export function removeAllowedCommand(command: string, customPath?: string): { success: boolean; message: string; commands: string[] } {
+  const trimmed = command ? command.trim() : ''
+  if (!trimmed) {
+    return {
+      success: false,
+      message: 'Command cannot be empty.',
+      commands: []
+    }
+  }
+
+  const targetPath = customPath || getConfigPath()
+  if (!fs.existsSync(targetPath)) {
+    return {
+      success: false,
+      message: 'Configuration file does not exist.',
+      commands: []
+    }
+  }
+
+  const content = fs.readFileSync(targetPath, 'utf-8')
+  const doc = YAML.parseDocument(content)
+  const existing = getItemListFromDoc(doc, ['permissions', 'auto_run'])
+  if (!existing.includes(trimmed)) {
+    return {
+      success: false,
+      message: `Command "${trimmed}" was not found in the allowed commands list.`,
+      commands: existing
+    }
+  }
+
+  const seq = doc.getIn(['permissions', 'auto_run']) as YAML.YAMLSeq
+  const idx = seq.items.findIndex(item => {
+    const val = item && typeof item === 'object' && 'value' in item ? item.value : item
+    return val === trimmed
+  })
+  if (idx !== -1) {
+    seq.delete(idx)
+  }
+
+  fs.writeFileSync(targetPath, doc.toString())
+  const updatedDoc = YAML.parseDocument(fs.readFileSync(targetPath, 'utf-8'))
+  const updated = getItemListFromDoc(updatedDoc, ['permissions', 'auto_run'])
+  return {
+    success: true,
+    message: `Removed "${trimmed}" from the allowed commands list.`,
+    commands: updated
+  }
+}
+
+export function listAllowedCommands(customPath?: string): { configured: string[]; defaults: string[] } {
+  const targetPath = customPath || getConfigPath()
+  let configured: string[] = []
+
+  if (fs.existsSync(targetPath)) {
+    const content = fs.readFileSync(targetPath, 'utf-8')
+    const doc = YAML.parseDocument(content)
+    configured = getItemListFromDoc(doc, ['permissions', 'auto_run'])
+  }
+
+  return {
+    configured,
+    defaults: Array.from(READ_ONLY_TOOLS)
+  }
+}
+
+export function addBlockedCommand(command: string, customPath?: string): { success: boolean; message: string; commands: string[] } {
+  const trimmed = command ? command.trim() : ''
+  if (!trimmed) {
+    return {
+      success: false,
+      message: 'Command cannot be empty.',
+      commands: []
+    }
+  }
+
+  const { doc, targetPath } = getOrInitDoc(customPath)
+  const existing = getItemListFromDoc(doc, ['security', 'blocked_commands'])
+  if (existing.includes(trimmed)) {
+    return {
+      success: true,
+      message: `Command "${trimmed}" is already in the blocked commands list.`,
+      commands: existing
+    }
+  }
+
+  const list = doc.getIn(['security', 'blocked_commands'])
+  if (list && typeof list === 'object' && 'add' in list && typeof (list as YAML.YAMLSeq).add === 'function') {
+    (list as YAML.YAMLSeq).add(trimmed)
+  } else {
+    doc.setIn(['security', 'blocked_commands'], [trimmed])
+  }
+
+  fs.writeFileSync(targetPath, doc.toString())
+  const updatedDoc = YAML.parseDocument(fs.readFileSync(targetPath, 'utf-8'))
+  const updated = getItemListFromDoc(updatedDoc, ['security', 'blocked_commands'])
+  return {
+    success: true,
+    message: `Added "${trimmed}" to the blocked commands list.`,
+    commands: updated
+  }
+}
+
+export function removeBlockedCommand(command: string, customPath?: string): { success: boolean; message: string; commands: string[] } {
+  const trimmed = command ? command.trim() : ''
+  if (!trimmed) {
+    return {
+      success: false,
+      message: 'Command cannot be empty.',
+      commands: []
+    }
+  }
+
+  const targetPath = customPath || getConfigPath()
+  if (!fs.existsSync(targetPath)) {
+    return {
+      success: false,
+      message: 'Configuration file does not exist.',
+      commands: []
+    }
+  }
+
+  const content = fs.readFileSync(targetPath, 'utf-8')
+  const doc = YAML.parseDocument(content)
+  const existing = getItemListFromDoc(doc, ['security', 'blocked_commands'])
+  if (!existing.includes(trimmed)) {
+    return {
+      success: false,
+      message: `Command "${trimmed}" was not found in the blocked commands list.`,
+      commands: existing
+    }
+  }
+
+  const seq = doc.getIn(['security', 'blocked_commands']) as YAML.YAMLSeq
+  const idx = seq.items.findIndex(item => {
+    const val = item && typeof item === 'object' && 'value' in item ? item.value : item
+    return val === trimmed
+  })
+  if (idx !== -1) {
+    seq.delete(idx)
+  }
+
+  fs.writeFileSync(targetPath, doc.toString())
+  const updatedDoc = YAML.parseDocument(fs.readFileSync(targetPath, 'utf-8'))
+  const updated = getItemListFromDoc(updatedDoc, ['security', 'blocked_commands'])
+  return {
+    success: true,
+    message: `Removed "${trimmed}" from the blocked commands list.`,
+    commands: updated
+  }
+}
+
+export function listBlockedCommands(customPath?: string): string[] {
+  const targetPath = customPath || getConfigPath()
+  if (!fs.existsSync(targetPath)) {
+    return []
+  }
+  const content = fs.readFileSync(targetPath, 'utf-8')
+  const doc = YAML.parseDocument(content)
+  return getItemListFromDoc(doc, ['security', 'blocked_commands'])
 }
 
 

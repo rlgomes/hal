@@ -91,10 +91,16 @@ describe('config', () => {
   })
 
   it('validates allowed commands and rejects unsafe commands or shell injections', async () => {
-    const { isCommandAllowed } = await import('../src/config')
+    const { isCommandAllowed, isReadOnlyCommand, splitPipeline } = await import('../src/config')
     const permissions = {
       auto_run: ['ls', 'whoami', 'pwd', 'git status']
     }
+
+    // Direct unit tests for helpers
+    expect(isReadOnlyCommand('')).toBe(false)
+    expect(splitPipeline('')).toBeNull()
+    expect(isCommandAllowed(123 as unknown as string, permissions)).toBe(false)
+    expect(isCommandAllowed('mybin arg', { auto_run: ['mybin'] })).toBe(true)
 
     // Exact matches
     expect(isCommandAllowed('ls', permissions)).toBe(true)
@@ -112,16 +118,31 @@ describe('config', () => {
     expect(isCommandAllowed('git status --short', permissions)).toBe(true)
     expect(isCommandAllowed('git commit -m "test"', permissions)).toBe(false)
 
-    // Disallowed commands
+    // Disallowed mutating/destructive commands
     expect(isCommandAllowed('rm -rf /', permissions)).toBe(false)
-    expect(isCommandAllowed('cat /etc/passwd', permissions)).toBe(false)
-    expect(isCommandAllowed('lsof', permissions)).toBe(false)
+    expect(isCommandAllowed('touch /tmp/test', permissions)).toBe(false)
+    expect(isCommandAllowed('mkdir /tmp/newdir', permissions)).toBe(false)
+    expect(isCommandAllowed('kill 1234', permissions)).toBe(false)
+    expect(isCommandAllowed('chmod 777 /tmp', permissions)).toBe(false)
 
-    // Malicious shell chaining or substitution attempts
+    // Read-only tools allowed by default (even without explicit permissions)
+    expect(isCommandAllowed('cat /etc/passwd', permissions)).toBe(true)
+    expect(isCommandAllowed('lsof', permissions)).toBe(true)
+    expect(isCommandAllowed('wc -l', permissions)).toBe(true)
+    expect(isCommandAllowed('ls', undefined)).toBe(true)
+    expect(isCommandAllowed('ls', {})).toBe(true)
+
+    // Pipelines with read-only commands
+    expect(isCommandAllowed('ls /tmp | wc -l', permissions)).toBe(true)
+    expect(isCommandAllowed('cat /var/log/syslog | grep error | wc -l', permissions)).toBe(true)
+    expect(isCommandAllowed('find /tmp -type f | wc -l', permissions)).toBe(true)
+
+    // Malicious shell chaining, redirection, or substitution attempts
     expect(isCommandAllowed('ls; rm -rf /', permissions)).toBe(false)
     expect(isCommandAllowed('ls && rm -rf /', permissions)).toBe(false)
     expect(isCommandAllowed('ls || rm -rf /', permissions)).toBe(false)
     expect(isCommandAllowed('ls | bash', permissions)).toBe(false)
+    expect(isCommandAllowed('ls | rm', permissions)).toBe(false)
     expect(isCommandAllowed('ls & evil', permissions)).toBe(false)
     expect(isCommandAllowed('ls > /tmp/out', permissions)).toBe(false)
     expect(isCommandAllowed('ls < /tmp/in', permissions)).toBe(false)
@@ -129,11 +150,51 @@ describe('config', () => {
     expect(isCommandAllowed('ls $(whoami)', permissions)).toBe(false)
     expect(isCommandAllowed('ls\nrm -rf /', permissions)).toBe(false)
 
+    // Dangerous flags on read-only tools
+    expect(isCommandAllowed('find . -name "*.tmp" -delete', permissions)).toBe(false)
+    expect(isCommandAllowed('find . -exec rm {} \\;', permissions)).toBe(false)
+    expect(isCommandAllowed('find . -execdir rm {} \\;', permissions)).toBe(false)
+    expect(isCommandAllowed('find . -ok rm {} \\;', permissions)).toBe(false)
+    expect(isCommandAllowed('find . -okdir rm {} \\;', permissions)).toBe(false)
+    expect(isCommandAllowed('sed -i "s/a/b/" file', permissions)).toBe(false)
+    expect(isCommandAllowed('sed --in-place "s/a/b/" file', permissions)).toBe(false)
+    expect(isCommandAllowed('awk \'{system("rm -rf /")}\'', permissions)).toBe(false)
+    expect(isCommandAllowed('awk \'{print $1 > "out.txt"}\'', permissions)).toBe(false)
+    expect(isCommandAllowed('awk \'{print $1}\'', permissions)).toBe(true)
+
+    // Git subcommands
+    expect(isCommandAllowed('git', permissions)).toBe(false)
+    expect(isCommandAllowed('git -C /tmp status', permissions)).toBe(true)
+    expect(isCommandAllowed('git -c core.pager=cat log', permissions)).toBe(true)
+    expect(isCommandAllowed('git config --get user.name', permissions)).toBe(true)
+    expect(isCommandAllowed('git config --list', permissions)).toBe(true)
+    expect(isCommandAllowed('git config -l', permissions)).toBe(true)
+    expect(isCommandAllowed('git config user.name "test"', permissions)).toBe(false)
+
+    // Version and help flags
+    expect(isCommandAllowed('node -v', permissions)).toBe(true)
+    expect(isCommandAllowed('python --version', permissions)).toBe(true)
+    expect(isCommandAllowed('docker --help', permissions)).toBe(true)
+    expect(isCommandAllowed('cargo -h', permissions)).toBe(true)
+    expect(isCommandAllowed('gcc -V', permissions)).toBe(true)
+
+    // Pipeline quoting, escaping, and invalid pipeline edge cases
+    expect(isCommandAllowed('grep "hello | world" file.txt | wc -l', permissions)).toBe(true)
+    expect(isCommandAllowed("grep 'hello | world' file.txt | wc -l", permissions)).toBe(true)
+    expect(isCommandAllowed('ls /tmp |', permissions)).toBe(false)
+    expect(isCommandAllowed('| wc -l', permissions)).toBe(false)
+    expect(isCommandAllowed('ls /tmp | | wc -l', permissions)).toBe(false)
+    expect(isCommandAllowed('ls /tmp || wc -l', permissions)).toBe(false)
+    expect(isCommandAllowed("echo 'unclosed | wc -l", permissions)).toBe(false)
+    expect(isCommandAllowed('echo "unclosed | wc -l', permissions)).toBe(false)
+    expect(isCommandAllowed('echo escaped\\', permissions)).toBe(false)
+    expect(isCommandAllowed("grep 'foo\\|bar' file | wc -l", permissions)).toBe(true)
+
     // Empty or invalid inputs
     expect(isCommandAllowed('', permissions)).toBe(false)
     expect(isCommandAllowed('   ', permissions)).toBe(false)
-    expect(isCommandAllowed('ls', undefined)).toBe(false)
-    expect(isCommandAllowed('ls', {})).toBe(false)
+    expect(isCommandAllowed('nonexistent_custom_cmd', undefined)).toBe(false)
+    expect(isCommandAllowed('custom-tool subcmd --opt', { auto_run: ['custom-tool subcmd', '   '] })).toBe(true)
   })
 
   it('ensureSettingsFile creates settings.yaml with default template when missing', async () => {
@@ -158,6 +219,15 @@ describe('config', () => {
     const defaultEnsurePath = ensureSettingsFile()
     expect(fs.existsSync(defaultEnsurePath)).toBe(true)
     delete process.env.HAL_CONFIG
+
+    // Calling ensureSettingsFile without arguments uses HAL_CONFIG_FILE when set
+    const envConfigPath = path.join(tempDir, 'env-config-dir', 'settings.yaml')
+    process.env.HAL_CONFIG_FILE = envConfigPath
+    const ensuredEnvPath = ensureSettingsFile()
+    expect(ensuredEnvPath).toBe(envConfigPath)
+    expect(fs.existsSync(envConfigPath)).toBe(true)
+    expect(ensureSettingsFile()).toBe(envConfigPath)
+    delete process.env.HAL_CONFIG_FILE
   })
 
   it('parses shortcuts correctly and supports alt+h default', async () => {
@@ -223,6 +293,39 @@ describe('config', () => {
     expect(custom.alertOnHarmful).toBe(false)
     expect(custom.blockedCommands).toEqual(['npm publish'])
     expect(custom.dangerousPatterns).toEqual(['DROP TABLE'])
+
+    const customCamel = getSecurityConfig({
+      security: {
+        blockedCommands: ['killall'],
+        dangerousPatterns: ['DELETE FROM']
+      }
+    })
+    expect(customCamel.blockedCommands).toEqual(['killall'])
+    expect(customCamel.dangerousPatterns).toEqual(['DELETE FROM'])
+  })
+
+  it('resolves diagnostics config with defaults and custom options', async () => {
+    const { getDiagnosticsConfig } = await import('../src/config')
+    const defaults = getDiagnosticsConfig()
+    expect(defaults.enabled).toBe(true)
+    expect(defaults.autoDiagnose).toBe(true)
+    expect(defaults.shortcut).toBe('none')
+
+    const custom = getDiagnosticsConfig({
+      diagnostics: {
+        enabled: false,
+        auto_diagnose: false,
+        shortcut: 'alt+d'
+      }
+    })
+    expect(custom.enabled).toBe(false)
+    expect(custom.autoDiagnose).toBe(false)
+    expect(custom.shortcut).toBe('alt+d')
+
+    const direct = getDiagnosticsConfig({
+      autoDiagnose: false
+    })
+    expect(direct.autoDiagnose).toBe(false)
   })
 
   it('resolves routines config with defaults and custom options', async () => {
@@ -250,5 +353,175 @@ describe('config', () => {
       }
     })
     expect(invalid.logRetentionDays).toBe(7)
+  })
+
+  it('manages allowed commands in settings.yaml correctly', async () => {
+    const {
+      addAllowedCommand,
+      removeAllowedCommand,
+      listAllowedCommands
+    } = await import('../src/config')
+
+    const testFile = path.join(tempDir, 'permissions-test.yaml')
+    fs.writeFileSync(testFile, 'model: test\n')
+
+    // Empty validation
+    expect(addAllowedCommand('', testFile).success).toBe(false)
+    expect(removeAllowedCommand('', testFile).success).toBe(false)
+
+    // Non-existent file removal
+    expect(removeAllowedCommand('ls', path.join(tempDir, 'nonexistent.yaml')).success).toBe(false)
+
+    // List on non-existent file returns empty configured list and default tools
+    const initialList = listAllowedCommands(testFile)
+    expect(initialList.configured).toEqual([])
+    expect(initialList.defaults.length).toBeGreaterThan(0)
+
+    // Add first command (creates document and list)
+    const add1 = addAllowedCommand('git status', testFile)
+    expect(add1.success).toBe(true)
+    expect(add1.commands).toContain('git status')
+
+    // Add duplicate command
+    const addDup = addAllowedCommand('git status', testFile)
+    expect(addDup.success).toBe(true)
+    expect(addDup.message).toContain('already in the allowed commands list')
+
+    // Add second command to existing list
+    const add2 = addAllowedCommand('docker ps', testFile)
+    expect(add2.success).toBe(true)
+    expect(add2.commands).toEqual(['git status', 'docker ps'])
+
+    // List allowed commands
+    const listAfterAdd = listAllowedCommands(testFile)
+    expect(listAfterAdd.configured).toEqual(['git status', 'docker ps'])
+
+    // Remove command not in list
+    const removeMissing = removeAllowedCommand('nonexistent', testFile)
+    expect(removeMissing.success).toBe(false)
+    expect(removeMissing.message).toContain('was not found')
+
+    // Remove valid command
+    const remove1 = removeAllowedCommand('git status', testFile)
+    expect(remove1.success).toBe(true)
+    expect(remove1.commands).toEqual(['docker ps'])
+
+    // Remove from file without permissions block
+    const emptyFile = path.join(tempDir, 'empty.yaml')
+    fs.writeFileSync(emptyFile, 'model: test\n')
+    expect(removeAllowedCommand('docker ps', emptyFile).success).toBe(false)
+  })
+
+  it('manages blocked commands in settings.yaml correctly', async () => {
+    const {
+      addBlockedCommand,
+      removeBlockedCommand,
+      listBlockedCommands
+    } = await import('../src/config')
+
+    const testFile = path.join(tempDir, 'blocked-test.yaml')
+
+    // Empty validation
+    expect(addBlockedCommand('', testFile).success).toBe(false)
+    expect(removeBlockedCommand('', testFile).success).toBe(false)
+
+    // Non-existent file operations
+    expect(removeBlockedCommand('rm -rf', path.join(tempDir, 'nonexistent.yaml')).success).toBe(false)
+    expect(listBlockedCommands(path.join(tempDir, 'nonexistent.yaml'))).toEqual([])
+
+    // Add first blocked command
+    const add1 = addBlockedCommand('rm -rf /', testFile)
+    expect(add1.success).toBe(true)
+    expect(add1.commands).toContain('rm -rf /')
+
+    // Add duplicate
+    const addDup = addBlockedCommand('rm -rf /', testFile)
+    expect(addDup.success).toBe(true)
+    expect(addDup.message).toContain('already in the blocked commands list')
+
+    // Add second command
+    const add2 = addBlockedCommand(':(){ :|:& };:', testFile)
+    expect(add2.success).toBe(true)
+    expect(add2.commands).toEqual(['rm -rf /', ':(){ :|:& };:'])
+
+    // List blocked commands
+    expect(listBlockedCommands(testFile)).toEqual(['rm -rf /', ':(){ :|:& };:'])
+
+    // Remove command not in list
+    const removeMissing = removeBlockedCommand('nonexistent', testFile)
+    expect(removeMissing.success).toBe(false)
+
+    // Remove valid command
+    const remove1 = removeBlockedCommand('rm -rf /', testFile)
+    expect(remove1.success).toBe(true)
+    expect(remove1.commands).toEqual([':(){ :|:& };:'])
+
+    // Remove from file without blocked_commands block
+    const emptyFile = path.join(tempDir, 'empty-blocked.yaml')
+    fs.writeFileSync(emptyFile, 'model: test\n')
+    expect(removeBlockedCommand('something', emptyFile).success).toBe(false)
+  })
+
+  it('supports allow and block subcommands via CLI', async () => {
+    const { hal } = await import('./util')
+    const cliTestDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-cli-test-'))
+    const settingsFile = path.join(cliTestDir, 'settings.yaml')
+    fs.writeFileSync(settingsFile, 'model: test\n')
+
+    // hal allow --list (empty)
+    const listEmpty = await hal({
+      args: ['allow', '--list'],
+      env: { ...process.env, HAL_CONFIG_FILE: settingsFile }
+    })
+    expect(listEmpty.output).toContain('No custom auto-run commands configured')
+
+    // hal allow <cmd>
+    const addAllow = await hal({
+      args: ['allow', 'git status'],
+      env: { ...process.env, HAL_CONFIG_FILE: settingsFile }
+    })
+    expect(addAllow.output).toContain('Added "git status" to the allowed commands list.')
+
+    // hal allow --list (now contains git status)
+    const listWithCmd = await hal({
+      args: ['allow'],
+      env: { ...process.env, HAL_CONFIG_FILE: settingsFile }
+    })
+    expect(listWithCmd.output).toContain('git status')
+
+    // hal allow -r <cmd>
+    const removeAllow = await hal({
+      args: ['allow', '-r', 'git status'],
+      env: { ...process.env, HAL_CONFIG_FILE: settingsFile }
+    })
+    expect(removeAllow.output).toContain('Removed "git status" from the allowed commands list.')
+
+    // hal block --list (empty)
+    const listBlockedEmpty = await hal({
+      args: ['block', '--list'],
+      env: { ...process.env, HAL_CONFIG_FILE: settingsFile }
+    })
+    expect(listBlockedEmpty.output).toContain('No blocked commands configured')
+
+    // hal block <cmd>
+    const addBlock = await hal({
+      args: ['block', 'rm -rf /'],
+      env: { ...process.env, HAL_CONFIG_FILE: settingsFile }
+    })
+    expect(addBlock.output).toContain('Added "rm -rf /" to the blocked commands list.')
+
+    // hal block (list)
+    const listBlocked = await hal({
+      args: ['block'],
+      env: { ...process.env, HAL_CONFIG_FILE: settingsFile }
+    })
+    expect(listBlocked.output).toContain('rm -rf /')
+
+    // hal block -r <cmd>
+    const removeBlock = await hal({
+      args: ['block', '-r', 'rm -rf /'],
+      env: { ...process.env, HAL_CONFIG_FILE: settingsFile }
+    })
+    expect(removeBlock.output).toContain('Removed "rm -rf /" from the blocked commands list.')
   })
 })

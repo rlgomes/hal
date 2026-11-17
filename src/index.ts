@@ -98,6 +98,60 @@ program
   })
 
 program
+  .command('allow [command]')
+  .description('Manage allowed auto-run commands')
+  .option('-l, --list', 'List allowed commands')
+  .option('-r, --remove <cmd>', 'Remove a command from the allowed list')
+  .action(async (command, cmdOptions) => {
+    const { addAllowedCommand, removeAllowedCommand, listAllowedCommands } = await import('./config')
+    if (cmdOptions.remove) {
+      const result = removeAllowedCommand(cmdOptions.remove)
+      console.log(result.message)
+      return
+    }
+    if (cmdOptions.list || !command) {
+      const { configured, defaults } = listAllowedCommands()
+      if (configured.length === 0) {
+        console.log(chalk.yellow('No custom auto-run commands configured in settings.'))
+      } else {
+        console.log(chalk.green('Configured auto-run commands:'))
+        configured.forEach(cmd => console.log(`  - ${chalk.cyan(cmd)}`))
+      }
+      console.log(chalk.gray('\nDefault read-only commands (always auto-run):'))
+      defaults.sort().forEach(cmd => console.log(`  - ${chalk.gray(cmd)}`))
+      return
+    }
+    const result = addAllowedCommand(command)
+    console.log(result.message)
+  })
+
+program
+  .command('block [command]')
+  .description('Manage blocked commands')
+  .option('-l, --list', 'List blocked commands')
+  .option('-r, --remove <cmd>', 'Remove a command from the blocked list')
+  .action(async (command, cmdOptions) => {
+    const { addBlockedCommand, removeBlockedCommand, listBlockedCommands } = await import('./config')
+    if (cmdOptions.remove) {
+      const result = removeBlockedCommand(cmdOptions.remove)
+      console.log(result.message)
+      return
+    }
+    if (cmdOptions.list || !command) {
+      const blocked = listBlockedCommands()
+      if (blocked.length === 0) {
+        console.log(chalk.yellow('No blocked commands configured in settings.'))
+      } else {
+        console.log(chalk.red('Blocked commands:'))
+        blocked.forEach(cmd => console.log(`  - ${chalk.red(cmd)}`))
+      }
+      return
+    }
+    const result = addBlockedCommand(command)
+    console.log(result.message)
+  })
+
+program
   .argument('[prompt...]', 'The prompt to send to the LLM')
   .option('-d, --debug', 'Show debug info')
   .option('--show-thinking', 'Show reasoning think tags from the LLM')

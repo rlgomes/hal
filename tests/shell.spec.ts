@@ -17,8 +17,28 @@ import { getPeerTools } from '../src/tools/peers'
 
 test('hal will prompt the user to run a command', async () => {
   const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-config-'))
+  const targetFile = path.join(tmpConfigDir, 'test-prompt.txt')
   const { output } = await hal({
     input: 'Y',
+    args: ['--config', tmpConfigDir, 'create the test file'],
+    env: {
+      HAL_MOCK_RULES: JSON.stringify([
+        {
+          match: 'create the test file',
+          response: `\`\`\`bash\ntouch ${targetFile}\n\`\`\``,
+          once: true
+        }
+      ])
+    }
+  })
+  expect(output).toMatch(/.*Execute:.*touch.*/)
+  expect(fs.existsSync(targetFile)).toBe(true)
+  fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+})
+
+test('hal will auto-execute a safe read-only command without prompt', async () => {
+  const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-config-'))
+  const { output } = await hal({
     args: ['--config', tmpConfigDir, 'list the files in /tmp/foobar'],
     env: {
       HAL_MOCK_RULES: JSON.stringify([
@@ -30,8 +50,9 @@ test('hal will prompt the user to run a command', async () => {
       ])
     }
   })
-  expect(output).toMatch(/.*Execute:.*ls.*\/tmp\/foobar.*/)
+  expect(output).toMatch(/.*Auto-executing:.*ls.*\/tmp\/foobar.*/)
   expect(output).toMatch(/ls.*\/tmp\/foobar.* No such file or directory.*/)
+  fs.rmSync(tmpConfigDir, { recursive: true, force: true })
 })
 
 test('prevent nested hal shells', async () => {

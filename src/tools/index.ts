@@ -8,6 +8,7 @@ import { getSkillTools } from './skills'
 import { getRoutineTools } from './routines'
 import { getPeerTools } from './peers'
 import { getSecurityTools } from './security'
+import { getPermissionTools } from './permissions'
 
 export interface ToolContext {
   memoryManager: MemoryManager
@@ -25,7 +26,8 @@ export function getTools(context: ToolContext) {
     ...getSkillTools(context),
     ...getRoutineTools(context),
     ...getPeerTools(context),
-    ...getSecurityTools()
+    ...getSecurityTools(),
+    ...getPermissionTools()
   ]
 }
 

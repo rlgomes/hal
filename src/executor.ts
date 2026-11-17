@@ -5,7 +5,9 @@ import {
   loadConfig,
   isCommandAllowed,
   PermissionsConfig,
-  SecurityConfig
+  SecurityConfig,
+  addAllowedCommand,
+  addBlockedCommand
 } from './config'
 import {
   checkCommandSecurity,
@@ -71,7 +73,7 @@ export async function executeBrainStream(
             })
           } else if (!autoAllowed) {
             console.log(chalk.bold.yellow('\n> Execute: ') + chalk.cyan(command) + chalk.bold.yellow(' ?'))
-            process.stdout.write('Do you want to run this command? (Y/n) ')
+            process.stdout.write('Do you want to run this command? (y/n/always/block) ')
             confirm = await new Promise<boolean>((resolve) => {
               const wasRaw = process.stdin.isRaw
               process.stdin.setRawMode(true)
@@ -83,6 +85,20 @@ export async function executeBrainStream(
                 if (key === '\u0003') { // Ctrl+C
                   process.stdout.write('^C\n')
                   process.exit(0)
+                }
+                if (key === 'a') {
+                  process.stdout.write('always\n')
+                  addAllowedCommand(command)
+                  console.log(chalk.green(`Added "${command}" to the allowed commands list.`))
+                  resolve(true)
+                  return
+                }
+                if (key === 'b') {
+                  process.stdout.write('block\n')
+                  addBlockedCommand(command)
+                  console.log(chalk.red(`Added "${command}" to the blocked commands list.`))
+                  resolve(false)
+                  return
                 }
                 const isNo = key === 'n'
                 process.stdout.write(isNo ? 'n\n' : 'y\n')

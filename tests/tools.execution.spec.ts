@@ -4,6 +4,9 @@ import {
   expect,
   vi
 } from 'vitest'
+import * as fs from 'fs'
+import * as path from 'path'
+import * as os from 'os'
 import { getExecutionTools } from '../src/tools/execution'
 import { executeBrainStream } from '../src/executor'
 import { BrainResponse } from '../src/brain'
@@ -39,6 +42,112 @@ describe('Execution Tools', () => {
       logSpy.mockRestore()
     } finally {
       Object.defineProperty(process.stdin, 'isTTY', { value: originalIsTTY, configurable: true })
+    }
+  })
+
+  it('automatically executes safe read-only pipelines like "ls /tmp | wc -l" without prompt', async () => {
+    const originalIsTTY = process.stdin.isTTY
+    Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true })
+
+    try {
+      async function* mockStream(): AsyncGenerator<BrainResponse> {
+        yield { type: 'command', value: 'ls /tmp | wc -l' }
+      }
+
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+      const success = await executeBrainStream(mockStream(), {
+        interactive: true
+      })
+
+      expect(success).toBe(true)
+      expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('> Auto-executing:'))
+      logSpy.mockRestore()
+    } finally {
+      Object.defineProperty(process.stdin, 'isTTY', { value: originalIsTTY, configurable: true })
+    }
+  })
+
+  it('supports always allowing (a) a command at the execution prompt', async () => {
+    const originalIsTTY = process.stdin.isTTY
+    const originalSetRawMode = process.stdin.setRawMode
+    Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true })
+    process.stdin.setRawMode = vi.fn()
+
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-exec-test-'))
+    const tempConfig = path.join(tempDir, 'settings.yaml')
+    process.env.HAL_CONFIG_FILE = tempConfig
+
+    try {
+      async function* mockStream(): AsyncGenerator<BrainResponse> {
+        yield { type: 'command', value: 'touch ' + path.join(tempDir, 'test.txt') }
+      }
+
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+      const stdoutSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
+
+      const onceSpy = vi.spyOn(process.stdin, 'once').mockImplementation((event, listener) => {
+        if (event === 'data') {
+          setTimeout(() => (listener as (d: Buffer) => void)(Buffer.from('a')), 10)
+        }
+        return process.stdin
+      })
+
+      const success = await executeBrainStream(mockStream(), { interactive: true })
+      expect(success).toBe(true)
+      expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('Added "touch'))
+      const { listAllowedCommands } = await import('../src/config')
+      expect(listAllowedCommands(tempConfig).configured).toContain('touch ' + path.join(tempDir, 'test.txt'))
+
+      logSpy.mockRestore()
+      stdoutSpy.mockRestore()
+      onceSpy.mockRestore()
+    } finally {
+      delete process.env.HAL_CONFIG_FILE
+      Object.defineProperty(process.stdin, 'isTTY', { value: originalIsTTY, configurable: true })
+      process.stdin.setRawMode = originalSetRawMode
+      fs.rmSync(tempDir, { recursive: true, force: true })
+    }
+  })
+
+  it('supports blocking (b) a command at the execution prompt', async () => {
+    const originalIsTTY = process.stdin.isTTY
+    const originalSetRawMode = process.stdin.setRawMode
+    Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true })
+    process.stdin.setRawMode = vi.fn()
+
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-exec-test-'))
+    const tempConfig = path.join(tempDir, 'settings.yaml')
+    process.env.HAL_CONFIG_FILE = tempConfig
+
+    try {
+      async function* mockStream(): AsyncGenerator<BrainResponse> {
+        yield { type: 'command', value: 'touch ' + path.join(tempDir, 'blocked.txt') }
+      }
+
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+      const stdoutSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
+
+      const onceSpy = vi.spyOn(process.stdin, 'once').mockImplementation((event, listener) => {
+        if (event === 'data') {
+          setTimeout(() => (listener as (d: Buffer) => void)(Buffer.from('b')), 10)
+        }
+        return process.stdin
+      })
+
+      const success = await executeBrainStream(mockStream(), { interactive: true })
+      expect(success).toBe(true)
+      expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('Added "touch'))
+      const { listBlockedCommands } = await import('../src/config')
+      expect(listBlockedCommands(tempConfig)).toContain('touch ' + path.join(tempDir, 'blocked.txt'))
+
+      logSpy.mockRestore()
+      stdoutSpy.mockRestore()
+      onceSpy.mockRestore()
+    } finally {
+      delete process.env.HAL_CONFIG_FILE
+      Object.defineProperty(process.stdin, 'isTTY', { value: originalIsTTY, configurable: true })
+      process.stdin.setRawMode = originalSetRawMode
+      fs.rmSync(tempDir, { recursive: true, force: true })
     }
   })
 })
