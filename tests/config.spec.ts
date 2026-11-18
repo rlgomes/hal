@@ -72,6 +72,36 @@ describe('config', () => {
     expect(fs.existsSync(path.join(customDir, 'config.yaml'))).toBe(true)
   })
 
+  it('auto-initializes hal directory on startup when directory does not exist', async () => {
+    const autoDir = path.join(tempDir, 'auto-hal-dir')
+    const env = { ...process.env }
+    delete env.HAL_CONFIG_FILE
+    delete env.HAL_CONFIG
+    const { output } = await hal({
+      args: ['--config', autoDir, '--debug', 'echo', 'test'],
+      env
+    })
+
+    expect(output).toContain(`Initialized default skills and configuration in ${autoDir}`)
+    expect(fs.existsSync(autoDir)).toBe(true)
+    expect(fs.existsSync(path.join(autoDir, 'brainstem.md'))).toBe(true)
+    expect(fs.existsSync(path.join(autoDir, 'config.yaml'))).toBe(true)
+  })
+
+  it('initHal initializes directory, brainstem.md, and config.yaml directly', async () => {
+    const { initHal } = await import('../src/config')
+    const directDir = path.join(tempDir, 'direct-init-dir')
+    const created = initHal(directDir)
+    expect(created).toBe(true)
+    expect(fs.existsSync(directDir)).toBe(true)
+    expect(fs.existsSync(path.join(directDir, 'brainstem.md'))).toBe(true)
+    expect(fs.existsSync(path.join(directDir, 'config.yaml'))).toBe(true)
+
+    // Second call does not re-create
+    const createdSecond = initHal(directDir)
+    expect(createdSecond).toBe(false)
+  })
+
   it('correctly extracts auto-run commands from various permissions formats', async () => {
     const { getAutoRunCommands } = await import('../src/config')
 

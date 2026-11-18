@@ -3,6 +3,7 @@ import * as path from 'path'
 import * as os from 'os'
 import { fileURLToPath } from 'url'
 import * as YAML from 'yaml'
+import chalk from 'chalk'
 
 export interface PermissionsConfig {
   auto_run?: string[]
@@ -238,7 +239,7 @@ export function setHalDir(dir: string): void {
 }
 
 export function getConfigPath(): string {
-  if (process.env.HAL_CONFIG_FILE) {
+  if (process.env.HAL_CONFIG_FILE && process.env.HAL_CONFIG_FILE !== 'undefined') {
     return process.env.HAL_CONFIG_FILE
   }
   const halDir = getHalDir()
@@ -254,7 +255,7 @@ export function getConfigPath(): string {
 }
 
 export function ensureSettingsFile(dir?: string): string {
-  if (!dir && process.env.HAL_CONFIG_FILE) {
+  if (!dir && process.env.HAL_CONFIG_FILE && process.env.HAL_CONFIG_FILE !== 'undefined') {
     const filePath = process.env.HAL_CONFIG_FILE
     const parentDir = path.dirname(filePath)
     if (!fs.existsSync(parentDir)) {
@@ -283,6 +284,26 @@ export function ensureSettingsFile(dir?: string): string {
 }
 
 export const ensureConfigFile = ensureSettingsFile
+
+export function initHal(dir?: string): boolean {
+  const halDir = dir || getHalDir()
+  const mdPath = path.join(halDir, 'brainstem.md')
+  let initialized = false
+
+  if (!fs.existsSync(halDir)) {
+    fs.mkdirSync(halDir, { recursive: true })
+    initialized = true
+  }
+
+  if (!fs.existsSync(mdPath)) {
+    fs.writeFileSync(mdPath, '- Write the current date and time to /tmp/brainstem-bg-test.txt\n')
+    initialized = true
+  }
+
+  ensureSettingsFile(halDir)
+  console.log(chalk.green(`Initialized default skills and configuration in ${halDir}`))
+  return initialized
+}
 
 export function loadConfig(): Config {
   const configFile = getConfigPath()

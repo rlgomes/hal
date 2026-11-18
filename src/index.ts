@@ -3,6 +3,8 @@ import { Command } from 'commander'
 import chalk from 'chalk'
 
 import {
+  getHalDir,
+  initHal,
   loadConfig,
   setHalDir
 } from './config'
@@ -10,7 +12,6 @@ import { registerVoiceCommands } from './voice/cli'
 
 import * as fs from 'fs'
 import * as net from 'net'
-import * as path from 'path'
 
 const program = new Command()
 
@@ -31,27 +32,19 @@ program
         }
       }
     }
+
+    const halDir = getHalDir()
+    const hasConfigFile = process.env.HAL_CONFIG_FILE && process.env.HAL_CONFIG_FILE !== 'undefined'
+    if (!hasConfigFile && thisCommand.name() !== 'init' && !fs.existsSync(halDir)) {
+      initHal(halDir)
+    }
   })
 
 program
   .command('init')
   .description('Initialize default skills')
   .action(async () => {
-    const { getHalDir, ensureSettingsFile } = await import('./config')
-    const halDir = getHalDir()
-    const mdPath = path.join(halDir, 'brainstem.md')
-
-    if (!fs.existsSync(halDir)) {
-      fs.mkdirSync(halDir, { recursive: true })
-    }
-
-    if (!fs.existsSync(mdPath)) {
-      fs.writeFileSync(mdPath, '- Write the current date and time to /tmp/brainstem-bg-test.txt\n')
-    }
-
-    ensureSettingsFile(halDir)
-
-    console.log(chalk.green(`Initialized default skills and configuration in ${halDir}`))
+    initHal()
   })
 
 program
