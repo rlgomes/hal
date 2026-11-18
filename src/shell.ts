@@ -54,8 +54,12 @@ import {
   ResolvedDiagnosticsConfig,
   getDiagnosticsConfig,
   addAllowedCommand,
-  addBlockedCommand
+  addBlockedCommand,
+  VoiceConfig,
+  ResolvedVoiceConfig,
+  getVoiceConfig
 } from './config'
+import { VoiceClient } from './voice/client'
 import {
   SecurityAgent,
   SecurityCheckResult
@@ -77,11 +81,14 @@ export interface ShellOptions extends LLMOptions {
   permissions?: PermissionsConfig
   security?: SecurityConfig
   diagnostics?: DiagnosticsConfig
+  voice?: VoiceConfig
 }
 
 export class ShellSession implements InteractionHandler {
   private ptyProcess: pty.IPty
   private terminal: TerminalType
+  private voiceConfig: ResolvedVoiceConfig
+  private voiceClient: VoiceClient | null = null
   private inputBuffer: string = '' // Tracks current user input line
   private outputBuffer: string = ''
   private commandStartTime = new Date()
@@ -167,6 +174,7 @@ export class ShellSession implements InteractionHandler {
     this.diagnosticsConfig = getDiagnosticsConfig(diagConfig)
     this.diagnosticsRawShortcut = this.diagnosticsConfig.shortcut
     this.diagnosticsShortcutSequence = parseShortcutToSequence(this.diagnosticsRawShortcut)
+    this.voiceConfig = getVoiceConfig(options.voice ?? config.voice)
 
     this.sessionId = generateSessionId()
     this.sessionToken = generateSessionToken()
@@ -746,6 +754,10 @@ export class ShellSession implements InteractionHandler {
     }
 
     this.lastKeypressTime = Date.now()
+
+    if (this.voiceClient && chunk.includes('\u0003')) {
+      this.voiceClient.stop().catch(() => {})
+    }
 
     if (this.waitingForSecurityConfirm) {
       const key = chunk.toLowerCase()
@@ -1366,8 +1378,18 @@ export class ShellSession implements InteractionHandler {
     }
 
     if (this.pendingResponse) {
+      const textToSpeak = this.pendingResponse
       this.outputBuffer += `\n${this.pendingResponse}`
       process.stdout.write(`\n${this.pendingResponse}`)
+
+      if (this.voiceConfig.enabled && this.voiceConfig.speakResponses && textToSpeak.trim()) {
+        this.getVoiceClient().speak(textToSpeak, {
+          voice: this.voiceConfig.defaultVoice,
+          speed: this.voiceConfig.speed
+        }).catch(() => {
+          // Keep shell interaction responsive if voice service encounters an error
+        })
+      }
     }
     this.flushHistory()
     this.outputBuffer = ''
@@ -1421,6 +1443,13 @@ export class ShellSession implements InteractionHandler {
     } else {
       spawnSync(command, { shell: true, stdio: 'inherit' })
     }
+  }
+
+  private getVoiceClient(): VoiceClient {
+    if (!this.voiceClient) {
+      this.voiceClient = new VoiceClient()
+    }
+    return this.voiceClient
   }
 
   private cleanup() {

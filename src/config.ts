@@ -128,6 +128,38 @@ export function getRoutinesConfig(config?: Config | RoutinesConfig): ResolvedRou
   }
 }
 
+export interface VoiceConfig {
+  enabled?: boolean
+  speak_responses?: boolean
+  speakResponses?: boolean
+  default_voice?: string
+  defaultVoice?: string
+  speed?: number
+  [key: string]: unknown
+}
+
+export interface ResolvedVoiceConfig {
+  enabled: boolean
+  speakResponses: boolean
+  defaultVoice: string
+  speed: number
+}
+
+export function getVoiceConfig(config?: Config | VoiceConfig): ResolvedVoiceConfig {
+  const voice: VoiceConfig = (config && 'voice' in config ? ((config as Config).voice || {}) : (config as VoiceConfig || {}))
+  const enabled = voice.enabled !== false
+  const speakResponses = Boolean(voice.speakResponses ?? voice.speak_responses)
+  const defaultVoice = voice.defaultVoice || voice.default_voice || 'bm_george'
+  const speed = typeof voice.speed === 'number' && !isNaN(voice.speed) && voice.speed > 0 ? voice.speed : 1.0
+
+  return {
+    enabled,
+    speakResponses,
+    defaultVoice,
+    speed
+  }
+}
+
 export interface Config {
   model?: string
   showThinking?: boolean
@@ -136,6 +168,7 @@ export interface Config {
   security?: SecurityConfig
   diagnostics?: DiagnosticsConfig
   routines?: RoutinesConfig
+  voice?: VoiceConfig
 }
 
 export const HAL_DIR_ENV = 'HAL_CONFIG'
@@ -178,6 +211,17 @@ diagnostics:
 routines:
   # Days to retain daily execution logs for routines (default: 7)
   log_retention_days: 7
+
+# Voice configuration (Text-to-speech)
+# voice:
+#   # Enable or disable voice subsystem
+#   enabled: true
+#   # Speak text responses out loud alongside printing them
+#   speak_responses: true
+#   # Default voice to use (e.g. bm_george, am_michael, af_heart)
+#   default_voice: bm_george
+#   # Playback speed (default: 1.0)
+#   speed: 1.0
 `
 
 export function getHalDir(): string {

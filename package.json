@@ -38,6 +38,7 @@
         "cronstrue": "^3.27.0",
         "execution-time-decorators": "^2.0.3",
         "inquirer": "^9.2.12",
+        "kokoro-js": "^1.2.1",
         "langchain": "^1.2.11",
         "memory-streams": "^0.1.3",
         "node-pty": "^1.1.0",

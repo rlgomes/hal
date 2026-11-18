@@ -6,6 +6,8 @@ import {
   isCommandAllowed,
   PermissionsConfig,
   SecurityConfig,
+  VoiceConfig,
+  getVoiceConfig,
   addAllowedCommand,
   addBlockedCommand
 } from './config'
@@ -19,6 +21,7 @@ export interface ExecutorOptions {
   socketPath?: string
   permissions?: PermissionsConfig
   security?: SecurityConfig
+  voice?: VoiceConfig
 }
 
 export async function executeBrainStream(
@@ -26,9 +29,11 @@ export async function executeBrainStream(
   options: ExecutorOptions = {}
 ): Promise<boolean> {
   let failure = false
+  let spokenContent = ''
   const config = loadConfig()
   const permissions = options.permissions ?? config.permissions
   const security = options.security ?? config.security
+  const voiceConfig = getVoiceConfig(options.voice ?? config.voice)
 
   for await (const response of stream) {
     switch (response.type) {
@@ -37,6 +42,7 @@ export async function executeBrainStream(
         if (options.interactive) {
           process.stdout.write(response.value)
         }
+        spokenContent += response.value
         break
 
       case 'command': {
@@ -169,5 +175,15 @@ export async function executeBrainStream(
   if (options.interactive) {
     process.stdout.write('\n')
   }
+
+  if (options.interactive && voiceConfig.enabled && voiceConfig.speakResponses && spokenContent.trim()) {
+    const { VoiceClient } = await import('./voice/client')
+    const voiceClient = new VoiceClient()
+    await voiceClient.speak(spokenContent.trim(), {
+      voice: voiceConfig.defaultVoice,
+      speed: voiceConfig.speed
+    })
+  }
+
   return !failure
 }
