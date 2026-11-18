@@ -1,18 +1,18 @@
 import * as os from 'os'
 import * as fs from 'fs'
-import { spawn, ChildProcess } from 'child_process'
+import { spawn, spawnSync, ChildProcess } from 'child_process'
 
 export interface AudioPlaybackHandle {
   stop: () => void
   promise: Promise<void>
 }
 
-export function resolveLinuxAudioCommand(spawnFn: typeof spawn = spawn): string {
+export function resolveLinuxAudioCommand(spawnSyncFn: typeof spawnSync = spawnSync): string {
   const candidates = ['paplay', 'aplay', 'pw-play']
   for (const cmd of candidates) {
     try {
-      const result = spawnFn('which', [cmd], { stdio: 'ignore' })
-      if (result.exitCode === 0) {
+      const result = spawnSyncFn('which', [cmd], { stdio: 'ignore' })
+      if (result.status === 0) {
         return cmd
       }
     } catch {
@@ -22,9 +22,13 @@ export function resolveLinuxAudioCommand(spawnFn: typeof spawn = spawn): string 
   return 'aplay'
 }
 
-export function playAudioFile(filePath: string, spawnFn: typeof spawn = spawn): AudioPlaybackHandle {
-  const platform = os.platform()
-  const command = platform === 'darwin' ? 'afplay' : resolveLinuxAudioCommand(spawnFn)
+export function playAudioFile(
+  filePath: string,
+  spawnFn: typeof spawn = spawn,
+  spawnSyncFn: typeof spawnSync = spawnSync,
+  platform: string = os.platform()
+): AudioPlaybackHandle {
+  const command = platform === 'darwin' ? 'afplay' : resolveLinuxAudioCommand(spawnSyncFn)
   const args = [filePath]
   let child: ChildProcess | null = null
   let stopped = false

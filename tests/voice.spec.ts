@@ -10,7 +10,7 @@ import * as path from 'path'
 import * as os from 'os'
 import * as fs from 'fs'
 import * as net from 'net'
-import { spawn } from 'child_process'
+import { spawn, spawnSync } from 'child_process'
 import { EventEmitter } from 'events'
 import { Command } from 'commander'
 import {
@@ -129,21 +129,48 @@ describe('Voice Service & Tools', () => {
 
   describe('Audio Player', () => {
     it('resolves Linux audio command with fallback to aplay', () => {
-      const mockSpawnSuccess = () => {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const ee = new EventEmitter() as any
-        ee.exitCode = 0
-        return ee
-      }
-      expect(resolveLinuxAudioCommand(mockSpawnSuccess as unknown as typeof spawn)).toBe('paplay')
+      const mockSpawnSyncSuccess = () => ({
+        status: 0
+      } as unknown as ReturnType<typeof spawnSync>)
+      expect(resolveLinuxAudioCommand(mockSpawnSyncSuccess as unknown as typeof spawnSync)).toBe('paplay')
 
-      const mockSpawnFail = () => {
+      const mockSpawnSyncFail = () => ({
+        status: 1
+      } as unknown as ReturnType<typeof spawnSync>)
+      expect(resolveLinuxAudioCommand(mockSpawnSyncFail as unknown as typeof spawnSync)).toBe('aplay')
+
+      const mockSpawnSyncThrow = () => {
+        throw new Error('which error')
+      }
+      expect(resolveLinuxAudioCommand(mockSpawnSyncThrow as unknown as typeof spawnSync)).toBe('aplay')
+    })
+
+    it('plays audio file on linux platform', async () => {
+      const tempFile = path.join(testDir, 'test-linux-audio.wav')
+      fs.writeFileSync(tempFile, 'dummy audio data')
+
+      const mockSpawn = () => {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const ee = new EventEmitter() as any
-        ee.exitCode = 1
+        ee.pid = 12345
+        ee.killed = false
+        ee.kill = vi.fn()
+        setTimeout(() => ee.emit('close', 0), 10)
         return ee
       }
-      expect(resolveLinuxAudioCommand(mockSpawnFail as unknown as typeof spawn)).toBe('aplay')
+
+      const mockSpawnSync = () => ({
+        status: 0
+      } as unknown as ReturnType<typeof spawnSync>)
+
+      const handle = playAudioFile(
+        tempFile,
+        mockSpawn as unknown as typeof spawn,
+        mockSpawnSync as unknown as typeof spawnSync,
+        'linux'
+      )
+      await handle.promise
+      expect(fs.existsSync(tempFile)).toBe(false)
     })
 
     it('plays audio file successfully and cleans up file on completion', async () => {
