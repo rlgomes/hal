@@ -1,0 +1,18 @@
+tests/bin-notifications/notify-send
+  h_f290e669d7cd1b 1-2
+tests/bin-notifications/osascript
+  h_f290e669d7cd1b 1-2
+vitest.config.ts
+  h_f290e669d7cd1b 11,15,34-40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dd96695d028b09c52dd510fdfb7474aec84720b3",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
