@@ -1,0 +1,21 @@
+src/executor.ts
+  s_8f41632be71921::t_b2647d8b5686c3 9-10,24,32,36,45,178-187
+tests/voice.spec.ts
+  s_8f41632be71921::t_f9c7d2ffae4932 1-178
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "61b410d497ac0e63fff4b09940f8a4fca386ce0a",
+  "prompts": {},
+  "sessions": {
+    "s_8f41632be71921": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "966c6e06-b9ad-4950-99ac-c539a870fe81",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
