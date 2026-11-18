@@ -45,6 +45,21 @@ describe('config', () => {
     expect(output).toContain('showThinking')
   })
 
+  it('loads config from default config.yaml in hal dir', async () => {
+    const yamlConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-yaml-config-'))
+    fs.writeFileSync(path.join(yamlConfigDir, 'config.yaml'), 'model: "yaml-model"\nshowThinking: false\n')
+    const env = { ...process.env }
+    delete env.HAL_CONFIG_FILE
+    delete env.HAL_CONFIG
+    const { output } = await hal({
+      args: ['--config', yamlConfigDir, '--debug', 'echo', 'test'],
+      env
+    })
+
+    expect(output).toContain('yaml-model')
+    fs.rmSync(yamlConfigDir, { recursive: true, force: true })
+  })
+
   it('uses getHalDir and setHalDir via --config flag', async () => {
     const customDir = path.join(tempDir, 'custom-hal-dir')
     const { output } = await hal({
@@ -54,7 +69,7 @@ describe('config', () => {
     expect(output).toContain(`Initialized default skills and configuration in ${customDir}`)
     expect(fs.existsSync(customDir)).toBe(true)
     expect(fs.existsSync(path.join(customDir, 'brainstem.md'))).toBe(true)
-    expect(fs.existsSync(path.join(customDir, 'settings.yaml'))).toBe(true)
+    expect(fs.existsSync(path.join(customDir, 'config.yaml'))).toBe(true)
   })
 
   it('correctly extracts auto-run commands from various permissions formats', async () => {
@@ -197,12 +212,13 @@ describe('config', () => {
     expect(isCommandAllowed('custom-tool subcmd --opt', { auto_run: ['custom-tool subcmd', '   '] })).toBe(true)
   })
 
-  it('ensureSettingsFile creates settings.yaml with default template when missing', async () => {
+  it('ensureSettingsFile creates config.yaml with default template when missing', async () => {
     const { ensureSettingsFile, DEFAULT_SETTINGS_TEMPLATE } = await import('../src/config')
     const testDir = path.join(tempDir, 'ensure-test')
     const createdPath = ensureSettingsFile(testDir)
 
     expect(fs.existsSync(createdPath)).toBe(true)
+    expect(createdPath.endsWith('config.yaml')).toBe(true)
     const content = fs.readFileSync(createdPath, 'utf-8')
     expect(content).toBe(DEFAULT_SETTINGS_TEMPLATE)
     expect(content).toContain('auto_run:')
@@ -214,10 +230,19 @@ describe('config', () => {
     ensureSettingsFile(testDir)
     expect(fs.readFileSync(createdPath, 'utf-8')).toBe('custom: true\n')
 
+    // Existing legacy settings.yaml gets copied to config.yaml
+    const legacyDir = path.join(tempDir, 'legacy-dir')
+    fs.mkdirSync(legacyDir, { recursive: true })
+    fs.writeFileSync(path.join(legacyDir, 'settings.yaml'), 'model: legacy-model\n')
+    const migratedPath = ensureSettingsFile(legacyDir)
+    expect(migratedPath.endsWith('config.yaml')).toBe(true)
+    expect(fs.readFileSync(migratedPath, 'utf-8')).toBe('model: legacy-model\n')
+
     // Calling ensureSettingsFile without arguments uses getHalDir()
     process.env.HAL_CONFIG = path.join(tempDir, 'default-hal-dir')
     const defaultEnsurePath = ensureSettingsFile()
     expect(fs.existsSync(defaultEnsurePath)).toBe(true)
+    expect(defaultEnsurePath.endsWith('config.yaml')).toBe(true)
     delete process.env.HAL_CONFIG
 
     // Calling ensureSettingsFile without arguments uses HAL_CONFIG_FILE when set
@@ -277,7 +302,14 @@ describe('config', () => {
     expect(getHalDir()).toBe(tempDir)
     setHalDir('/another/dir')
     expect(getHalDir()).toBe('/another/dir')
-    expect(getConfigPath()).toBe(path.join('/another/dir', 'settings.yaml'))
+    expect(getConfigPath()).toBe(path.join('/another/dir', 'config.yaml'))
+
+    const yamlDir = path.join(tempDir, 'yaml-test-dir')
+    fs.mkdirSync(yamlDir, { recursive: true })
+    fs.writeFileSync(path.join(yamlDir, 'config.yaml'), 'model: test\n')
+    setHalDir(yamlDir)
+    expect(getConfigPath()).toBe(path.join(yamlDir, 'config.yaml'))
+    setHalDir(tempDir)
 
     // Test branch where config file doesn't exist
     fs.unlinkSync(tempConfigFile)

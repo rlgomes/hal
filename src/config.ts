@@ -238,7 +238,19 @@ export function setHalDir(dir: string): void {
 }
 
 export function getConfigPath(): string {
-  return process.env.HAL_CONFIG_FILE || path.join(getHalDir(), 'settings.yaml')
+  if (process.env.HAL_CONFIG_FILE) {
+    return process.env.HAL_CONFIG_FILE
+  }
+  const halDir = getHalDir()
+  const configPath = path.join(halDir, 'config.yaml')
+  if (fs.existsSync(configPath)) {
+    return configPath
+  }
+  const settingsPath = path.join(halDir, 'settings.yaml')
+  if (fs.existsSync(settingsPath)) {
+    return settingsPath
+  }
+  return configPath
 }
 
 export function ensureSettingsFile(dir?: string): string {
@@ -254,15 +266,23 @@ export function ensureSettingsFile(dir?: string): string {
     return filePath
   }
   const targetDir = dir || getHalDir()
-  const settingsPath = path.join(targetDir, 'settings.yaml')
   if (!fs.existsSync(targetDir)) {
     fs.mkdirSync(targetDir, { recursive: true })
   }
-  if (!fs.existsSync(settingsPath)) {
-    copyDefaultConfigFile(settingsPath)
+  const configPath = path.join(targetDir, 'config.yaml')
+  const settingsPath = path.join(targetDir, 'settings.yaml')
+  if (fs.existsSync(configPath)) {
+    return configPath
   }
-  return settingsPath
+  if (fs.existsSync(settingsPath)) {
+    fs.copyFileSync(settingsPath, configPath)
+    return configPath
+  }
+  copyDefaultConfigFile(configPath)
+  return configPath
 }
+
+export const ensureConfigFile = ensureSettingsFile
 
 export function loadConfig(): Config {
   const configFile = getConfigPath()
