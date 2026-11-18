@@ -1,0 +1,18 @@
+src/config.ts
+  h_f290e669d7cd1b 6,242,258,288-307
+src/index.ts
+  h_f290e669d7cd1b 6-7,35-40,47
+tests/config.spec.ts
+  h_f290e669d7cd1b 75-104
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dd9b27ad9207cfca0236bc504021f4806c317a99",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
