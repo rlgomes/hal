@@ -17,10 +17,12 @@ import {
 export class VoiceClient {
   private socketPath: string
   private pidPath: string
+  private spawnFn?: typeof spawn
 
-  constructor(socketPath?: string, pidPath?: string) {
+  constructor(socketPath?: string, pidPath?: string, spawnFn?: typeof spawn) {
     this.socketPath = socketPath || getVoiceSocketPath()
     this.pidPath = pidPath || getVoicePidPath()
+    this.spawnFn = spawnFn
   }
 
   public async isDaemonRunning(): Promise<boolean> {
@@ -40,7 +42,7 @@ export class VoiceClient {
     })
   }
 
-  public async startDaemon(): Promise<void> {
+  public async startDaemon(maxWaitMs = 6000, targetBinPath?: string): Promise<void> {
     const isRunning = await this.isDaemonRunning()
     if (isRunning) return
 
@@ -52,7 +54,7 @@ export class VoiceClient {
       }
     }
 
-    let binPath = process.argv[1] || ''
+    let binPath = targetBinPath !== undefined ? targetBinPath : (process.argv[1] || '')
     const isTypeScript = binPath.endsWith('.ts')
     let spawnArgs: string[] = []
 
@@ -67,7 +69,7 @@ export class VoiceClient {
       ]
     } else {
       if (!binPath || !fs.existsSync(binPath)) {
-        const distPath = path.resolve(__dirname, '../dist/index.js')
+        const distPath = path.resolve(process.cwd(), 'dist/index.js')
         if (fs.existsSync(distPath)) {
           binPath = distPath
         }
@@ -75,14 +77,14 @@ export class VoiceClient {
       spawnArgs = [binPath, 'voice', 'daemon']
     }
 
-    const child = spawn(process.execPath, spawnArgs, {
+    const spawner = this.spawnFn || spawn
+    const child = spawner(process.execPath, spawnArgs, {
       detached: true,
       stdio: 'ignore',
       env: { ...process.env }
     })
     child.unref()
 
-    const maxWaitMs = 6000
     const start = Date.now()
     while (Date.now() - start < maxWaitMs) {
       await new Promise((r) => setTimeout(r, 200))

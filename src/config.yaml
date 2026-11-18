@@ -1,0 +1,49 @@
+# Hal configuration file
+
+# Default model (optional)
+# model: gemini/gemini-2.5-flash
+
+# Show LLM thinking process (optional)
+# showThinking: false
+
+# Quick activation shortcut (default: alt+h)
+shortcut: alt+h
+
+# Permissions configuration
+permissions:
+  # Commands that can be automatically executed without user confirmation
+  auto_run:
+    - ls
+    - whoami
+    - pwd
+
+# Security configuration (Security-minded agent protection)
+security:
+  # Protect against harmful commands and homoglyph attacks
+  enabled: true
+  alert_on_harmful: true
+  detect_homoglyphs: true
+  detect_invisible: true
+  detect_pastejacking: true
+
+# Diagnostics configuration (Automatic command failure assistance)
+diagnostics:
+  # Automatically diagnose command failures and suggest fixes
+  enabled: true
+  auto_diagnose: true
+
+# Routines configuration (Recurring background tasks)
+routines:
+  # Days to retain daily execution logs for routines (default: 7)
+  log_retention_days: 7
+
+# Voice configuration (Text-to-speech)
+# voice:
+#   # Enable or disable voice subsystem
+#   enabled: true
+#   # Speak text responses out loud alongside printing them
+#   speak_responses: true
+#   # Default voice to use (e.g. bm_george, am_michael, af_heart)
+#   default_voice: bm_george
+#   # Playback speed (default: 1.0)
+#   speed: 1.0

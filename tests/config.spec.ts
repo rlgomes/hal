@@ -230,6 +230,23 @@ describe('config', () => {
     delete process.env.HAL_CONFIG_FILE
   })
 
+  it('locates and copies base config.yaml file', async () => {
+    const { getDefaultConfigPath, getDefaultSettingsTemplate, copyDefaultConfigFile } = await import('../src/config')
+    const configPath = getDefaultConfigPath()
+    expect(fs.existsSync(configPath)).toBe(true)
+    expect(configPath.endsWith('config.yaml')).toBe(true)
+
+    const template = getDefaultSettingsTemplate()
+    expect(template).toContain('shortcut: alt+h')
+    expect(template).toContain('permissions:')
+    expect(template).toContain('auto_run:')
+
+    const targetPath = path.join(tempDir, 'copied-config.yaml')
+    copyDefaultConfigFile(targetPath)
+    expect(fs.existsSync(targetPath)).toBe(true)
+    expect(fs.readFileSync(targetPath, 'utf-8')).toBe(template)
+  })
+
   it('parses shortcuts correctly and supports alt+h default', async () => {
     const { parseShortcutToSequence } = await import('../src/config')
     expect(parseShortcutToSequence('alt+h')).toBe('\x1bh')

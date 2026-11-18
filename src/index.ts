@@ -6,6 +6,7 @@ import {
   loadConfig,
   setHalDir
 } from './config'
+import { registerVoiceCommands } from './voice/cli'
 
 import * as fs from 'fs'
 import * as net from 'net'
@@ -151,92 +152,7 @@ program
     console.log(result.message)
   })
 
-const voiceCmd = program
-  .command('voice')
-  .description('Manage Hal background voice service')
-
-voiceCmd
-  .command('start')
-  .description('Start the background voice daemon')
-  .action(async () => {
-    const { VoiceClient } = await import('./voice/client')
-    const client = new VoiceClient()
-    const isRunning = await client.isDaemonRunning()
-    if (isRunning) {
-      console.log(chalk.yellow('Hal Voice Daemon is already running.'))
-      return
-    }
-    console.log('Starting Hal Voice Daemon in the background...')
-    await client.startDaemon()
-    console.log(chalk.green('Hal Voice Daemon started successfully.'))
-  })
-
-voiceCmd
-  .command('stop')
-  .description('Stop the background voice daemon')
-  .action(async () => {
-    const { VoiceClient } = await import('./voice/client')
-    const client = new VoiceClient()
-    const isRunning = await client.isDaemonRunning()
-    if (!isRunning) {
-      console.log(chalk.yellow('Hal Voice Daemon is not running.'))
-      return
-    }
-    await client.stopDaemon()
-    console.log(chalk.green('Hal Voice Daemon stopped.'))
-  })
-
-voiceCmd
-  .command('status')
-  .description('Check the status of the background voice daemon')
-  .action(async () => {
-    const { VoiceClient } = await import('./voice/client')
-    const client = new VoiceClient()
-    const isRunning = await client.isDaemonRunning()
-    if (!isRunning) {
-      console.log(chalk.yellow('Hal Voice Daemon is not running.'))
-      return
-    }
-    const status = await client.getStatus()
-    console.log(chalk.green('Hal Voice Daemon Status:'))
-    console.log(`  - Status: ${chalk.cyan(status.running ? 'Running' : 'Stopped')}`)
-    console.log(`  - PID: ${chalk.cyan(status.pid)}`)
-    console.log(`  - Model Loaded: ${chalk.cyan(status.modelLoaded ? 'Yes' : 'No')}`)
-    console.log(`  - Speaking: ${chalk.cyan(status.isSpeaking ? 'Yes' : 'No')}`)
-    console.log(`  - Listening: ${chalk.cyan(status.isListening ? 'Yes' : 'No')}`)
-    console.log(`  - Default Voice: ${chalk.cyan(status.defaultVoice)}`)
-    console.log(`  - Queue Length: ${chalk.cyan(status.queueLength)}`)
-  })
-
-voiceCmd
-  .command('speak <text...>')
-  .description('Speak text using the background voice daemon')
-  .option('-v, --voice <name>', 'Voice to use (e.g. bm_george, am_michael, af_heart)')
-  .option('-i, --interrupt', 'Interrupt ongoing speech')
-  .action(async (textParts, options) => {
-    const text = textParts.join(' ')
-    const { VoiceClient } = await import('./voice/client')
-    const client = new VoiceClient()
-    await client.ensureDaemonRunning()
-    console.log(chalk.gray(`Speaking: "${text}"...`))
-    const response = await client.speak(text, {
-      voice: options.voice,
-      interrupt: options.interrupt
-    })
-    if (!response.success) {
-      console.error(chalk.red(`Error: ${response.error || 'Failed to speak'}`))
-      process.exit(1)
-    }
-  })
-
-voiceCmd
-  .command('daemon')
-  .description('Run the voice daemon process')
-  .option('-f, --foreground', 'Keep running in foreground with logging')
-  .action(async (options) => {
-    const { runVoiceDaemon } = await import('./voice/daemon')
-    await runVoiceDaemon({ foreground: options.foreground })
-  })
+registerVoiceCommands(program)
 
 program
   .argument('[prompt...]', 'The prompt to send to the LLM')

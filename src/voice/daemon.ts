@@ -53,10 +53,12 @@ export class VoiceDaemon {
   private defaultVoice = 'bm_george'
   private isListening = false
   private isShuttingDown = false
+  private spawnFn?: typeof spawn
 
-  constructor(socketPath?: string, pidPath?: string) {
+  constructor(socketPath?: string, pidPath?: string, spawnFn?: typeof spawn) {
     this.socketPath = socketPath || getVoiceSocketPath()
     this.pidPath = pidPath || getVoicePidPath()
+    this.spawnFn = spawnFn
   }
 
   private async ensureModelLoaded(): Promise<void> {
@@ -128,7 +130,7 @@ export class VoiceDaemon {
 
         await audio.save(tempFilePath)
 
-        const handle = playAudioFile(tempFilePath)
+        const handle = playAudioFile(tempFilePath, this.spawnFn)
         this.currentPlayback = handle
 
         await handle.promise

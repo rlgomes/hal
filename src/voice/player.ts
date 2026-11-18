@@ -7,11 +7,11 @@ export interface AudioPlaybackHandle {
   promise: Promise<void>
 }
 
-function resolveLinuxAudioCommand(): string {
+export function resolveLinuxAudioCommand(spawnFn: typeof spawn = spawn): string {
   const candidates = ['paplay', 'aplay', 'pw-play']
   for (const cmd of candidates) {
     try {
-      const result = spawn('which', [cmd], { stdio: 'ignore' })
+      const result = spawnFn('which', [cmd], { stdio: 'ignore' })
       if (result.exitCode === 0) {
         return cmd
       }
@@ -22,15 +22,15 @@ function resolveLinuxAudioCommand(): string {
   return 'aplay'
 }
 
-export function playAudioFile(filePath: string): AudioPlaybackHandle {
+export function playAudioFile(filePath: string, spawnFn: typeof spawn = spawn): AudioPlaybackHandle {
   const platform = os.platform()
-  const command = platform === 'darwin' ? 'afplay' : resolveLinuxAudioCommand()
+  const command = platform === 'darwin' ? 'afplay' : resolveLinuxAudioCommand(spawnFn)
   const args = [filePath]
   let child: ChildProcess | null = null
   let stopped = false
 
   const promise = new Promise<void>((resolve, reject) => {
-    child = spawn(command, args, { stdio: 'ignore' })
+    child = spawnFn(command, args, { stdio: 'ignore' })
 
     child.on('error', (err) => {
       if (!stopped) {

@@ -1,6 +1,7 @@
 import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'
+import { fileURLToPath } from 'url'
 import * as YAML from 'yaml'
 
 export interface PermissionsConfig {
@@ -173,56 +174,39 @@ export interface Config {
 
 export const HAL_DIR_ENV = 'HAL_CONFIG'
 
-export const DEFAULT_SETTINGS_TEMPLATE = `# Hal configuration file
+export function getDefaultConfigPath(): string {
+  const currentDir = path.dirname(fileURLToPath(import.meta.url))
+  const candidates = [
+    path.join(currentDir, 'config.yaml'),
+    path.join(currentDir, '../src/config.yaml'),
+    path.resolve(process.cwd(), 'src/config.yaml')
+  ]
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return candidate
+    }
+  }
+  return candidates[0]
+}
 
-# Default model (optional)
-# model: gemini/gemini-2.5-flash
+export function getDefaultSettingsTemplate(): string {
+  const configPath = getDefaultConfigPath()
+  if (fs.existsSync(configPath)) {
+    return fs.readFileSync(configPath, 'utf-8')
+  }
+  return ''
+}
 
-# Show LLM thinking process (optional)
-# showThinking: false
+export function copyDefaultConfigFile(destinationPath: string): void {
+  const sourcePath = getDefaultConfigPath()
+  if (fs.existsSync(sourcePath)) {
+    fs.copyFileSync(sourcePath, destinationPath)
+  } else {
+    fs.writeFileSync(destinationPath, getDefaultSettingsTemplate())
+  }
+}
 
-# Quick activation shortcut (default: alt+h)
-shortcut: alt+h
-
-# Permissions configuration
-permissions:
-  # Commands that can be automatically executed without user confirmation
-  auto_run:
-    - ls
-    - whoami
-    - pwd
-
-# Security configuration (Security-minded agent protection)
-security:
-  # Protect against harmful commands and homoglyph attacks
-  enabled: true
-  alert_on_harmful: true
-  detect_homoglyphs: true
-  detect_invisible: true
-  detect_pastejacking: true
-
-# Diagnostics configuration (Automatic command failure assistance)
-diagnostics:
-  # Automatically diagnose command failures and suggest fixes
-  enabled: true
-  auto_diagnose: true
-
-# Routines configuration (Recurring background tasks)
-routines:
-  # Days to retain daily execution logs for routines (default: 7)
-  log_retention_days: 7
-
-# Voice configuration (Text-to-speech)
-# voice:
-#   # Enable or disable voice subsystem
-#   enabled: true
-#   # Speak text responses out loud alongside printing them
-#   speak_responses: true
-#   # Default voice to use (e.g. bm_george, am_michael, af_heart)
-#   default_voice: bm_george
-#   # Playback speed (default: 1.0)
-#   speed: 1.0
-`
+export const DEFAULT_SETTINGS_TEMPLATE = getDefaultSettingsTemplate()
 
 export function getHalDir(): string {
   return process.env[HAL_DIR_ENV] || path.join(os.homedir(), '.hal')
@@ -265,7 +249,7 @@ export function ensureSettingsFile(dir?: string): string {
       fs.mkdirSync(parentDir, { recursive: true })
     }
     if (!fs.existsSync(filePath)) {
-      fs.writeFileSync(filePath, DEFAULT_SETTINGS_TEMPLATE)
+      copyDefaultConfigFile(filePath)
     }
     return filePath
   }
@@ -275,7 +259,7 @@ export function ensureSettingsFile(dir?: string): string {
     fs.mkdirSync(targetDir, { recursive: true })
   }
   if (!fs.existsSync(settingsPath)) {
-    fs.writeFileSync(settingsPath, DEFAULT_SETTINGS_TEMPLATE)
+    copyDefaultConfigFile(settingsPath)
   }
   return settingsPath
 }
@@ -600,7 +584,7 @@ export function isCommandAllowed(command: string, permissions?: PermissionsConfi
 
 function getOrInitDoc(customPath?: string): { doc: YAML.Document; targetPath: string } {
   const targetPath = customPath || ensureSettingsFile()
-  const content = fs.existsSync(targetPath) ? fs.readFileSync(targetPath, 'utf-8') : DEFAULT_SETTINGS_TEMPLATE
+  const content = fs.existsSync(targetPath) ? fs.readFileSync(targetPath, 'utf-8') : getDefaultSettingsTemplate()
   const doc = YAML.parseDocument(content)
   return { doc, targetPath }
 }
