@@ -1,7 +1,16 @@
+export const VALID_VOICE_DTYPES = ['fp32', 'fp16', 'q8', 'q4', 'q4f16'] as const
+
+export type VoiceDtype = (typeof VALID_VOICE_DTYPES)[number]
+
+export function isVoiceDtype(value: unknown): value is VoiceDtype {
+  return typeof value === 'string' && (VALID_VOICE_DTYPES as readonly string[]).includes(value)
+}
+
 export interface VoiceConfig {
   enabled?: boolean
   defaultVoice?: string
   speed?: number
+  dtype?: VoiceDtype
 }
 
 export type VoiceAction =
@@ -35,14 +44,19 @@ export interface VoiceDaemonTimings {
   textCleanMs?: number
   rawTextLength?: number
   cleanTextLength?: number
+  chunkCount?: number
   modelAlreadyLoaded?: boolean
   modelLoadMs?: number
   modelImportMs?: number
   modelInitMs?: number
+  dtype?: VoiceDtype
+  timeToFirstAudioMs?: number
+  firstChunkSynthesisMs?: number
   synthesisMs?: number
   voice?: string
   audioDurationMs?: number
   audioSampleRate?: number
+  trimmedSilenceMs?: number
   audioSaveMs?: number
   audioBytes?: number
   playbackResolveCmdMs?: number
@@ -82,5 +96,6 @@ export interface VoiceDaemonStatus {
   isListening: boolean
   queueLength: number
   defaultVoice: string
+  dtype?: VoiceDtype
   lastSpeakTimings?: VoiceDaemonTimings
 }

@@ -18,19 +18,102 @@ export interface AudioPlaybackHandle {
   timings: AudioPlaybackTimings
 }
 
+export interface TrimSilenceOptions {
+  threshold?: number
+  padStartMs?: number
+  padEndMs?: number
+}
+
+export interface TrimSilenceResult {
+  samples: Float32Array
+  trimmedMs: number
+}
+
+let cachedLinuxAudioCommand: string | null = null
+
+export function resetCachedLinuxAudioCommand(): void {
+  cachedLinuxAudioCommand = null
+}
+
+export function trimAudioSilence(
+  samples: Float32Array,
+  sampleRate: number,
+  options: TrimSilenceOptions = {}
+): TrimSilenceResult {
+  const threshold = options.threshold ?? 0.008
+  const padStartMs = options.padStartMs ?? 20
+  const padEndMs = options.padEndMs ?? 60
+  const length = samples.length
+  let firstNonSilent = -1
+  let lastNonSilent = -1
+
+  if (length === 0 || sampleRate <= 0) {
+    return { samples, trimmedMs: 0 }
+  }
+
+  for (let i = 0; i < length; i++) {
+    if (Math.abs(samples[i]) > threshold) {
+      firstNonSilent = i
+      break
+    }
+  }
+
+  if (firstNonSilent === -1) {
+    return { samples, trimmedMs: 0 }
+  }
+
+  for (let i = length - 1; i >= firstNonSilent; i--) {
+    if (Math.abs(samples[i]) > threshold) {
+      lastNonSilent = i
+      break
+    }
+  }
+
+  const padStartSamples = Math.floor((padStartMs / 1000) * sampleRate)
+  const padEndSamples = Math.floor((padEndMs / 1000) * sampleRate)
+  const start = Math.max(0, firstNonSilent - padStartSamples)
+  const end = Math.min(length, lastNonSilent + 1 + padEndSamples)
+
+  if (start === 0 && end === length) {
+    return { samples, trimmedMs: 0 }
+  }
+
+  const trimmedSamples = samples.subarray(start, end)
+  const trimmedCount = length - trimmedSamples.length
+  const trimmedMs = (trimmedCount / sampleRate) * 1000
+
+  return {
+    samples: trimmedSamples,
+    trimmedMs
+  }
+}
+
 export function resolveLinuxAudioCommand(spawnSyncFn: typeof spawnSync = spawnSync): string {
+  const useCache = spawnSyncFn === spawnSync
   const candidates = ['paplay', 'aplay', 'pw-play']
+  let resolved = 'aplay'
+
+  if (useCache && cachedLinuxAudioCommand) {
+    return cachedLinuxAudioCommand
+  }
+
   for (const cmd of candidates) {
     try {
       const result = spawnSyncFn('which', [cmd], { stdio: 'ignore' })
       if (result.status === 0) {
-        return cmd
+        resolved = cmd
+        break
       }
     } catch {
       // try next candidate
     }
   }
-  return 'aplay'
+
+  if (useCache) {
+    cachedLinuxAudioCommand = resolved
+  }
+
+  return resolved
 }
 
 export function playAudioFile(

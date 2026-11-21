@@ -47,3 +47,6 @@ routines:
 #   default_voice: bm_george
 #   # Playback speed (default: 1.0)
 #   speed: 1.0
+#   # Model quantization dtype (fp32, fp16, q8, q4, q4f16; default: fp32)
+#   # Run `hal voice benchmark` to find the fastest dtype on your CPU
+#   dtype: fp32

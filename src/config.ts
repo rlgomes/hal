@@ -4,6 +4,10 @@ import * as os from 'os'
 import { fileURLToPath } from 'url'
 import * as YAML from 'yaml'
 import chalk from 'chalk'
+import {
+  VoiceDtype,
+  isVoiceDtype
+} from './voice/types'
 
 export interface PermissionsConfig {
   auto_run?: string[]
@@ -137,6 +141,7 @@ export interface VoiceConfig {
   default_voice?: string
   defaultVoice?: string
   speed?: number
+  dtype?: VoiceDtype
   [key: string]: unknown
 }
 
@@ -145,6 +150,7 @@ export interface ResolvedVoiceConfig {
   speakResponses: boolean
   defaultVoice: string
   speed: number
+  dtype: VoiceDtype
 }
 
 export function getVoiceConfig(config?: Config | VoiceConfig): ResolvedVoiceConfig {
@@ -153,12 +159,17 @@ export function getVoiceConfig(config?: Config | VoiceConfig): ResolvedVoiceConf
   const speakResponses = Boolean(voice.speakResponses ?? voice.speak_responses)
   const defaultVoice = voice.defaultVoice || voice.default_voice || 'bm_george'
   const speed = typeof voice.speed === 'number' && !isNaN(voice.speed) && voice.speed > 0 ? voice.speed : 1.0
+  const envDtype = process.env.HAL_VOICE_DTYPE
+  const dtype: VoiceDtype = isVoiceDtype(envDtype)
+    ? envDtype
+    : (isVoiceDtype(voice.dtype) ? voice.dtype : 'fp32')
 
   return {
     enabled,
     speakResponses,
     defaultVoice,
-    speed
+    speed,
+    dtype
   }
 }
 

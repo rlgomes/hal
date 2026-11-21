@@ -4,16 +4,37 @@ import { VoiceClient } from './client'
 import { runVoiceDaemon } from './daemon'
 import { getVoiceLogPath } from './paths'
 import {
+  VALID_VOICE_DTYPES,
+  VoiceDtype,
+  isVoiceDtype
+} from './types'
+import {
+  DEFAULT_BENCHMARK_TEXT,
+  benchmarkVoiceDtypes,
+  formatBenchmarkReport,
+  parseBenchmarkDtypes
+} from './benchmark'
+import {
   isVoiceDebugEnabled,
   logVoiceDaemonTimings
 } from './debug'
 
+function validateDtypeOption(dtype?: string): VoiceDtype | undefined {
+  if (dtype === undefined) return undefined
+  const normalized = dtype.trim().toLowerCase()
+  if (!isVoiceDtype(normalized)) {
+    throw new Error(`Invalid dtype "${dtype}". Valid options: ${VALID_VOICE_DTYPES.join(', ')}`)
+  }
+  return normalized
+}
+
 export async function handleVoiceStart(
   client?: VoiceClient,
-  options: { debug?: boolean } = {}
+  options: { debug?: boolean, dtype?: string } = {}
 ): Promise<void> {
   const voiceClient = client || new VoiceClient()
   const debugEnabled = isVoiceDebugEnabled(options.debug)
+  const validatedDtype = validateDtypeOption(options.dtype)
   const isRunning = await voiceClient.isDaemonRunning()
 
   if (isRunning) {
@@ -24,10 +45,16 @@ export async function handleVoiceStart(
   if (options.debug && !process.env.DEBUG) {
     process.env.DEBUG = 'true'
   }
+  if (validatedDtype) {
+    process.env.HAL_VOICE_DTYPE = validatedDtype
+  }
 
   console.log('Starting Hal Voice Daemon in the background...')
   await voiceClient.startDaemon()
   console.log(chalk.green('Hal Voice Daemon started successfully.'))
+  if (validatedDtype) {
+    console.log(chalk.gray(`Voice model dtype: ${validatedDtype}`))
+  }
   if (debugEnabled) {
     console.log(chalk.gray(`Voice debug log: ${getVoiceLogPath()}`))
   }
@@ -60,6 +87,9 @@ export async function handleVoiceStatus(
   console.log(`  - Status: ${chalk.cyan(status.running ? 'Running' : 'Stopped')}`)
   console.log(`  - PID: ${chalk.cyan(status.pid)}`)
   console.log(`  - Model Loaded: ${chalk.cyan(status.modelLoaded ? 'Yes' : 'No')}`)
+  if (status.dtype) {
+    console.log(`  - Model Dtype: ${chalk.cyan(status.dtype)}`)
+  }
   console.log(`  - Speaking: ${chalk.cyan(status.isSpeaking ? 'Yes' : 'No')}`)
   console.log(`  - Listening: ${chalk.cyan(status.isListening ? 'Yes' : 'No')}`)
   console.log(`  - Default Voice: ${chalk.cyan(status.defaultVoice)}`)
@@ -95,11 +125,37 @@ export async function handleVoiceSpeak(
   }
 }
 
-export async function handleVoiceDaemon(options: { foreground?: boolean, debug?: boolean } = {}): Promise<void> {
+export async function handleVoiceDaemon(
+  options: { foreground?: boolean, debug?: boolean, dtype?: string } = {}
+): Promise<void> {
+  const validatedDtype = validateDtypeOption(options.dtype)
   await runVoiceDaemon({
     foreground: options.foreground,
-    debug: options.debug
+    debug: options.debug,
+    dtype: validatedDtype
   })
+}
+
+export async function handleVoiceBenchmark(
+  options: { dtypes?: string, runs?: string | number, text?: string, voice?: string, play?: boolean } = {}
+): Promise<void> {
+  const dtypes = parseBenchmarkDtypes(options.dtypes)
+  const parsedRuns = options.runs !== undefined ? parseInt(String(options.runs), 10) : 3
+  const runs = !isNaN(parsedRuns) && parsedRuns > 0 ? parsedRuns : 3
+  const text = options.text && options.text.trim() ? options.text.trim() : DEFAULT_BENCHMARK_TEXT
+  const voice = options.voice || 'bm_george'
+
+  console.log(chalk.cyan(`Benchmarking Kokoro TTS dtypes on CPU: ${dtypes.join(', ')} (${runs} runs each)...`))
+  const results = await benchmarkVoiceDtypes({
+    dtypes,
+    runs,
+    text,
+    voice,
+    play: Boolean(options.play),
+    onProgress: (msg) => console.log(chalk.gray(`  ${msg}`))
+  })
+  console.log('')
+  console.log(formatBenchmarkReport(results, { text, voice, runs }))
 }
 
 export function registerVoiceCommands(program: Command): Command {
@@ -111,6 +167,7 @@ export function registerVoiceCommands(program: Command): Command {
     .command('start')
     .description('Start the background voice daemon')
     .option('-d, --debug', 'Enable debug logging for the voice daemon')
+    .option('--dtype <dtype>', `Model quantization dtype (${VALID_VOICE_DTYPES.join(', ')})`)
     .action(async (options) => {
       await handleVoiceStart(undefined, options)
     })
@@ -150,8 +207,26 @@ export function registerVoiceCommands(program: Command): Command {
     .description('Run the voice daemon process')
     .option('-f, --foreground', 'Keep running in foreground with logging')
     .option('-d, --debug', 'Enable verbose debug timing logs')
+    .option('--dtype <dtype>', `Model quantization dtype (${VALID_VOICE_DTYPES.join(', ')})`)
     .action(async (options) => {
       await handleVoiceDaemon(options)
+    })
+
+  voiceCmd
+    .command('benchmark')
+    .description('Benchmark Kokoro TTS model dtypes (fp32, q8, q4, q4f16) on your CPU')
+    .option('--dtypes <list>', 'Comma-separated list of dtypes to test (default: fp32,q8,q4,q4f16)')
+    .option('-r, --runs <count>', 'Measured synthesis runs per dtype', '3')
+    .option('-v, --voice <name>', 'Voice to use during benchmark', 'bm_george')
+    .option('-t, --text <text>', 'Sample text to synthesize')
+    .option('--play', 'Play the synthesized audio for each dtype to compare quality')
+    .action(async (options) => {
+      try {
+        await handleVoiceBenchmark(options)
+      } catch (err) {
+        console.error(chalk.red(`Error: ${err instanceof Error ? err.message : String(err)}`))
+        process.exitCode = 1
+      }
     })
 
   return voiceCmd

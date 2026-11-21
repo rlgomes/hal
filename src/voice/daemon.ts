@@ -4,14 +4,19 @@ import * as path from 'path'
 import * as os from 'os'
 import { performance } from 'perf_hooks'
 import type { spawn } from 'child_process'
-import stripAnsi from 'strip-ansi'
 import {
   VoiceRequest,
   VoiceResponse,
   VoiceDaemonStatus,
   VoiceDaemonTimings,
-  SpeakPayload
+  VoiceDtype,
+  SpeakPayload,
+  isVoiceDtype
 } from './types'
+import {
+  getVoiceConfig,
+  loadConfig
+} from '../config'
 import {
   getVoiceSocketPath,
   getVoicePidPath,
@@ -19,8 +24,13 @@ import {
 } from './paths'
 import {
   playAudioFile,
+  trimAudioSilence,
   AudioPlaybackHandle
 } from './player'
+import {
+  cleanSpeechFragment,
+  splitTextIntoSpeechChunks
+} from './chunker'
 import {
   isVoiceDebugEnabled,
   roundMs,
@@ -32,6 +42,7 @@ export interface VoiceDaemonOptions {
   debug?: boolean
   foreground?: boolean
   logFilePath?: string
+  dtype?: VoiceDtype
 }
 
 interface ModelLoadDetails {
@@ -46,6 +57,28 @@ interface ModelLoadResult {
   initMs?: number
 }
 
+interface SynthesizedChunk {
+  chunkIndex: number
+  text: string
+  tempFilePath: string
+  synthesisMs: number
+  audioSaveMs: number
+  audioDurationMs?: number
+  audioSampleRate?: number
+  audioBytes?: number
+  trimmedSilenceMs: number
+}
+
+type PrefetchResult =
+  | { ok: true, chunk: SynthesizedChunk }
+  | { ok: false, error: unknown }
+
+interface PrefetchedQueueItem {
+  itemId: string
+  generation: number
+  chunkPromise: Promise<PrefetchResult>
+}
+
 interface SpeechQueueItem {
   id: string
   payload: SpeakPayload
@@ -56,19 +89,26 @@ interface SpeechQueueItem {
   reject: (err: Error) => void
 }
 
-export function cleanTextForSpeech(text: string): string {
-  const stripped = stripAnsi(text)
-  const codeBlockRegex = /```[\s\S]*?```/g
-  const inlineCodeRegex = /`([^`]+)`/g
-  const urlRegex = /https?:\/\/\S+/g
+function cleanupTempFile(filePath: string): void {
+  if (!fs.existsSync(filePath)) return
+  try {
+    fs.unlinkSync(filePath)
+  } catch {
+    // ignore cleanup error
+  }
+}
 
-  return stripped
-    .replace(codeBlockRegex, ' code block omitted ')
-    .replace(inlineCodeRegex, '$1')
-    .replace(urlRegex, ' link ')
-    .replace(/[*_~#]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
+function discardPrefetch(prefetchPromise: Promise<PrefetchResult> | null): void {
+  if (!prefetchPromise) return
+  prefetchPromise.then((result) => {
+    if (result.ok) {
+      cleanupTempFile(result.chunk.tempFilePath)
+    }
+  })
+}
+
+export function cleanTextForSpeech(text: string): string {
+  return cleanSpeechFragment(text)
 }
 
 export class VoiceDaemon {
@@ -80,8 +120,12 @@ export class VoiceDaemon {
   private modelLoadingPromise: Promise<ModelLoadDetails> | null = null
   private queue: SpeechQueueItem[] = []
   private isProcessingQueue = false
+  private isSynthesizing = false
+  private playbackGeneration = 0
+  private prefetchedItem: PrefetchedQueueItem | null = null
   private currentPlayback: AudioPlaybackHandle | null = null
   private defaultVoice = 'bm_george'
+  private dtype: VoiceDtype
   private isListening = false
   private isShuttingDown = false
   private spawnFn?: typeof spawn
@@ -94,9 +138,12 @@ export class VoiceDaemon {
     spawnFn?: typeof spawn,
     options: VoiceDaemonOptions = {}
   ) {
+    const voiceConfig = getVoiceConfig(loadConfig())
     this.socketPath = socketPath || getVoiceSocketPath()
     this.pidPath = pidPath || getVoicePidPath()
     this.spawnFn = spawnFn
+    this.defaultVoice = voiceConfig.defaultVoice
+    this.dtype = isVoiceDtype(options.dtype) ? options.dtype : voiceConfig.dtype
     this.debugOptions = {
       enabled: Boolean(options.foreground || options.debug),
       writeToStdout: Boolean(options.foreground),
@@ -137,15 +184,18 @@ export class VoiceDaemon {
         const initStart = performance.now()
         this.debugLog('Initializing KokoroTTS model', {
           model: 'onnx-community/Kokoro-82M-v1.0-ONNX',
-          dtype: 'q8',
+          dtype: this.dtype,
           device: 'cpu'
         })
         this.ttsInstance = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX', {
-          dtype: 'q8',
+          dtype: this.dtype,
           device: 'cpu'
         })
         const initMs = performance.now() - initStart
-        this.debugLog('Initialized KokoroTTS model', { initMs: roundMs(initMs) })
+        this.debugLog('Initialized KokoroTTS model', {
+          dtype: this.dtype,
+          initMs: roundMs(initMs)
+        })
 
         return { importMs, initMs }
       })()
@@ -175,12 +225,20 @@ export class VoiceDaemon {
       isListening: this.isListening,
       queueLength: this.queue.length,
       defaultVoice: this.defaultVoice,
+      dtype: this.dtype,
       ...(this.lastSpeakTimings ? { lastSpeakTimings: this.lastSpeakTimings } : {})
     }
   }
 
   public stopSpeaking(): void {
     const now = performance.now()
+    this.playbackGeneration++
+
+    if (this.prefetchedItem) {
+      discardPrefetch(this.prefetchedItem.chunkPromise)
+      this.prefetchedItem = null
+    }
+
     if (this.currentPlayback) {
       this.debugLog('Stopping active playback')
       this.currentPlayback.stop()
@@ -211,6 +269,139 @@ export class VoiceDaemon {
     }
   }
 
+  private async synthesizeChunk(
+    chunkText: string,
+    voice: string,
+    speed: number | undefined,
+    itemId: string,
+    chunkIndex: number,
+    chunkCount: number
+  ): Promise<SynthesizedChunk> {
+    const generateOptions = speed !== undefined ? { voice, speed } : { voice }
+    const synthStart = performance.now()
+    const tempFilePath = path.join(
+      os.tmpdir(),
+      `hal-speech-${Date.now()}-${chunkIndex}-${Math.random().toString(36).substring(2, 8)}.wav`
+    )
+    let audioDurationMs: number | undefined
+    let audioSampleRate: number | undefined
+    let audioBytes: number | undefined
+    let trimmedSilenceMs = 0
+
+    this.isSynthesizing = true
+    try {
+      this.debugLog('Synthesizing speech chunk', {
+        id: itemId,
+        chunk: `${chunkIndex + 1}/${chunkCount}`,
+        voice,
+        speed,
+        chars: chunkText.length
+      })
+
+      const audio = await this.ttsInstance.generate(chunkText, generateOptions)
+      const synthesisMs = performance.now() - synthStart
+
+      if (
+        audio &&
+        typeof audio.sampling_rate === 'number' &&
+        audio.sampling_rate > 0 &&
+        audio.audio instanceof Float32Array
+      ) {
+        const trimResult = trimAudioSilence(audio.audio, audio.sampling_rate)
+        audio.audio = trimResult.samples
+        trimmedSilenceMs = trimResult.trimmedMs
+        audioSampleRate = audio.sampling_rate
+        audioDurationMs = (audio.audio.length / audio.sampling_rate) * 1000
+      } else if (
+        audio &&
+        typeof audio.sampling_rate === 'number' &&
+        audio.sampling_rate > 0 &&
+        audio.audio &&
+        typeof audio.audio.length === 'number'
+      ) {
+        audioSampleRate = audio.sampling_rate
+        audioDurationMs = (audio.audio.length / audio.sampling_rate) * 1000
+      }
+
+      const saveStart = performance.now()
+      await audio.save(tempFilePath)
+      const audioSaveMs = performance.now() - saveStart
+      if (fs.existsSync(tempFilePath)) {
+        audioBytes = fs.statSync(tempFilePath).size
+      }
+
+      this.debugLog('Speech chunk ready', {
+        id: itemId,
+        chunk: `${chunkIndex + 1}/${chunkCount}`,
+        synthesisMs: roundMs(synthesisMs),
+        audioDurationMs: audioDurationMs !== undefined ? roundMs(audioDurationMs) : undefined,
+        trimmedSilenceMs: trimmedSilenceMs > 0 ? roundMs(trimmedSilenceMs) : undefined,
+        audioSaveMs: roundMs(audioSaveMs),
+        audioBytes
+      })
+
+      return {
+        chunkIndex,
+        text: chunkText,
+        tempFilePath,
+        synthesisMs,
+        audioSaveMs,
+        audioDurationMs,
+        audioSampleRate,
+        audioBytes,
+        trimmedSilenceMs
+      }
+    } finally {
+      this.isSynthesizing = false
+    }
+  }
+
+  private startChunkPrefetch(
+    chunkText: string,
+    voice: string,
+    speed: number | undefined,
+    itemId: string,
+    chunkIndex: number,
+    chunkCount: number
+  ): Promise<PrefetchResult> {
+    return this.synthesizeChunk(chunkText, voice, speed, itemId, chunkIndex, chunkCount).then(
+      (chunk) => ({ ok: true as const, chunk }),
+      (error) => ({ ok: false as const, error })
+    )
+  }
+
+  private maybePrefetchNextQueueItem(): void {
+    if (!this.currentPlayback) return
+    if (this.isSynthesizing) return
+    if (this.prefetchedItem) return
+    if (!this.ttsInstance) return
+    if (this.queue.length === 0) return
+
+    const nextItem = this.queue[0]
+    const cleanText = cleanTextForSpeech(nextItem.payload.text)
+    if (!cleanText) return
+
+    const chunks = splitTextIntoSpeechChunks(cleanText)
+    if (chunks.length === 0) return
+
+    const voice = nextItem.payload.voice || this.defaultVoice
+    const speed = nextItem.payload.speed
+    const generation = this.playbackGeneration
+    const chunkPromise = this.startChunkPrefetch(chunks[0], voice, speed, nextItem.id, 0, chunks.length)
+
+    this.debugLog('Prefetching next queued speak request', {
+      id: nextItem.id,
+      chunks: chunks.length,
+      firstChunkChars: chunks[0].length
+    })
+
+    this.prefetchedItem = {
+      itemId: nextItem.id,
+      generation,
+      chunkPromise
+    }
+  }
+
   private async processQueue(): Promise<void> {
     if (this.isProcessingQueue) return
     this.isProcessingQueue = true
@@ -219,6 +410,7 @@ export class VoiceDaemon {
       const item = this.queue.shift()
       if (!item) break
 
+      const runGeneration = this.playbackGeneration
       const dequeuedAt = performance.now()
       const receivedAt = item.receivedAt ?? dequeuedAt
       const enqueuedAt = item.enqueuedAt ?? dequeuedAt
@@ -227,13 +419,16 @@ export class VoiceDaemon {
         queueDepthOnEnqueue: item.queueDepthOnEnqueue ?? 0,
         daemonTotalMs: 0
       }
+      let nextChunkPromise: Promise<PrefetchResult> | null = null
 
       try {
         const cleanStart = performance.now()
         const cleanText = cleanTextForSpeech(item.payload.text)
+        const chunks = cleanText ? splitTextIntoSpeechChunks(cleanText) : []
         timings.textCleanMs = performance.now() - cleanStart
         timings.rawTextLength = item.payload.text.length
         timings.cleanTextLength = cleanText.length
+        timings.chunkCount = chunks.length
 
         this.debugLog('Dequeued speak request', {
           id: item.id,
@@ -241,10 +436,11 @@ export class VoiceDaemon {
           queueDepthOnEnqueue: timings.queueDepthOnEnqueue,
           rawChars: timings.rawTextLength,
           cleanChars: timings.cleanTextLength,
+          chunks: chunks.length,
           textCleanMs: roundMs(timings.textCleanMs)
         })
 
-        if (!cleanText) {
+        if (!cleanText || chunks.length === 0) {
           timings.daemonTotalMs = performance.now() - receivedAt
           this.lastSpeakTimings = timings
           this.debugLog('Skipped empty speak request', {
@@ -271,70 +467,144 @@ export class VoiceDaemon {
         }
 
         const voice = item.payload.voice || this.defaultVoice
-        const synthStart = performance.now()
+        const speed = item.payload.speed
+        let cancelled = false
         timings.voice = voice
-        this.debugLog('Synthesizing speech', {
-          id: item.id,
-          voice,
-          chars: cleanText.length,
-          modelAlreadyLoaded: modelLoad.alreadyLoaded,
-          modelLoadMs: roundMs(modelLoad.totalMs)
-        })
+        timings.dtype = this.dtype
+        timings.synthesisMs = 0
+        timings.audioSaveMs = 0
+        timings.playbackResolveCmdMs = 0
+        timings.playbackSpawnMs = 0
+        timings.playbackMs = 0
 
-        const audio = await this.ttsInstance.generate(cleanText, { voice })
-        timings.synthesisMs = performance.now() - synthStart
+        if (chunks.length > 1) {
+          this.debugLog('Adaptive chunking enabled', {
+            id: item.id,
+            chunks: chunks.length,
+            firstChunkChars: chunks[0].length
+          })
+        }
+
         if (
-          audio &&
-          typeof audio.sampling_rate === 'number' &&
-          audio.sampling_rate > 0 &&
-          audio.audio &&
-          typeof audio.audio.length === 'number'
+          this.prefetchedItem &&
+          this.prefetchedItem.itemId === item.id &&
+          this.prefetchedItem.generation === runGeneration
         ) {
-          timings.audioSampleRate = audio.sampling_rate
-          timings.audioDurationMs = (audio.audio.length / audio.sampling_rate) * 1000
+          nextChunkPromise = this.prefetchedItem.chunkPromise
+          this.prefetchedItem = null
+        } else {
+          if (this.prefetchedItem) {
+            discardPrefetch(this.prefetchedItem.chunkPromise)
+            this.prefetchedItem = null
+          }
+          nextChunkPromise = this.startChunkPrefetch(chunks[0], voice, speed, item.id, 0, chunks.length)
         }
 
-        this.debugLog('Speech synthesis completed', {
-          id: item.id,
-          synthesisMs: roundMs(timings.synthesisMs),
-          audioDurationMs: timings.audioDurationMs !== undefined ? roundMs(timings.audioDurationMs) : undefined
-        })
+        for (let i = 0; i < chunks.length; i++) {
+          if (runGeneration !== this.playbackGeneration || !nextChunkPromise) {
+            cancelled = true
+            break
+          }
 
-        const tempFilePath = path.join(os.tmpdir(), `hal-speech-${Date.now()}-${Math.random().toString(36).substring(2, 8)}.wav`)
-        const saveStart = performance.now()
-        await audio.save(tempFilePath)
-        timings.audioSaveMs = performance.now() - saveStart
-        if (fs.existsSync(tempFilePath)) {
-          timings.audioBytes = fs.statSync(tempFilePath).size
+          const synthResult = await nextChunkPromise
+          nextChunkPromise = null
+
+          if (!synthResult.ok) {
+            throw synthResult.error
+          }
+
+          const ready = synthResult.chunk
+
+          if (runGeneration !== this.playbackGeneration) {
+            cleanupTempFile(ready.tempFilePath)
+            cancelled = true
+            break
+          }
+
+          timings.synthesisMs += ready.synthesisMs
+          timings.audioSaveMs += ready.audioSaveMs
+          if (i === 0) {
+            timings.firstChunkSynthesisMs = ready.synthesisMs
+          }
+          if (ready.audioDurationMs !== undefined) {
+            timings.audioDurationMs = (timings.audioDurationMs ?? 0) + ready.audioDurationMs
+          }
+          if (ready.audioSampleRate !== undefined) {
+            timings.audioSampleRate = ready.audioSampleRate
+          }
+          if (ready.audioBytes !== undefined) {
+            timings.audioBytes = (timings.audioBytes ?? 0) + ready.audioBytes
+          }
+          if (ready.trimmedSilenceMs > 0) {
+            timings.trimmedSilenceMs = (timings.trimmedSilenceMs ?? 0) + ready.trimmedSilenceMs
+          }
+
+          const handle = playAudioFile(ready.tempFilePath, this.spawnFn)
+          this.currentPlayback = handle
+          timings.playerCommand = handle.timings.command
+          timings.playbackResolveCmdMs += handle.timings.resolveCommandMs
+          timings.playbackSpawnMs += handle.timings.spawnMs
+
+          if (i === 0) {
+            timings.timeToFirstAudioMs = performance.now() - receivedAt
+          }
+
+          this.debugLog('Started audio playback', {
+            id: item.id,
+            chunk: `${i + 1}/${chunks.length}`,
+            command: handle.command,
+            timeToFirstAudioMs: i === 0 && timings.timeToFirstAudioMs !== undefined
+              ? roundMs(timings.timeToFirstAudioMs)
+              : undefined,
+            resolveCommandMs: roundMs(handle.timings.resolveCommandMs),
+            spawnMs: roundMs(handle.timings.spawnMs)
+          })
+
+          if (i + 1 < chunks.length) {
+            nextChunkPromise = this.startChunkPrefetch(chunks[i + 1], voice, speed, item.id, i + 1, chunks.length)
+          } else {
+            this.maybePrefetchNextQueueItem()
+          }
+
+          await handle.promise
+          this.currentPlayback = null
+          timings.playbackMs += handle.timings.playbackMs
+
+          if (runGeneration !== this.playbackGeneration) {
+            cancelled = true
+            break
+          }
         }
 
-        this.debugLog('Saved synthesized audio', {
-          id: item.id,
-          audioSaveMs: roundMs(timings.audioSaveMs),
-          audioBytes: timings.audioBytes
-        })
+        if (nextChunkPromise) {
+          discardPrefetch(nextChunkPromise)
+          nextChunkPromise = null
+        }
 
-        const handle = playAudioFile(tempFilePath, this.spawnFn)
-        this.currentPlayback = handle
-        timings.playerCommand = handle.timings.command
-        timings.playbackResolveCmdMs = handle.timings.resolveCommandMs
-        timings.playbackSpawnMs = handle.timings.spawnMs
-
-        this.debugLog('Started audio playback', {
-          id: item.id,
-          command: handle.command,
-          resolveCommandMs: roundMs(handle.timings.resolveCommandMs),
-          spawnMs: roundMs(handle.timings.spawnMs)
-        })
-
-        await handle.promise
-        this.currentPlayback = null
-        timings.playbackMs = handle.timings.playbackMs
         timings.daemonTotalMs = performance.now() - receivedAt
         this.lastSpeakTimings = timings
 
+        if (cancelled) {
+          this.debugLog('Speak request cancelled during playback', {
+            id: item.id,
+            daemonTotalMs: roundMs(timings.daemonTotalMs)
+          })
+          item.resolve({
+            id: item.id,
+            success: true,
+            data: { cancelled: true },
+            timings
+          })
+          continue
+        }
+
         this.debugLog('Speak request completed', {
           id: item.id,
+          chunks: chunks.length,
+          timeToFirstAudioMs: timings.timeToFirstAudioMs !== undefined
+            ? roundMs(timings.timeToFirstAudioMs)
+            : undefined,
+          synthesisMs: roundMs(timings.synthesisMs),
           playbackMs: roundMs(timings.playbackMs),
           daemonTotalMs: roundMs(timings.daemonTotalMs)
         })
@@ -346,11 +616,13 @@ export class VoiceDaemon {
           timings
         })
       } catch (error) {
+        if (nextChunkPromise) {
+          discardPrefetch(nextChunkPromise)
+          nextChunkPromise = null
+        }
         if (this.currentPlayback && this.currentPlayback.timings) {
           timings.playerCommand = this.currentPlayback.timings.command
-          timings.playbackResolveCmdMs = this.currentPlayback.timings.resolveCommandMs
-          timings.playbackSpawnMs = this.currentPlayback.timings.spawnMs
-          timings.playbackMs = this.currentPlayback.timings.playbackMs
+          timings.playbackMs = (timings.playbackMs ?? 0) + this.currentPlayback.timings.playbackMs
         }
         this.currentPlayback = null
         timings.daemonTotalMs = performance.now() - receivedAt
@@ -423,6 +695,7 @@ export class VoiceDaemon {
             reject
           })
           this.processQueue().catch(reject)
+          this.maybePrefetchNextQueueItem()
           break
         }
 
@@ -557,18 +830,22 @@ export class VoiceDaemon {
   }
 }
 
-export async function runVoiceDaemon(options: { foreground?: boolean, debug?: boolean } = {}): Promise<void> {
+export async function runVoiceDaemon(
+  options: { foreground?: boolean, debug?: boolean, dtype?: VoiceDtype } = {}
+): Promise<void> {
   const debugEnabled = isVoiceDebugEnabled(options.debug)
   const logFilePath = debugEnabled ? getVoiceLogPath() : undefined
   const daemon = new VoiceDaemon(undefined, undefined, undefined, {
     foreground: options.foreground,
     debug: debugEnabled,
-    logFilePath
+    logFilePath,
+    dtype: options.dtype
   })
   await daemon.start()
 
   if (options.foreground) {
-    process.stdout.write(`Hal Voice Daemon started on PID ${process.pid}\n`)
+    const status = daemon.getStatus()
+    process.stdout.write(`Hal Voice Daemon started on PID ${process.pid} (dtype=${status.dtype})\n`)
     if (logFilePath) {
       process.stdout.write(`Voice debug log: ${logFilePath}\n`)
     }

@@ -28,7 +28,7 @@ describe('LLM instantiation', () => {
   })
 
   afterEach(() => {
-    process.env = originalEnv
+    process.env = { ...originalEnv }
   })
 
   it('instantiates default Ollama LLM delegate', () => {
@@ -38,6 +38,7 @@ describe('LLM instantiation', () => {
   })
 
   it('instantiates Gemini LLM when model starts with gemini/', () => {
+    process.env.GOOGLE_API_KEY = 'test-google-api-key'
     const llm = new LLM({ model: 'gemini/gemini-2.5-flash' })
     expect(llm.getDelegate()).toBeInstanceOf(ChatGoogleGenerativeAI)
   })

@@ -29,16 +29,23 @@ vi.mock('net', async (importOriginal) => {
   }
 })
 
+import * as fs from 'fs'
+import * as os from 'os'
+import * as path from 'path'
 import { executeBrainStream } from '../src/executor'
 
 describe('executor', () => {
   const originalIsTTY = process.stdin.isTTY
+  const originalHalConfig = process.env.HAL_CONFIG
+  const testHalDir = path.join(os.tmpdir(), `hal-executor-test-${Date.now()}`)
   let stdoutChunks: string[] = []
   let stderrChunks: string[] = []
   let stdoutSpy: ReturnType<typeof vi.spyOn>
   let stderrSpy: ReturnType<typeof vi.spyOn>
 
   beforeEach(() => {
+    fs.mkdirSync(testHalDir, { recursive: true })
+    process.env.HAL_CONFIG = testHalDir
     stdoutChunks = []
     stderrChunks = []
     mockSpawnSync.mockReset()
@@ -60,6 +67,14 @@ describe('executor', () => {
     vi.restoreAllMocks()
     delete process.env.DEBUG
     delete process.env.HAL_SHELL_SOCKET
+    if (originalHalConfig !== undefined) {
+      process.env.HAL_CONFIG = originalHalConfig
+    } else {
+      delete process.env.HAL_CONFIG
+    }
+    if (fs.existsSync(testHalDir)) {
+      fs.rmSync(testHalDir, { recursive: true, force: true })
+    }
   })
 
   it('handles content and output events in interactive and non-interactive modes', async () => {

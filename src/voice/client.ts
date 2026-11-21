@@ -48,7 +48,9 @@ export class VoiceClient {
   private spawnFn?: typeof spawn
   private lastStartTimings: DaemonStartTimings | null = null
   private lastEnsureTimings: DaemonEnsureTimings | null = null
-  private lastIpcTimings: IpcTimings | null = null
+  private ensureInFlight: Promise<void> | null = null
+  private submitChain: Promise<void> = Promise.resolve()
+  private ipcTimingsById: Map<string, IpcTimings> = new Map()
 
   constructor(socketPath?: string, pidPath?: string, spawnFn?: typeof spawn) {
     this.socketPath = socketPath || getVoiceSocketPath()
@@ -68,9 +70,9 @@ export class VoiceClient {
     return timings
   }
 
-  private consumeLastIpcTimings(): IpcTimings | null {
-    const timings = this.lastIpcTimings
-    this.lastIpcTimings = null
+  private consumeIpcTimings(requestId: string): IpcTimings | null {
+    const timings = this.ipcTimingsById.get(requestId) || null
+    this.ipcTimingsById.delete(requestId)
     return timings
   }
 
@@ -167,38 +169,51 @@ export class VoiceClient {
   }
 
   public async ensureDaemonRunning(options: { debug?: boolean } = {}): Promise<void> {
-    const checkStart = performance.now()
-    const running = await this.isDaemonRunning()
-    const daemonCheckMs = performance.now() - checkStart
-    let daemonStartMs = 0
-    let daemonSpawnMs: number | undefined
-    let daemonReadyWaitMs: number | undefined
-    let daemonReadyPolls: number | undefined
-
-    if (!running) {
-      const startBegin = performance.now()
-      let startTimings: DaemonStartTimings | null = null
-      logVoiceClientDebug(`Daemon check: not running (${formatMs(daemonCheckMs)}), starting daemon...`, options.debug)
-      this.consumeLastStartTimings()
-      await this.startDaemon()
-      daemonStartMs = performance.now() - startBegin
-      startTimings = this.consumeLastStartTimings()
-      if (startTimings) {
-        daemonSpawnMs = startTimings.spawnMs
-        daemonReadyWaitMs = startTimings.readyWaitMs
-        daemonReadyPolls = startTimings.polls
-      }
-    } else {
-      logVoiceClientDebug(`Daemon check: running (${formatMs(daemonCheckMs)})`, options.debug)
+    if (this.ensureInFlight) {
+      return this.ensureInFlight
     }
 
-    this.lastEnsureTimings = {
-      daemonWasRunning: running,
-      daemonCheckMs,
-      daemonStartMs,
-      ...(daemonSpawnMs !== undefined ? { daemonSpawnMs } : {}),
-      ...(daemonReadyWaitMs !== undefined ? { daemonReadyWaitMs } : {}),
-      ...(daemonReadyPolls !== undefined ? { daemonReadyPolls } : {})
+    const runEnsure = async (): Promise<void> => {
+      const checkStart = performance.now()
+      const running = await this.isDaemonRunning()
+      const daemonCheckMs = performance.now() - checkStart
+      let daemonStartMs = 0
+      let daemonSpawnMs: number | undefined
+      let daemonReadyWaitMs: number | undefined
+      let daemonReadyPolls: number | undefined
+
+      if (!running) {
+        const startBegin = performance.now()
+        let startTimings: DaemonStartTimings | null = null
+        logVoiceClientDebug(`Daemon check: not running (${formatMs(daemonCheckMs)}), starting daemon...`, options.debug)
+        this.consumeLastStartTimings()
+        await this.startDaemon()
+        daemonStartMs = performance.now() - startBegin
+        startTimings = this.consumeLastStartTimings()
+        if (startTimings) {
+          daemonSpawnMs = startTimings.spawnMs
+          daemonReadyWaitMs = startTimings.readyWaitMs
+          daemonReadyPolls = startTimings.polls
+        }
+      } else {
+        logVoiceClientDebug(`Daemon check: running (${formatMs(daemonCheckMs)})`, options.debug)
+      }
+
+      this.lastEnsureTimings = {
+        daemonWasRunning: running,
+        daemonCheckMs,
+        daemonStartMs,
+        ...(daemonSpawnMs !== undefined ? { daemonSpawnMs } : {}),
+        ...(daemonReadyWaitMs !== undefined ? { daemonReadyWaitMs } : {}),
+        ...(daemonReadyPolls !== undefined ? { daemonReadyPolls } : {})
+      }
+    }
+
+    this.ensureInFlight = runEnsure()
+    try {
+      await this.ensureInFlight
+    } finally {
+      this.ensureInFlight = null
     }
   }
 
@@ -207,109 +222,132 @@ export class VoiceClient {
     timeoutMs = 30000,
     explicitDebug?: boolean
   ): Promise<VoiceResponse<T>> {
-    const sendStart = performance.now()
     const debugEnabled = isVoiceDebugEnabled(explicitDebug)
-    this.lastIpcTimings = null
+    const previousSubmit = this.submitChain
+    let releaseSubmit: (() => void) | null = null
+    const finishSubmit = () => {
+      if (releaseSubmit) {
+        const release = releaseSubmit
+        releaseSubmit = null
+        release()
+      }
+    }
+
+    this.submitChain = previousSubmit.then(
+      () => new Promise<void>((resolveSubmit) => {
+        releaseSubmit = resolveSubmit
+      })
+    )
+    this.ipcTimingsById.delete(request.id)
 
     return new Promise((resolve, reject) => {
-      let resolved = false
-      let connected = false
-      let socketConnectMs = 0
-      let buffer = ''
-      const socket = net.createConnection(this.socketPath)
+      previousSubmit.then(() => {
+        const sendStart = performance.now()
+        let resolved = false
+        let connected = false
+        let socketConnectMs = 0
+        let buffer = ''
+        const socket = net.createConnection(this.socketPath)
 
-      const timer = setTimeout(() => {
-        if (!resolved) {
-          const elapsedMs = performance.now() - sendStart
-          resolved = true
-          socket.destroy()
+        const timer = setTimeout(() => {
+          if (!resolved) {
+            const elapsedMs = performance.now() - sendStart
+            resolved = true
+            finishSubmit()
+            socket.destroy()
+            if (debugEnabled) {
+              logVoiceClientDebug(
+                `IPC request timed out (id=${request.id.slice(0, 8)}, action=${request.action}, connected=${connected}, elapsed=${formatMs(elapsedMs)})`,
+                explicitDebug
+              )
+            }
+            reject(new Error(`Voice daemon request timed out after ${timeoutMs}ms`))
+          }
+        }, timeoutMs)
+
+        socket.on('connect', () => {
+          connected = true
+          socketConnectMs = performance.now() - sendStart
           if (debugEnabled) {
             logVoiceClientDebug(
-              `IPC request timed out (id=${request.id.slice(0, 8)}, action=${request.action}, connected=${connected}, elapsed=${formatMs(elapsedMs)})`,
+              `Connected to voice daemon socket in ${formatMs(socketConnectMs)} (id=${request.id.slice(0, 8)}, action=${request.action})`,
               explicitDebug
             )
           }
-          reject(new Error(`Voice daemon request timed out after ${timeoutMs}ms`))
-        }
-      }, timeoutMs)
+          socket.write(JSON.stringify(request) + '\n')
+          finishSubmit()
+        })
 
-      socket.on('connect', () => {
-        connected = true
-        socketConnectMs = performance.now() - sendStart
-        if (debugEnabled) {
-          logVoiceClientDebug(
-            `Connected to voice daemon socket in ${formatMs(socketConnectMs)} (id=${request.id.slice(0, 8)}, action=${request.action})`,
-            explicitDebug
-          )
-        }
-        socket.write(JSON.stringify(request) + '\n')
-      })
+        socket.on('data', (chunk) => {
+          buffer += chunk.toString()
+          const lines = buffer.split('\n')
+          buffer = lines.pop() || ''
 
-      socket.on('data', (chunk) => {
-        buffer += chunk.toString()
-        const lines = buffer.split('\n')
-        buffer = lines.pop() || ''
+          for (const line of lines) {
+            const trimmed = line.trim()
+            if (!trimmed) continue
 
-        for (const line of lines) {
-          const trimmed = line.trim()
-          if (!trimmed) continue
-
-          try {
-            const response = JSON.parse(trimmed) as VoiceResponse<T>
-            if (response.id === request.id) {
+            try {
+              const response = JSON.parse(trimmed) as VoiceResponse<T>
+              if (response.id === request.id) {
+                if (!resolved) {
+                  const ipcRoundTripMs = performance.now() - sendStart
+                  resolved = true
+                  finishSubmit()
+                  clearTimeout(timer)
+                  socket.destroy()
+                  this.ipcTimingsById.set(request.id, {
+                    socketConnectMs,
+                    ipcRoundTripMs
+                  })
+                  resolve(response)
+                }
+                return
+              }
+            } catch (err) {
               if (!resolved) {
-                const ipcRoundTripMs = performance.now() - sendStart
                 resolved = true
+                finishSubmit()
                 clearTimeout(timer)
                 socket.destroy()
-                this.lastIpcTimings = {
-                  socketConnectMs,
-                  ipcRoundTripMs
-                }
-                resolve(response)
+                reject(err)
               }
               return
             }
-          } catch (err) {
-            if (!resolved) {
-              resolved = true
-              clearTimeout(timer)
-              socket.destroy()
-              reject(err)
+          }
+        })
+
+        socket.on('error', (err) => {
+          if (!resolved) {
+            const elapsedMs = performance.now() - sendStart
+            resolved = true
+            finishSubmit()
+            clearTimeout(timer)
+            if (debugEnabled) {
+              logVoiceClientDebug(
+                `IPC socket error after ${formatMs(elapsedMs)} (connected=${connected}): ${err.message}`,
+                explicitDebug
+              )
             }
-            return
+            reject(err)
           }
-        }
-      })
+        })
 
-      socket.on('error', (err) => {
-        if (!resolved) {
-          const elapsedMs = performance.now() - sendStart
-          resolved = true
-          clearTimeout(timer)
-          if (debugEnabled) {
-            logVoiceClientDebug(
-              `IPC socket error after ${formatMs(elapsedMs)} (connected=${connected}): ${err.message}`,
-              explicitDebug
-            )
+        socket.on('close', () => {
+          if (!resolved) {
+            const elapsedMs = performance.now() - sendStart
+            resolved = true
+            finishSubmit()
+            clearTimeout(timer)
+            if (debugEnabled) {
+              logVoiceClientDebug(
+                `IPC connection closed before response after ${formatMs(elapsedMs)} (connected=${connected})`,
+                explicitDebug
+              )
+            }
+            reject(new Error('Connection closed before response received'))
           }
-          reject(err)
-        }
-      })
-
-      socket.on('close', () => {
-        if (!resolved) {
-          const elapsedMs = performance.now() - sendStart
-          resolved = true
-          clearTimeout(timer)
-          if (debugEnabled) {
-            logVoiceClientDebug(
-              `IPC connection closed before response after ${formatMs(elapsedMs)} (connected=${connected})`,
-              explicitDebug
-            )
-          }
-          reject(new Error('Connection closed before response received'))
-        }
+        })
       })
     })
   }
@@ -335,7 +373,6 @@ export class VoiceClient {
       )
     }
 
-    this.consumeLastEnsureTimings()
     const ensureStart = performance.now()
     await this.ensureDaemonRunning({ debug: options.debug })
     const ensureElapsedMs = performance.now() - ensureStart
@@ -346,7 +383,6 @@ export class VoiceClient {
       daemonStartMs: 0
     }
 
-    this.consumeLastIpcTimings()
     const ipcStart = performance.now()
     const response = await this.sendRequest(
       {
@@ -360,7 +396,7 @@ export class VoiceClient {
     const ipcElapsedMs = performance.now() - ipcStart
     const totalClientMs = performance.now() - totalStart
 
-    const ipcTimings = this.consumeLastIpcTimings()
+    const ipcTimings = this.consumeIpcTimings(requestId)
     const socketConnectMs = ipcTimings ? ipcTimings.socketConnectMs : 0
     const ipcRoundTripMs = ipcTimings ? ipcTimings.ipcRoundTripMs : ipcElapsedMs
     const ipcOverheadMs = response.timings

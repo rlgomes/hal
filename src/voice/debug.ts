@@ -36,11 +36,9 @@ function formatPct(partMs: number, totalMs: number): string {
 }
 
 function formatTimingRow(label: string, durationMs: number, totalMs: number, detail?: string): string {
-  const width = 64
+  const minWidth = 64
   const fullLabel = detail ? `${label} (${detail})` : label
-  const paddedLabel = fullLabel.length > width
-    ? fullLabel.substring(0, width - 3) + '...'
-    : fullLabel.padEnd(width, ' ')
+  const paddedLabel = fullLabel.padEnd(minWidth, ' ')
   const durationStr = formatMs(durationMs).padStart(10, ' ')
   const pctStr = `(${formatPct(durationMs, totalMs)})`.padStart(8, ' ')
   return `  ${chalk.blue(paddedLabel)} ${chalk.green(durationStr)} ${chalk.gray(pctStr)}`
@@ -124,15 +122,39 @@ export function buildVoiceTimingRows(
       })
     }
 
+    if (daemon.timeToFirstAudioMs !== undefined) {
+      const ttfaParts: string[] = []
+      if (daemon.chunkCount !== undefined && daemon.chunkCount > 1) {
+        ttfaParts.push(`chunk 1/${daemon.chunkCount}`)
+      }
+      if (daemon.firstChunkSynthesisMs !== undefined) {
+        ttfaParts.push(`first synth ${formatMs(daemon.firstChunkSynthesisMs)}`)
+      }
+      rows.push({
+        label: 'Daemon: time to first audio',
+        durationMs: daemon.timeToFirstAudioMs,
+        detail: ttfaParts.length > 0 ? ttfaParts.join(', ') : undefined
+      })
+    }
+
     if (daemon.synthesisMs !== undefined) {
       const synthParts: string[] = []
       if (daemon.voice) {
         synthParts.push(daemon.voice)
       }
+      if (daemon.dtype) {
+        synthParts.push(daemon.dtype)
+      }
+      if (daemon.chunkCount !== undefined && daemon.chunkCount > 1) {
+        synthParts.push(`${daemon.chunkCount} chunks`)
+      }
       if (daemon.audioDurationMs !== undefined && daemon.audioDurationMs > 0) {
         const rtf = daemon.synthesisMs / daemon.audioDurationMs
         synthParts.push(`audio ${formatMs(daemon.audioDurationMs)}`)
         synthParts.push(`${rtf.toFixed(2)}x RT`)
+      }
+      if (daemon.trimmedSilenceMs !== undefined && daemon.trimmedSilenceMs > 0) {
+        synthParts.push(`trimmed ${formatMs(daemon.trimmedSilenceMs)}`)
       }
       rows.push({
         label: 'Daemon: TTS synthesis',
