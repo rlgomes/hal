@@ -2,17 +2,35 @@ import { Command } from 'commander'
 import chalk from 'chalk'
 import { VoiceClient } from './client'
 import { runVoiceDaemon } from './daemon'
+import { getVoiceLogPath } from './paths'
+import {
+  isVoiceDebugEnabled,
+  logVoiceDaemonTimings
+} from './debug'
 
-export async function handleVoiceStart(client?: VoiceClient): Promise<void> {
+export async function handleVoiceStart(
+  client?: VoiceClient,
+  options: { debug?: boolean } = {}
+): Promise<void> {
   const voiceClient = client || new VoiceClient()
+  const debugEnabled = isVoiceDebugEnabled(options.debug)
   const isRunning = await voiceClient.isDaemonRunning()
+
   if (isRunning) {
     console.log(chalk.yellow('Hal Voice Daemon is already running.'))
     return
   }
+
+  if (options.debug && !process.env.DEBUG) {
+    process.env.DEBUG = 'true'
+  }
+
   console.log('Starting Hal Voice Daemon in the background...')
   await voiceClient.startDaemon()
   console.log(chalk.green('Hal Voice Daemon started successfully.'))
+  if (debugEnabled) {
+    console.log(chalk.gray(`Voice debug log: ${getVoiceLogPath()}`))
+  }
 }
 
 export async function handleVoiceStop(client?: VoiceClient): Promise<void> {
@@ -26,8 +44,12 @@ export async function handleVoiceStop(client?: VoiceClient): Promise<void> {
   console.log(chalk.green('Hal Voice Daemon stopped.'))
 }
 
-export async function handleVoiceStatus(client?: VoiceClient): Promise<void> {
+export async function handleVoiceStatus(
+  client?: VoiceClient,
+  options: { debug?: boolean } = {}
+): Promise<void> {
   const voiceClient = client || new VoiceClient()
+  const debugEnabled = isVoiceDebugEnabled(options.debug)
   const isRunning = await voiceClient.isDaemonRunning()
   if (!isRunning) {
     console.log(chalk.yellow('Hal Voice Daemon is not running.'))
@@ -42,28 +64,42 @@ export async function handleVoiceStatus(client?: VoiceClient): Promise<void> {
   console.log(`  - Listening: ${chalk.cyan(status.isListening ? 'Yes' : 'No')}`)
   console.log(`  - Default Voice: ${chalk.cyan(status.defaultVoice)}`)
   console.log(`  - Queue Length: ${chalk.cyan(status.queueLength)}`)
+  if (debugEnabled && status.lastSpeakTimings) {
+    logVoiceDaemonTimings(status.lastSpeakTimings, options.debug)
+  }
 }
 
 export async function handleVoiceSpeak(
   textParts: string[],
-  options: { voice?: string, interrupt?: boolean } = {},
+  options: { voice?: string, interrupt?: boolean, debug?: boolean } = {},
   client?: VoiceClient
 ): Promise<void> {
   const text = textParts.join(' ')
   const voiceClient = client || new VoiceClient()
-  await voiceClient.ensureDaemonRunning()
-  console.log(chalk.gray(`Speaking: "${text}"...`))
-  const response = await voiceClient.speak(text, {
+  const speakOptions = {
     voice: options.voice,
-    interrupt: options.interrupt
-  })
+    interrupt: options.interrupt,
+    ...(options.debug !== undefined ? { debug: options.debug } : {})
+  }
+
+  if (options.debug !== undefined) {
+    await voiceClient.ensureDaemonRunning({ debug: options.debug })
+  } else {
+    await voiceClient.ensureDaemonRunning()
+  }
+
+  console.log(chalk.gray(`Speaking: "${text}"...`))
+  const response = await voiceClient.speak(text, speakOptions)
   if (!response.success) {
     throw new Error(response.error || 'Failed to speak')
   }
 }
 
-export async function handleVoiceDaemon(options: { foreground?: boolean } = {}): Promise<void> {
-  await runVoiceDaemon({ foreground: options.foreground })
+export async function handleVoiceDaemon(options: { foreground?: boolean, debug?: boolean } = {}): Promise<void> {
+  await runVoiceDaemon({
+    foreground: options.foreground,
+    debug: options.debug
+  })
 }
 
 export function registerVoiceCommands(program: Command): Command {
@@ -74,8 +110,9 @@ export function registerVoiceCommands(program: Command): Command {
   voiceCmd
     .command('start')
     .description('Start the background voice daemon')
-    .action(async () => {
-      await handleVoiceStart()
+    .option('-d, --debug', 'Enable debug logging for the voice daemon')
+    .action(async (options) => {
+      await handleVoiceStart(undefined, options)
     })
 
   voiceCmd
@@ -88,8 +125,9 @@ export function registerVoiceCommands(program: Command): Command {
   voiceCmd
     .command('status')
     .description('Check the status of the background voice daemon')
-    .action(async () => {
-      await handleVoiceStatus()
+    .option('-d, --debug', 'Show debug timing breakdown from the last speak request')
+    .action(async (options) => {
+      await handleVoiceStatus(undefined, options)
     })
 
   voiceCmd
@@ -97,6 +135,7 @@ export function registerVoiceCommands(program: Command): Command {
     .description('Speak text using the background voice daemon')
     .option('-v, --voice <name>', 'Voice to use (e.g. bm_george, am_michael, af_heart)')
     .option('-i, --interrupt', 'Interrupt ongoing speech')
+    .option('-d, --debug', 'Show detailed timing breakdown for speech request')
     .action(async (textParts, options) => {
       try {
         await handleVoiceSpeak(textParts, options)
@@ -110,6 +149,7 @@ export function registerVoiceCommands(program: Command): Command {
     .command('daemon')
     .description('Run the voice daemon process')
     .option('-f, --foreground', 'Keep running in foreground with logging')
+    .option('-d, --debug', 'Enable verbose debug timing logs')
     .action(async (options) => {
       await handleVoiceDaemon(options)
     })

@@ -29,11 +29,49 @@ export interface VoiceRequest {
   payload?: SpeakPayload | ListenPayload
 }
 
+export interface VoiceDaemonTimings {
+  queueWaitMs: number
+  queueDepthOnEnqueue: number
+  textCleanMs?: number
+  rawTextLength?: number
+  cleanTextLength?: number
+  modelAlreadyLoaded?: boolean
+  modelLoadMs?: number
+  modelImportMs?: number
+  modelInitMs?: number
+  synthesisMs?: number
+  voice?: string
+  audioDurationMs?: number
+  audioSampleRate?: number
+  audioSaveMs?: number
+  audioBytes?: number
+  playbackResolveCmdMs?: number
+  playbackSpawnMs?: number
+  playbackMs?: number
+  playerCommand?: string
+  daemonTotalMs: number
+}
+
+export interface VoiceClientTimings {
+  daemonWasRunning: boolean
+  daemonCheckMs: number
+  daemonStartMs: number
+  daemonSpawnMs?: number
+  daemonReadyWaitMs?: number
+  daemonReadyPolls?: number
+  socketConnectMs: number
+  ipcRoundTripMs: number
+  ipcOverheadMs?: number
+  totalClientMs: number
+}
+
 export interface VoiceResponse<T = unknown> {
   id: string
   success: boolean
   data?: T
   error?: string
+  timings?: VoiceDaemonTimings
+  clientTimings?: VoiceClientTimings
 }
 
 export interface VoiceDaemonStatus {
@@ -44,4 +82,5 @@ export interface VoiceDaemonStatus {
   isListening: boolean
   queueLength: number
   defaultVoice: string
+  lastSpeakTimings?: VoiceDaemonTimings
 }

@@ -23,3 +23,8 @@ export function getVoicePidPath(): string {
   ensureVoiceDir()
   return path.join(getVoiceDir(), 'voice.pid')
 }
+
+export function getVoiceLogPath(): string {
+  ensureVoiceDir()
+  return path.join(getVoiceDir(), 'voice.log')
+}

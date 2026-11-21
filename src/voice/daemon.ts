@@ -2,25 +2,56 @@ import * as net from 'net'
 import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'
+import { performance } from 'perf_hooks'
+import type { spawn } from 'child_process'
 import stripAnsi from 'strip-ansi'
 import {
   VoiceRequest,
   VoiceResponse,
   VoiceDaemonStatus,
+  VoiceDaemonTimings,
   SpeakPayload
 } from './types'
 import {
   getVoiceSocketPath,
-  getVoicePidPath
+  getVoicePidPath,
+  getVoiceLogPath
 } from './paths'
 import {
   playAudioFile,
   AudioPlaybackHandle
 } from './player'
+import {
+  isVoiceDebugEnabled,
+  roundMs,
+  writeVoiceDaemonDebug,
+  VoiceDaemonDebugOptions
+} from './debug'
+
+export interface VoiceDaemonOptions {
+  debug?: boolean
+  foreground?: boolean
+  logFilePath?: string
+}
+
+interface ModelLoadDetails {
+  importMs: number
+  initMs: number
+}
+
+interface ModelLoadResult {
+  alreadyLoaded: boolean
+  totalMs: number
+  importMs?: number
+  initMs?: number
+}
 
 interface SpeechQueueItem {
   id: string
   payload: SpeakPayload
+  receivedAt?: number
+  enqueuedAt?: number
+  queueDepthOnEnqueue?: number
   resolve: (res: VoiceResponse) => void
   reject: (err: Error) => void
 }
@@ -46,7 +77,7 @@ export class VoiceDaemon {
   private pidPath: string
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private ttsInstance: any = null
-  private modelLoadingPromise: Promise<void> | null = null
+  private modelLoadingPromise: Promise<ModelLoadDetails> | null = null
   private queue: SpeechQueueItem[] = []
   private isProcessingQueue = false
   private currentPlayback: AudioPlaybackHandle | null = null
@@ -54,27 +85,85 @@ export class VoiceDaemon {
   private isListening = false
   private isShuttingDown = false
   private spawnFn?: typeof spawn
+  private debugOptions: VoiceDaemonDebugOptions
+  private lastSpeakTimings?: VoiceDaemonTimings
 
-  constructor(socketPath?: string, pidPath?: string, spawnFn?: typeof spawn) {
+  constructor(
+    socketPath?: string,
+    pidPath?: string,
+    spawnFn?: typeof spawn,
+    options: VoiceDaemonOptions = {}
+  ) {
     this.socketPath = socketPath || getVoiceSocketPath()
     this.pidPath = pidPath || getVoicePidPath()
     this.spawnFn = spawnFn
+    this.debugOptions = {
+      enabled: Boolean(options.foreground || options.debug),
+      writeToStdout: Boolean(options.foreground),
+      logFilePath: options.logFilePath
+    }
   }
 
-  private async ensureModelLoaded(): Promise<void> {
-    if (this.ttsInstance) return
+  private debugLog(message: string, details?: Record<string, unknown>): void {
+    const enabled = this.debugOptions.enabled || Boolean(this.debugOptions.logFilePath && isVoiceDebugEnabled())
+    writeVoiceDaemonDebug(
+      {
+        enabled,
+        writeToStdout: this.debugOptions.writeToStdout,
+        logFilePath: this.debugOptions.logFilePath
+      },
+      message,
+      details
+    )
+  }
 
+  private async ensureModelLoaded(): Promise<ModelLoadResult> {
+    if (this.ttsInstance) {
+      return {
+        alreadyLoaded: true,
+        totalMs: 0
+      }
+    }
+
+    const waitStart = performance.now()
     if (!this.modelLoadingPromise) {
       this.modelLoadingPromise = (async () => {
+        const importStart = performance.now()
+        this.debugLog('Loading kokoro-js module')
         const { KokoroTTS } = await import('kokoro-js')
+        const importMs = performance.now() - importStart
+        this.debugLog('Loaded kokoro-js module', { importMs: roundMs(importMs) })
+
+        const initStart = performance.now()
+        this.debugLog('Initializing KokoroTTS model', {
+          model: 'onnx-community/Kokoro-82M-v1.0-ONNX',
+          dtype: 'q8',
+          device: 'cpu'
+        })
         this.ttsInstance = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX', {
           dtype: 'q8',
           device: 'cpu'
         })
+        const initMs = performance.now() - initStart
+        this.debugLog('Initialized KokoroTTS model', { initMs: roundMs(initMs) })
+
+        return { importMs, initMs }
       })()
     }
 
-    await this.modelLoadingPromise
+    try {
+      const details = await this.modelLoadingPromise
+      const totalMs = performance.now() - waitStart
+      return {
+        alreadyLoaded: false,
+        totalMs,
+        importMs: details.importMs,
+        initMs: details.initMs
+      }
+    } catch (error) {
+      this.modelLoadingPromise = null
+      throw error
+    }
   }
 
   public getStatus(): VoiceDaemonStatus {
@@ -85,12 +174,15 @@ export class VoiceDaemon {
       isSpeaking: Boolean(this.currentPlayback) || this.queue.length > 0,
       isListening: this.isListening,
       queueLength: this.queue.length,
-      defaultVoice: this.defaultVoice
+      defaultVoice: this.defaultVoice,
+      ...(this.lastSpeakTimings ? { lastSpeakTimings: this.lastSpeakTimings } : {})
     }
   }
 
   public stopSpeaking(): void {
+    const now = performance.now()
     if (this.currentPlayback) {
+      this.debugLog('Stopping active playback')
       this.currentPlayback.stop()
       this.currentPlayback = null
     }
@@ -98,10 +190,22 @@ export class VoiceDaemon {
     while (this.queue.length > 0) {
       const item = this.queue.shift()
       if (item) {
+        const receivedAt = item.receivedAt ?? now
+        const enqueuedAt = item.enqueuedAt ?? now
+        const timings: VoiceDaemonTimings = {
+          queueWaitMs: Math.max(0, now - enqueuedAt),
+          queueDepthOnEnqueue: item.queueDepthOnEnqueue ?? 0,
+          daemonTotalMs: Math.max(0, now - receivedAt)
+        }
+        this.debugLog('Cancelled queued speak request', {
+          id: item.id,
+          queueWaitMs: roundMs(timings.queueWaitMs)
+        })
         item.resolve({
           id: item.id,
           success: true,
-          data: { cancelled: true }
+          data: { cancelled: true },
+          timings
         })
       }
     }
@@ -115,39 +219,153 @@ export class VoiceDaemon {
       const item = this.queue.shift()
       if (!item) break
 
+      const dequeuedAt = performance.now()
+      const receivedAt = item.receivedAt ?? dequeuedAt
+      const enqueuedAt = item.enqueuedAt ?? dequeuedAt
+      const timings: VoiceDaemonTimings = {
+        queueWaitMs: Math.max(0, dequeuedAt - enqueuedAt),
+        queueDepthOnEnqueue: item.queueDepthOnEnqueue ?? 0,
+        daemonTotalMs: 0
+      }
+
       try {
+        const cleanStart = performance.now()
         const cleanText = cleanTextForSpeech(item.payload.text)
+        timings.textCleanMs = performance.now() - cleanStart
+        timings.rawTextLength = item.payload.text.length
+        timings.cleanTextLength = cleanText.length
+
+        this.debugLog('Dequeued speak request', {
+          id: item.id,
+          queueWaitMs: roundMs(timings.queueWaitMs),
+          queueDepthOnEnqueue: timings.queueDepthOnEnqueue,
+          rawChars: timings.rawTextLength,
+          cleanChars: timings.cleanTextLength,
+          textCleanMs: roundMs(timings.textCleanMs)
+        })
+
         if (!cleanText) {
-          item.resolve({ id: item.id, success: true, data: { skipped: true } })
+          timings.daemonTotalMs = performance.now() - receivedAt
+          this.lastSpeakTimings = timings
+          this.debugLog('Skipped empty speak request', {
+            id: item.id,
+            daemonTotalMs: roundMs(timings.daemonTotalMs)
+          })
+          item.resolve({
+            id: item.id,
+            success: true,
+            data: { skipped: true },
+            timings
+          })
           continue
         }
 
-        await this.ensureModelLoaded()
+        const modelLoad = await this.ensureModelLoaded()
+        timings.modelAlreadyLoaded = modelLoad.alreadyLoaded
+        timings.modelLoadMs = modelLoad.totalMs
+        if (modelLoad.importMs !== undefined) {
+          timings.modelImportMs = modelLoad.importMs
+        }
+        if (modelLoad.initMs !== undefined) {
+          timings.modelInitMs = modelLoad.initMs
+        }
 
         const voice = item.payload.voice || this.defaultVoice
-        const audio = await this.ttsInstance.generate(cleanText, { voice })
-        const tempFilePath = path.join(os.tmpdir(), `hal-speech-${Date.now()}-${Math.random().toString(36).substring(2, 8)}.wav`)
+        const synthStart = performance.now()
+        timings.voice = voice
+        this.debugLog('Synthesizing speech', {
+          id: item.id,
+          voice,
+          chars: cleanText.length,
+          modelAlreadyLoaded: modelLoad.alreadyLoaded,
+          modelLoadMs: roundMs(modelLoad.totalMs)
+        })
 
+        const audio = await this.ttsInstance.generate(cleanText, { voice })
+        timings.synthesisMs = performance.now() - synthStart
+        if (
+          audio &&
+          typeof audio.sampling_rate === 'number' &&
+          audio.sampling_rate > 0 &&
+          audio.audio &&
+          typeof audio.audio.length === 'number'
+        ) {
+          timings.audioSampleRate = audio.sampling_rate
+          timings.audioDurationMs = (audio.audio.length / audio.sampling_rate) * 1000
+        }
+
+        this.debugLog('Speech synthesis completed', {
+          id: item.id,
+          synthesisMs: roundMs(timings.synthesisMs),
+          audioDurationMs: timings.audioDurationMs !== undefined ? roundMs(timings.audioDurationMs) : undefined
+        })
+
+        const tempFilePath = path.join(os.tmpdir(), `hal-speech-${Date.now()}-${Math.random().toString(36).substring(2, 8)}.wav`)
+        const saveStart = performance.now()
         await audio.save(tempFilePath)
+        timings.audioSaveMs = performance.now() - saveStart
+        if (fs.existsSync(tempFilePath)) {
+          timings.audioBytes = fs.statSync(tempFilePath).size
+        }
+
+        this.debugLog('Saved synthesized audio', {
+          id: item.id,
+          audioSaveMs: roundMs(timings.audioSaveMs),
+          audioBytes: timings.audioBytes
+        })
 
         const handle = playAudioFile(tempFilePath, this.spawnFn)
         this.currentPlayback = handle
+        timings.playerCommand = handle.timings.command
+        timings.playbackResolveCmdMs = handle.timings.resolveCommandMs
+        timings.playbackSpawnMs = handle.timings.spawnMs
+
+        this.debugLog('Started audio playback', {
+          id: item.id,
+          command: handle.command,
+          resolveCommandMs: roundMs(handle.timings.resolveCommandMs),
+          spawnMs: roundMs(handle.timings.spawnMs)
+        })
 
         await handle.promise
         this.currentPlayback = null
+        timings.playbackMs = handle.timings.playbackMs
+        timings.daemonTotalMs = performance.now() - receivedAt
+        this.lastSpeakTimings = timings
+
+        this.debugLog('Speak request completed', {
+          id: item.id,
+          playbackMs: roundMs(timings.playbackMs),
+          daemonTotalMs: roundMs(timings.daemonTotalMs)
+        })
 
         item.resolve({
           id: item.id,
           success: true,
-          data: { spoken: cleanText }
+          data: { spoken: cleanText },
+          timings
         })
       } catch (error) {
+        if (this.currentPlayback && this.currentPlayback.timings) {
+          timings.playerCommand = this.currentPlayback.timings.command
+          timings.playbackResolveCmdMs = this.currentPlayback.timings.resolveCommandMs
+          timings.playbackSpawnMs = this.currentPlayback.timings.spawnMs
+          timings.playbackMs = this.currentPlayback.timings.playbackMs
+        }
         this.currentPlayback = null
+        timings.daemonTotalMs = performance.now() - receivedAt
+        this.lastSpeakTimings = timings
         const errMsg = error instanceof Error ? error.message : String(error)
+        this.debugLog('Speak request failed', {
+          id: item.id,
+          error: errMsg,
+          daemonTotalMs: roundMs(timings.daemonTotalMs)
+        })
         item.resolve({
           id: item.id,
           success: false,
-          error: errMsg
+          error: errMsg,
+          timings
         })
       }
     }
@@ -156,6 +374,9 @@ export class VoiceDaemon {
   }
 
   private handleRequest(req: VoiceRequest): Promise<VoiceResponse> {
+    const receivedAt = performance.now()
+    this.debugLog('Received request', { id: req.id, action: req.action })
+
     return new Promise((resolve, reject) => {
       switch (req.action) {
         case 'status': {
@@ -182,9 +403,22 @@ export class VoiceDaemon {
             this.stopSpeaking()
           }
 
+          const queueDepthOnEnqueue = this.queue.length
+          const enqueuedAt = performance.now()
+          this.debugLog('Enqueued speak request', {
+            id: req.id,
+            chars: payload.text.length,
+            voice: payload.voice || this.defaultVoice,
+            interrupt: Boolean(payload.interrupt),
+            queueDepth: queueDepthOnEnqueue
+          })
+
           this.queue.push({
             id: req.id,
             payload,
+            receivedAt,
+            enqueuedAt,
+            queueDepthOnEnqueue,
             resolve,
             reject
           })
@@ -280,6 +514,11 @@ export class VoiceDaemon {
       })
     })
 
+    this.debugLog('Voice daemon listening', {
+      pid: process.pid,
+      socketPath: this.socketPath
+    })
+
     const onExit = () => {
       this.shutdown()
     }
@@ -292,6 +531,7 @@ export class VoiceDaemon {
     if (this.isShuttingDown) return
     this.isShuttingDown = true
 
+    this.debugLog('Shutting down voice daemon', { pid: process.pid })
     this.stopSpeaking()
 
     if (this.server) {
@@ -317,11 +557,20 @@ export class VoiceDaemon {
   }
 }
 
-export async function runVoiceDaemon(options: { foreground?: boolean } = {}): Promise<void> {
-  const daemon = new VoiceDaemon()
+export async function runVoiceDaemon(options: { foreground?: boolean, debug?: boolean } = {}): Promise<void> {
+  const debugEnabled = isVoiceDebugEnabled(options.debug)
+  const logFilePath = debugEnabled ? getVoiceLogPath() : undefined
+  const daemon = new VoiceDaemon(undefined, undefined, undefined, {
+    foreground: options.foreground,
+    debug: debugEnabled,
+    logFilePath
+  })
   await daemon.start()
 
   if (options.foreground) {
     process.stdout.write(`Hal Voice Daemon started on PID ${process.pid}\n`)
+    if (logFilePath) {
+      process.stdout.write(`Voice debug log: ${logFilePath}\n`)
+    }
   }
 }

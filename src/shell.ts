@@ -1386,8 +1386,11 @@ export class ShellSession implements InteractionHandler {
         this.getVoiceClient().speak(textToSpeak, {
           voice: this.voiceConfig.defaultVoice,
           speed: this.voiceConfig.speed
-        }).catch(() => {
-          // Keep shell interaction responsive if voice service encounters an error
+        }).catch((err: unknown) => {
+          if (process.env.DEBUG) {
+            const errMsg = err instanceof Error ? err.message : String(err)
+            console.error(chalk.red(`[DEBUG] [Voice] Failed to speak response: ${errMsg}`))
+          }
         })
       }
     }

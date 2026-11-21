@@ -28,6 +28,12 @@ import {
   handleVoiceDaemon,
   registerVoiceCommands
 } from '../src/voice/cli'
+import {
+  buildVoiceTimingRows,
+  formatVoiceDaemonLogLine,
+  formatVoiceSpeakTimings,
+  logVoiceSpeakTimings
+} from '../src/voice/debug'
 import { getVoiceTools } from '../src/tools/voice'
 import { getVoiceConfig } from '../src/config'
 import { executeBrainStream } from '../src/executor'
@@ -910,6 +916,295 @@ describe('Voice Service & Tools', () => {
         expect.objectContaining({ voice: 'bm_george' })
       )
       speakSpy.mockRestore()
+    })
+  })
+
+  describe('Voice Debug & Timing Breakdown', () => {
+    it('captures audio player timings and command name', async () => {
+      const tempFile = path.join(testDir, 'test-timings.wav')
+      const mockSpawn = () => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const ee = new EventEmitter() as any
+        ee.pid = 12345
+        ee.killed = false
+        ee.kill = vi.fn()
+        setTimeout(() => ee.emit('close', 0), 15)
+        return ee
+      }
+      const mockSpawnSync = () => ({
+        status: 0
+      } as unknown as ReturnType<typeof spawnSync>)
+
+      fs.writeFileSync(tempFile, 'dummy audio data')
+      const handle = playAudioFile(
+        tempFile,
+        mockSpawn as unknown as typeof spawn,
+        mockSpawnSync as unknown as typeof spawnSync,
+        'linux'
+      )
+      await handle.promise
+
+      expect(handle.command).toBe('paplay')
+      expect(handle.timings.command).toBe('paplay')
+      expect(handle.timings.resolveCommandMs).toBeGreaterThanOrEqual(0)
+      expect(handle.timings.spawnMs).toBeGreaterThanOrEqual(0)
+      expect(handle.timings.playbackMs).toBeGreaterThanOrEqual(0)
+      expect(handle.timings.totalMs).toBeGreaterThanOrEqual(handle.timings.playbackMs)
+    })
+
+    it('returns full daemon and client timing breakdown on speak', async () => {
+      const timingSocket = path.join(testDir, 'timing-voice.sock')
+      const timingPid = path.join(testDir, 'timing-voice.pid')
+      const timingLog = path.join(testDir, 'timing-voice.log')
+      const mockSpawn = () => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const ee = new EventEmitter() as any
+        ee.pid = 54321
+        ee.killed = false
+        ee.kill = vi.fn()
+        setTimeout(() => ee.emit('close', 0), 10)
+        return ee
+      }
+      const timingDaemon = new VoiceDaemon(
+        timingSocket,
+        timingPid,
+        mockSpawn as unknown as typeof spawn,
+        { debug: true, logFilePath: timingLog }
+      )
+      const timingClient = new VoiceClient(timingSocket, timingPid)
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+
+      await timingDaemon.start()
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const d = timingDaemon as any
+      d.ttsInstance = {
+        generate: vi.fn().mockResolvedValue({
+          audio: new Float32Array(24000),
+          sampling_rate: 24000,
+          save: vi.fn().mockImplementation(async (filePath: string) => {
+            fs.writeFileSync(filePath, 'RIFFxxxxWAVE')
+          })
+        })
+      }
+
+      const res = await timingClient.speak('Timing test sentence', {
+        voice: 'bm_george',
+        debug: true
+      })
+
+      expect(res.success).toBe(true)
+      expect(res.timings).toBeDefined()
+      expect(res.timings?.queueWaitMs).toBeGreaterThanOrEqual(0)
+      expect(res.timings?.queueDepthOnEnqueue).toBe(0)
+      expect(res.timings?.textCleanMs).toBeGreaterThanOrEqual(0)
+      expect(res.timings?.rawTextLength).toBe('Timing test sentence'.length)
+      expect(res.timings?.cleanTextLength).toBe('Timing test sentence'.length)
+      expect(res.timings?.modelAlreadyLoaded).toBe(true)
+      expect(res.timings?.modelLoadMs).toBe(0)
+      expect(res.timings?.voice).toBe('bm_george')
+      expect(res.timings?.synthesisMs).toBeGreaterThanOrEqual(0)
+      expect(res.timings?.audioSampleRate).toBe(24000)
+      expect(res.timings?.audioDurationMs).toBe(1000)
+      expect(res.timings?.audioSaveMs).toBeGreaterThanOrEqual(0)
+      expect(res.timings?.audioBytes).toBe(12)
+      expect(res.timings?.playbackResolveCmdMs).toBeGreaterThanOrEqual(0)
+      expect(res.timings?.playbackSpawnMs).toBeGreaterThanOrEqual(0)
+      expect(res.timings?.playbackMs).toBeGreaterThanOrEqual(0)
+      expect(res.timings?.daemonTotalMs).toBeGreaterThanOrEqual(0)
+
+      expect(res.clientTimings).toBeDefined()
+      expect(res.clientTimings?.daemonWasRunning).toBe(true)
+      expect(res.clientTimings?.daemonCheckMs).toBeGreaterThanOrEqual(0)
+      expect(res.clientTimings?.daemonStartMs).toBe(0)
+      expect(res.clientTimings?.socketConnectMs).toBeGreaterThanOrEqual(0)
+      expect(res.clientTimings?.ipcRoundTripMs).toBeGreaterThanOrEqual(0)
+      expect(res.clientTimings?.ipcOverheadMs).toBeGreaterThanOrEqual(0)
+      expect(res.clientTimings?.totalClientMs).toBeGreaterThanOrEqual(0)
+
+      const status = await timingClient.getStatus()
+      expect(status.lastSpeakTimings).toBeDefined()
+      expect(status.lastSpeakTimings?.voice).toBe('bm_george')
+
+      expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('Timing Breakdown'))
+      expect(fs.existsSync(timingLog)).toBe(true)
+      const logContents = fs.readFileSync(timingLog, 'utf-8')
+      expect(logContents).toContain('[VOICE-DAEMON]')
+      expect(logContents).toContain('Speak request completed')
+
+      logSpy.mockRestore()
+      timingDaemon.shutdown()
+    })
+
+    it('records cold model load timings when ttsInstance is initially null', async () => {
+      const coldSocket = path.join(testDir, 'cold-voice.sock')
+      const coldPid = path.join(testDir, 'cold-voice.pid')
+      const mockSpawn = () => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const ee = new EventEmitter() as any
+        ee.pid = 54322
+        ee.killed = false
+        ee.kill = vi.fn()
+        setTimeout(() => ee.emit('close', 0), 5)
+        return ee
+      }
+      const coldDaemon = new VoiceDaemon(coldSocket, coldPid, mockSpawn as unknown as typeof spawn)
+      const coldClient = new VoiceClient(coldSocket, coldPid)
+
+      await coldDaemon.start()
+
+      const res = await coldClient.speak('Cold load test')
+      expect(res.success).toBe(true)
+      expect(res.timings?.modelAlreadyLoaded).toBe(false)
+      expect(res.timings?.modelLoadMs).toBeGreaterThanOrEqual(0)
+      expect(res.timings?.modelImportMs).toBeGreaterThanOrEqual(0)
+      expect(res.timings?.modelInitMs).toBeGreaterThanOrEqual(0)
+
+      const res2 = await coldClient.speak('Warm load test')
+      expect(res2.success).toBe(true)
+      expect(res2.timings?.modelAlreadyLoaded).toBe(true)
+      expect(res2.timings?.modelLoadMs).toBe(0)
+
+      coldDaemon.shutdown()
+    })
+
+    it('formats timing rows and breakdown output for cold, skipped, cancelled, and failed responses', () => {
+      const coldResponse = {
+        id: 'fmt-1',
+        success: true,
+        data: { spoken: 'hello' },
+        clientTimings: {
+          daemonWasRunning: false,
+          daemonCheckMs: 1.5,
+          daemonStartMs: 420.5,
+          daemonSpawnMs: 10.2,
+          daemonReadyWaitMs: 410.3,
+          daemonReadyPolls: 2,
+          socketConnectMs: 0.8,
+          ipcRoundTripMs: 1500,
+          ipcOverheadMs: 5,
+          totalClientMs: 1922
+        },
+        timings: {
+          queueWaitMs: 0.2,
+          queueDepthOnEnqueue: 0,
+          textCleanMs: 0.1,
+          rawTextLength: 10,
+          cleanTextLength: 5,
+          modelAlreadyLoaded: false,
+          modelLoadMs: 800,
+          modelImportMs: 100,
+          modelInitMs: 700,
+          synthesisMs: 250,
+          voice: 'bm_george',
+          audioDurationMs: 500,
+          audioSampleRate: 24000,
+          audioSaveMs: 2.5,
+          audioBytes: 24044,
+          playbackResolveCmdMs: 3.1,
+          playbackSpawnMs: 1.2,
+          playbackMs: 438,
+          playerCommand: 'paplay',
+          daemonTotalMs: 1495
+        }
+      }
+      const rows = buildVoiceTimingRows(coldResponse.clientTimings, coldResponse.timings)
+      const formatted = formatVoiceSpeakTimings(coldResponse)
+      const failedFormatted = formatVoiceSpeakTimings({
+        id: 'fmt-2',
+        success: false,
+        error: 'Synthesis boom',
+        timings: { queueWaitMs: 0, queueDepthOnEnqueue: 0, daemonTotalMs: 12 }
+      })
+      const skippedFormatted = formatVoiceSpeakTimings({
+        id: 'fmt-3',
+        success: true,
+        data: { skipped: true },
+        timings: { queueWaitMs: 0, queueDepthOnEnqueue: 0, daemonTotalMs: 1 }
+      })
+      const cancelledFormatted = formatVoiceSpeakTimings({
+        id: 'fmt-4',
+        success: true,
+        data: { cancelled: true },
+        timings: { queueWaitMs: 5, queueDepthOnEnqueue: 1, daemonTotalMs: 5 }
+      })
+      const daemonLine = formatVoiceDaemonLogLine('Test event', { id: 'abc', ms: 12.5, skipped: undefined })
+
+      expect(rows.some((r) => r.label === 'Client: daemon start')).toBe(true)
+      expect(rows.some((r) => r.label === 'Daemon: model load')).toBe(true)
+      expect(rows.some((r) => r.label === 'Daemon: TTS synthesis')).toBe(true)
+      expect(formatted).toContain('cold: import 100.00ms, init 700.00ms')
+      expect(formatted).toContain('0.50x RT')
+      expect(formatted).toContain('paplay')
+      expect(formatted).toContain('24044 bytes')
+      expect(failedFormatted).toContain('failed (Synthesis boom)')
+      expect(skippedFormatted).toContain('skipped (empty text)')
+      expect(cancelledFormatted).toContain('cancelled')
+      expect(daemonLine).toContain('[VOICE-DAEMON] Test event id="abc" ms=12.5')
+      expect(daemonLine).not.toContain('skipped')
+    })
+
+    it('does not log timings when debug is disabled', () => {
+      const originalDebug = process.env.DEBUG
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+
+      delete process.env.DEBUG
+      logVoiceSpeakTimings({
+        id: 'no-log',
+        success: true,
+        timings: { queueWaitMs: 0, queueDepthOnEnqueue: 0, daemonTotalMs: 10 }
+      })
+
+      expect(logSpy).not.toHaveBeenCalled()
+
+      if (originalDebug !== undefined) {
+        process.env.DEBUG = originalDebug
+      }
+      logSpy.mockRestore()
+    })
+
+    it('prints lastSpeakTimings in handleVoiceStatus when debug is enabled', async () => {
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+      const mockClient = {
+        isDaemonRunning: vi.fn().mockResolvedValue(true),
+        getStatus: vi.fn().mockResolvedValue({
+          running: true,
+          pid: 1234,
+          modelLoaded: true,
+          isSpeaking: false,
+          isListening: false,
+          defaultVoice: 'bm_george',
+          queueLength: 0,
+          lastSpeakTimings: {
+            queueWaitMs: 0.1,
+            queueDepthOnEnqueue: 0,
+            synthesisMs: 120,
+            playbackMs: 400,
+            daemonTotalMs: 525
+          }
+        })
+      } as unknown as VoiceClient
+
+      await handleVoiceStatus(mockClient, { debug: true })
+      expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('Timing Breakdown'))
+      logSpy.mockRestore()
+    })
+
+    it('forwards debug option in handleVoiceSpeak when specified', async () => {
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+      const mockClient = {
+        ensureDaemonRunning: vi.fn().mockResolvedValue(undefined),
+        speak: vi.fn().mockResolvedValue({ success: true })
+      } as unknown as VoiceClient
+
+      await handleVoiceSpeak(['Debug', 'speech'], { voice: 'bm_george', debug: true }, mockClient)
+      expect(mockClient.ensureDaemonRunning).toHaveBeenCalledWith({ debug: true })
+      expect(mockClient.speak).toHaveBeenCalledWith('Debug speech', {
+        voice: 'bm_george',
+        interrupt: undefined,
+        debug: true
+      })
+      logSpy.mockRestore()
     })
   })
 })
