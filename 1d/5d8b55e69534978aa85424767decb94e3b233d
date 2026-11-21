@@ -1,0 +1,40 @@
+src/config.ts
+  h_f290e669d7cd1b 7-10,144,153,162-165,171-172
+src/config.yaml
+  h_f290e669d7cd1b 50-52
+src/executor.ts
+  h_f290e669d7cd1b 18,36-66,75-80,214-225
+src/voice/benchmark.ts
+  h_f290e669d7cd1b 1-196
+src/voice/chunker.ts
+  h_f290e669d7cd1b 1-450
+src/voice/cli.ts
+  h_f290e669d7cd1b 6-16,22-30,33,37,48-50,55-57,90-92,128-131,134-135,139-160,170,210,215-231
+src/voice/client.ts
+  h_f290e669d7cd1b 51-53,73-75,172-208,212-216,226-241,244-266,268-270,273,277-307,310,313,318-332,334-348,350,399
+src/voice/daemon.ts
+  h_f290e669d7cd1b 12-14,16-19,27,30-33,45,60-81,92-109,111,123-125,128,141,145-146,187,191,195-198,228,235-241,272-404,413,422,427,431,439,443,470-471,473-486,489-491,493-500,503-507,509-510,512-514,516,518-582,587-600,603-607,619-622,625,698,833-835,841-842,847-848
+src/voice/debug.ts
+  h_f290e669d7cd1b 39,41,125-139,145-150,156-158
+src/voice/player.ts
+  h_f290e669d7cd1b 21-90,92,94-99,104-105,111-116
+src/voice/types.ts
+  h_f290e669d7cd1b 1-8,13,47,52-54,59,99
+tests/executor.spec.ts
+  h_f290e669d7cd1b 32-34,39-40,47-48,70-77
+tests/llm.spec.ts
+  h_f290e669d7cd1b 31,41
+tests/voice.spec.ts
+  h_f290e669d7cd1b 22-32,39,42-46,51-52,1227-1975
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "1d5d8b55e69534978aa85424767decb94e3b233d",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
