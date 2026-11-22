@@ -1,0 +1,16 @@
+src/brain.ts
+  h_f290e669d7cd1b 251-265,276,280,283,287,349
+tests/brain.spec.ts
+  h_f290e669d7cd1b 299,305
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "7c810e8226b44b965fc1194935dcc342213dd06d",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
