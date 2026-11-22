@@ -248,6 +248,21 @@ export class Brain {
 
   async init(): Promise<void> {
     if (!this.llm) {
+      const promptSections: string[] = []
+      const directive = this.autonomous
+        ? `SYSTEM DIRECTIVE:
+You are Hal operating in autonomous routine execution mode.
+Execute the requested steps directly and systematically using the available tools (such as execute_command).
+Keep execution summaries concise. Do NOT echo or repeat large command output back to the user.
+Do NOT attempt to interactively prompt the user, ask questions, or create, recreate, or schedule routines.`
+        : `SYSTEM DIRECTIVE:
+You MUST prioritize your actions in the following order:
+ 1. TOOLS: always try to find a specific tool to satisfy the user prompt.
+ 2. SKILLS: attempt to find a skill locally or search for one that can satisfy the user prompt.
+ 3. MEMORY: LASTLY, use the search memory tool to attempt to satisfy the user prompt.
+
+When you've executed a tool you no longer need to provide any more output to the user.`
+
       // 1. Load Skills
       this.skillManager.loadSkills()
       const skills = this.skillManager.getSkills()
@@ -257,58 +272,19 @@ export class Brain {
         }
       ).join('\n')
 
-      // 2. Load Tools
-      const tools = getTools({ 
-        memoryManager: this.memoryManager, 
-        shellHistory: this.history,
-        skillManager: this.skillManager,
-        interaction: this.interaction,
-        autonomous: this.autonomous,
-        sessionId: this.sessionId
-      })
-
-      const toolDescriptions = tools.map(t => {
-        const schema = (t as { schema?: { shape?: Record<string, unknown> } }).schema
-        const shape = schema?.shape || {}
-        const params = Object.keys(shape).join(', ')
-        return `- ${t.name}${params ? `(${params})` : ''}: ${t.description}`
-      }).join('\n')
-
-      let systemPromptSuffix = `
-Available Tools:
-${toolDescriptions}`
-
       if (skillsMap) {
-        systemPromptSuffix += `
-
-Available Skills:
+        promptSections.push(`Available Skills:
 <skills>
 ${skillsMap}
 </skills>
-If you need to use a skill, you MUST read its instructions using the read_skill_instructions tool.`
+If you need to use a skill, you MUST read its instructions using the read_skill_instructions tool.`)
       }
 
-      if (this.autonomous) {
-        systemPromptSuffix += `
-
-SYSTEM DIRECTIVE:
-You are Hal operating in autonomous routine execution mode.
-Execute the requested steps directly and systematically using the available execution tools (such as execute_command).
-Keep execution summaries concise. Do NOT echo or repeat large command output back to the user.
-Do NOT attempt to interactively prompt the user, ask questions, or create, recreate, or schedule routines.`
-      } else {
-        systemPromptSuffix += `
-
-SYSTEM DIRECTIVE:
-You MUST prioritize your actions in the following order:
- 1. TOOLS: always try to find a specific tool to satisfy the user prompt. When the user conversationally asks to allow, auto-run, permit, whitelist, add, remove, or list allowed commands (for example "allow git status", "always allow git log", "can you allow npm test?", "unallow git status", "what commands are allowed?"), invoke add_allowed_command, remove_allowed_command, or list_allowed_commands and confirm the action conversationally to the user. When the user conversationally asks to block, disallow, forbid, blacklist, prevent, stop running, add, remove, or list blocked commands (for example "block rm -rf", "never run sudo rm", "disallow curl", "unblock curl", "what commands are blocked?"), invoke add_blocked_command, remove_blocked_command, or list_blocked_commands and confirm the action conversationally to the user. When the user asks to create, schedule, add, or set up a recurring routine, invoke create_routine. When the user asks what routines exist, are configured, scheduled, or running, or asks about routine status, invoke list_routines or get_routine. When the user asks about other Hal sessions, active shells, what directory other shells are in, whether other shells are running commands, how many sessions exist, or what other shells are doing, invoke list_peer_sessions, inspect_peer_session, get_peer_directory, or get_peer_active_command. When the user asks to execute or run a command in another Hal shell session, invoke execute_peer_command. When the user asks to clear, delete, or clean up shell command history (for example "delete all previous history", "delete all history", or "delete history older than a week"), invoke clear_command_history. When searching for skills, invoke search_skills.
- 2. SKILLS: attempt to find a skill locally or search for one that can satisfy the user prompt.
- 3. MEMORY: LASTLY, use the search memory tool to attempt to satisfy the user prompt.`
-      }
+      promptSections.push(directive)
 
       this.llm = new LLM({
         agentName: 'core',
-        systemPromptSuffix
+        systemPromptSuffix: promptSections.join('\n\n')
       })
     }
     await this.llm.preload()
@@ -370,7 +346,7 @@ You MUST prioritize your actions in the following order:
       })
 
       const baseMessages: BaseMessage[] = []
-      // The system prompt is now entirely handled by Ollama Modelfile (including tools and skills)
+      // The system prompt is now entirely handled by Ollama Modelfile (including skills and directives); tools are bound natively via bindTools
       // We still append it here if the provider is gemini or it's an override, which LLM class handles.
       const systemPrompt = this.llm.getSystemPrompt()
       const provider = (this.llm as { provider?: string }).provider

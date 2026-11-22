@@ -296,13 +296,13 @@ describe('constructor & options', () => {
 })
 
 describe('init', () => {
-  it('loads skills, tools and configures prompt for interactive mode', async () => {
+  it('loads skills and configures prompt without duplicating tool descriptions in interactive mode', async () => {
     const brain = new Brain({ autonomous: false })
     await brain.init()
 
     expect(brain.llm).toBeDefined()
     const options = brain.llm.options
-    expect(options.systemPromptSuffix).toContain('Available Tools:')
+    expect(options.systemPromptSuffix).not.toContain('Available Tools:')
     expect(options.systemPromptSuffix).toContain('SYSTEM DIRECTIVE:')
     expect(options.systemPromptSuffix).toContain('TOOLS: always try to find a specific tool')
   })
