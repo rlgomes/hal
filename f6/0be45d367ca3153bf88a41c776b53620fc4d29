@@ -1,0 +1,22 @@
+src/brain.ts
+  h_f290e669d7cd1b 9-13,343-344,351-355,371,374
+src/tools/index.ts
+  h_f290e669d7cd1b 14-16
+src/tools/router.ts
+  h_f290e669d7cd1b 1-114
+tests/brain.spec.ts
+  h_f290e669d7cd1b 822-853
+tests/tools.router.spec.ts
+  h_f290e669d7cd1b 1-137
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "f60be45d367ca3153bf88a41c776b53620fc4d29",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
