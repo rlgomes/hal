@@ -1,0 +1,20 @@
+src/hooks/cli.ts
+  h_f290e669d7cd1b 1-26
+src/hooks/shell.ts
+  h_f290e669d7cd1b 1-210
+src/index.ts
+  h_f290e669d7cd1b 12,150
+tests/hooks.spec.ts
+  h_f290e669d7cd1b 1-404
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9e40d08494ffba8e9a56ea0e070f351b0b231890",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
