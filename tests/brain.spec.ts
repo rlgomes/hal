@@ -819,4 +819,36 @@ describe('think execution', () => {
     const responses = await collectResponses(brain.think('update skills'))
     expect(responses.some(r => (r as { type: string }).type === 'content')).toBe(true)
   })
+
+  it('dynamically binds only relevant tools for the prompt', async () => {
+    const brain = new Brain({ autonomous: false })
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const skillManager = (brain as any).skillManager
+    const bindToolsMock = vi.fn().mockReturnValue({
+      stream: vi.fn().mockImplementation(async function* () {
+        yield { content: 'Hi!' }
+      })
+    })
+    let boundToolNames: string[] = []
+
+    vi.spyOn(skillManager, 'getSkills').mockReturnValue([])
+    brain.llm = {
+      preload: vi.fn().mockResolvedValue(undefined),
+      getSystemPrompt: vi.fn().mockReturnValue(undefined),
+      getDelegate: vi.fn().mockReturnValue({
+        bindTools: bindToolsMock
+      })
+    } as unknown as LLM
+
+    await collectResponses(brain.think('say hi'))
+    expect(bindToolsMock).toHaveBeenCalledTimes(1)
+    boundToolNames = bindToolsMock.mock.calls[0][0].map((t: { name: string }) => t.name)
+    expect(boundToolNames).toEqual([
+      'execute_command',
+      'store_memory',
+      'search_memory',
+      'speak',
+      'stop_speaking'
+    ])
+  })
 })

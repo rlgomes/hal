@@ -1,0 +1,114 @@
+import { isRoutineCreationIntent } from '../routines/prompts'
+
+export interface ToolSelectionOptions {
+  input: string
+  hasInstalledSkills?: boolean
+  hasActivePeers?: boolean
+}
+
+const VOICE_TOOLS = new Set([
+  'speak',
+  'stop_speaking'
+])
+
+const HISTORY_TOOLS = new Set([
+  'search_command_history',
+  'clear_command_history'
+])
+
+const PERMISSION_TOOLS = new Set([
+  'add_allowed_command',
+  'remove_allowed_command',
+  'list_allowed_commands',
+  'add_blocked_command',
+  'remove_blocked_command',
+  'list_blocked_commands'
+])
+
+const ROUTINE_TOOLS = new Set([
+  'create_routine',
+  'list_routines',
+  'get_routine',
+  'clean_routine_logs'
+])
+
+const INTERNAL_ROUTINE_TOOLS = new Set([
+  'save_routine',
+  'cancel_routine'
+])
+
+const PEER_TOOLS = new Set([
+  'list_peer_sessions',
+  'inspect_peer_session',
+  'get_peer_directory',
+  'get_peer_active_command',
+  'get_peer_history',
+  'get_peer_info',
+  'execute_peer_command'
+])
+
+const SKILL_MANAGEMENT_TOOLS = new Set([
+  'search_skills',
+  'install_skill',
+  'update_skills',
+  'remove_skill',
+  'list_skills'
+])
+
+const SKILL_READ_TOOL = 'read_skill_instructions'
+
+const SECURITY_TOOLS = new Set([
+  'check_command_security'
+])
+
+const OPTIONAL_TOOLS = new Set([
+  ...VOICE_TOOLS,
+  ...HISTORY_TOOLS,
+  ...PERMISSION_TOOLS,
+  ...ROUTINE_TOOLS,
+  ...INTERNAL_ROUTINE_TOOLS,
+  ...PEER_TOOLS,
+  ...SKILL_MANAGEMENT_TOOLS,
+  SKILL_READ_TOOL,
+  ...SECURITY_TOOLS
+])
+
+const VOICE_INTENT_PATTERN = /\b(say|saying|said|speak|speaking|spoke|voice|talk|talking|aloud|out\s+loud|announce|announcement|verbalize|pronounce|mute|quiet|silence|shut\s+up|hush|shush|tts|audio|read\s+.*\bto\s+me)\b/i
+const HISTORY_INTENT_PATTERN = /\b(history|earlier|previous|yesterday|last\s+week|last\s+month|older\s+than|days?\s+ago|before\s+\d{4}|what\s+did\s+i\s+(run|execute|type|do)|commands?\s+(i\s+)?ran|recent\s+commands?|past\s+commands?)\b/i
+const PERMISSION_INTENT_PATTERN = /\b(allow|allowed|allowing|unallow|permit|permitted|whitelist|auto[\s-]?run|block|blocked|blocking|unblock|disallow|disallowed|forbid|forbidden|blacklist|permission|permissions|prevent\s+running|stop\s+running|never\s+run|always\s+run|safe\s+to\s+run)\b/i
+const ROUTINE_INTENT_PATTERN = /\b(routine|routines|schedule|scheduled|scheduling|cron|crontab|recurring|periodic|cadence|background\s+task|daily|hourly|weekly|monthly|every\s+\d+|every\s+(minute|hour|day|week|month|morning|night|evening)|clean\s+.*logs?)\b/i
+const PEER_EXPLICIT_INTENT_PATTERN = /\b(peer|peers|session|sessions|other\s+(hal|shell|shells|terminal|terminals|tab|tabs|window|windows|pane|panes)|active\s+(hal|shell|shells|session|sessions)|another\s+(hal|shell|terminal|tab|window|session)|how\s+many\s+(shells|sessions|terminals)|all\s+(shells|sessions|terminals)|pid\s*\d+)\b/i
+const PEER_CONTEXTUAL_INTENT_PATTERN = /\b(shell|shells|terminal|terminals|tab|tabs|window|windows|pane|panes)\b/i
+const SKILL_INTENT_PATTERN = /\b(skill|skills|plugin|plugins|extension|extensions)\b/i
+const SECURITY_INTENT_PATTERN = /\b(safe|safety|unsafe|security|secure|harmful|dangerous|malicious|suspicious|homoglyph|unicode|invisible|bidi|trojan|pastejack|check\s+(this\s+)?command|inspect\s+command)\b/i
+
+export function selectToolsForInput<T extends { name: string }>(
+  tools: T[],
+  options: ToolSelectionOptions
+): T[] {
+  const input = options.input || ''
+  const includeVoice = VOICE_INTENT_PATTERN.test(input)
+  const includeHistory = HISTORY_INTENT_PATTERN.test(input)
+  const includePermissions = PERMISSION_INTENT_PATTERN.test(input)
+  const includeRoutines = ROUTINE_INTENT_PATTERN.test(input) || isRoutineCreationIntent(input)
+  const includePeers = PEER_EXPLICIT_INTENT_PATTERN.test(input) ||
+    (Boolean(options.hasActivePeers) && PEER_CONTEXTUAL_INTENT_PATTERN.test(input))
+  const includeSkillManagement = SKILL_INTENT_PATTERN.test(input)
+  const includeSkillRead = includeSkillManagement || Boolean(options.hasInstalledSkills)
+  const includeSecurity = SECURITY_INTENT_PATTERN.test(input)
+
+  return tools.filter((tool) => {
+    const name = tool.name
+    if (!OPTIONAL_TOOLS.has(name)) return true
+    if (INTERNAL_ROUTINE_TOOLS.has(name)) return false
+    if (VOICE_TOOLS.has(name)) return includeVoice
+    if (HISTORY_TOOLS.has(name)) return includeHistory
+    if (PERMISSION_TOOLS.has(name)) return includePermissions
+    if (ROUTINE_TOOLS.has(name)) return includeRoutines
+    if (PEER_TOOLS.has(name)) return includePeers
+    if (SKILL_MANAGEMENT_TOOLS.has(name)) return includeSkillManagement
+    if (name === SKILL_READ_TOOL) return includeSkillRead
+    if (SECURITY_TOOLS.has(name)) return includeSecurity
+    return false
+  })
+}

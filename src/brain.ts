@@ -6,7 +6,11 @@ import {
   Measure,
   logPerf
 } from './perf'
-import { getTools } from './tools/index'
+import {
+  getTools,
+  selectToolsForInput
+} from './tools/index'
+import { listActiveSessions } from './mcp/registry'
 import { ShellHistory } from './history'
 import { isRoutineCreationIntent } from './routines/prompts'
 import {
@@ -336,13 +340,18 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
         finalInput += `\n\nRelevant Context from Memory:\n${uniqueFacts.map(fact => `- ${fact}`).join('\n')}`
       }
 
-      const tools = getTools({ 
-        memoryManager: this.memoryManager, 
+      const tools = getTools({
+        memoryManager: this.memoryManager,
         shellHistory: this.history,
         skillManager: this.skillManager,
         interaction: this.interaction,
         autonomous: this.autonomous,
         sessionId: this.sessionId
+      })
+      const boundTools = selectToolsForInput(tools, {
+        input,
+        hasInstalledSkills: this.skillManager.getSkills().length > 0,
+        hasActivePeers: listActiveSessions(this.sessionId).length > 0
       })
 
       const baseMessages: BaseMessage[] = []
@@ -359,10 +368,10 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
 
       const toolsByName = Object.fromEntries(tools.map((t) => [t.name, t]))
       if (process.env.DEBUG) {
-        console.log(chalk.green('--- DEBUG: bind tools to LLM ---'))
+        console.log(chalk.green(`--- DEBUG: bind tools to LLM (${boundTools.length}/${tools.length}: ${boundTools.map((t) => t.name).join(', ')}) ---`))
       }
       const bindToolStart = Date.now()
-      const modelWithTools = this.llm.getDelegate().bindTools(tools)
+      const modelWithTools = this.llm.getDelegate().bindTools(boundTools)
       logPerf('--- PERF: [LLM.getDelegate().bindTools]', Date.now() - bindToolStart)
 
       let totalTokensIn = 0

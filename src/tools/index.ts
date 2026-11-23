@@ -11,6 +11,9 @@ import { getSecurityTools } from './security'
 import { getPermissionTools } from './permissions'
 import { getVoiceTools } from './voice'
 
+export { selectToolsForInput } from './router'
+export type { ToolSelectionOptions } from './router'
+
 export interface ToolContext {
   memoryManager: MemoryManager
   skillManager: SkillManager
