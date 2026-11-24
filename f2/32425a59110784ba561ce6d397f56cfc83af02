@@ -1,0 +1,19 @@
+src/spinner.ts
+  s_e30d9e06ce2163::t_c200badb809b98 5,8-9,14,50-51,56-59,67,75-89,98,103,106,110-111,129-131,133-135,138,140-141,145,148,151,154-191
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f232425a59110784ba561ce6d397f56cfc83af02",
+  "prompts": {},
+  "sessions": {
+    "s_e30d9e06ce2163": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5b65f8fc-4456-4e20-a20d-5fc134021aaa",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
