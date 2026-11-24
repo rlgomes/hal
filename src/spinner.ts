@@ -186,7 +186,8 @@ export class Spinner {
     const styledBar = chalk.bgHex(STATUS_BG)(content)
     const bgSeq = chalk.bgHex(STATUS_BG)(' ').replace(' ', '').replace('\x1b[49m', '')
     // eslint-disable-next-line no-control-regex
-    const finalContent = bgSeq ? styledBar.replace(/\x1b\[0m/g, `\x1b[0m${bgSeq}`) : styledBar
+    const coloredBar = bgSeq ? styledBar.replace(/\x1b\[0m/g, `\x1b[0m${bgSeq}`).replace(/\x1b\[49m$/, '') : styledBar
+    const finalContent = bgSeq ? `${coloredBar}${bgSeq}\x1b[K\x1b[0m` : `${coloredBar}\x1b[K`
 
     this.renderBottomBar(finalContent)
   }
@@ -196,6 +197,6 @@ export class Spinner {
     const save = '\x1b7'
     const restore = '\x1b8'
 
-    process.stdout.write(`${save}\x1b[${rows};1H\x1b[0m\x1b[2K${content}${restore}`)
+    process.stdout.write(`\x1b[?25l${save}\x1b[${rows};1H${content}${restore}\x1b[?25h`)
   }
 }

@@ -198,7 +198,7 @@ describe('spinner', () => {
       spinner.idle(true)
       const idleChunk = writtenChunks[writtenChunks.length - 1]
       expect(idleChunk).toContain('\x1b[30;1H')
-      expect(idleChunk).toContain('\x1b[2K')
+      expect(idleChunk).toContain('\x1b[K')
       expect(stripAnsi(idleChunk).endsWith('⦿ Listening')).toBe(true)
 
       spinner.running('git status', true)

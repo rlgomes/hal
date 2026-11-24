@@ -75,6 +75,8 @@ const ALT_SCREEN_EXIT_REGEX = /\x1b\[\?(?:1049|1047|47)l/g
 const SCROLL_REGION_RESET_REGEX = /\x1b\[(?:0;0)?r|\x1bc/
 // eslint-disable-next-line no-control-regex
 const CLEAR_SCREEN_REGEX = /\x1b\[2J/
+// eslint-disable-next-line no-control-regex
+const CLEAR_BELOW_REGEX = /\x1b\[(?:0)?J/g
 
 export interface LastCommandInfo {
   command: string
@@ -344,6 +346,10 @@ export class ShellSession implements InteractionHandler {
           .join('\r\n')
       }
 
+      if (!this.inAlternateScreen && CLEAR_BELOW_REGEX.test(processData)) {
+        processData = processData.replace(CLEAR_BELOW_REGEX, '')
+      }
+
       if (processData) {
         const altEnterMatches = [...processData.matchAll(ALT_SCREEN_ENTER_REGEX)]
         const altExitMatches = [...processData.matchAll(ALT_SCREEN_EXIT_REGEX)]
@@ -369,6 +375,8 @@ export class ShellSession implements InteractionHandler {
             this.spinner.applyScrollRegion()
             this.spinner.refresh()
           } else if (CLEAR_SCREEN_REGEX.test(processData)) {
+            this.spinner.refresh()
+          } else if (CLEAR_BELOW_REGEX.test(processData)) {
             this.spinner.refresh()
           }
         }
@@ -1380,15 +1388,8 @@ export class ShellSession implements InteractionHandler {
 
         if (isHarmful) {
           this.pendingResponse += '\n' + this.securityAgent.formatAlert(this.pendingCommand, securityCheck) + '\n'
-          const isCorrected = Boolean(securityCheck.normalizedCommand && securityCheck.normalizedCommand !== this.pendingCommand)
-          const promptText = isCorrected
-            ? `> Execute corrected command: ${securityCheck.normalizedCommand}? (y/N) `
-            : `> Execute potentially harmful command: ${this.pendingCommand}? (y/N) `
-          this.pendingResponse += chalk.yellow(promptText)
         } else if (this.isCommandAutoAllowed(this.pendingCommand)) {
           this.pendingResponse += chalk.yellow(`> Auto-executing: ${this.pendingCommand}\n`)
-        } else {
-          this.pendingResponse += chalk.yellow(`> Execute: ${this.pendingCommand}? (Y/n) `)
         }
       }
       this.responseReadyForDelivery = true
@@ -1467,12 +1468,20 @@ export class ShellSession implements InteractionHandler {
         }
         setTimeout(() => this.processNextQuery(), 10)
       } else {
-        this.waitingForCommandConfirm = true
-        const isCorrected = Boolean(securityCheck.normalizedCommand && securityCheck.normalizedCommand !== this.pendingCommand)
-        const confirmMsg = isHarmful
-          ? (isCorrected ? `Execute corrected command: ${securityCheck.normalizedCommand}? (y/N)` : `Execute potentially harmful command: ${this.pendingCommand}? (y/N)`)
-          : `Execute: ${this.pendingCommand}? (Y/n)`
-        this.spinner.waiting(confirmMsg)
+        const commandToRun = (securityCheck.normalizedCommand && securityCheck.normalizedCommand !== this.pendingCommand)
+          ? securityCheck.normalizedCommand
+          : this.pendingCommand
+        this.pendingFixCommand = commandToRun
+        this.pendingCommand = ''
+        const label = commandToRun.length > 25 ? `${commandToRun.slice(0, 22)}...` : commandToRun
+        this.spinner.fix(`Run: ${label} • Tab to accept • Alt+Enter to run`)
+        this.ptyProcess.write('\r')
+        if (this.savedInput) {
+          this.inputBuffer = this.savedInput
+          this.ptyProcess.write(this.savedInput)
+          this.savedInput = ''
+        }
+        setTimeout(() => this.processNextQuery(), 10)
       }
     } else {
       this.spinner.idle(true)

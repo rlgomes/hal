@@ -376,6 +376,69 @@ test('hal shell rejects dangerous remote commands via MCP tool', async () => {
   })
 }, TEST_TIMEOUT)
 
+test('hal shell prompts suggested command in status bar as pending fix', async () => {
+  return new Promise<void>((resolve, reject) => {
+    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-fix-prompt-'))
+    let output = ''
+    let initialized = false
+    let halTriggered = false
+    let accepted = false
+
+    const timeout = setTimeout(() => {
+      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+      reject(new Error('Test timed out. Output:\n' + output))
+    }, TEST_TIMEOUT)
+
+    const proc = spawnHal(['--config', tmpConfigDir], {
+      env: {
+        SHELL: 'bash',
+        PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`,
+        HAL_MOCK_RULES: JSON.stringify([
+          {
+            match: 'make a test marker',
+            response: '```bash\necho "MARKER_VERIFIED"\n```',
+            once: true
+          }
+        ])
+      }
+    })
+
+    proc.onData(data => {
+      output += data
+
+      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Listening') || output.includes('Idle'))) {
+        initialized = true
+        setTimeout(() => {
+          proc.write('hal make a test marker\r')
+        }, 10)
+      }
+
+      if (!halTriggered && output.includes('hal make a test marker')) {
+        halTriggered = true
+      }
+
+      // Check that status bar shows the suggestion and prompt is not blocked with Execute: ...? (Y/n)
+      if (halTriggered && !accepted && (output.includes('Run: echo "MARKER_VERI...') || output.includes('Tab to accept'))) {
+        accepted = true
+        expect(output).not.toContain('> Execute: echo "MARKER_VERIFIED"? (Y/n)')
+        // Accept via Tab and run
+        setTimeout(() => {
+          proc.write('\t\r')
+        }, 50)
+      }
+
+      if (accepted && output.includes('MARKER_VERIFIED')) {
+        clearTimeout(timeout)
+        proc.onExit(() => {
+          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+          resolve()
+        })
+        proc.write('\x04')
+      }
+    })
+  })
+}, TEST_TIMEOUT)
+
 
 
 
