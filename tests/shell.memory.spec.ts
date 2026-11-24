@@ -83,7 +83,7 @@ test('hal can remember and recall information using config within the same sessi
     proc.onData(data => {
       output += data
 
-      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Idle'))) {
+      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Listening') || output.includes('Idle'))) {
         initialized = true
         setTimeout(() => {
           proc.write('hal remember my name is foobar\r')

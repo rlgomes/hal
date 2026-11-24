@@ -34,7 +34,7 @@ describe('Hal Shell Focus Tracking', () => {
       proc.onData(async (data) => {
         output += data
 
-        if (!tested && (output.includes('Starting Hal Shell') || output.includes('Idle'))) {
+        if (!tested && (output.includes('Starting Hal Shell') || output.includes('Listening') || output.includes('Idle'))) {
           tested = true
 
           try {

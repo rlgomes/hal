@@ -387,7 +387,7 @@ export class ShellSession implements InteractionHandler {
 
       if (idleTimer) clearTimeout(idleTimer)
       idleTimer = setTimeout(() => {
-        if (!this.isCommandRunning()) {
+        if (!this.isCommandRunning() && !this.isProcessing && !this.waitingForCommandConfirm && !this.waitingForSecurityConfirm && !this.activeInteractionPrompt) {
           if (!this.pendingFixCommand) {
             this.spinner.idle(true)
           }
@@ -479,7 +479,9 @@ export class ShellSession implements InteractionHandler {
       if (exitCode === 0 || exitCode === 130 || exitCode === 143) {
         this.lastFailedCommand = null
         this.pendingFixCommand = ''
-        this.spinner.idle(true)
+        if (!this.isProcessing && !this.waitingForCommandConfirm && !this.waitingForSecurityConfirm && !this.activeInteractionPrompt) {
+          this.spinner.idle(true)
+        }
       }
       return
     }
@@ -514,7 +516,9 @@ export class ShellSession implements InteractionHandler {
     } else {
       this.lastFailedCommand = null
       this.pendingFixCommand = ''
-      this.spinner.idle(true)
+      if (!this.isProcessing && !this.waitingForCommandConfirm && !this.waitingForSecurityConfirm && !this.activeInteractionPrompt) {
+        this.spinner.idle(true)
+      }
     }
   }
 
@@ -578,6 +582,7 @@ export class ShellSession implements InteractionHandler {
           process.stdout.write(chalk.cyan(`\n[hal] Detected misspelled command: ${chalk.bold(target.command)} -> ${chalk.bold(analysis.suggestedCommand)}\n`))
         }
         this.waitingForCommandConfirm = true
+        this.spinner.waiting(`Execute: ${analysis.suggestedCommand}? (Y/n)`)
         process.stdout.write(chalk.yellow(`Execute: ${analysis.suggestedCommand}? (Y/n) `))
       }
       return
@@ -656,6 +661,7 @@ export class ShellSession implements InteractionHandler {
             process.stdout.write(alert + '\n')
           }
           this.waitingForCommandConfirm = true
+          this.spinner.waiting(`Execute: ${commandToRun}? (Y/n)`)
           process.stdout.write(chalk.yellow(`Execute: ${commandToRun}? (Y/n) `))
         }
       } else if (cleanSolution) {
@@ -722,13 +728,14 @@ export class ShellSession implements InteractionHandler {
   }
 
   async ask(promptText: string): Promise<string | null> {
-    this.spinner.stop()
+    this.spinner.waiting(promptText.trim())
     process.stdout.write(promptText)
 
     return new Promise<string | null>((resolve) => {
       this.interactionBuffer = ''
       this.activeInteractionPrompt = (answer) => {
         this.activeInteractionPrompt = null
+        this.spinner.idle(true)
         resolve(answer)
       }
     })
@@ -859,6 +866,7 @@ export class ShellSession implements InteractionHandler {
             : 'Do you want to proceed with executing this pasted content? (y/N) '
           process.stdout.write(alert + '\n' + chalk.yellow(promptText))
           this.waitingForSecurityConfirm = true
+          this.spinner.waiting(promptText.trim())
           this.pendingSecurityCommand = chunk.trim()
           this.pendingSecurityResult = pasteCheck
           this.pendingSecurityContinuation = async () => {
@@ -949,6 +957,7 @@ export class ShellSession implements InteractionHandler {
       }
       this.waitingForCommandConfirm = false
       this.pendingCommand = ''
+      this.spinner.idle(true)
 
       if (this.savedInput) {
         this.inputBuffer = this.savedInput
@@ -1057,7 +1066,7 @@ export class ShellSession implements InteractionHandler {
           this.isProcessing = true
           this.pendingResponse = ''
           this.pendingCommand = ''
-          this.spinner.start()
+          this.spinner.start(query, true)
 
           this.suppressOutput = true
           this.ptyProcess.write(`\x05\x15${historyCmd}\r`)
@@ -1101,7 +1110,7 @@ export class ShellSession implements InteractionHandler {
       // Show the command running in the status bar
       if (input) {
         this.spinner.running(input, true)
-      } else if (!this.isCommandRunning()) {
+      } else if (!this.isCommandRunning() && !this.isProcessing && !this.waitingForCommandConfirm && !this.waitingForSecurityConfirm && !this.activeInteractionPrompt) {
         this.spinner.idle(true)
       }
 
@@ -1109,12 +1118,12 @@ export class ShellSession implements InteractionHandler {
       this.outputBuffer = ''
       this.commandStartTime = new Date()
     } else {
-      if (!this.isCommandRunning()) {
+      if (!this.isCommandRunning() && !this.isProcessing && !this.waitingForCommandConfirm && !this.waitingForSecurityConfirm && !this.activeInteractionPrompt) {
         if (this.pendingFixCommand) {
           this.pendingFixCommand = ''
         }
         this.spinner.idle(true)
-      } else {
+      } else if (!this.isProcessing && !this.waitingForCommandConfirm && !this.waitingForSecurityConfirm && !this.activeInteractionPrompt) {
         this.spinner.idle()
       }
       if (chunk === '\x7f' || chunk === '\b') {
@@ -1161,7 +1170,7 @@ export class ShellSession implements InteractionHandler {
     this.isProcessing = true
     this.pendingResponse = ''
     this.pendingCommand = ''
-    this.spinner.start()
+    this.spinner.start(query, true)
     this.processQuery(query)
   }
 
@@ -1334,6 +1343,7 @@ export class ShellSession implements InteractionHandler {
     }
 
     try {
+      this.spinner.start(query, true)
       const stream = this.brain.think(query)
 
       let hasError = false
@@ -1362,8 +1372,6 @@ export class ShellSession implements InteractionHandler {
 
       if (hasError) {
         this.spinner.stop('⦿', 'red', 'Error')
-      } else {
-        this.spinner.stop('⦿', 'green', 'Idle')
       }
 
       if (this.pendingCommand) {
@@ -1439,13 +1447,12 @@ export class ShellSession implements InteractionHandler {
     this.pendingResponse = ''
     this.isProcessing = false
 
-    this.spinner.idle(true)
-
     if (this.pendingCommand) {
       const securityCheck = this.securityConfig.enabled ? this.securityAgent.checkCommand(this.pendingCommand) : { isSafe: true, riskLevel: 'none' as const, issues: [], warningSummary: '' }
       const isHarmful = !securityCheck.isSafe
 
       if (!isHarmful && this.isCommandAutoAllowed(this.pendingCommand)) {
+        this.spinner.idle(true)
         const cmd = this.pendingCommand
         this.pendingCommand = ''
         this.pendingInput = cmd
@@ -1461,8 +1468,14 @@ export class ShellSession implements InteractionHandler {
         setTimeout(() => this.processNextQuery(), 10)
       } else {
         this.waitingForCommandConfirm = true
+        const isCorrected = Boolean(securityCheck.normalizedCommand && securityCheck.normalizedCommand !== this.pendingCommand)
+        const confirmMsg = isHarmful
+          ? (isCorrected ? `Execute corrected command: ${securityCheck.normalizedCommand}? (y/N)` : `Execute potentially harmful command: ${this.pendingCommand}? (y/N)`)
+          : `Execute: ${this.pendingCommand}? (Y/n)`
+        this.spinner.waiting(confirmMsg)
       }
     } else {
+      this.spinner.idle(true)
       this.ptyProcess.write('\r') // send Enter to get a new prompt
       if (this.savedInput) {
         this.inputBuffer = this.savedInput
