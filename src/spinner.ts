@@ -10,6 +10,35 @@ export class Spinner {
   private message = ''
   private context = ''
   private color: SpinnerColor = 'green'
+  private paused = false
+
+  setupScrollRegion() {
+    const rows = process.stdout.rows || 24
+    const save = '\x1b7'
+    const restore = '\x1b8'
+
+    if (rows <= 1) return
+    process.stdout.write(`\n\x1b[1A${save}\x1b[1;${rows - 1}r${restore}`)
+  }
+
+  applyScrollRegion() {
+    const rows = process.stdout.rows || 24
+    const save = '\x1b7'
+    const restore = '\x1b8'
+
+    if (rows <= 1) return
+    process.stdout.write(`${save}\x1b[1;${rows - 1}r${restore}`)
+  }
+
+  pause() {
+    this.paused = true
+  }
+
+  resume() {
+    this.paused = false
+    this.applyScrollRegion()
+    this.refresh()
+  }
 
   idle(force = false) {
     if (this.state === 'done' && !force) return
@@ -68,12 +97,13 @@ export class Spinner {
   }
 
   hide() {
-    this.state = 'idle'
+    const rows = process.stdout.rows || 24
     const save = '\x1b7'
     const restore = '\x1b8'
-    const top = '\x1b[1;1H'
-    const clear = '\x1b[2K'
-    process.stdout.write(`${save}${top}\r${clear}${restore}`)
+
+    this.state = 'idle'
+    this.paused = false
+    process.stdout.write(`${save}\x1b[${rows};1H\x1b[0m\x1b[2K\x1b[r${restore}`)
   }
 
   isActive() {
@@ -84,36 +114,37 @@ export class Spinner {
     const activeColor = color || this.color
     const activeMsg = message || this.message || (activeColor === 'green' ? 'Idle' : (activeColor === 'red' ? 'Error' : 'Thinking'))
     const eyeGlyph = char || HAL_EYE
-
+    const cols = process.stdout.columns || 80
+    const maxMsgLen = Math.max(0, cols - stripAnsi(eyeGlyph).length - 2)
+    const displayMsg = activeMsg.length > maxMsgLen
+      ? (maxMsgLen > 3 ? `${activeMsg.slice(0, maxMsgLen - 3)}...` : activeMsg.slice(0, maxMsgLen))
+      : activeMsg
     let eye = ''
     let msg = ''
+    let content = ''
+
+    if (this.paused) return
 
     if (activeColor === 'green') {
       eye = chalk.bold.greenBright(eyeGlyph)
-      msg = chalk.green(activeMsg)
+      msg = chalk.green(displayMsg)
     } else if (activeColor === 'orange' || activeColor === 'yellow') {
       eye = chalk.bold.hex('#FFA500')(eyeGlyph)
-      msg = chalk.hex('#FFA500')(activeMsg)
+      msg = chalk.hex('#FFA500')(displayMsg)
     } else {
       eye = chalk.bold.redBright(eyeGlyph)
-      msg = chalk.red(activeMsg)
+      msg = chalk.red(displayMsg)
     }
 
-    const content = `${msg} ${eye}`
-    this.renderTopBar(content)
+    content = `${eye} ${msg}`
+    this.renderBottomBar(content)
   }
 
-  private renderTopBar(content: string) {
-    const cols = process.stdout.columns || 80
+  private renderBottomBar(content: string) {
+    const rows = process.stdout.rows || 24
     const save = '\x1b7'
-    const top = '\x1b[1;1H'
-    const clear = '\x1b[2K'
     const restore = '\x1b8'
 
-    const visibleLen = stripAnsi(content).length
-    const padLen = Math.max(0, cols - visibleLen - 1)
-    const bar = ' '.repeat(padLen) + content
-
-    process.stdout.write(`${save}${top}\r${clear}${bar}${restore}`)
+    process.stdout.write(`${save}\x1b[${rows};1H\x1b[0m\x1b[2K${content}${restore}`)
   }
 }

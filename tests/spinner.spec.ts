@@ -155,13 +155,84 @@ describe('spinner', () => {
     expect(output).toContain('⦿')
   })
 
-  it('hides top bar on hide() and resets state to idle', () => {
+  it('hides bottom bar, resets scroll region, and resets state to idle on hide()', () => {
+    const origRows = process.stdout.rows
     const spinner = new Spinner()
-    spinner.start()
-    spinner.hide()
-    expect(spinner.isActive()).toBe(false)
-    const last = writtenChunks[writtenChunks.length - 1]
-    expect(last).toContain('\x1b[2K')
+
+    try {
+      Object.defineProperty(process.stdout, 'rows', { value: 24, configurable: true })
+      spinner.start()
+      spinner.hide()
+      expect(spinner.isActive()).toBe(false)
+      const last = writtenChunks[writtenChunks.length - 1]
+      expect(last).toContain('\x1b[24;1H')
+      expect(last).toContain('\x1b[2K')
+      expect(last).toContain('\x1b[r')
+    } finally {
+      Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
+    }
+  })
+
+  it('renders left-aligned status on the reserved bottom row and manages scroll region', () => {
+    const origColumns = process.stdout.columns
+    const origRows = process.stdout.rows
+    const spinner = new Spinner()
+
+    try {
+      Object.defineProperty(process.stdout, 'columns', { value: 80, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: 30, configurable: true })
+
+      spinner.setupScrollRegion()
+      const setupChunk = writtenChunks[writtenChunks.length - 1]
+      expect(setupChunk).toContain('\n\x1b[1A')
+      expect(setupChunk).toContain('\x1b[1;29r')
+
+      spinner.idle(true)
+      const idleChunk = writtenChunks[writtenChunks.length - 1]
+      expect(idleChunk).toContain('\x1b[30;1H')
+      expect(idleChunk).toContain('\x1b[2K')
+      expect(stripAnsi(idleChunk)).toBe('⦿ Idle')
+
+      spinner.running('git status', true)
+      const runningChunk = writtenChunks[writtenChunks.length - 1]
+      expect(runningChunk).toContain('\x1b[30;1H')
+      expect(stripAnsi(runningChunk)).toBe("⦿ Running 'git status'")
+
+      // Pauses during alternate screen and resumes with scroll region + refresh
+      writtenChunks = []
+      spinner.pause()
+      spinner.refresh()
+      expect(writtenChunks.length).toBe(0)
+
+      spinner.resume()
+      expect(writtenChunks.length).toBe(2)
+      expect(writtenChunks[0]).toContain('\x1b[1;29r')
+      expect(writtenChunks[1]).toContain('\x1b[30;1H')
+      expect(stripAnsi(writtenChunks[1])).toBe("⦿ Running 'git status'")
+    } finally {
+      Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
+    }
+  })
+
+  it('truncates long status messages so the bottom row never wraps', () => {
+    const origColumns = process.stdout.columns
+    const origRows = process.stdout.rows
+    const spinner = new Spinner()
+
+    try {
+      Object.defineProperty(process.stdout, 'columns', { value: 20, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: 24, configurable: true })
+
+      spinner.fix('Fix: a very long command suggestion that exceeds 20 columns')
+      const rendered = getLastRenderedBar()
+      expect(rendered.startsWith('⦿ ')).toBe(true)
+      expect(rendered.endsWith('...')).toBe(true)
+      expect(rendered.length).toBeLessThanOrEqual(19)
+    } finally {
+      Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
+    }
   })
 
   it('handles refresh with custom characters, colors, and columns fallback', () => {

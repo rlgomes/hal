@@ -67,6 +67,14 @@ import {
 import { analyzeCommandFailure } from './diagnostics'
 
 const { Terminal } = headless
+// eslint-disable-next-line no-control-regex
+const ALT_SCREEN_ENTER_REGEX = /\x1b\[\?(?:1049|1047|47)h/g
+// eslint-disable-next-line no-control-regex
+const ALT_SCREEN_EXIT_REGEX = /\x1b\[\?(?:1049|1047|47)l/g
+// eslint-disable-next-line no-control-regex
+const SCROLL_REGION_RESET_REGEX = /\x1b\[(?:0;0)?r|\x1bc/
+// eslint-disable-next-line no-control-regex
+const CLEAR_SCREEN_REGEX = /\x1b\[2J/
 
 export interface LastCommandInfo {
   command: string
@@ -143,6 +151,7 @@ export class ShellSession implements InteractionHandler {
   private pendingSecurityCommand = ''
   private pendingSecurityResult: SecurityCheckResult | null = null
   private pendingSecurityContinuation?: () => Promise<void> | void
+  private inAlternateScreen = false
 
   private exitHandler = () => {
     this.cleanup()
@@ -159,7 +168,8 @@ export class ShellSession implements InteractionHandler {
     const shellArgs = isZsh ? ['-o', 'histignorespace'] : (isMockLLM() ? ['--norc', '--noprofile'] : [])
     const cleanEnv: Record<string, string> = {}
     const cols = process.stdout.columns || 80
-    const rows = process.stdout.rows || 24
+    const totalRows = process.stdout.rows || 24
+    const rows = Math.max(1, totalRows - 1)
 
     const shortcut = options.shortcut !== undefined ? options.shortcut : 'alt+h'
     const config = loadConfig()
@@ -225,10 +235,15 @@ export class ShellSession implements InteractionHandler {
 
     // Setup resize handling
     process.stdout.on('resize', () => {
-      const cols = process.stdout.columns
-      const rows = process.stdout.rows
+      const cols = process.stdout.columns || 80
+      const totalRows = process.stdout.rows || 24
+      const rows = Math.max(1, totalRows - 1)
       this.ptyProcess.resize(cols, rows)
       this.terminal.resize(cols, rows)
+      if (process.stdout.isTTY && !this.inAlternateScreen) {
+        this.spinner.applyScrollRegion()
+        this.spinner.refresh()
+      }
     })
   }
 
@@ -293,6 +308,7 @@ export class ShellSession implements InteractionHandler {
     // Enable terminal focus reporting and ensure Kitty keyboard protocol & modifyOtherKeys are reset
     if (process.stdout.isTTY) {
       process.stdout.write('\x1b[?1004h\x1b[=0u\x1b[<u\x1b[<2u\x1b[>4;0m')
+      this.spinner.setupScrollRegion()
     }
 
     let shortcutMsg = 'type "hal <query>"'
@@ -329,9 +345,33 @@ export class ShellSession implements InteractionHandler {
       }
 
       if (processData) {
+        const altEnterMatches = [...processData.matchAll(ALT_SCREEN_ENTER_REGEX)]
+        const altExitMatches = [...processData.matchAll(ALT_SCREEN_EXIT_REGEX)]
+        const lastAltEnter = altEnterMatches.length > 0 ? (altEnterMatches[altEnterMatches.length - 1].index ?? -1) : -1
+        const lastAltExit = altExitMatches.length > 0 ? (altExitMatches[altExitMatches.length - 1].index ?? -1) : -1
+        const enteringAltScreen = lastAltEnter > lastAltExit
+        const exitingAltScreen = lastAltExit > lastAltEnter
+
+        if (enteringAltScreen) {
+          this.inAlternateScreen = true
+          this.spinner.pause()
+        }
+
         this.outputBuffer += processData
         process.stdout.write(processData)
         this.terminal.write(processData)
+
+        if (exitingAltScreen) {
+          this.inAlternateScreen = false
+          this.spinner.resume()
+        } else if (!this.inAlternateScreen) {
+          if (SCROLL_REGION_RESET_REGEX.test(processData)) {
+            this.spinner.applyScrollRegion()
+            this.spinner.refresh()
+          } else if (CLEAR_SCREEN_REGEX.test(processData)) {
+            this.spinner.refresh()
+          }
+        }
       }
 
       for (const code of exitCodesToHandle) {
