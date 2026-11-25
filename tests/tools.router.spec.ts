@@ -7,6 +7,7 @@ import { selectToolsForInput } from '../src/tools/index'
 
 const ALL_MOCK_TOOLS = [
   'execute_command',
+  'read_console_screen',
   'store_memory',
   'search_memory',
   'search_command_history',
@@ -51,13 +52,19 @@ function selectedNames(
 describe('selectToolsForInput', () => {
   it('binds only core tools for general shell and memory queries', () => {
     const names = selectedNames('list files in /tmp')
-    expect(names).toEqual(['execute_command', 'store_memory', 'search_memory'])
+    expect(names).toEqual(['execute_command', 'read_console_screen', 'store_memory', 'search_memory'])
+  })
+
+  it('always binds read_console_screen for ambiguous prompts like "what is going on here"', () => {
+    const names = selectedNames('what is going on here')
+    expect(names).toContain('read_console_screen')
   })
 
   it('adds voice tools for speech prompts like "say hi"', () => {
     const names = selectedNames('say hi')
     expect(names).toEqual([
       'execute_command',
+      'read_console_screen',
       'store_memory',
       'search_memory',
       'speak',

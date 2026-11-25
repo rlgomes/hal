@@ -65,6 +65,11 @@ import {
   SecurityCheckResult
 } from './security'
 import { analyzeCommandFailure } from './diagnostics'
+import {
+  readTerminalScreen,
+  ScreenReadOptions,
+  ScreenSnapshot
+} from './tools/screen'
 
 const { Terminal } = headless
 // eslint-disable-next-line no-control-regex
@@ -196,7 +201,11 @@ export class ShellSession implements InteractionHandler {
     this.sessionId = generateSessionId()
     this.sessionToken = generateSessionToken()
 
-    this.brain = new Brain({ interaction: this, sessionId: this.sessionId })
+    this.brain = new Brain({
+      interaction: this,
+      sessionId: this.sessionId,
+      getScreenText: (screenOptions) => this.getScreenText(screenOptions)
+    })
     this.history = new ShellHistory(this.brain.llm)
     this.spinner = new Spinner()
     this.routineScheduler = new RoutineScheduler()
@@ -340,7 +349,9 @@ export class ShellSession implements InteractionHandler {
     if (this.rawShortcut && this.shortcutSequence) {
       shortcutMsg = `press ${this.rawShortcut} or ` + shortcutMsg
     }
-    console.log(chalk.green(`Starting Hal Shell [${this.sessionId}]... (${shortcutMsg.charAt(0).toUpperCase() + shortcutMsg.slice(1)} to ask AI)`))
+    const startupLine = `Starting Hal Shell [${this.sessionId}]... (${shortcutMsg.charAt(0).toUpperCase() + shortcutMsg.slice(1)} to ask AI)`
+    console.log(chalk.green(startupLine))
+    this.terminal.write(startupLine + '\r\n')
 
     // Pipe PTY output to stdout and headless terminal
     let debounceRefresh: NodeJS.Timeout | null = null
@@ -591,6 +602,10 @@ export class ShellSession implements InteractionHandler {
 
   getPendingFixCommand(): string {
     return this.pendingFixCommand
+  }
+
+  getScreenText(options?: ScreenReadOptions): Promise<ScreenSnapshot> {
+    return readTerminalScreen(this.terminal, options)
   }
 
   private isFixAcceptShortcut(chunk: string): boolean {

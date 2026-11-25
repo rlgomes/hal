@@ -172,6 +172,10 @@ describe('config', () => {
 
     // Read-only tools allowed by default (even without explicit permissions)
     expect(isCommandAllowed('cat /etc/passwd', permissions)).toBe(true)
+    expect(isCommandAllowed('cat', permissions)).toBe(false)
+    expect(isCommandAllowed('cat -n', permissions)).toBe(false)
+    expect(isCommandAllowed('cat /dev/tty', permissions)).toBe(false)
+    expect(isCommandAllowed('cat /dev/stdin', permissions)).toBe(false)
     expect(isCommandAllowed('lsof', permissions)).toBe(true)
     expect(isCommandAllowed('wc -l', permissions)).toBe(true)
     expect(isCommandAllowed('ls', undefined)).toBe(true)

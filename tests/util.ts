@@ -35,6 +35,9 @@ export function getTestEnv(extraEnv: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv 
   delete env.HAL_SESSION_ID
   delete env.HAL_CONFIG
   delete env.HAL_CONFIG_FILE
+  delete env.HAL_ORIGINAL_ZDOTDIR
+  delete env.HISTFILE
+  delete env.ZDOTDIR
   return {
     ...env,
     ...extraEnv

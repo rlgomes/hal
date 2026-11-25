@@ -10,9 +10,19 @@ import { getPeerTools } from './peers'
 import { getSecurityTools } from './security'
 import { getPermissionTools } from './permissions'
 import { getVoiceTools } from './voice'
+import {
+  getScreenTools,
+  ScreenReader
+} from './screen'
 
 export { selectToolsForInput } from './router'
 export type { ToolSelectionOptions } from './router'
+export { readTerminalScreen } from './screen'
+export type {
+  ScreenReadOptions,
+  ScreenSnapshot,
+  ScreenReader
+} from './screen'
 
 export interface ToolContext {
   memoryManager: MemoryManager
@@ -21,10 +31,12 @@ export interface ToolContext {
   interaction?: InteractionHandler
   autonomous?: boolean
   sessionId?: string
+  getScreenText?: ScreenReader
 }
 
 export function getTools(context: ToolContext) {
   return [
+    ...getScreenTools(context),
     ...getExecutionTools(),
     ...getMemoryTools(context),
     ...getSkillTools(context),

@@ -548,6 +548,11 @@ export function isReadOnlyCommand(command: string): boolean {
   const firstToken = tokens[0]
   const baseCommand = path.basename(firstToken)
 
+  // Reading directly from interactive TTY/stdin blocks forever and should never auto-run
+  if (/(?:^|\s)\/dev\/(?:tty|stdin)(?:\s|$)/.test(trimmed)) {
+    return false
+  }
+
   // Version or help queries are always read-only
   if (tokens.length === 2 && (tokens[1] === '--help' || tokens[1] === '-h' || tokens[1] === '--version' || tokens[1] === '-v' || tokens[1] === '-V')) {
     return true
@@ -634,6 +639,17 @@ export function isCommandAllowed(command: string, permissions?: PermissionsConfi
   }
 
   const autoRunList = getAutoRunCommands(permissions)
+  const firstTokens = segments[0].trim().split(/\s+/)
+  const firstBase = path.basename(firstTokens[0] || '')
+
+  // Bare `cat` (no file arguments) at the start of a command blocks on stdin
+  if (firstBase === 'cat' && !segments[0].includes('<')) {
+    const hasFileArg = firstTokens.slice(1).some(arg => !arg.startsWith('-') && arg !== '')
+    if (!hasFileArg) {
+      return false
+    }
+  }
+
   return segments.every(segment => isSingleCommandAllowed(segment, autoRunList))
 }
 

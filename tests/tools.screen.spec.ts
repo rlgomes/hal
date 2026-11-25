@@ -1,0 +1,154 @@
+import {
+  describe,
+  it,
+  expect,
+  vi
+} from 'vitest'
+import headless from '@xterm/headless'
+import {
+  getScreenTools,
+  readTerminalScreen
+} from '../src/tools/screen'
+import { extractRegexToolCall } from '../src/brain'
+
+const { Terminal } = headless
+
+describe('Screen Tools', () => {
+  describe('readTerminalScreen', () => {
+    it('reads visible text without ANSI escape sequences and trims trailing empty lines', async () => {
+      const terminal = new Terminal({ cols: 80, rows: 10, allowProposedApi: true })
+
+      try {
+        terminal.write('\x1b[31mError:\x1b[0m build failed\r\n\r\nCheck src/app.ts:42\r\n')
+
+        const snapshot = await readTerminalScreen(terminal)
+        expect(snapshot.bufferType).toBe('normal')
+        expect(snapshot.cols).toBe(80)
+        expect(snapshot.rows).toBe(10)
+        expect(snapshot.content).toBe('Error: build failed\n\nCheck src/app.ts:42')
+      } finally {
+        terminal.dispose()
+      }
+    })
+
+    it('returns empty content for a blank terminal', async () => {
+      const terminal = new Terminal({ cols: 40, rows: 5, allowProposedApi: true })
+
+      try {
+        const snapshot = await readTerminalScreen(terminal)
+        expect(snapshot.content).toBe('')
+        expect(snapshot.cursorX).toBe(0)
+        expect(snapshot.cursorY).toBe(0)
+      } finally {
+        terminal.dispose()
+      }
+    })
+
+    it('reconstructs long wrapped lines across terminal rows', async () => {
+      const terminal = new Terminal({ cols: 20, rows: 5, allowProposedApi: true })
+      const longLine = 'Error: cannot find module /very/long/path/to/file.ts'
+
+      try {
+        terminal.write(longLine + '\r\n')
+
+        const snapshot = await readTerminalScreen(terminal)
+        expect(snapshot.content).toBe(longLine)
+      } finally {
+        terminal.dispose()
+      }
+    })
+
+    it('reads only the visible viewport by default and includes scrollback when requested', async () => {
+      const terminal = new Terminal({ cols: 40, rows: 4, allowProposedApi: true })
+      const lines = Array.from({ length: 10 }, (_, i) => `line-${i + 1}`)
+
+      try {
+        terminal.write(lines.join('\r\n'))
+
+        const visibleOnly = await readTerminalScreen(terminal)
+        expect(visibleOnly.content).toBe('line-7\nline-8\nline-9\nline-10')
+
+        const withScrollback = await readTerminalScreen(terminal, { scrollbackLines: 3 })
+        expect(withScrollback.content).toBe('line-4\nline-5\nline-6\nline-7\nline-8\nline-9\nline-10')
+      } finally {
+        terminal.dispose()
+      }
+    })
+
+    it('reads the alternate screen buffer when a full-screen TUI app is active', async () => {
+      const terminal = new Terminal({ cols: 40, rows: 5, allowProposedApi: true })
+
+      try {
+        terminal.write('normal shell prompt\r\n')
+        terminal.write('\x1b[?1049h\x1b[Hvim: editing index.ts\r\n-- INSERT --')
+
+        const altSnapshot = await readTerminalScreen(terminal)
+        expect(altSnapshot.bufferType).toBe('alternate')
+        expect(altSnapshot.content).toBe('vim: editing index.ts\n-- INSERT --')
+
+        terminal.write('\x1b[?1049l')
+
+        const normalSnapshot = await readTerminalScreen(terminal)
+        expect(normalSnapshot.bufferType).toBe('normal')
+        expect(normalSnapshot.content).toBe('normal shell prompt')
+      } finally {
+        terminal.dispose()
+      }
+    })
+  })
+
+  describe('getScreenTools', () => {
+    it('returns no tools when getScreenText is not provided', () => {
+      const tools = getScreenTools()
+      expect(tools).toEqual([])
+    })
+
+    it('returns read_console_screen and formats the terminal snapshot', async () => {
+      const getScreenText = vi.fn().mockResolvedValue({
+        content: '$ npm test\nFAIL tests/app.spec.ts',
+        bufferType: 'normal' as const,
+        rows: 24,
+        cols: 80,
+        cursorX: 0,
+        cursorY: 2,
+        totalLines: 24
+      })
+      const tools = getScreenTools({ getScreenText })
+
+      expect(tools.length).toBe(1)
+      expect(tools[0].name).toBe('read_console_screen')
+
+      const output = await tools[0].invoke({ scrollbackLines: 20 })
+      expect(getScreenText).toHaveBeenCalledWith({ scrollbackLines: 20 })
+      expect(output).toContain('[Terminal Screen: 80x24 | buffer: normal | cursor: (0, 2)]')
+      expect(output).toContain('FAIL tests/app.spec.ts')
+    })
+
+    it('indicates when the screen is currently empty', async () => {
+      const getScreenText = vi.fn().mockResolvedValue({
+        content: '',
+        bufferType: 'normal' as const,
+        rows: 24,
+        cols: 80,
+        cursorX: 0,
+        cursorY: 0,
+        totalLines: 24
+      })
+      const tools = getScreenTools({ getScreenText })
+      const output = await tools[0].invoke({})
+
+      expect(output).toContain('(screen is currently empty)')
+    })
+  })
+
+  describe('fallback tool call extraction', () => {
+    it('extracts read_console_screen() fallback tool calls', () => {
+      const call = extractRegexToolCall('read_console_screen()')
+      expect(call).toEqual({
+        type: 'tool_call',
+        name: 'read_console_screen',
+        args: '{}'
+      })
+    })
+  })
+})

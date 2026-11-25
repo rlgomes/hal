@@ -8,7 +8,8 @@ import {
 } from './perf'
 import {
   getTools,
-  selectToolsForInput
+  selectToolsForInput,
+  ScreenReader
 } from './tools/index'
 import { listActiveSessions } from './mcp/registry'
 import { ShellHistory } from './history'
@@ -39,6 +40,7 @@ export interface BrainOptions {
   interaction?: InteractionHandler
   autonomous?: boolean
   sessionId?: string
+  getScreenText?: ScreenReader
 }
 
 export type BrainResponse =
@@ -171,7 +173,8 @@ export function extractRegexToolCall(content: string, autonomous = false): ToolC
     get_peer_history: 'sessionId',
     get_peer_info: 'sessionId',
     execute_peer_command: 'command',
-    check_command_security: 'command'
+    check_command_security: 'command',
+    read_console_screen: null
   }
   let matchedToolName = ''
   let matchedArgs = ''
@@ -238,6 +241,7 @@ export class Brain {
   private interaction: InteractionHandler
   private autonomous: boolean
   private sessionId?: string
+  private getScreenText?: ScreenReader
   public llm: LLM
 
   constructor(options: BrainOptions = {}) {
@@ -247,6 +251,7 @@ export class Brain {
     this.history = new ShellHistory()
     this.autonomous = Boolean(options.autonomous)
     this.sessionId = options.sessionId
+    this.getScreenText = options.getScreenText
     this.interaction = options.interaction || (this.autonomous ? new NoopInteractionHandler() : new ConsoleInteractionHandler())
   }
 
@@ -282,6 +287,10 @@ When you've executed a tool you no longer need to provide any more output to the
 ${skillsMap}
 </skills>
 If you need to use a skill, you MUST read its instructions using the read_skill_instructions tool.`)
+      }
+
+      if (!this.autonomous && this.getScreenText) {
+        promptSections.push('Screen Access:\nTo see what is currently on the user\'s screen or terminal, ALWAYS call the read_console_screen tool. NEVER use execute_command to read the screen or terminal.')
       }
 
       promptSections.push(directive)
@@ -346,7 +355,8 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
         skillManager: this.skillManager,
         interaction: this.interaction,
         autonomous: this.autonomous,
-        sessionId: this.sessionId
+        sessionId: this.sessionId,
+        getScreenText: this.getScreenText
       })
       const boundTools = selectToolsForInput(tools, {
         input,
