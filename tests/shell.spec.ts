@@ -168,7 +168,8 @@ test('hal shell can process short queries and records them in shell history', as
         halTriggered = true
       }
 
-      const afterHalHi = halTriggered ? output.slice(output.indexOf('hal hi') + 'hal hi'.length) : ''
+      const lastHalHiIdx = output.lastIndexOf('hal hi')
+      const afterHalHi = (halTriggered && lastHalHiIdx !== -1) ? output.slice(lastHalHiIdx + 'hal hi'.length) : ''
       if (halTriggered && !historyChecked && /\bhello\b|\bhi\b|assist|help/i.test(afterHalHi)) {
         historyChecked = true
         setTimeout(() => {

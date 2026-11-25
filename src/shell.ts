@@ -104,7 +104,6 @@ export class ShellSession implements InteractionHandler {
   private commandStartTime = new Date()
   private pendingInput: string = ''
   private pendingStartTime = new Date()
-  private suppressOutput: boolean = false
   private llmOptions: LLMOptions
   private shortcutSequence: string | null = null
   private rawShortcut: string | undefined
@@ -273,21 +272,25 @@ export class ShellSession implements InteractionHandler {
     this.socketPath = path.join(os.tmpdir(), `hal-shell-${process.pid}.sock`)
 
     this.ipcServer = net.createServer((client) => {
+      let buffer = ''
       client.on('data', (data) => {
-        const str = data.toString()
+        buffer += data.toString()
+      })
+      client.on('end', () => {
+        if (!buffer) return
         try {
-          const payload = JSON.parse(str)
+          const payload = JSON.parse(buffer)
           if (payload.type === 'query') {
             this.queryQueue.push(payload.query)
             this.processNextQuery()
           } else if (payload.type === 'command') {
             this.ptyProcess.write(payload.command + '\r')
           } else {
-            this.ptyProcess.write(str + '\r')
+            this.ptyProcess.write(buffer + '\r')
           }
         } catch {
           // Fallback for raw command string from older executor/scripts
-          this.ptyProcess.write(str + '\r')
+          this.ptyProcess.write(buffer + '\r')
         }
       })
     })
@@ -343,8 +346,6 @@ export class ShellSession implements InteractionHandler {
     let debounceRefresh: NodeJS.Timeout | null = null
     let idleTimer: NodeJS.Timeout | null = null
     this.ptyProcess.onData((data) => {
-      if (this.suppressOutput) return
-
       let processData = data
       const exitCodesToHandle: number[] = []
       // eslint-disable-next-line no-control-regex
@@ -415,7 +416,7 @@ export class ShellSession implements InteractionHandler {
 
       if (idleTimer) clearTimeout(idleTimer)
       idleTimer = setTimeout(() => {
-        if (!this.isCommandRunning() && !this.isProcessing && !this.waitingForCommandConfirm && !this.waitingForSecurityConfirm && !this.activeInteractionPrompt) {
+        if (!this.isCommandRunning() && !this.isProcessing && !this.waitingForCommandConfirm && !this.waitingForSecurityConfirm && !this.activeInteractionPrompt && !this.spinner.isShowingResponse() && !this.isPromptMode) {
           if (!this.pendingFixCommand) {
             this.spinner.idle(true)
           }
@@ -473,6 +474,9 @@ export class ShellSession implements InteractionHandler {
     const createRc = (name: string) => `if [ -f "${path.join(targetDir, name)}" ]; then\n  source "${path.join(targetDir, name)}"\nfi\n`
     const zshrcContent = [
       origZdotdir ? `export ZDOTDIR="${origZdotdir}"` : 'unset ZDOTDIR',
+      `if [ -z "$HISTFILE" ] || [ "$HISTFILE" = "${path.join(tmpDir, '.zsh_history')}" ]; then`,
+      `  export HISTFILE="${histfile}"`,
+      'fi',
       createRc('.zshrc'),
       'autoload -Uz add-zsh-hook 2>/dev/null',
       '__hal_precmd() {',
@@ -523,13 +527,20 @@ export class ShellSession implements InteractionHandler {
     this.lastExitCode = exitCode
     const input = stripAnsi(this.pendingInput).trim()
 
-    if (!input || input.startsWith('hal ') || input === 'hal') {
+    if (!input) {
       if (exitCode === 0 || exitCode === 130 || exitCode === 143) {
         this.lastFailedCommand = null
         this.pendingFixCommand = ''
-        if (!this.isProcessing && !this.waitingForCommandConfirm && !this.waitingForSecurityConfirm && !this.activeInteractionPrompt) {
+        if (!this.isProcessing && !this.waitingForCommandConfirm && !this.waitingForSecurityConfirm && !this.activeInteractionPrompt && !this.spinner.isShowingResponse() && !this.isPromptMode) {
           this.spinner.idle(true)
         }
+      }
+      return
+    }
+
+    if (input.startsWith('hal ') || input === 'hal') {
+      if (!this.isProcessing && !this.waitingForCommandConfirm && !this.waitingForSecurityConfirm && !this.activeInteractionPrompt && !this.spinner.isShowingResponse() && !this.isPromptMode) {
+        this.spinner.idle(true)
       }
       return
     }
@@ -564,7 +575,7 @@ export class ShellSession implements InteractionHandler {
     } else {
       this.lastFailedCommand = null
       this.pendingFixCommand = ''
-      if (!this.isProcessing && !this.waitingForCommandConfirm && !this.waitingForSecurityConfirm && !this.activeInteractionPrompt) {
+      if (!this.isProcessing && !this.waitingForCommandConfirm && !this.waitingForSecurityConfirm && !this.activeInteractionPrompt && !this.spinner.isShowingResponse() && !this.isPromptMode) {
         this.spinner.idle(true)
       }
     }
@@ -748,12 +759,6 @@ export class ShellSession implements InteractionHandler {
   }
 
 
-
-  private getShellHistoryCommand(command: string): string {
-    const escaped = `'${command.replace(/'/g, '\'\\\'\'')}'`
-    const isZsh = path.basename(this.shell).includes('zsh')
-    return isZsh ? ` print -s -- ${escaped}` : `history -s -- ${escaped}`
-  }
 
   private flushHistory() {
     // eslint-disable-next-line no-control-regex
@@ -1093,64 +1098,6 @@ export class ShellSession implements InteractionHandler {
       this.ambientDiagnosisId++
       const input = stripAnsi(this.inputBuffer).trim()
 
-      if (input === 'hal ?' || input === 'hal wtf' || input === 'hal diagnose') {
-        this.flushHistory()
-        this.inputBuffer = ''
-        this.outputBuffer = ''
-        this.ptyProcess.write('\r')
-        await this.diagnoseLastFailure(false)
-        return
-      }
-
-      if (input.startsWith('hal ')) {
-        const query = input.slice(4).trim()
-        if (query === '?' || query === 'wtf' || query === 'diagnose') {
-          this.flushHistory()
-          this.inputBuffer = ''
-          this.outputBuffer = ''
-          this.ptyProcess.write('\r')
-          await this.diagnoseLastFailure(false)
-          return
-        }
-        const historyCmd = this.getShellHistoryCommand(input)
-        const historyDelay = isMockLLM() ? 5 : 50
-
-        if (this.isProcessing) {
-          this.queryQueue.push(query)
-          this.suppressOutput = true
-          this.ptyProcess.write(`\x05\x15${historyCmd}\r`)
-          setTimeout(() => {
-            this.suppressOutput = false
-            this.ptyProcess.write('\r')
-          }, historyDelay)
-        } else {
-          this.flushHistory()
-          this.pendingInput = this.inputBuffer
-          this.pendingStartTime = this.commandStartTime
-
-          this.isProcessing = true
-          this.pendingResponse = ''
-          this.pendingCommand = ''
-          this.spinner.start(query, true)
-
-          this.suppressOutput = true
-          this.ptyProcess.write(`\x05\x15${historyCmd}\r`)
-
-          setTimeout(() => {
-            this.suppressOutput = false
-            this.ptyProcess.write('\r')
-            setTimeout(() => {
-              this.processQuery(query)
-            }, historyDelay)
-          }, historyDelay)
-        }
-
-        this.inputBuffer = ''
-        this.outputBuffer = ''
-        this.commandStartTime = new Date()
-        return
-      }
-
       if (this.securityConfig.enabled && input) {
         const securityCheck = this.securityAgent.checkCommand(input)
         if (!securityCheck.isSafe) {
@@ -1213,14 +1160,7 @@ export class ShellSession implements InteractionHandler {
     const after = chunk.slice(crIndex + 1)
 
     if (before) {
-      const previewInput = stripAnsi(this.inputBuffer + before).trim()
-      if (!this.activeInteractionPrompt && previewInput.startsWith('hal ')) {
-        this.inputBuffer += before
-        process.stdout.write(before)
-        this.terminal.write(before)
-      } else {
-        await this.handleInput(before)
-      }
+      await this.handleInput(before)
     }
 
     await this.handleInput('\r')
@@ -1581,7 +1521,8 @@ export class ShellSession implements InteractionHandler {
     }
 
     if (query === '?' || query === 'wtf' || query === 'diagnose') {
-      await this.diagnoseLastFailure()
+      await this.diagnoseLastFailure(false)
+      this.isProcessing = false
       this.processNextQuery()
       return
     }
