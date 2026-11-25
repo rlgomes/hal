@@ -2,7 +2,7 @@ import chalk from 'chalk'
 import stripAnsi from 'strip-ansi'
 
 export type SpinnerColor = 'green' | 'orange' | 'yellow' | 'red'
-export type SpinnerStatus = 'Watching' | 'Listening' | 'Thinking' | 'Waiting' | 'Running' | 'Error'
+export type SpinnerStatus = 'Watching' | 'Working' | 'Thinking' | 'Waiting' | 'Ask' | 'Response' | 'Failed' | 'Listening' | 'Running' | 'Error'
 
 const HAL_EYE = '⦿'
 const STATUS_BG = '#303030'
@@ -85,7 +85,7 @@ export class Spinner {
     this.promptMode = false
     this.runningCmd = cmd.trim()
     this.updateRunningMessage()
-    this.status = 'Running'
+    this.status = 'Working'
     this.color = 'orange'
     this.refresh()
   }
@@ -135,7 +135,7 @@ export class Spinner {
     this.refresh()
   }
 
-  error(message = 'Error') {
+  error(message = 'Failed') {
     this.clearExtraRows(1)
     this.responseMode = false
     this.responseLines = []
@@ -144,7 +144,7 @@ export class Spinner {
     this.runningCmd = ''
     this.color = 'red'
     this.message = message
-    this.status = 'Error'
+    this.status = 'Failed'
     this.refresh()
   }
 
@@ -162,7 +162,7 @@ export class Spinner {
     this.runningCmd = ''
     this.color = color === 'yellow' ? 'orange' : color
     this.message = message || ''
-    this.status = status || (color === 'red' ? 'Error' : (color === 'orange' || color === 'yellow' ? 'Waiting' : 'Watching'))
+    this.status = status || (color === 'red' ? 'Failed' : (color === 'orange' || color === 'yellow' ? 'Waiting' : 'Watching'))
     this.refresh(finalChar)
   }
 
@@ -228,7 +228,7 @@ export class Spinner {
     const cols = process.stdout.columns || 80
     const totalRows = process.stdout.rows || 24
     const targetWidth = Math.max(0, cols - 1)
-    const rightSideSample = `Hal ${HAL_EYE}`
+    const rightSideSample = `Response ${HAL_EYE}`
     const rightLen = stripAnsi(rightSideSample).length
     const maxTextWidth = Math.max(10, targetWidth - rightLen - 2)
 
@@ -348,7 +348,7 @@ export class Spinner {
       if (i === 0) {
         const eyeGlyph = HAL_EYE
         const eye = chalk.bold.cyan(eyeGlyph)
-        const statusText = chalk.cyan('Hal')
+        const statusText = chalk.cyan('Response')
         const rightSide = `${statusText} ${eye}`
         const rightLen = stripAnsi(rightSide).length
         const leftStyled = chalk.hex(TEXT_COLOR)(lineText)
@@ -411,7 +411,7 @@ export class Spinner {
 
     if (this.promptMode) {
       const eyeGlyph = char || HAL_EYE
-      const rightSide = `${chalk.cyan('Prompt')} ${chalk.bold.cyan(eyeGlyph)}`
+      const rightSide = `${chalk.cyan('Ask')} ${chalk.bold.cyan(eyeGlyph)}`
       const rightLen = stripAnsi(rightSide).length
       const prefix = '> '
       const prefixLen = prefix.length
@@ -443,14 +443,14 @@ export class Spinner {
       return
     }
 
-    if (this.status === 'Running' && this.runningCmd && message === undefined) {
+    if ((this.status === 'Working' || (this.status as string) === 'Running') && this.runningCmd && message === undefined) {
       this.updateRunningMessage()
     }
 
     const activeColor = color || this.color
-    const activeStatus = (status || (message && ['Watching', 'Listening', 'Thinking', 'Waiting', 'Running', 'Error'].includes(message) ? message : undefined) || (color ? (color === 'green' ? 'Watching' : (color === 'red' ? 'Error' : 'Thinking')) : this.status)) as SpinnerStatus
+    const activeStatus = (status || (message && ['Watching', 'Working', 'Thinking', 'Waiting', 'Ask', 'Response', 'Failed', 'Listening', 'Running', 'Error'].includes(message) ? message : undefined) || (color ? (color === 'green' ? 'Watching' : (color === 'red' ? 'Failed' : 'Thinking')) : this.status)) as SpinnerStatus
     const rawMsg = message !== undefined ? message : this.message
-    const activeMsg = (rawMsg && ['Watching', 'Listening', 'Thinking', 'Waiting', 'Running', 'Error'].includes(rawMsg)) ? '' : rawMsg
+    const activeMsg = (rawMsg && ['Watching', 'Working', 'Thinking', 'Waiting', 'Ask', 'Response', 'Failed', 'Listening', 'Running', 'Error'].includes(rawMsg)) ? '' : rawMsg
     const eyeGlyph = char || HAL_EYE
 
     let eye = ''

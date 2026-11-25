@@ -1622,7 +1622,7 @@ export class ShellSession implements InteractionHandler {
       }
 
       if (hasError) {
-        this.spinner.stop('⦿', 'red', 'Error')
+        this.spinner.stop('⦿', 'red', 'Failed')
       }
 
       if (this.pendingCommand) {
@@ -1638,7 +1638,7 @@ export class ShellSession implements InteractionHandler {
       this.responseReadyForDelivery = true
       this.scheduleDelivery()
     } catch (err) {
-      this.spinner.stop('⦿', 'red', 'Error')
+      this.spinner.stop('⦿', 'red', 'Failed')
       this.pendingResponse = chalk.red(`Error: ${err instanceof Error ? (process.env.DEBUG && err.stack ? err.stack : err.message) : String(err)}`)
       this.responseReadyForDelivery = true
       this.scheduleDelivery()

@@ -77,7 +77,7 @@ describe('spinner', () => {
       let output = getLastRenderedBar()
       expect(output).toContain("Running 'git status'")
       expect(output.startsWith("Running 'git status'")).toBe(true)
-      expect(output.endsWith('Running ⦿')).toBe(true)
+      expect(output.endsWith('Working ⦿')).toBe(true)
 
       // Uses up to half the available width (40 chars on 80 cols)
       spinner.stop()
@@ -85,7 +85,7 @@ describe('spinner', () => {
       output = getLastRenderedBar()
       expect(output).toContain("Running 'docker-compose up -d --build --remove...'")
       expect(output.startsWith("Running 'docker-compose up -d --build --remove...'")).toBe(true)
-      expect(output.endsWith('Running ⦿')).toBe(true)
+      expect(output.endsWith('Working ⦿')).toBe(true)
 
       // On wider terminals (e.g. 120 cols), does not truncate commands that fit in half width
       Object.defineProperty(process.stdout, 'columns', { value: 120, configurable: true })
@@ -106,7 +106,7 @@ describe('spinner', () => {
       spinner.stop()
       spinner.running('   ', true)
       output = getLastRenderedBar()
-      expect(output.endsWith('Running ⦿')).toBe(true)
+      expect(output.endsWith('Working ⦿')).toBe(true)
     } finally {
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
     }
@@ -149,7 +149,7 @@ describe('spinner', () => {
     const output = getLastRenderedBar()
     expect(output).toContain('Task failed')
     expect(output.startsWith('Task failed')).toBe(true)
-    expect(output.endsWith('Error ⦿')).toBe(true)
+    expect(output.endsWith('Failed ⦿')).toBe(true)
   })
 
   it('sets orange HAL eye when fix() is called with fix message and Waiting status', () => {
@@ -168,8 +168,8 @@ describe('spinner', () => {
     spinner.stop(undefined, 'red')
     expect(spinner.isActive()).toBe(false)
     let output = getLastRenderedBar()
-    expect(output).toContain('Error')
-    expect(output.endsWith('Error ⦿')).toBe(true)
+    expect(output).toContain('Failed')
+    expect(output.endsWith('Failed ⦿')).toBe(true)
 
     // Calling stop when not busy is a no-op
     writtenChunks = []
@@ -227,7 +227,7 @@ describe('spinner', () => {
       const runningChunk = writtenChunks[writtenChunks.length - 1]
       expect(runningChunk).toContain('\x1b[30;1H')
       expect(stripAnsi(runningChunk).startsWith("Running 'git status'")).toBe(true)
-      expect(stripAnsi(runningChunk).endsWith('Running ⦿')).toBe(true)
+      expect(stripAnsi(runningChunk).endsWith('Working ⦿')).toBe(true)
 
       // Pauses during alternate screen and resumes with scroll region + refresh
       writtenChunks = []
@@ -240,7 +240,7 @@ describe('spinner', () => {
       expect(writtenChunks[0]).toContain('\x1b[1;29r')
       expect(writtenChunks[1]).toContain('\x1b[30;1H')
       expect(stripAnsi(writtenChunks[1]).startsWith("Running 'git status'")).toBe(true)
-      expect(stripAnsi(writtenChunks[1]).endsWith('Running ⦿')).toBe(true)
+      expect(stripAnsi(writtenChunks[1]).endsWith('Working ⦿')).toBe(true)
     } finally {
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
       Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
@@ -304,12 +304,12 @@ describe('spinner', () => {
     spinner.refresh(undefined, 'red', 'Custom red')
     output = getLastRenderedBar()
     expect(output).toContain('Custom red')
-    expect(output.endsWith('Error ⦿')).toBe(true)
+    expect(output.endsWith('Failed ⦿')).toBe(true)
 
     // Default message fallbacks when message is omitted
     spinner.refresh(undefined, 'red', '')
     output = getLastRenderedBar()
-    expect(output).toContain('Error')
+    expect(output).toContain('Failed')
 
     spinner.refresh(undefined, 'orange', '')
     output = getLastRenderedBar()
@@ -356,7 +356,7 @@ describe('spinner', () => {
       const lastChunk = writtenChunks[writtenChunks.length - 1]
       expect(lastChunk).toContain('> ')
       expect(lastChunk).toContain('list docker containers')
-      expect(lastChunk).toContain('Prompt')
+      expect(lastChunk).toContain('Ask')
       // Row 24, column = 1 + 2 (prefix length) + 4 (cursor) = 7
       expect(lastChunk).toContain('\x1b[24;7H')
       expect(lastChunk).toContain('\x1b[?25h')
@@ -366,7 +366,7 @@ describe('spinner', () => {
       expect(spinner.getPromptCursor()).toBe(95)
       const longChunk = writtenChunks[writtenChunks.length - 1]
       expect(longChunk).toContain('> ')
-      expect(longChunk).toContain('Prompt')
+      expect(longChunk).toContain('Ask')
 
       // End prompt resets prompting state
       spinner.endPrompt()
@@ -400,7 +400,7 @@ describe('spinner', () => {
       expect(spinner.getBarHeight()).toBe(1)
       let lastChunk = writtenChunks[writtenChunks.length - 1]
       expect(lastChunk).toContain('Single line response from Hal')
-      expect(lastChunk).toContain('Hal')
+      expect(lastChunk).toContain('Response')
 
       // Multi-line response expands status bar
       const multiLine = 'First line of explanation\nSecond line with more details\nThird line concluding response'
