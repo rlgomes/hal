@@ -326,7 +326,7 @@ test('hal shell accepts fix via Tab and runs it with Enter, returning spinner to
 
       if (step === 3 && output.includes('Running \'find src\'')) {
         const afterRunning = output.slice(output.lastIndexOf('Running \'find src\''))
-        if (afterRunning.includes('Idle') || afterRunning.includes('Listening')) {
+        if (afterRunning.includes('Idle') || afterRunning.includes('Listening') || afterRunning.includes('Watching')) {
           step = 4
           clearTimeout(timeout)
           proc.onExit(() => {
@@ -377,7 +377,7 @@ test('hal shell resets status to Idle on user Enter after failed command', async
 
       if (step === 2) {
         const afterStep2 = output.slice(output.lastIndexOf('false'))
-        if (afterStep2.includes('Idle') || afterStep2.includes('Listening')) {
+        if (afterStep2.includes('Idle') || afterStep2.includes('Listening') || afterStep2.includes('Watching')) {
           step = 3
           clearTimeout(timeout)
           proc.onExit(() => {

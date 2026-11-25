@@ -32,15 +32,15 @@ describe('spinner', () => {
     return stripAnsi(last)
   }
 
-  it('initializes in idle state and renders glowing green HAL eye on idle() with Listening status', () => {
+  it('initializes in idle state and renders glowing green HAL eye on idle() with Watching status', () => {
     const spinner = new Spinner()
     expect(spinner.isActive()).toBe(false)
 
     spinner.idle(true)
     const output = getLastRenderedBar()
-    expect(output).toContain('Listening')
+    expect(output).toContain('Watching')
     expect(output).toContain('⦿')
-    expect(output.endsWith('⦿ Listening')).toBe(true)
+    expect(output.endsWith('Watching ⦿')).toBe(true)
   })
 
   it('sets orange HAL eye when start() is called with default Thinking status and custom messages', () => {
@@ -50,7 +50,7 @@ describe('spinner', () => {
     let output = getLastRenderedBar()
     expect(output).toContain('Thinking')
     expect(output).toContain('⦿')
-    expect(output.endsWith('⦿ Thinking')).toBe(true)
+    expect(output.endsWith('Thinking ⦿')).toBe(true)
 
     // Calling start() again while busy should be a no-op
     writtenChunks = []
@@ -63,7 +63,7 @@ describe('spinner', () => {
     output = getLastRenderedBar()
     expect(output).toContain('Analyzing codebase')
     expect(output.startsWith('Analyzing codebase')).toBe(true)
-    expect(output.endsWith('⦿ Thinking')).toBe(true)
+    expect(output.endsWith('Thinking ⦿')).toBe(true)
   })
 
   it('sets orange HAL eye and formats command when running() is called with dynamic width allocation', () => {
@@ -77,7 +77,7 @@ describe('spinner', () => {
       let output = getLastRenderedBar()
       expect(output).toContain("Running 'git status'")
       expect(output.startsWith("Running 'git status'")).toBe(true)
-      expect(output.endsWith('⦿ Running')).toBe(true)
+      expect(output.endsWith('Running ⦿')).toBe(true)
 
       // Uses up to half the available width (40 chars on 80 cols)
       spinner.stop()
@@ -85,7 +85,7 @@ describe('spinner', () => {
       output = getLastRenderedBar()
       expect(output).toContain("Running 'docker-compose up -d --build --remove...'")
       expect(output.startsWith("Running 'docker-compose up -d --build --remove...'")).toBe(true)
-      expect(output.endsWith('⦿ Running')).toBe(true)
+      expect(output.endsWith('Running ⦿')).toBe(true)
 
       // On wider terminals (e.g. 120 cols), does not truncate commands that fit in half width
       Object.defineProperty(process.stdout, 'columns', { value: 120, configurable: true })
@@ -106,7 +106,7 @@ describe('spinner', () => {
       spinner.stop()
       spinner.running('   ', true)
       output = getLastRenderedBar()
-      expect(output.endsWith('⦿ Running')).toBe(true)
+      expect(output.endsWith('Running ⦿')).toBe(true)
     } finally {
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
     }
@@ -149,7 +149,7 @@ describe('spinner', () => {
     const output = getLastRenderedBar()
     expect(output).toContain('Task failed')
     expect(output.startsWith('Task failed')).toBe(true)
-    expect(output.endsWith('⦿ Error')).toBe(true)
+    expect(output.endsWith('Error ⦿')).toBe(true)
   })
 
   it('sets orange HAL eye when fix() is called with fix message and Waiting status', () => {
@@ -159,7 +159,7 @@ describe('spinner', () => {
     const output = getLastRenderedBar()
     expect(output).toContain('Fix: mkdir -p /tmp/foo • Ctrl+Enter to run')
     expect(output.startsWith('Fix: mkdir -p /tmp/foo • Ctrl+Enter to run')).toBe(true)
-    expect(output.endsWith('⦿ Waiting')).toBe(true)
+    expect(output.endsWith('Waiting ⦿')).toBe(true)
   })
 
   it('renders red HAL eye when stop() is called with red color or default Error message', () => {
@@ -169,7 +169,7 @@ describe('spinner', () => {
     expect(spinner.isActive()).toBe(false)
     let output = getLastRenderedBar()
     expect(output).toContain('Error')
-    expect(output.endsWith('⦿ Error')).toBe(true)
+    expect(output.endsWith('Error ⦿')).toBe(true)
 
     // Calling stop when not busy is a no-op
     writtenChunks = []
@@ -182,7 +182,7 @@ describe('spinner', () => {
     output = getLastRenderedBar()
     expect(output).toContain('Warning')
     expect(output.startsWith('Warning')).toBe(true)
-    expect(output.endsWith('⦿ Waiting')).toBe(true)
+    expect(output.endsWith('Waiting ⦿')).toBe(true)
   })
 
   it('hides bottom bar, resets scroll region, and resets state to idle on hide()', () => {
@@ -221,13 +221,13 @@ describe('spinner', () => {
       const idleChunk = writtenChunks[writtenChunks.length - 1]
       expect(idleChunk).toContain('\x1b[30;1H')
       expect(idleChunk).toContain('\x1b[K')
-      expect(stripAnsi(idleChunk).endsWith('⦿ Listening')).toBe(true)
+      expect(stripAnsi(idleChunk).endsWith('Watching ⦿')).toBe(true)
 
       spinner.running('git status', true)
       const runningChunk = writtenChunks[writtenChunks.length - 1]
       expect(runningChunk).toContain('\x1b[30;1H')
       expect(stripAnsi(runningChunk).startsWith("Running 'git status'")).toBe(true)
-      expect(stripAnsi(runningChunk).endsWith('⦿ Running')).toBe(true)
+      expect(stripAnsi(runningChunk).endsWith('Running ⦿')).toBe(true)
 
       // Pauses during alternate screen and resumes with scroll region + refresh
       writtenChunks = []
@@ -240,7 +240,7 @@ describe('spinner', () => {
       expect(writtenChunks[0]).toContain('\x1b[1;29r')
       expect(writtenChunks[1]).toContain('\x1b[30;1H')
       expect(stripAnsi(writtenChunks[1]).startsWith("Running 'git status'")).toBe(true)
-      expect(stripAnsi(writtenChunks[1]).endsWith('⦿ Running')).toBe(true)
+      expect(stripAnsi(writtenChunks[1]).endsWith('Running ⦿')).toBe(true)
     } finally {
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
       Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
@@ -259,7 +259,7 @@ describe('spinner', () => {
       spinner.fix('Fix: a very long command suggestion that exceeds 20 columns')
       const rendered = getLastRenderedBar()
       expect(rendered.startsWith('Fix: ')).toBe(true)
-      expect(rendered.endsWith('⦿ Waiting')).toBe(true)
+      expect(rendered.endsWith('Waiting ⦿')).toBe(true)
       expect(rendered.length).toBeLessThanOrEqual(19)
     } finally {
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
@@ -267,16 +267,20 @@ describe('spinner', () => {
     }
   })
 
-  it('supports listening() and thinking() convenience aliases', () => {
+  it('supports listening(), watching(), and thinking() convenience aliases', () => {
     const spinner = new Spinner()
     spinner.thinking('Processing query', true)
     let output = getLastRenderedBar()
     expect(output).toContain('Processing query')
-    expect(output.endsWith('⦿ Thinking')).toBe(true)
+    expect(output.endsWith('Thinking ⦿')).toBe(true)
+
+    spinner.watching(true)
+    output = getLastRenderedBar()
+    expect(output.endsWith('Watching ⦿')).toBe(true)
 
     spinner.listening(true)
     output = getLastRenderedBar()
-    expect(output.endsWith('⦿ Listening')).toBe(true)
+    expect(output.endsWith('Watching ⦿')).toBe(true)
   })
 
   it('handles refresh with custom characters, colors, and columns fallback', () => {
@@ -288,19 +292,19 @@ describe('spinner', () => {
     expect(output).toContain('Custom green')
     expect(output).toContain('◉')
     expect(output.startsWith('Custom green')).toBe(true)
-    expect(output.endsWith('◉ Listening')).toBe(true)
+    expect(output.endsWith('Watching ◉')).toBe(true)
 
     // Orange color
     spinner.refresh(undefined, 'orange', 'Custom orange')
     output = getLastRenderedBar()
     expect(output).toContain('Custom orange')
-    expect(output.endsWith('⦿ Thinking')).toBe(true)
+    expect(output.endsWith('Thinking ⦿')).toBe(true)
 
     // Red color
     spinner.refresh(undefined, 'red', 'Custom red')
     output = getLastRenderedBar()
     expect(output).toContain('Custom red')
-    expect(output.endsWith('⦿ Error')).toBe(true)
+    expect(output.endsWith('Error ⦿')).toBe(true)
 
     // Default message fallbacks when message is omitted
     spinner.refresh(undefined, 'red', '')
@@ -424,7 +428,7 @@ describe('spinner', () => {
       expect(spinner.isShowingResponse()).toBe(false)
       expect(spinner.getBarHeight()).toBe(1)
       lastChunk = writtenChunks[writtenChunks.length - 1]
-      expect(lastChunk).toContain('Listening')
+      expect(lastChunk).toContain('Watching')
     } finally {
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
       Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })

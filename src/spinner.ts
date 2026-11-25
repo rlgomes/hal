@@ -2,7 +2,7 @@ import chalk from 'chalk'
 import stripAnsi from 'strip-ansi'
 
 export type SpinnerColor = 'green' | 'orange' | 'yellow' | 'red'
-export type SpinnerStatus = 'Listening' | 'Thinking' | 'Waiting' | 'Running' | 'Error'
+export type SpinnerStatus = 'Watching' | 'Listening' | 'Thinking' | 'Waiting' | 'Running' | 'Error'
 
 const HAL_EYE = '⦿'
 const STATUS_BG = '#303030'
@@ -11,7 +11,7 @@ const TEXT_COLOR = '#e6e6e6'
 export class Spinner {
   private state: 'idle' | 'busy' | 'done' = 'idle'
   private message = ''
-  private status: SpinnerStatus = 'Listening'
+  private status: SpinnerStatus = 'Watching'
   private color: SpinnerColor = 'green'
   private paused = false
   private promptMode = false
@@ -62,9 +62,13 @@ export class Spinner {
     this.promptMode = false
     this.runningCmd = ''
     this.message = ''
-    this.status = 'Listening'
+    this.status = 'Watching'
     this.color = 'green'
     this.refresh()
+  }
+
+  watching(force = false) {
+    this.idle(force)
   }
 
   listening(force = false) {
@@ -158,7 +162,7 @@ export class Spinner {
     this.runningCmd = ''
     this.color = color === 'yellow' ? 'orange' : color
     this.message = message || ''
-    this.status = status || (color === 'red' ? 'Error' : (color === 'orange' || color === 'yellow' ? 'Waiting' : 'Listening'))
+    this.status = status || (color === 'red' ? 'Error' : (color === 'orange' || color === 'yellow' ? 'Waiting' : 'Watching'))
     this.refresh(finalChar)
   }
 
@@ -219,12 +223,12 @@ export class Spinner {
     this.runningCmd = ''
     this.responseMode = true
     this.color = 'green'
-    this.status = 'Listening'
+    this.status = 'Watching'
 
     const cols = process.stdout.columns || 80
     const totalRows = process.stdout.rows || 24
     const targetWidth = Math.max(0, cols - 1)
-    const rightSideSample = `${HAL_EYE} Hal`
+    const rightSideSample = `Hal ${HAL_EYE}`
     const rightLen = stripAnsi(rightSideSample).length
     const maxTextWidth = Math.max(10, targetWidth - rightLen - 2)
 
@@ -345,7 +349,7 @@ export class Spinner {
         const eyeGlyph = HAL_EYE
         const eye = chalk.bold.cyan(eyeGlyph)
         const statusText = chalk.cyan('Hal')
-        const rightSide = `${eye} ${statusText}`
+        const rightSide = `${statusText} ${eye}`
         const rightLen = stripAnsi(rightSide).length
         const leftStyled = chalk.hex(TEXT_COLOR)(lineText)
         const leftLen = stripAnsi(lineText).length
@@ -407,7 +411,7 @@ export class Spinner {
 
     if (this.promptMode) {
       const eyeGlyph = char || HAL_EYE
-      const rightSide = `${chalk.bold.cyan(eyeGlyph)} ${chalk.cyan('Prompt')}`
+      const rightSide = `${chalk.cyan('Prompt')} ${chalk.bold.cyan(eyeGlyph)}`
       const rightLen = stripAnsi(rightSide).length
       const prefix = '> '
       const prefixLen = prefix.length
@@ -444,9 +448,9 @@ export class Spinner {
     }
 
     const activeColor = color || this.color
-    const activeStatus = (status || (message && ['Listening', 'Thinking', 'Waiting', 'Running', 'Error'].includes(message) ? message : undefined) || (color ? (color === 'green' ? 'Listening' : (color === 'red' ? 'Error' : 'Thinking')) : this.status)) as SpinnerStatus
+    const activeStatus = (status || (message && ['Watching', 'Listening', 'Thinking', 'Waiting', 'Running', 'Error'].includes(message) ? message : undefined) || (color ? (color === 'green' ? 'Watching' : (color === 'red' ? 'Error' : 'Thinking')) : this.status)) as SpinnerStatus
     const rawMsg = message !== undefined ? message : this.message
-    const activeMsg = (rawMsg && ['Listening', 'Thinking', 'Waiting', 'Running', 'Error'].includes(rawMsg)) ? '' : rawMsg
+    const activeMsg = (rawMsg && ['Watching', 'Listening', 'Thinking', 'Waiting', 'Running', 'Error'].includes(rawMsg)) ? '' : rawMsg
     const eyeGlyph = char || HAL_EYE
 
     let eye = ''
@@ -463,7 +467,7 @@ export class Spinner {
       statusText = chalk.red(activeStatus)
     }
 
-    const rightSide = `${eye} ${statusText}`
+    const rightSide = `${statusText} ${eye}`
     const rightLen = stripAnsi(rightSide).length
 
     let content = ''

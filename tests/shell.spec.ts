@@ -499,7 +499,7 @@ test('hal shell supports prompt input directly in status bar via ctrl+space shor
         }, 20)
       }
 
-      if (responseChecked && output.slice(output.lastIndexOf('Hal status bar prompt works!')).includes('Listening')) {
+      if (responseChecked && (output.slice(output.lastIndexOf('Hal status bar prompt works!')).includes('Watching') || output.slice(output.lastIndexOf('Hal status bar prompt works!')).includes('Listening'))) {
         clearTimeout(timeout)
         proc.onExit(() => {
           fs.rmSync(tmpConfigDir, { recursive: true, force: true })
@@ -552,7 +552,7 @@ test('hal shell prompt mode can be cancelled via escape key', async () => {
         }, 20)
       }
 
-      if (cancelled && output.slice(output.lastIndexOf('Prompt')).includes('Listening')) {
+      if (cancelled && (output.slice(output.lastIndexOf('Prompt')).includes('Watching') || output.slice(output.lastIndexOf('Prompt')).includes('Listening'))) {
         clearTimeout(timeout)
         proc.onExit(() => {
           fs.rmSync(tmpConfigDir, { recursive: true, force: true })
