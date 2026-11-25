@@ -61,6 +61,11 @@ const SECURITY_TOOLS = new Set([
   'check_command_security'
 ])
 
+const PERSONALITY_TOOLS = new Set([
+  'set_personality',
+  'get_personality'
+])
+
 const OPTIONAL_TOOLS = new Set([
   ...VOICE_TOOLS,
   ...HISTORY_TOOLS,
@@ -70,7 +75,8 @@ const OPTIONAL_TOOLS = new Set([
   ...PEER_TOOLS,
   ...SKILL_MANAGEMENT_TOOLS,
   SKILL_READ_TOOL,
-  ...SECURITY_TOOLS
+  ...SECURITY_TOOLS,
+  ...PERSONALITY_TOOLS
 ])
 
 const VOICE_INTENT_PATTERN = /\b(say|saying|said|speak|speaking|spoke|voice|talk|talking|aloud|out\s+loud|announce|announcement|verbalize|pronounce|mute|quiet|silence|shut\s+up|hush|shush|tts|audio|read\s+.*\bto\s+me)\b/i
@@ -81,6 +87,7 @@ const PEER_EXPLICIT_INTENT_PATTERN = /\b(peer|peers|session|sessions|other\s+(ha
 const PEER_CONTEXTUAL_INTENT_PATTERN = /\b(shell|shells|terminal|terminals|tab|tabs|window|windows|pane|panes)\b/i
 const SKILL_INTENT_PATTERN = /\b(skill|skills|plugin|plugins|extension|extensions)\b/i
 const SECURITY_INTENT_PATTERN = /\b(safe|safety|unsafe|security|secure|harmful|dangerous|malicious|suspicious|homoglyph|unicode|invisible|bidi|trojan|pastejack|check\s+(this\s+)?command|inspect\s+command)\b/i
+const PERSONALITY_INTENT_PATTERN = /\b(personality|humor|sarcasm|sarcastic|honesty|candor|verbosity|verbose|warmth|tone|tone\s+down|dial\s+(up|down)|tars|hal9000|mentor|unix_purist)\b/i
 
 export function selectToolsForInput<T extends { name: string }>(
   tools: T[],
@@ -96,6 +103,7 @@ export function selectToolsForInput<T extends { name: string }>(
   const includeSkillManagement = SKILL_INTENT_PATTERN.test(input)
   const includeSkillRead = includeSkillManagement || Boolean(options.hasInstalledSkills)
   const includeSecurity = SECURITY_INTENT_PATTERN.test(input)
+  const includePersonality = PERSONALITY_INTENT_PATTERN.test(input)
 
   return tools.filter((tool) => {
     const name = tool.name
@@ -109,6 +117,7 @@ export function selectToolsForInput<T extends { name: string }>(
     if (SKILL_MANAGEMENT_TOOLS.has(name)) return includeSkillManagement
     if (name === SKILL_READ_TOOL) return includeSkillRead
     if (SECURITY_TOOLS.has(name)) return includeSecurity
+    if (PERSONALITY_TOOLS.has(name)) return includePersonality
     return false
   })
 }

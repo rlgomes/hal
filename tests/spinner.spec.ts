@@ -596,4 +596,44 @@ describe('spinner', () => {
       Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
     }
   })
+
+  it('renders hints next to status indicating shortcut to chat and escape when done', () => {
+    const origColumns = process.stdout.columns
+    const origRows = process.stdout.rows
+    const spinner = new Spinner()
+
+    try {
+      Object.defineProperty(process.stdout, 'columns', { value: 80, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: 24, configurable: true })
+
+      // Idle normal mode hint (only shortcut to chat)
+      spinner.idle(true)
+      let output = getLastRenderedBar()
+      expect(output).toContain('<Ctrl + Space> to chat • Watching')
+      expect(output).not.toContain('Esc')
+      expect(output.endsWith('Watching ⦿')).toBe(true)
+
+      // Prompt mode hint (<Escape> to exit)
+      spinner.prompt('my question')
+      output = getLastRenderedBar()
+      expect(output).toContain('<Escape> to exit • Ask')
+      expect(output).not.toContain('Ctrl+Space')
+      expect(output.endsWith('Ask ⦿')).toBe(true)
+
+      // Response mode hint (<Escape> to exit)
+      spinner.showResponse('The response text')
+      const lastRawChunk = writtenChunks[writtenChunks.length - 1]
+      expect(stripAnsi(lastRawChunk)).toContain('<Escape> to exit • Response')
+
+      // Custom shortcut hint
+      spinner.setShortcutHint('alt+h')
+      expect(spinner.getShortcutHint()).toBe('Alt + H')
+      spinner.idle(true)
+      output = getLastRenderedBar()
+      expect(output).toContain('<Alt + H> to chat • Watching')
+    } finally {
+      Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
+    }
+  })
 })

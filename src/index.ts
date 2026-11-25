@@ -146,6 +146,56 @@ program
     console.log(result.message)
   })
 
+program
+  .command('personality')
+  .description('View or update Hal\'s personality calibration')
+  .option('--preset <name>', 'Set personality archetype preset (default, tars, hal9000, unix_purist, mentor)')
+  .option('--humor <number>', 'Set humor percentage (0-100)')
+  .option('--sarcasm <number>', 'Set sarcasm percentage (0-100)')
+  .option('--honesty <number>', 'Set honesty percentage (0-100)')
+  .option('--verbosity <number>', 'Set verbosity percentage (0-100)')
+  .option('--warmth <number>', 'Set warmth percentage (0-100)')
+  .action(async (cmdOptions) => {
+    const { getPersonalityConfig, updatePersonalityConfig } = await import('./config')
+    const hasUpdates = cmdOptions.preset !== undefined ||
+      cmdOptions.humor !== undefined ||
+      cmdOptions.sarcasm !== undefined ||
+      cmdOptions.honesty !== undefined ||
+      cmdOptions.verbosity !== undefined ||
+      cmdOptions.warmth !== undefined
+
+    if (!hasUpdates) {
+      const personality = getPersonalityConfig()
+      console.log(chalk.bold('Current Personality Calibration:'))
+      if (personality.preset) {
+        console.log(`  Preset:    ${chalk.cyan(personality.preset)}`)
+      }
+      console.log(`  Humor:     ${chalk.yellow(personality.humor + '%')}`)
+      console.log(`  Sarcasm:   ${chalk.magenta(personality.sarcasm + '%')}`)
+      console.log(`  Honesty:   ${chalk.green(personality.honesty + '%')}`)
+      console.log(`  Verbosity: ${chalk.blue(personality.verbosity + '%')}`)
+      console.log(`  Warmth:    ${chalk.red(personality.warmth + '%')}`)
+      return
+    }
+
+    const updates: Record<string, unknown> = {}
+    if (cmdOptions.preset) {
+      updates.preset = cmdOptions.preset
+    }
+    const traits = ['humor', 'sarcasm', 'honesty', 'verbosity', 'warmth'] as const
+    for (const trait of traits) {
+      if (cmdOptions[trait] !== undefined) {
+        const parsed = parseInt(String(cmdOptions[trait]), 10)
+        if (!isNaN(parsed)) {
+          updates[trait] = parsed
+        }
+      }
+    }
+
+    const result = updatePersonalityConfig(updates)
+    console.log(chalk.green(result.message))
+  })
+
 registerVoiceCommands(program)
 registerHooksCommands(program)
 

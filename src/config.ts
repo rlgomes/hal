@@ -8,6 +8,13 @@ import {
   VoiceDtype,
   isVoiceDtype
 } from './voice/types'
+import {
+  PersonalityConfig,
+  ResolvedPersonality,
+  resolvePersonality,
+  isPersonalityPreset,
+  clampTrait
+} from './personality'
 
 export interface PermissionsConfig {
   auto_run?: string[]
@@ -182,6 +189,7 @@ export interface Config {
   diagnostics?: DiagnosticsConfig
   routines?: RoutinesConfig
   voice?: VoiceConfig
+  personality?: PersonalityConfig
 }
 
 export const HAL_DIR_ENV = 'HAL_CONFIG'
@@ -319,8 +327,8 @@ export function initHal(dir?: string): boolean {
   return initialized
 }
 
-export function loadConfig(): Config {
-  const configFile = getConfigPath()
+export function loadConfig(customPath?: string): Config {
+  const configFile = customPath || getConfigPath()
   if (!fs.existsSync(configFile)) {
     return {}
   }
@@ -867,5 +875,68 @@ export function listBlockedCommands(customPath?: string): string[] {
   const doc = YAML.parseDocument(content)
   return getItemListFromDoc(doc, ['security', 'blocked_commands'])
 }
+
+export function getPersonalityConfig(config?: Config | PersonalityConfig): ResolvedPersonality {
+  if (config && 'personality' in config) {
+    return resolvePersonality((config as Config).personality)
+  }
+  return resolvePersonality(config as PersonalityConfig | undefined)
+}
+
+export function updatePersonalityConfig(
+  updates: Partial<PersonalityConfig>,
+  customPath?: string
+): { success: boolean; message: string; personality: ResolvedPersonality } {
+  const { doc, targetPath } = getOrInitDoc(customPath)
+  const currentConfig = loadConfig()
+  const resolvedCurrent = getPersonalityConfig(currentConfig)
+
+  if (updates.preset !== undefined) {
+    if (isPersonalityPreset(updates.preset)) {
+      doc.setIn(['personality', 'preset'], updates.preset)
+    } else {
+      throw new Error(`Invalid personality preset: "${updates.preset}". Valid presets: default, tars, hal9000, unix_purist, mentor`)
+    }
+  }
+
+  const numericTraits: Array<keyof Pick<PersonalityConfig, 'humor' | 'sarcasm' | 'honesty' | 'verbosity' | 'warmth'>> = [
+    'humor',
+    'sarcasm',
+    'honesty',
+    'verbosity',
+    'warmth'
+  ]
+
+  for (const trait of numericTraits) {
+    if (updates[trait] !== undefined) {
+      const clamped = clampTrait(updates[trait], resolvedCurrent[trait])
+      doc.setIn(['personality', trait], clamped)
+    }
+  }
+
+  fs.writeFileSync(targetPath, doc.toString())
+
+  const reloaded = YAML.parse(fs.readFileSync(targetPath, 'utf-8')) as Config
+  const resolved = getPersonalityConfig(reloaded)
+
+  const summaryParts: string[] = []
+  if (resolved.preset) {
+    summaryParts.push(`Preset: ${resolved.preset}`)
+  }
+  summaryParts.push(
+    `Humor: ${resolved.humor}%`,
+    `Sarcasm: ${resolved.sarcasm}%`,
+    `Honesty: ${resolved.honesty}%`,
+    `Verbosity: ${resolved.verbosity}%`,
+    `Warmth: ${resolved.warmth}%`
+  )
+
+  return {
+    success: true,
+    message: `Updated personality calibration (${summaryParts.join(', ')}).`,
+    personality: resolved
+  }
+}
+
 
 

@@ -159,6 +159,7 @@ export class ShellSession implements InteractionHandler {
   private pendingSecurityContinuation?: () => Promise<void> | void
   private inAlternateScreen = false
   private isPromptMode = false
+  private isPersistentPromptMode = false
   private promptBuffer = ''
   private promptCursor = 0
   private promptHistory: string[] = []
@@ -208,6 +209,7 @@ export class ShellSession implements InteractionHandler {
     })
     this.history = new ShellHistory(this.brain.llm)
     this.spinner = new Spinner()
+    this.spinner.setShortcutHint(this.rawShortcut)
     this.routineScheduler = new RoutineScheduler()
     this.shell = shell
 
@@ -1052,7 +1054,16 @@ export class ShellSession implements InteractionHandler {
         // Handled by fix shortcuts below
       } else if (chunk === '\x1b') {
         this.pendingFixCommand = ''
+        this.isPersistentPromptMode = false
         this.spinner.collapseResponse()
+        return
+      } else if (this.isPersistentPromptMode) {
+        this.pendingFixCommand = ''
+        this.spinner.collapseResponse()
+        this.startPromptMode(true)
+        if (chunk !== '\r' && chunk !== '\n') {
+          await this.handlePromptInput(chunk)
+        }
         return
       } else {
         this.pendingFixCommand = ''
@@ -1092,7 +1103,18 @@ export class ShellSession implements InteractionHandler {
         this.ptyProcess.write(chunk)
         return
       }
-      this.startPromptMode()
+      this.startPromptMode(true)
+      return
+    }
+
+    if (this.isPersistentPromptMode && !this.isPromptMode && !this.isProcessing && !this.waitingForCommandConfirm && !this.waitingForSecurityConfirm) {
+      if (chunk === '\x1b') {
+        this.isPersistentPromptMode = false
+        this.spinner.idle(true)
+        return
+      }
+      this.startPromptMode(true)
+      await this.handlePromptInput(chunk)
       return
     }
 
@@ -1194,8 +1216,9 @@ export class ShellSession implements InteractionHandler {
     this.processQuery(query)
   }
 
-  private startPromptMode() {
+  private startPromptMode(persistent = true) {
     if (this.isPromptMode || this.isProcessing) return
+    this.isPersistentPromptMode = persistent
     this.isPromptMode = true
     this.promptBuffer = ''
     this.promptCursor = 0
@@ -1206,6 +1229,7 @@ export class ShellSession implements InteractionHandler {
   }
 
   private cancelPromptMode() {
+    this.isPersistentPromptMode = false
     if (!this.isPromptMode) return
     this.isPromptMode = false
     this.promptBuffer = ''
@@ -1218,8 +1242,12 @@ export class ShellSession implements InteractionHandler {
   }
 
   private async handlePromptInput(chunk: string) {
-    if (chunk === '\x1b' || chunk === '\x03' || (this.shortcutSequence && chunk === this.shortcutSequence)) {
+    if (chunk === '\x1b' || chunk === '\x03') {
       this.cancelPromptMode()
+      return
+    }
+
+    if (this.shortcutSequence && chunk === this.shortcutSequence) {
       return
     }
 
@@ -1231,19 +1259,26 @@ export class ShellSession implements InteractionHandler {
         this.promptBuffer = this.promptBuffer.slice(0, this.promptCursor) + beforeNewline + this.promptBuffer.slice(this.promptCursor)
       }
       const query = this.promptBuffer.trim()
-      this.isPromptMode = false
       this.promptBuffer = ''
       this.promptCursor = 0
       this.promptHistoryIndex = -1
       this.promptSavedDraft = ''
-      this.spinner.endPrompt()
-      this.spinner.restoreCursor()
 
       if (!query) {
-        this.spinner.idle(true)
+        if (this.isPersistentPromptMode) {
+          this.spinner.prompt(this.promptBuffer, this.promptCursor)
+        } else {
+          this.isPromptMode = false
+          this.spinner.endPrompt()
+          this.spinner.restoreCursor()
+          this.spinner.idle(true)
+        }
         return
       }
 
+      this.isPromptMode = false
+      this.spinner.endPrompt()
+      this.spinner.restoreCursor()
       this.promptHistory.push(query)
 
       if (this.isProcessing) {
@@ -1683,7 +1718,11 @@ export class ShellSession implements InteractionHandler {
       if (responseText && responseText.trim()) {
         this.spinner.showResponse(responseText)
       } else {
-        this.spinner.idle(true)
+        if (this.isPersistentPromptMode) {
+          this.startPromptMode(true)
+        } else {
+          this.spinner.idle(true)
+        }
       }
       if (this.savedInput) {
         this.inputBuffer = this.savedInput

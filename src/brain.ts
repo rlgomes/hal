@@ -34,6 +34,11 @@ import {
   analyzeCommandFailure,
   FailureAnalysis
 } from './diagnostics'
+import {
+  getPersonalityConfig,
+  loadConfig
+} from './config'
+import { buildPersonalityPrompt } from './personality'
 
 export interface BrainOptions {
   showThinking?: boolean
@@ -41,6 +46,7 @@ export interface BrainOptions {
   autonomous?: boolean
   sessionId?: string
   getScreenText?: ScreenReader
+  configPath?: string
 }
 
 export type BrainResponse =
@@ -242,6 +248,7 @@ export class Brain {
   private autonomous: boolean
   private sessionId?: string
   private getScreenText?: ScreenReader
+  private configPath?: string
   public llm: LLM
 
   constructor(options: BrainOptions = {}) {
@@ -252,6 +259,7 @@ export class Brain {
     this.autonomous = Boolean(options.autonomous)
     this.sessionId = options.sessionId
     this.getScreenText = options.getScreenText
+    this.configPath = options.configPath
     this.interaction = options.interaction || (this.autonomous ? new NoopInteractionHandler() : new ConsoleInteractionHandler())
   }
 
@@ -356,13 +364,17 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
         interaction: this.interaction,
         autonomous: this.autonomous,
         sessionId: this.sessionId,
-        getScreenText: this.getScreenText
+        getScreenText: this.getScreenText,
+        configPath: this.configPath
       })
       const boundTools = selectToolsForInput(tools, {
         input,
         hasInstalledSkills: this.skillManager.getSkills().length > 0,
         hasActivePeers: listActiveSessions(this.sessionId).length > 0
       })
+
+      const personality = getPersonalityConfig(loadConfig(this.configPath))
+      finalInput += `\n\n${buildPersonalityPrompt(personality)}`
 
       const baseMessages: BaseMessage[] = []
       // The system prompt is now entirely handled by Ollama Modelfile (including skills and directives); tools are bound natively via bindTools

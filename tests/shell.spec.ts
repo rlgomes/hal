@@ -494,9 +494,9 @@ test('hal shell supports prompt input directly in status bar via ctrl+space shor
       if (promptSent && !responseChecked && output.includes('Hal status bar prompt works!')) {
         responseChecked = true
         expect(output.includes('Response') || output.includes('Hal')).toBe(true)
-        // Send user response/keystroke to collapse status bar back to single line Listening
+        // Send escape to exit prompt mode back to Watching
         setTimeout(() => {
-          proc.write('echo done\r')
+          proc.write('\x1b')
         }, 20)
       }
 
@@ -554,6 +554,92 @@ test('hal shell prompt mode can be cancelled via escape key', async () => {
       }
 
       if (cancelled && (output.slice(output.lastIndexOf('Ask')).includes('Watching') || output.slice(output.lastIndexOf('Prompt')).includes('Watching') || output.includes('Listening'))) {
+        clearTimeout(timeout)
+        proc.onExit(() => {
+          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+          resolve()
+        })
+        proc.write('\x04')
+      }
+    })
+  })
+}, TEST_TIMEOUT)
+
+test('hal shell stays in prompt mode across queries until escape is pressed', async () => {
+  return new Promise<void>((resolve, reject) => {
+    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-persistent-prompt-'))
+    let output = ''
+    let initialized = false
+    let prompt1Triggered = false
+    let prompt1Sent = false
+    let response1Checked = false
+    let prompt2Sent = false
+    let response2Checked = false
+    let escaped = false
+
+    const timeout = setTimeout(() => {
+      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+      reject(new Error('Test timed out. Output:\n' + output))
+    }, TEST_TIMEOUT)
+
+    const proc = spawnHal(['--config', tmpConfigDir], {
+      env: {
+        SHELL: 'bash',
+        MODEL: 'mock/default',
+        MOCK_LLM: 'true',
+        PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`,
+        HAL_MOCK_RULES: JSON.stringify([
+          {
+            match: 'first query',
+            response: 'First answer received!',
+            once: true
+          },
+          {
+            match: 'second query',
+            response: 'Second answer received!',
+            once: true
+          }
+        ])
+      }
+    })
+
+    proc.onData(data => {
+      output += data
+
+      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
+        initialized = true
+        setTimeout(() => {
+          proc.write('\x00')
+        }, 20)
+      }
+
+      if (initialized && !prompt1Triggered && (output.includes('Ask') || output.includes('Prompt'))) {
+        prompt1Triggered = true
+        setTimeout(() => {
+          proc.write('first query\r')
+          prompt1Sent = true
+        }, 20)
+      }
+
+      if (prompt1Sent && !response1Checked && output.includes('First answer received!')) {
+        response1Checked = true
+        // Without hitting Ctrl+Space again, type the second query directly to Hal!
+        setTimeout(() => {
+          proc.write('second query\r')
+          prompt2Sent = true
+        }, 30)
+      }
+
+      if (prompt2Sent && !response2Checked && output.includes('Second answer received!')) {
+        response2Checked = true
+        // Now hit Escape to exit prompt mode
+        setTimeout(() => {
+          proc.write('\x1b')
+          escaped = true
+        }, 30)
+      }
+
+      if (escaped && (output.slice(output.lastIndexOf('Second answer received!')).includes('Watching') || output.slice(output.lastIndexOf('Second answer received!')).includes('Listening'))) {
         clearTimeout(timeout)
         proc.onExit(() => {
           fs.rmSync(tmpConfigDir, { recursive: true, force: true })

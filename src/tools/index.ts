@@ -10,6 +10,7 @@ import { getPeerTools } from './peers'
 import { getSecurityTools } from './security'
 import { getPermissionTools } from './permissions'
 import { getVoiceTools } from './voice'
+import { getPersonalityTools } from './personality'
 import {
   getScreenTools,
   ScreenReader
@@ -31,6 +32,7 @@ export interface ToolContext {
   interaction?: InteractionHandler
   autonomous?: boolean
   sessionId?: string
+  configPath?: string
   getScreenText?: ScreenReader
 }
 
@@ -43,8 +45,9 @@ export function getTools(context: ToolContext) {
     ...getRoutineTools(context),
     ...getPeerTools(context),
     ...getSecurityTools(),
-    ...getPermissionTools(),
-    ...getVoiceTools()
+    ...getPermissionTools(context),
+    ...getVoiceTools(),
+    ...getPersonalityTools(context)
   ]
 }
 

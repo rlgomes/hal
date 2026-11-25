@@ -21,6 +21,22 @@ export class Spinner {
   private barHeight = 1
   private responseMode = false
   private responseLines: string[] = []
+  private shortcutHint = 'Ctrl + Space'
+
+  setShortcutHint(shortcut?: string) {
+    if (!shortcut || shortcut === 'none') {
+      this.shortcutHint = 'Ctrl + Space'
+    } else {
+      this.shortcutHint = shortcut
+        .split('+')
+        .map(part => part.charAt(0).toUpperCase() + part.slice(1))
+        .join(' + ')
+    }
+  }
+
+  getShortcutHint(): string {
+    return this.shortcutHint
+  }
 
   setupScrollRegion() {
     const rows = process.stdout.rows || 24
@@ -349,7 +365,12 @@ export class Spinner {
         const eyeGlyph = HAL_EYE
         const eye = chalk.bold.cyan(eyeGlyph)
         const statusText = chalk.cyan('Response')
-        const rightSide = `${statusText} ${eye}`
+        let hint = ''
+        if (targetWidth >= 35) {
+          hint = '<Escape> to exit'
+        }
+        const hintStyled = hint ? `${chalk.hex('#888888')(hint)} ${chalk.hex('#666666')('•')} ` : ''
+        const rightSide = `${hintStyled}${statusText} ${eye}`
         const rightLen = stripAnsi(rightSide).length
         const leftStyled = chalk.hex(TEXT_COLOR)(lineText)
         const leftLen = stripAnsi(lineText).length
@@ -411,7 +432,12 @@ export class Spinner {
 
     if (this.promptMode) {
       const eyeGlyph = char || HAL_EYE
-      const rightSide = `${chalk.cyan('Ask')} ${chalk.bold.cyan(eyeGlyph)}`
+      let hint = ''
+      if (targetWidth >= 35) {
+        hint = '<Escape> to exit'
+      }
+      const hintStyled = hint ? `${chalk.hex('#888888')(hint)} ${chalk.hex('#666666')('•')} ` : ''
+      const rightSide = `${hintStyled}${chalk.cyan('Ask')} ${chalk.bold.cyan(eyeGlyph)}`
       const rightLen = stripAnsi(rightSide).length
       const prefix = '> '
       const prefixLen = prefix.length
@@ -467,7 +493,14 @@ export class Spinner {
       statusText = chalk.red(activeStatus)
     }
 
-    const rightSide = `${statusText} ${eye}`
+    let hint = ''
+    if (!activeMsg) {
+      if (targetWidth >= 35) {
+        hint = `<${this.shortcutHint}> to chat`
+      }
+    }
+    const hintStyled = hint ? `${chalk.hex('#888888')(hint)} ${chalk.hex('#666666')('•')} ` : ''
+    const rightSide = `${hintStyled}${statusText} ${eye}`
     const rightLen = stripAnsi(rightSide).length
 
     let content = ''
