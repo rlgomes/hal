@@ -95,7 +95,7 @@ test('hal shell automatically indicates fix in status bar on failure and accepts
     proc.onData((data) => {
       output += data
 
-      if (step === 0 && (output.includes('Starting Hal Shell') || output.includes('Listening') || output.includes('Idle'))) {
+      if (step === 0 && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
         step = 1
         setTimeout(() => {
           // Run failing command
@@ -146,7 +146,7 @@ test('hal shell automatically diagnoses misspelled command and executes fix via 
     proc.onData((data) => {
       output += data
 
-      if (step === 0 && (output.includes('Starting Hal Shell') || output.includes('Listening') || output.includes('Idle'))) {
+      if (step === 0 && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
         step = 1
         setTimeout(() => {
           // Run misspelled command: gti --version
@@ -210,7 +210,7 @@ test('hal shell diagnoses failed command via "hal ?" manual query', async () => 
     proc.onData((data) => {
       output += data
 
-      if (step === 0 && (output.includes('Starting Hal Shell') || output.includes('Listening') || output.includes('Idle'))) {
+      if (step === 0 && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
         step = 1
         setTimeout(() => {
           proc.write('ls /tmp/missing_hal_test_dir\r')
@@ -257,7 +257,7 @@ test('hal shell accepts fix and pushes command to shell prompt via Tab', async (
     proc.onData((data) => {
       output += data
 
-      if (step === 0 && (output.includes('Starting Hal Shell') || output.includes('Listening') || output.includes('Idle'))) {
+      if (step === 0 && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
         step = 1
         setTimeout(() => {
           proc.write('gti status\r')
@@ -306,7 +306,7 @@ test('hal shell accepts fix via Tab and runs it with Enter, returning spinner to
     proc.onData((data) => {
       output += data
 
-      if (step === 0 && (output.includes('Starting Hal Shell') || output.includes('Listening') || output.includes('Idle'))) {
+      if (step === 0 && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
         step = 1
         setTimeout(() => {
           proc.write('fnid src\r')
@@ -360,7 +360,7 @@ test('hal shell resets status to Idle on user Enter after failed command', async
     proc.onData((data) => {
       output += data
 
-      if (step === 0 && (output.includes('Starting Hal Shell') || output.includes('Listening') || output.includes('Idle'))) {
+      if (step === 0 && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
         step = 1
         setTimeout(() => {
           proc.write('false\r')
@@ -417,7 +417,7 @@ test('hal shell diagnoses execution failure like permission denied and suggests 
     proc.onData((data) => {
       output += data
 
-      if (step === 0 && (output.includes('Starting Hal Shell') || output.includes('Listening') || output.includes('Idle'))) {
+      if (step === 0 && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
         step = 1
         setTimeout(() => {
           proc.write(`cat ${unreadableTarget}\r`)
@@ -457,7 +457,7 @@ test('hal shell normalizes Kitty escape sequences for Ctrl+C into standard SIGIN
     proc.onData((data) => {
       output += data
 
-      if (step === 0 && (output.includes('Starting Hal Shell') || output.includes('Listening') || output.includes('Idle'))) {
+      if (step === 0 && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
         step = 1
         setTimeout(() => {
           // Write partial command
@@ -518,7 +518,7 @@ test.runIf(!!zshPath)('hal shell running zsh does not display integration hook a
     proc.onData((data) => {
       output += data
 
-      if (step === 0 && (output.includes('Starting Hal Shell') || output.includes('Listening') || output.includes('Idle'))) {
+      if (step === 0 && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
         step = 1
         expect(output.includes('autoload -Uz add-zsh-hook')).toBe(false)
         expect(output.includes('__hal_precmd')).toBe(false)
@@ -564,7 +564,7 @@ test.runIf(!!zshPath)('hal shell running zsh configures noglob alias so question
     proc.onData((data) => {
       output += data
 
-      if (step === 0 && (output.includes('Starting Hal Shell') || output.includes('Listening') || output.includes('Idle'))) {
+      if (step === 0 && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
         step = 1
         setTimeout(() => {
           proc.write('alias hal\r')

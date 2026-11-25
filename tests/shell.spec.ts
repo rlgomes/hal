@@ -74,7 +74,7 @@ test('prevent nested hal shells', async () => {
     proc.onData(data => {
       output += data
 
-      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Listening') || output.includes('Idle'))) {
+      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
         initialized = true
         setTimeout(() => {
           proc.write('hal\r')
@@ -109,7 +109,7 @@ test('hal shell can query history interactively', async () => {
     proc.onData(data => {
       output += data
 
-      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Listening') || output.includes('Idle'))) {
+      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
         initialized = true
         setTimeout(() => {
           proc.write('ls src\r')
@@ -157,7 +157,7 @@ test('hal shell can process short queries and records them in shell history', as
     proc.onData(data => {
       output += data
 
-      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Listening') || output.includes('Idle'))) {
+      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
         initialized = true
         setTimeout(() => {
           proc.write('hal hi\r')
@@ -222,7 +222,7 @@ test('hal shell supports executing commands from peer sessions via execute_peer_
     proc.onData(async (data) => {
       output += data
 
-      if (!executed && (output.includes('Starting Hal Shell') || output.includes('Listening') || output.includes('Idle'))) {
+      if (!executed && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
         executed = true
 
         try {
@@ -285,7 +285,7 @@ test('hal shell alerts on homoglyph command and aborts on user decline', async (
     proc.onData((data) => {
       output += data
 
-      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Listening') || output.includes('Idle'))) {
+      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
         initialized = true
         setTimeout(() => {
           // Send command with Cyrillic 'а' (\u0430)
@@ -334,7 +334,7 @@ test('hal shell rejects dangerous remote commands via MCP tool', async () => {
     proc.onData(async (data) => {
       output += data
 
-      if (!executed && (output.includes('Starting Hal Shell') || output.includes('Listening') || output.includes('Idle'))) {
+      if (!executed && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
         executed = true
 
         try {
@@ -406,7 +406,7 @@ test('hal shell prompts suggested command in status bar as pending fix', async (
     proc.onData(data => {
       output += data
 
-      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Listening') || output.includes('Idle'))) {
+      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
         initialized = true
         setTimeout(() => {
           proc.write('hal make a test marker\r')
@@ -472,7 +472,7 @@ test('hal shell supports prompt input directly in status bar via ctrl+space shor
     proc.onData(data => {
       output += data
 
-      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Listening') || output.includes('Idle'))) {
+      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
         initialized = true
         // Trigger Ctrl+Space shortcut (\x00)
         setTimeout(() => {
@@ -536,7 +536,7 @@ test('hal shell prompt mode can be cancelled via escape key', async () => {
     proc.onData(data => {
       output += data
 
-      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Listening') || output.includes('Idle'))) {
+      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
         initialized = true
         setTimeout(() => {
           proc.write('\x00')
@@ -595,7 +595,7 @@ test('hal shell loads pre-existing zsh history on startup', async () => {
     proc.onData(data => {
       output += data
 
-      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Listening') || output.includes('Idle'))) {
+      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
         initialized = true
         setTimeout(() => {
           if (!commandSent) {
@@ -650,7 +650,7 @@ test('hal shell initializes zsh history from bash_history when zsh_history does 
     proc.onData(data => {
       output += data
 
-      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Listening') || output.includes('Idle'))) {
+      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
         initialized = true
         setTimeout(() => {
           if (!commandSent) {

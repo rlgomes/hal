@@ -429,6 +429,168 @@ describe('spinner', () => {
       expect(spinner.getBarHeight()).toBe(1)
       lastChunk = writtenChunks[writtenChunks.length - 1]
       expect(lastChunk).toContain('Watching')
+
+      // Calling collapseResponse when already collapsed is a no-op
+      writtenChunks = []
+      spinner.collapseResponse()
+      expect(writtenChunks.length).toBe(0)
+    } finally {
+      Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
+    }
+  })
+
+  it('handles word wrapping, empty input, and truncation in showResponse', () => {
+    const origColumns = process.stdout.columns
+    const origRows = process.stdout.rows
+    const spinner = new Spinner()
+
+    try {
+      Object.defineProperty(process.stdout, 'columns', { value: 60, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: 20, configurable: true })
+
+      // Empty text shows Done
+      spinner.showResponse('')
+      expect(spinner.getResponseLines()).toEqual(['Done'])
+
+      // Paragraphs with blank lines and long text wrapping into words
+      const textWithGaps = 'First short line\n\n\nSecond very long line that will definitely exceed the maximum allowed width on a sixty column terminal and wrap nicely across multiple lines'
+      spinner.showResponse(textWithGaps)
+      const lines = spinner.getResponseLines()
+      expect(lines.length).toBeGreaterThan(1)
+      expect(lines[0]).toBe('First short line')
+
+      // Truncation when exceeding maxLines without actionMsg (length > maxTextWidth - 3)
+      // On 60 cols, targetWidth=59, rightSideSample="Response ⦿" (10 chars), maxTextWidth = 47.
+      // So a line with 46 chars has length 46 > (47 - 3 = 44).
+      const line46 = 'a'.repeat(46)
+      const linesWith46 = Array.from({ length: 6 }, () => line46).join('\n')
+      spinner.showResponse(linesWith46)
+      expect(spinner.getResponseLines().length).toBe(5)
+      expect(spinner.getResponseLines()[4].endsWith('...')).toBe(true)
+
+      // With actionMsg: text truncation where last text line length > maxTextWidth - 3
+      spinner.showResponse(linesWith46, 'Run: ls')
+      expect(spinner.getResponseLines().length).toBe(5)
+      expect(spinner.getResponseLines()[3].endsWith('...')).toBe(true)
+
+      // Truncation when exceeding maxLines without actionMsg (length <= maxTextWidth - 3)
+      const manyLinesShort = Array.from({ length: 10 }, (_, i) => `Line ${i}`).join('\n')
+      spinner.showResponse(manyLinesShort)
+      expect(spinner.getResponseLines().length).toBe(5)
+      expect(spinner.getResponseLines()[4]).toBe('Line 4...')
+
+      // With actionMsg: strips code blocks and truncates text lines
+      const codeWithText = 'Analysis output:\n```bash\necho "do not include code"\n```\nExtra line 1\nExtra line 2\nExtra line 3\nExtra line 4'
+      spinner.showResponse(codeWithText, 'Run: ls • Tab to accept')
+      const actionLines = spinner.getResponseLines()
+      expect(actionLines.length).toBe(5)
+      expect(actionLines[actionLines.length - 1]).toBe('Run: ls • Tab to accept')
+      expect(actionLines.some(l => l.includes('do not include code'))).toBe(false)
+
+      // With actionMsg: text truncation with short line (<= maxTextWidth - 3)
+      const shortLinesWithAction = 'Line 1\nLine 2\nLine 3\nLine 4\nLine 5\nLine 6'
+      spinner.showResponse(shortLinesWithAction, 'Run: pwd')
+      const shortActionLines = spinner.getResponseLines()
+      expect(shortActionLines.length).toBe(5)
+      expect(shortActionLines[3]).toBe('Line 4...')
+      expect(shortActionLines[4]).toBe('Run: pwd')
+
+      // Shrinking response height clears extra rows
+      spinner.showResponse('One\nTwo\nThree\nFour\nFive')
+      expect(spinner.getBarHeight()).toBe(5)
+      spinner.showResponse('Short single line')
+      expect(spinner.getBarHeight()).toBe(1)
+    } finally {
+      Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
+    }
+  })
+
+  it('covers state transitions and guards with multi-line height and terminal edge cases', () => {
+    const origColumns = process.stdout.columns
+    const origRows = process.stdout.rows
+    const spinner = new Spinner()
+
+    try {
+      Object.defineProperty(process.stdout, 'columns', { value: 80, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: 24, configurable: true })
+
+      // Calling refresh while in response mode delegates to renderResponse
+      spinner.showResponse('Persisted response')
+      writtenChunks = []
+      spinner.refresh()
+      expect(writtenChunks.length).toBeGreaterThan(0)
+      expect(writtenChunks[writtenChunks.length - 1]).toContain('Persisted response')
+
+      // Paused spinner suppresses refresh
+      spinner.pause()
+      writtenChunks = []
+      spinner.refresh()
+      expect(writtenChunks.length).toBe(0)
+      spinner.resume()
+
+      // Guards for idle() when in promptMode without force
+      spinner.prompt('query in progress')
+      spinner.idle(false)
+      expect(spinner.isPrompting()).toBe(true)
+      spinner.idle(true)
+      expect(spinner.isPrompting()).toBe(false)
+
+      // Guards for waiting() when busy without force
+      spinner.start('Busy task')
+      spinner.waiting('Pending fix', false)
+      expect(spinner.isActive()).toBe(true)
+      spinner.waiting('Pending fix', true)
+      expect(spinner.isActive()).toBe(false)
+
+      // State transitions clear extra rows when barHeight > 1
+      spinner.showResponse('Line 1\nLine 2\nLine 3')
+      expect(spinner.getBarHeight()).toBe(3)
+      spinner.start('New task', true)
+      expect(spinner.getBarHeight()).toBe(1)
+
+      spinner.showResponse('Line 1\nLine 2\nLine 3')
+      spinner.running('npm test', true)
+      expect(spinner.getBarHeight()).toBe(1)
+
+      spinner.showResponse('Line 1\nLine 2\nLine 3')
+      spinner.waiting('Waiting msg', true)
+      expect(spinner.getBarHeight()).toBe(1)
+
+      spinner.showResponse('Line 1\nLine 2\nLine 3')
+      spinner.error('Error occurred')
+      expect(spinner.getBarHeight()).toBe(1)
+
+      spinner.start('Busy again', true)
+      spinner.showResponse('Line 1\nLine 2\nLine 3')
+      spinner.start('Busy again 2', true)
+      spinner.stop()
+      expect(spinner.getBarHeight()).toBe(1)
+
+      spinner.showResponse('Line 1\nLine 2\nLine 3')
+      spinner.hide()
+      expect(spinner.getBarHeight()).toBe(1)
+
+      // Terminal with rows <= 1 early exit for applyScrollRegion
+      Object.defineProperty(process.stdout, 'rows', { value: 1, configurable: true })
+      spinner.applyScrollRegion()
+
+      // saveCursor and restoreCursor helpers
+      writtenChunks = []
+      spinner.saveCursor()
+      spinner.restoreCursor()
+      expect(writtenChunks).toEqual(['\x1b7', '\x1b8'])
+
+      // refresh with ANSI sequences in left message
+      Object.defineProperty(process.stdout, 'rows', { value: 24, configurable: true })
+      spinner.refresh(undefined, 'green', '\x1b[32mColored Message\x1b[0m')
+      expect(getLastRenderedBar()).toContain('Colored Message')
+
+      // refresh when columns is too narrow (targetWidth <= rightLen)
+      Object.defineProperty(process.stdout, 'columns', { value: 10, configurable: true })
+      spinner.refresh(undefined, 'green', 'Short')
+      expect(getLastRenderedBar()).toContain('Watching')
     } finally {
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
       Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
