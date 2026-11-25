@@ -6,8 +6,8 @@
 # Show LLM thinking process (optional)
 # showThinking: false
 
-# Quick activation shortcut (default: alt+h)
-shortcut: alt+h
+# Quick activation shortcut (default: ctrl+space)
+shortcut: ctrl+space
 
 # Permissions configuration
 permissions:

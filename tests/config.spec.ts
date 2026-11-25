@@ -292,7 +292,7 @@ describe('config', () => {
     expect(configPath.endsWith('config.yaml')).toBe(true)
 
     const template = getDefaultSettingsTemplate()
-    expect(template).toContain('shortcut: alt+h')
+    expect(template).toContain('shortcut: ctrl+space')
     expect(template).toContain('permissions:')
     expect(template).toContain('auto_run:')
 
@@ -302,8 +302,11 @@ describe('config', () => {
     expect(fs.readFileSync(targetPath, 'utf-8')).toBe(template)
   })
 
-  it('parses shortcuts correctly and supports alt+h default', async () => {
+  it('parses shortcuts correctly and supports ctrl+space and alt+h defaults', async () => {
     const { parseShortcutToSequence } = await import('../src/config')
+    expect(parseShortcutToSequence('ctrl+space')).toBe('\x00')
+    expect(parseShortcutToSequence('Ctrl+Space')).toBe('\x00')
+    expect(parseShortcutToSequence('ctrl+@')).toBe('\x00')
     expect(parseShortcutToSequence('alt+h')).toBe('\x1bh')
     expect(parseShortcutToSequence('Alt+H')).toBe('\x1bh')
     expect(parseShortcutToSequence('ctrl+a')).toBe('\x01')

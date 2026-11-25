@@ -154,6 +154,12 @@ export class ShellSession implements InteractionHandler {
   private pendingSecurityResult: SecurityCheckResult | null = null
   private pendingSecurityContinuation?: () => Promise<void> | void
   private inAlternateScreen = false
+  private isPromptMode = false
+  private promptBuffer = ''
+  private promptCursor = 0
+  private promptHistory: string[] = []
+  private promptHistoryIndex = -1
+  private promptSavedDraft = ''
 
   private exitHandler = () => {
     this.cleanup()
@@ -172,9 +178,9 @@ export class ShellSession implements InteractionHandler {
     const cols = process.stdout.columns || 80
     const totalRows = process.stdout.rows || 24
     const rows = Math.max(1, totalRows - 1)
-
-    const shortcut = options.shortcut !== undefined ? options.shortcut : 'alt+h'
     const config = loadConfig()
+    const shortcut = options.shortcut !== undefined ? options.shortcut : (config.shortcut || 'ctrl+space')
+
     this.llmOptions = options
     this.rawShortcut = shortcut || undefined
     this.shortcutSequence = parseShortcutToSequence(shortcut)
@@ -216,7 +222,17 @@ export class ShellSession implements InteractionHandler {
       this.setupZshIntegration(cleanEnv)
     } else {
       const pc = 'printf "\\033]133;D;%d\\007" "$?"'
-      cleanEnv.PROMPT_COMMAND = cleanEnv.PROMPT_COMMAND ? `${pc}; ${cleanEnv.PROMPT_COMMAND}` : pc
+      cleanEnv.PROMPT_COMMAND = cleanEnv.PROMPT_COMMAND ? `${pc}; history -a; ${cleanEnv.PROMPT_COMMAND}` : `${pc}; history -a`
+      const userHome = process.env.HOME || os.homedir()
+      if (!cleanEnv.HISTFILE) {
+        cleanEnv.HISTFILE = path.join(userHome, '.bash_history')
+      }
+      if (!cleanEnv.HISTSIZE) {
+        cleanEnv.HISTSIZE = '10000'
+      }
+      if (!cleanEnv.HISTFILESIZE) {
+        cleanEnv.HISTFILESIZE = '20000'
+      }
     }
 
     // Spawn PTY
@@ -244,7 +260,11 @@ export class ShellSession implements InteractionHandler {
       this.terminal.resize(cols, rows)
       if (process.stdout.isTTY && !this.inAlternateScreen) {
         this.spinner.applyScrollRegion()
-        this.spinner.refresh()
+        if (this.isPromptMode) {
+          this.spinner.prompt(this.promptBuffer, this.promptCursor)
+        } else {
+          this.spinner.refresh()
+        }
       }
     })
   }
@@ -448,6 +468,8 @@ export class ShellSession implements InteractionHandler {
     const origZdotdir = process.env.ZDOTDIR || ''
     const userHome = process.env.HOME || os.homedir()
     const targetDir = origZdotdir || userHome
+    const defaultHistfile = path.join(userHome, '.zsh_history')
+    const histfile = process.env.HISTFILE || defaultHistfile
     const createRc = (name: string) => `if [ -f "${path.join(targetDir, name)}" ]; then\n  source "${path.join(targetDir, name)}"\nfi\n`
     const zshrcContent = [
       origZdotdir ? `export ZDOTDIR="${origZdotdir}"` : 'unset ZDOTDIR',
@@ -457,7 +479,22 @@ export class ShellSession implements InteractionHandler {
       '  printf "\\033]133;D;%d\\007" "$?"',
       '}',
       'add-zsh-hook precmd __hal_precmd 2>/dev/null || precmd_functions+=(__hal_precmd)',
-      'alias hal=\'noglob hal\'\n'
+      'alias hal=\'noglob hal\'',
+      'if [ -z "$HISTFILE" ]; then',
+      `  export HISTFILE="${histfile}"`,
+      'fi',
+      `if [ ! -f "$HISTFILE" ] && [ -f "${path.join(userHome, '.bash_history')}" ]; then`,
+      `  cp "${path.join(userHome, '.bash_history')}" "$HISTFILE" 2>/dev/null || true`,
+      'fi',
+      'if [ -z "$SAVEHIST" ] || [ "$SAVEHIST" -eq 0 ] 2>/dev/null; then',
+      '  export SAVEHIST=10000',
+      'fi',
+      'if [ -z "$HISTSIZE" ] || [ "$HISTSIZE" -lt 1000 ] 2>/dev/null; then',
+      '  export HISTSIZE=10000',
+      'fi',
+      'setopt APPEND_HISTORY 2>/dev/null',
+      'setopt INC_APPEND_HISTORY 2>/dev/null',
+      '[ -f "$HISTFILE" ] && fc -R "$HISTFILE" 2>/dev/null || true\n'
     ].join('\n')
 
     const zshenvContent = [
@@ -474,6 +511,9 @@ export class ShellSession implements InteractionHandler {
 
     cleanEnv.ZDOTDIR = tmpDir
     cleanEnv.skip_global_compinit = '1'
+    cleanEnv.HISTFILE = histfile
+    cleanEnv.SAVEHIST = cleanEnv.SAVEHIST || '10000'
+    cleanEnv.HISTSIZE = cleanEnv.HISTSIZE || '10000'
     if (origZdotdir) {
       cleanEnv.HAL_ORIGINAL_ZDOTDIR = origZdotdir
     }
@@ -814,6 +854,11 @@ export class ShellSession implements InteractionHandler {
       this.voiceClient.stop().catch(() => {})
     }
 
+    if (this.isPromptMode) {
+      await this.handlePromptInput(chunk)
+      return
+    }
+
     if (this.waitingForSecurityConfirm) {
       const key = chunk.toLowerCase()
       if (key === 'y') {
@@ -982,12 +1027,25 @@ export class ShellSession implements InteractionHandler {
       return
     }
 
+    if (this.spinner.isShowingResponse()) {
+      if (this.pendingFixCommand && (chunk === '\t' || this.isFixAcceptShortcut(chunk))) {
+        // Handled by fix shortcuts below
+      } else if (chunk === '\x1b') {
+        this.pendingFixCommand = ''
+        this.spinner.collapseResponse()
+        return
+      } else {
+        this.pendingFixCommand = ''
+        this.spinner.collapseResponse()
+      }
+    }
+
     // Tab accepts the fix and pushes it to the shell prompt so the user can inspect/edit or hit Enter
     if (this.pendingFixCommand && chunk === '\t' && !this.inputBuffer.trim()) {
       const commandToRun = this.pendingFixCommand
       this.pendingFixCommand = ''
       this.lastFailedCommand = null
-      this.spinner.idle(true)
+      this.spinner.collapseResponse()
       this.inputBuffer = commandToRun
       this.ptyProcess.write(`\x15${commandToRun}`)
       return
@@ -998,6 +1056,7 @@ export class ShellSession implements InteractionHandler {
       const commandToRun = this.pendingFixCommand
       this.pendingFixCommand = ''
       this.lastFailedCommand = null
+      this.spinner.collapseResponse()
       this.spinner.running(commandToRun, true)
       this.inputBuffer = commandToRun
       this.outputBuffer = ''
@@ -1009,13 +1068,11 @@ export class ShellSession implements InteractionHandler {
     }
 
     if (this.shortcutSequence && chunk === this.shortcutSequence) {
-      if (this.inputBuffer.trim()) {
-        // eslint-disable-next-line no-control-regex
-        this.savedInput = this.inputBuffer.replace(/[\x00-\x1F\x7F]/g, '')
-        this.ptyProcess.write('\x05\x15')
+      if (this.inAlternateScreen) {
+        this.ptyProcess.write(chunk)
+        return
       }
-      this.inputBuffer = 'hal '
-      this.ptyProcess.write('hal ')
+      this.startPromptMode()
       return
     }
 
@@ -1182,7 +1239,193 @@ export class ShellSession implements InteractionHandler {
     this.processQuery(query)
   }
 
+  private startPromptMode() {
+    if (this.isPromptMode || this.isProcessing) return
+    this.isPromptMode = true
+    this.promptBuffer = ''
+    this.promptCursor = 0
+    this.promptHistoryIndex = -1
+    this.promptSavedDraft = ''
+    this.spinner.saveCursor()
+    this.spinner.prompt(this.promptBuffer, this.promptCursor)
+  }
+
+  private cancelPromptMode() {
+    if (!this.isPromptMode) return
+    this.isPromptMode = false
+    this.promptBuffer = ''
+    this.promptCursor = 0
+    this.promptHistoryIndex = -1
+    this.promptSavedDraft = ''
+    this.spinner.endPrompt()
+    this.spinner.restoreCursor()
+    this.spinner.idle(true)
+  }
+
+  private async handlePromptInput(chunk: string) {
+    if (chunk === '\x1b' || chunk === '\x03' || (this.shortcutSequence && chunk === this.shortcutSequence)) {
+      this.cancelPromptMode()
+      return
+    }
+
+    if (chunk.includes('\r') || chunk.includes('\n')) {
+      const newlineIdx = chunk.search(/[\r\n]/)
+      // eslint-disable-next-line no-control-regex
+      const beforeNewline = chunk.slice(0, newlineIdx).replace(/[\x00-\x1f\x7f]/g, '')
+      if (beforeNewline) {
+        this.promptBuffer = this.promptBuffer.slice(0, this.promptCursor) + beforeNewline + this.promptBuffer.slice(this.promptCursor)
+      }
+      const query = this.promptBuffer.trim()
+      this.isPromptMode = false
+      this.promptBuffer = ''
+      this.promptCursor = 0
+      this.promptHistoryIndex = -1
+      this.promptSavedDraft = ''
+      this.spinner.endPrompt()
+      this.spinner.restoreCursor()
+
+      if (!query) {
+        this.spinner.idle(true)
+        return
+      }
+
+      this.promptHistory.push(query)
+
+      if (this.isProcessing) {
+        this.queryQueue.push(query)
+      } else {
+        this.flushHistory()
+        this.pendingInput = `hal ${query}`
+        this.pendingStartTime = new Date()
+
+        this.isProcessing = true
+        this.pendingResponse = ''
+        this.pendingCommand = ''
+        this.spinner.start(query, true)
+
+        this.processQuery(query)
+      }
+      return
+    }
+
+    if (chunk === '\x7f' || chunk === '\b' || chunk === '\x08') {
+      if (this.promptCursor > 0) {
+        this.promptBuffer = this.promptBuffer.slice(0, this.promptCursor - 1) + this.promptBuffer.slice(this.promptCursor)
+        this.promptCursor--
+        this.spinner.prompt(this.promptBuffer, this.promptCursor)
+      }
+      return
+    }
+
+    if (chunk === '\x1b[3~') {
+      if (this.promptCursor < this.promptBuffer.length) {
+        this.promptBuffer = this.promptBuffer.slice(0, this.promptCursor) + this.promptBuffer.slice(this.promptCursor + 1)
+        this.spinner.prompt(this.promptBuffer, this.promptCursor)
+      }
+      return
+    }
+
+    if (chunk === '\x1b[D') {
+      if (this.promptCursor > 0) {
+        this.promptCursor--
+        this.spinner.prompt(this.promptBuffer, this.promptCursor)
+      }
+      return
+    }
+
+    if (chunk === '\x1b[C') {
+      if (this.promptCursor < this.promptBuffer.length) {
+        this.promptCursor++
+        this.spinner.prompt(this.promptBuffer, this.promptCursor)
+      }
+      return
+    }
+
+    if (chunk === '\x1b[A') {
+      if (this.promptHistory.length > 0) {
+        if (this.promptHistoryIndex === -1) {
+          this.promptSavedDraft = this.promptBuffer
+          this.promptHistoryIndex = this.promptHistory.length - 1
+        } else if (this.promptHistoryIndex > 0) {
+          this.promptHistoryIndex--
+        }
+        this.promptBuffer = this.promptHistory[this.promptHistoryIndex]
+        this.promptCursor = this.promptBuffer.length
+        this.spinner.prompt(this.promptBuffer, this.promptCursor)
+      }
+      return
+    }
+
+    if (chunk === '\x1b[B') {
+      if (this.promptHistoryIndex !== -1) {
+        if (this.promptHistoryIndex < this.promptHistory.length - 1) {
+          this.promptHistoryIndex++
+          this.promptBuffer = this.promptHistory[this.promptHistoryIndex]
+        } else {
+          this.promptHistoryIndex = -1
+          this.promptBuffer = this.promptSavedDraft
+        }
+        this.promptCursor = this.promptBuffer.length
+        this.spinner.prompt(this.promptBuffer, this.promptCursor)
+      }
+      return
+    }
+
+    if (chunk === '\x1b[H' || chunk === '\x1b[1~' || chunk === '\x01') {
+      this.promptCursor = 0
+      this.spinner.prompt(this.promptBuffer, this.promptCursor)
+      return
+    }
+
+    if (chunk === '\x1b[F' || chunk === '\x1b[4~' || chunk === '\x05') {
+      this.promptCursor = this.promptBuffer.length
+      this.spinner.prompt(this.promptBuffer, this.promptCursor)
+      return
+    }
+
+    if (chunk === '\x15') {
+      this.promptBuffer = this.promptBuffer.slice(this.promptCursor)
+      this.promptCursor = 0
+      this.spinner.prompt(this.promptBuffer, this.promptCursor)
+      return
+    }
+
+    if (chunk === '\x0b') {
+      this.promptBuffer = this.promptBuffer.slice(0, this.promptCursor)
+      this.spinner.prompt(this.promptBuffer, this.promptCursor)
+      return
+    }
+
+    if (chunk === '\x17') {
+      const before = this.promptBuffer.slice(0, this.promptCursor)
+      const after = this.promptBuffer.slice(this.promptCursor)
+      const match = before.match(/^(.*?)(\s*\S+)\s*$/)
+      if (match) {
+        this.promptBuffer = match[1] + after
+        this.promptCursor = match[1].length
+      } else {
+        this.promptBuffer = after
+        this.promptCursor = 0
+      }
+      this.spinner.prompt(this.promptBuffer, this.promptCursor)
+      return
+    }
+
+    if (chunk.startsWith('\x1b')) {
+      return
+    }
+
+    // eslint-disable-next-line no-control-regex
+    const clean = chunk.replace(/[\x00-\x1f\x7f]/g, '')
+    if (clean) {
+      this.promptBuffer = this.promptBuffer.slice(0, this.promptCursor) + clean + this.promptBuffer.slice(this.promptCursor)
+      this.promptCursor += clean.length
+      this.spinner.prompt(this.promptBuffer, this.promptCursor)
+    }
+  }
+
   private isCommandRunning(): boolean {
+    if (this.isPromptMode) return false
     if (this.waitingForCommandConfirm) return false
     if (this.waitingForSecurityConfirm) return false
     if (this.activeInteractionPrompt) return false
@@ -1426,13 +1669,10 @@ export class ShellSession implements InteractionHandler {
       this.deliveryTimeout = null
     }
 
-    if (this.pendingResponse) {
-      const textToSpeak = this.pendingResponse
-      this.outputBuffer += `\n${this.pendingResponse}`
-      process.stdout.write(`\n${this.pendingResponse}`)
-
-      if (this.voiceConfig.enabled && this.voiceConfig.speakResponses && textToSpeak.trim()) {
-        this.getVoiceClient().speak(textToSpeak, {
+    const responseText = this.pendingResponse
+    if (responseText) {
+      if (this.voiceConfig.enabled && this.voiceConfig.speakResponses && responseText.trim()) {
+        this.getVoiceClient().speak(responseText, {
           voice: this.voiceConfig.defaultVoice,
           speed: this.voiceConfig.speed
         }).catch((err: unknown) => {
@@ -1474,8 +1714,8 @@ export class ShellSession implements InteractionHandler {
         this.pendingFixCommand = commandToRun
         this.pendingCommand = ''
         const label = commandToRun.length > 25 ? `${commandToRun.slice(0, 22)}...` : commandToRun
-        this.spinner.fix(`Run: ${label} • Tab to accept • Alt+Enter to run`)
-        this.ptyProcess.write('\r')
+        const actionMsg = `Run: ${label} • Tab to accept • Alt+Enter to run`
+        this.spinner.showResponse(responseText || '', actionMsg)
         if (this.savedInput) {
           this.inputBuffer = this.savedInput
           this.ptyProcess.write(this.savedInput)
@@ -1484,8 +1724,11 @@ export class ShellSession implements InteractionHandler {
         setTimeout(() => this.processNextQuery(), 10)
       }
     } else {
-      this.spinner.idle(true)
-      this.ptyProcess.write('\r') // send Enter to get a new prompt
+      if (responseText && responseText.trim()) {
+        this.spinner.showResponse(responseText)
+      } else {
+        this.spinner.idle(true)
+      }
       if (this.savedInput) {
         this.inputBuffer = this.savedInput
         this.ptyProcess.write(this.savedInput)
@@ -1518,6 +1761,9 @@ export class ShellSession implements InteractionHandler {
   }
 
   private cleanup() {
+    if (this.isPromptMode) {
+      this.cancelPromptMode()
+    }
     this.spinner.hide()
 
     if (this.stdinListener) {

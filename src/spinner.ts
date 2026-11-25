@@ -14,6 +14,13 @@ export class Spinner {
   private status: SpinnerStatus = 'Listening'
   private color: SpinnerColor = 'green'
   private paused = false
+  private promptMode = false
+  private promptText = ''
+  private promptCursor = 0
+  private runningCmd = ''
+  private barHeight = 1
+  private responseMode = false
+  private responseLines: string[] = []
 
   setupScrollRegion() {
     const rows = process.stdout.rows || 24
@@ -30,7 +37,8 @@ export class Spinner {
     const restore = '\x1b8'
 
     if (rows <= 1) return
-    process.stdout.write(`${save}\x1b[1;${rows - 1}r${restore}`)
+    const bottom = Math.max(1, rows - this.barHeight)
+    process.stdout.write(`${save}\x1b[1;${bottom}r${restore}`)
   }
 
   pause() {
@@ -46,7 +54,13 @@ export class Spinner {
   idle(force = false) {
     if (this.state === 'done' && !force) return
     if (this.state === 'busy' && !force) return
+    if (this.promptMode && !force) return
+    this.clearExtraRows(1)
+    this.responseMode = false
+    this.responseLines = []
     this.state = 'idle'
+    this.promptMode = false
+    this.runningCmd = ''
     this.message = ''
     this.status = 'Listening'
     this.color = 'green'
@@ -60,18 +74,39 @@ export class Spinner {
   running(cmd: string, force = false) {
     if (this.state === 'done' && !force) return
     if (this.state === 'busy' && !force) return
+    this.clearExtraRows(1)
+    this.responseMode = false
+    this.responseLines = []
     this.state = 'busy'
-    const trimmed = cmd.trim()
-    const displayCmd = trimmed.length > 20 ? `${trimmed.slice(0, 17)}...` : trimmed
-    this.message = displayCmd ? `Running '${displayCmd}'` : 'Running'
+    this.promptMode = false
+    this.runningCmd = cmd.trim()
+    this.updateRunningMessage()
     this.status = 'Running'
     this.color = 'orange'
     this.refresh()
   }
 
+  private updateRunningMessage() {
+    if (!this.runningCmd) {
+      this.message = 'Running'
+      return
+    }
+    const cols = process.stdout.columns || 80
+    const maxCmdLen = Math.max(20, Math.floor(cols / 2))
+    const displayCmd = this.runningCmd.length > maxCmdLen
+      ? `${this.runningCmd.slice(0, maxCmdLen - 3)}...`
+      : this.runningCmd
+    this.message = `Running '${displayCmd}'`
+  }
+
   start(message?: string, force = false) {
     if (this.state === 'busy' && !force) return
+    this.clearExtraRows(1)
+    this.responseMode = false
+    this.responseLines = []
     this.state = 'busy'
+    this.promptMode = false
+    this.runningCmd = ''
     this.message = message || ''
     this.status = 'Thinking'
     this.color = 'orange'
@@ -84,7 +119,12 @@ export class Spinner {
 
   waiting(message?: string, force = false) {
     if (this.state === 'busy' && !force) return
+    this.clearExtraRows(1)
+    this.responseMode = false
+    this.responseLines = []
     this.state = 'done'
+    this.promptMode = false
+    this.runningCmd = ''
     this.message = message || ''
     this.status = 'Waiting'
     this.color = 'orange'
@@ -92,7 +132,12 @@ export class Spinner {
   }
 
   error(message = 'Error') {
+    this.clearExtraRows(1)
+    this.responseMode = false
+    this.responseLines = []
     this.state = 'done'
+    this.promptMode = false
+    this.runningCmd = ''
     this.color = 'red'
     this.message = message
     this.status = 'Error'
@@ -105,7 +150,12 @@ export class Spinner {
 
   stop(finalChar?: string, color: SpinnerColor = 'green', message?: string, status?: SpinnerStatus) {
     if (this.state !== 'busy') return
+    this.clearExtraRows(1)
+    this.responseMode = false
+    this.responseLines = []
     this.state = 'done'
+    this.promptMode = false
+    this.runningCmd = ''
     this.color = color === 'yellow' ? 'orange' : color
     this.message = message || ''
     this.status = status || (color === 'red' ? 'Error' : (color === 'orange' || color === 'yellow' ? 'Waiting' : 'Listening'))
@@ -117,8 +167,13 @@ export class Spinner {
     const save = '\x1b7'
     const restore = '\x1b8'
 
+    this.clearExtraRows(1)
+    this.responseMode = false
+    this.responseLines = []
     this.state = 'idle'
     this.paused = false
+    this.promptMode = false
+    this.runningCmd = ''
     process.stdout.write(`${save}\x1b[${rows};1H\x1b[0m\x1b[2K\x1b[r${restore}`)
   }
 
@@ -126,16 +181,273 @@ export class Spinner {
     return this.state === 'busy'
   }
 
+  isPrompting(): boolean {
+    return this.promptMode
+  }
+
+  getPromptText(): string {
+    return this.promptText
+  }
+
+  getPromptCursor(): number {
+    return this.promptCursor
+  }
+
+  getBarHeight(): number {
+    return this.barHeight
+  }
+
+  isShowingResponse(): boolean {
+    return this.responseMode
+  }
+
+  getResponseLines(): string[] {
+    return [...this.responseLines]
+  }
+
+  collapseResponse() {
+    if (!this.responseMode && this.barHeight <= 1) return
+    this.responseMode = false
+    this.responseLines = []
+    this.clearExtraRows(1)
+    this.idle(true)
+  }
+
+  showResponse(text: string, actionMsg?: string) {
+    this.state = 'done'
+    this.promptMode = false
+    this.runningCmd = ''
+    this.responseMode = true
+    this.color = 'green'
+    this.status = 'Listening'
+
+    const cols = process.stdout.columns || 80
+    const totalRows = process.stdout.rows || 24
+    const targetWidth = Math.max(0, cols - 1)
+    const rightSideSample = `${HAL_EYE} Hal`
+    const rightLen = stripAnsi(rightSideSample).length
+    const maxTextWidth = Math.max(10, targetWidth - rightLen - 2)
+
+    let cleanText = stripAnsi(text).trim()
+    if (actionMsg) {
+      cleanText = cleanText.replace(/```[\w]*\n?[\s\S]*?```/g, '').trim()
+    } else {
+      cleanText = cleanText.replace(/```[\w]*\n?/g, '').replace(/```/g, '').trim()
+    }
+
+    const rawParagraphs = cleanText ? cleanText.split(/\r?\n/) : []
+    const wrapped: string[] = []
+
+    for (const para of rawParagraphs) {
+      const trimmed = para.trim()
+      if (!trimmed) continue
+      if (trimmed.length <= maxTextWidth) {
+        wrapped.push(trimmed)
+      } else {
+        const words = trimmed.split(/\s+/)
+        let curLine = ''
+        for (const word of words) {
+          if (!curLine) {
+            curLine = word
+          } else if (curLine.length + 1 + word.length <= maxTextWidth) {
+            curLine += ' ' + word
+          } else {
+            wrapped.push(curLine)
+            curLine = word
+          }
+        }
+        if (curLine) {
+          wrapped.push(curLine)
+        }
+      }
+    }
+
+    const maxLines = Math.min(5, Math.max(1, Math.floor(totalRows / 2)))
+    const lines: string[] = []
+
+    if (actionMsg) {
+      const maxTextLines = Math.max(0, maxLines - 1)
+      const textLines = wrapped.slice(0, maxTextLines)
+      if (wrapped.length > maxTextLines && textLines.length > 0) {
+        const lastIdx = textLines.length - 1
+        if (textLines[lastIdx].length > maxTextWidth - 3) {
+          textLines[lastIdx] = textLines[lastIdx].slice(0, maxTextWidth - 3) + '...'
+        } else {
+          textLines[lastIdx] += '...'
+        }
+      }
+      lines.push(...textLines)
+      lines.push(actionMsg.trim())
+    } else if (wrapped.length > 0) {
+      const textLines = wrapped.slice(0, maxLines)
+      if (wrapped.length > maxLines && textLines.length > 0) {
+        const lastIdx = textLines.length - 1
+        if (textLines[lastIdx].length > maxTextWidth - 3) {
+          textLines[lastIdx] = textLines[lastIdx].slice(0, maxTextWidth - 3) + '...'
+        } else {
+          textLines[lastIdx] += '...'
+        }
+      }
+      lines.push(...textLines)
+    } else {
+      lines.push('Done')
+    }
+
+    const newHeight = Math.max(1, Math.min(maxLines, lines.length))
+    this.responseLines = lines
+
+    if (newHeight > this.barHeight && totalRows > newHeight) {
+      const delta = newHeight - this.barHeight
+      const save = '\x1b7'
+      const restore = '\x1b8'
+      process.stdout.write(`\x1b[?25l${save}\x1b[${totalRows};1H${'\n'.repeat(delta)}\x1b[1;${totalRows - newHeight}r${restore}\x1b[?25h`)
+    } else if (newHeight < this.barHeight) {
+      this.clearExtraRows(newHeight)
+    }
+
+    this.barHeight = newHeight
+    this.renderResponse()
+  }
+
+  private clearExtraRows(newHeight = 1) {
+    const totalRows = process.stdout.rows || 24
+    if (this.barHeight > newHeight) {
+      const save = '\x1b7'
+      const restore = '\x1b8'
+      let clearSeq = `\x1b[?25l${save}`
+      for (let r = totalRows - this.barHeight + 1; r <= totalRows - newHeight; r++) {
+        clearSeq += `\x1b[${r};1H\x1b[2K`
+      }
+      clearSeq += `\x1b[1;${Math.max(1, totalRows - newHeight)}r${restore}\x1b[?25h`
+      process.stdout.write(clearSeq)
+      this.barHeight = newHeight
+    }
+  }
+
+  private renderResponse() {
+    if (this.paused) return
+    const cols = process.stdout.columns || 80
+    const totalRows = process.stdout.rows || 24
+    const targetWidth = Math.max(0, cols - 1)
+    const K = this.barHeight
+    const bgSeq = chalk.bgHex(STATUS_BG)(' ').replace(' ', '').replace('\x1b[49m', '')
+    const save = '\x1b7'
+    const restore = '\x1b8'
+
+    let buffer = `\x1b[?25l${save}`
+
+    for (let i = 0; i < K; i++) {
+      const r = totalRows - K + 1 + i
+      const lineText = this.responseLines[i] || ''
+      let content = ''
+
+      if (i === 0) {
+        const eyeGlyph = HAL_EYE
+        const eye = chalk.bold.cyan(eyeGlyph)
+        const statusText = chalk.cyan('Hal')
+        const rightSide = `${eye} ${statusText}`
+        const rightLen = stripAnsi(rightSide).length
+        const leftStyled = chalk.hex(TEXT_COLOR)(lineText)
+        const leftLen = stripAnsi(lineText).length
+        const padLen = Math.max(1, targetWidth - leftLen - rightLen)
+        content = `${leftStyled}${' '.repeat(padLen)}${rightSide}`
+      } else {
+        const leftStyled = chalk.hex(TEXT_COLOR)(lineText)
+        const leftLen = stripAnsi(lineText).length
+        const padLen = Math.max(0, targetWidth - leftLen)
+        content = `${leftStyled}${' '.repeat(padLen)}`
+      }
+
+      const styledBar = chalk.bgHex(STATUS_BG)(content)
+      // eslint-disable-next-line no-control-regex
+      const coloredBar = bgSeq ? styledBar.replace(/\x1b\[0m/g, `\x1b[0m${bgSeq}`).replace(/\x1b\[49m$/, '') : styledBar
+      const finalLine = bgSeq ? `${coloredBar}${bgSeq}\x1b[K\x1b[0m` : `${coloredBar}\x1b[K`
+
+      buffer += `\x1b[${r};1H${finalLine}`
+    }
+
+    buffer += `${restore}\x1b[?25h`
+    process.stdout.write(buffer)
+  }
+
+  saveCursor() {
+    process.stdout.write('\x1b7')
+  }
+
+  restoreCursor() {
+    process.stdout.write('\x1b8')
+  }
+
+  prompt(text: string, cursorOffset?: number) {
+    this.clearExtraRows(1)
+    this.responseMode = false
+    this.responseLines = []
+    this.promptMode = true
+    this.promptText = text
+    this.promptCursor = cursorOffset !== undefined ? Math.max(0, Math.min(text.length, cursorOffset)) : text.length
+    this.refresh()
+  }
+
+  endPrompt() {
+    this.promptMode = false
+    this.promptText = ''
+    this.promptCursor = 0
+  }
+
   refresh(char?: string, color?: SpinnerColor, message?: string, status?: SpinnerStatus | string) {
     if (this.paused) return
+
+    if (this.responseMode) {
+      this.renderResponse()
+      return
+    }
+
+    const cols = process.stdout.columns || 80
+    const targetWidth = Math.max(0, cols - 1)
+
+    if (this.promptMode) {
+      const eyeGlyph = char || HAL_EYE
+      const rightSide = `${chalk.bold.cyan(eyeGlyph)} ${chalk.cyan('Prompt')}`
+      const rightLen = stripAnsi(rightSide).length
+      const prefix = '> '
+      const prefixLen = prefix.length
+      const maxTextLen = Math.max(0, targetWidth - rightLen - prefixLen - 1)
+
+      let displayStart = 0
+      if (this.promptCursor > maxTextLen - 1) {
+        displayStart = Math.min(this.promptCursor - maxTextLen + 5, this.promptText.length - maxTextLen)
+        if (displayStart < 0) displayStart = 0
+      }
+      const visibleText = this.promptText.slice(displayStart, displayStart + maxTextLen)
+      const relativeCursor = this.promptCursor - displayStart
+
+      const prefixStyled = chalk.bold.cyan(prefix)
+      const textStyled = chalk.hex(TEXT_COLOR)(visibleText)
+      const leftPart = `${prefixStyled}${textStyled}`
+      const leftLen = prefixLen + visibleText.length
+      const padLen = Math.max(1, targetWidth - leftLen - rightLen)
+      const content = `${leftPart}${' '.repeat(padLen)}${rightSide}`
+
+      const styledBar = chalk.bgHex(STATUS_BG)(content)
+      const bgSeq = chalk.bgHex(STATUS_BG)(' ').replace(' ', '').replace('\x1b[49m', '')
+      // eslint-disable-next-line no-control-regex
+      const coloredBar = bgSeq ? styledBar.replace(/\x1b\[0m/g, `\x1b[0m${bgSeq}`).replace(/\x1b\[49m$/, '') : styledBar
+      const finalContent = bgSeq ? `${coloredBar}${bgSeq}\x1b[K\x1b[0m` : `${coloredBar}\x1b[K`
+
+      const cursorCol = 1 + prefixLen + relativeCursor
+      this.renderBottomBar(finalContent, cursorCol)
+      return
+    }
+
+    if (this.status === 'Running' && this.runningCmd && message === undefined) {
+      this.updateRunningMessage()
+    }
 
     const activeColor = color || this.color
     const activeStatus = (status || (message && ['Listening', 'Thinking', 'Waiting', 'Running', 'Error'].includes(message) ? message : undefined) || (color ? (color === 'green' ? 'Listening' : (color === 'red' ? 'Error' : 'Thinking')) : this.status)) as SpinnerStatus
     const rawMsg = message !== undefined ? message : this.message
     const activeMsg = (rawMsg && ['Listening', 'Thinking', 'Waiting', 'Running', 'Error'].includes(rawMsg)) ? '' : rawMsg
     const eyeGlyph = char || HAL_EYE
-    const cols = process.stdout.columns || 80
-    const targetWidth = Math.max(0, cols - 1)
 
     let eye = ''
     let statusText = ''
@@ -192,11 +504,15 @@ export class Spinner {
     this.renderBottomBar(finalContent)
   }
 
-  private renderBottomBar(content: string) {
+  private renderBottomBar(content: string, cursorCol?: number) {
     const rows = process.stdout.rows || 24
     const save = '\x1b7'
     const restore = '\x1b8'
 
-    process.stdout.write(`\x1b[?25l${save}\x1b[${rows};1H${content}${restore}\x1b[?25h`)
+    if (cursorCol !== undefined) {
+      process.stdout.write(`\x1b[?25l\x1b[${rows};1H${content}\x1b[${rows};${cursorCol}H\x1b[?25h`)
+    } else {
+      process.stdout.write(`\x1b[?25l${save}\x1b[${rows};1H${content}${restore}\x1b[?25h`)
+    }
   }
 }

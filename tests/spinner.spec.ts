@@ -66,28 +66,50 @@ describe('spinner', () => {
     expect(output.endsWith('⦿ Thinking')).toBe(true)
   })
 
-  it('sets orange HAL eye and formats command when running() is called', () => {
+  it('sets orange HAL eye and formats command when running() is called with dynamic width allocation', () => {
+    const origColumns = process.stdout.columns
     const spinner = new Spinner()
-    spinner.running('git status', true)
-    expect(spinner.isActive()).toBe(true)
-    let output = getLastRenderedBar()
-    expect(output).toContain("Running 'git status'")
-    expect(output.startsWith("Running 'git status'")).toBe(true)
-    expect(output.endsWith('⦿ Running')).toBe(true)
 
-    // Truncates commands longer than 20 chars
-    spinner.stop()
-    spinner.running('docker-compose up -d --build --remove-orphans', true)
-    output = getLastRenderedBar()
-    expect(output).toContain("Running 'docker-compose up...'")
-    expect(output.startsWith("Running 'docker-compose up...'")).toBe(true)
-    expect(output.endsWith('⦿ Running')).toBe(true)
+    try {
+      Object.defineProperty(process.stdout, 'columns', { value: 80, configurable: true })
+      spinner.running('git status', true)
+      expect(spinner.isActive()).toBe(true)
+      let output = getLastRenderedBar()
+      expect(output).toContain("Running 'git status'")
+      expect(output.startsWith("Running 'git status'")).toBe(true)
+      expect(output.endsWith('⦿ Running')).toBe(true)
 
-    // Handles empty or whitespace-only command
-    spinner.stop()
-    spinner.running('   ', true)
-    output = getLastRenderedBar()
-    expect(output.endsWith('⦿ Running')).toBe(true)
+      // Uses up to half the available width (40 chars on 80 cols)
+      spinner.stop()
+      spinner.running('docker-compose up -d --build --remove-orphans', true)
+      output = getLastRenderedBar()
+      expect(output).toContain("Running 'docker-compose up -d --build --remove...'")
+      expect(output.startsWith("Running 'docker-compose up -d --build --remove...'")).toBe(true)
+      expect(output.endsWith('⦿ Running')).toBe(true)
+
+      // On wider terminals (e.g. 120 cols), does not truncate commands that fit in half width
+      Object.defineProperty(process.stdout, 'columns', { value: 120, configurable: true })
+      spinner.stop()
+      spinner.running('docker-compose up -d --build --remove-orphans', true)
+      output = getLastRenderedBar()
+      expect(output).toContain("Running 'docker-compose up -d --build --remove-orphans'")
+      expect(output.startsWith("Running 'docker-compose up -d --build --remove-orphans'")).toBe(true)
+
+      // On narrower terminals (e.g. 50 cols), truncates to half width (25 chars)
+      Object.defineProperty(process.stdout, 'columns', { value: 50, configurable: true })
+      spinner.stop()
+      spinner.running('docker-compose up -d --build --remove-orphans', true)
+      output = getLastRenderedBar()
+      expect(output).toContain("Running 'docker-compose up -d -...'")
+
+      // Handles empty or whitespace-only command
+      spinner.stop()
+      spinner.running('   ', true)
+      output = getLastRenderedBar()
+      expect(output.endsWith('⦿ Running')).toBe(true)
+    } finally {
+      Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
+    }
   })
 
   it('does not transition running() or idle() when busy or done unless forced', () => {
@@ -310,6 +332,102 @@ describe('spinner', () => {
       expect(lastRawChunk).toContain('\x1b[48;2;48;48;48m')
     } finally {
       Object.defineProperty(chalk, 'level', { value: origLevel, configurable: true })
+    }
+  })
+
+  it('renders interactive prompt mode in the status bar with cursor positioning', () => {
+    const origColumns = process.stdout.columns
+    const origRows = process.stdout.rows
+    const spinner = new Spinner()
+
+    try {
+      Object.defineProperty(process.stdout, 'columns', { value: 80, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: 24, configurable: true })
+
+      spinner.prompt('list docker containers', 4)
+      expect(spinner.isPrompting()).toBe(true)
+      expect(spinner.getPromptText()).toBe('list docker containers')
+      expect(spinner.getPromptCursor()).toBe(4)
+
+      const lastChunk = writtenChunks[writtenChunks.length - 1]
+      expect(lastChunk).toContain('> ')
+      expect(lastChunk).toContain('list docker containers')
+      expect(lastChunk).toContain('Prompt')
+      // Row 24, column = 1 + 2 (prefix length) + 4 (cursor) = 7
+      expect(lastChunk).toContain('\x1b[24;7H')
+      expect(lastChunk).toContain('\x1b[?25h')
+
+      // Cursor bounds and scrolling for long input
+      spinner.prompt('a'.repeat(100), 95)
+      expect(spinner.getPromptCursor()).toBe(95)
+      const longChunk = writtenChunks[writtenChunks.length - 1]
+      expect(longChunk).toContain('> ')
+      expect(longChunk).toContain('Prompt')
+
+      // End prompt resets prompting state
+      spinner.endPrompt()
+      expect(spinner.isPrompting()).toBe(false)
+      expect(spinner.getPromptText()).toBe('')
+      expect(spinner.getPromptCursor()).toBe(0)
+
+      // State transitions reset prompt mode
+      spinner.prompt('query')
+      expect(spinner.isPrompting()).toBe(true)
+      spinner.idle(true)
+      expect(spinner.isPrompting()).toBe(false)
+    } finally {
+      Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
+    }
+  })
+
+  it('renders multi-line responses in the status bar and collapses back to a single line', () => {
+    const origColumns = process.stdout.columns
+    const origRows = process.stdout.rows
+    const spinner = new Spinner()
+
+    try {
+      Object.defineProperty(process.stdout, 'columns', { value: 80, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: 24, configurable: true })
+
+      // Single line response
+      spinner.showResponse('Single line response from Hal')
+      expect(spinner.isShowingResponse()).toBe(true)
+      expect(spinner.getBarHeight()).toBe(1)
+      let lastChunk = writtenChunks[writtenChunks.length - 1]
+      expect(lastChunk).toContain('Single line response from Hal')
+      expect(lastChunk).toContain('Hal')
+
+      // Multi-line response expands status bar
+      const multiLine = 'First line of explanation\nSecond line with more details\nThird line concluding response'
+      spinner.showResponse(multiLine)
+      expect(spinner.isShowingResponse()).toBe(true)
+      expect(spinner.getBarHeight()).toBe(3)
+      lastChunk = writtenChunks[writtenChunks.length - 1]
+      expect(lastChunk).toContain('First line of explanation')
+      expect(lastChunk).toContain('Second line with more details')
+      expect(lastChunk).toContain('Third line concluding response')
+      expect(lastChunk).toContain('\x1b[22;1H')
+      expect(lastChunk).toContain('\x1b[23;1H')
+      expect(lastChunk).toContain('\x1b[24;1H')
+
+      // Multi-line response with action command
+      spinner.showResponse('Command explanation', 'Run: git status • Tab to accept • Alt+Enter to run')
+      expect(spinner.isShowingResponse()).toBe(true)
+      expect(spinner.getBarHeight()).toBe(2)
+      lastChunk = writtenChunks[writtenChunks.length - 1]
+      expect(lastChunk).toContain('Command explanation')
+      expect(lastChunk).toContain('Run: git status')
+
+      // Collapse response resets height and clears extra rows
+      spinner.collapseResponse()
+      expect(spinner.isShowingResponse()).toBe(false)
+      expect(spinner.getBarHeight()).toBe(1)
+      lastChunk = writtenChunks[writtenChunks.length - 1]
+      expect(lastChunk).toContain('Listening')
+    } finally {
+      Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
     }
   })
 })

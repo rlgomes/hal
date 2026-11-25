@@ -228,6 +228,9 @@ export function parseShortcutToSequence(shortcut?: string): string | null {
   if (!shortcut || shortcut === 'none') return null
 
   const lower = shortcut.toLowerCase()
+  if (lower === 'ctrl+space' || lower === 'ctrl+@') {
+    return '\x00'
+  }
   if (lower.startsWith('ctrl+')) {
     const char = lower.slice(5)
     if (char.length === 1 && char >= 'a' && char <= 'z') {

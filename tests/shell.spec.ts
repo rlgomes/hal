@@ -439,6 +439,242 @@ test('hal shell prompts suggested command in status bar as pending fix', async (
   })
 }, TEST_TIMEOUT)
 
+test('hal shell supports prompt input directly in status bar via ctrl+space shortcut', async () => {
+  return new Promise<void>((resolve, reject) => {
+    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-ctrl-space-'))
+    let output = ''
+    let initialized = false
+    let promptTriggered = false
+    let promptSent = false
+    let responseChecked = false
+
+    const timeout = setTimeout(() => {
+      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+      reject(new Error('Test timed out. Output:\n' + output))
+    }, TEST_TIMEOUT)
+
+    const proc = spawnHal(['--config', tmpConfigDir], {
+      env: {
+        SHELL: 'bash',
+        MODEL: 'mock/default',
+        MOCK_LLM: 'true',
+        PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`,
+        HAL_MOCK_RULES: JSON.stringify([
+          {
+            match: 'what is status bar',
+            response: 'Hal status bar prompt works!',
+            once: true
+          }
+        ])
+      }
+    })
+
+    proc.onData(data => {
+      output += data
+
+      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Listening') || output.includes('Idle'))) {
+        initialized = true
+        // Trigger Ctrl+Space shortcut (\x00)
+        setTimeout(() => {
+          proc.write('\x00')
+        }, 20)
+      }
+
+      if (initialized && !promptTriggered && output.includes('Prompt')) {
+        promptTriggered = true
+        expect(output).toContain('Prompt')
+        // Type prompt and submit with Enter
+        setTimeout(() => {
+          proc.write('what is status bar\r')
+          promptSent = true
+        }, 20)
+      }
+
+      if (promptSent && !responseChecked && output.includes('Hal status bar prompt works!')) {
+        responseChecked = true
+        expect(output).toContain('Hal')
+        // Send user response/keystroke to collapse status bar back to single line Listening
+        setTimeout(() => {
+          proc.write('echo done\r')
+        }, 20)
+      }
+
+      if (responseChecked && output.slice(output.lastIndexOf('Hal status bar prompt works!')).includes('Listening')) {
+        clearTimeout(timeout)
+        proc.onExit(() => {
+          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+          resolve()
+        })
+        proc.write('\x04')
+      }
+    })
+  })
+}, TEST_TIMEOUT)
+
+test('hal shell prompt mode can be cancelled via escape key', async () => {
+  return new Promise<void>((resolve, reject) => {
+    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-escape-'))
+    let output = ''
+    let initialized = false
+    let promptTriggered = false
+    let cancelled = false
+
+    const timeout = setTimeout(() => {
+      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+      reject(new Error('Test timed out. Output:\n' + output))
+    }, TEST_TIMEOUT)
+
+    const proc = spawnHal(['--config', tmpConfigDir], {
+      env: {
+        SHELL: 'bash',
+        MODEL: 'mock/default',
+        MOCK_LLM: 'true',
+        PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`
+      }
+    })
+
+    proc.onData(data => {
+      output += data
+
+      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Listening') || output.includes('Idle'))) {
+        initialized = true
+        setTimeout(() => {
+          proc.write('\x00')
+        }, 20)
+      }
+
+      if (initialized && !promptTriggered && output.includes('Prompt')) {
+        promptTriggered = true
+        proc.write('cancelled prompt')
+        setTimeout(() => {
+          proc.write('\x1b')
+          cancelled = true
+        }, 20)
+      }
+
+      if (cancelled && output.slice(output.lastIndexOf('Prompt')).includes('Listening')) {
+        clearTimeout(timeout)
+        proc.onExit(() => {
+          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+          resolve()
+        })
+        proc.write('\x04')
+      }
+    })
+  })
+}, TEST_TIMEOUT)
+
+test('hal shell loads pre-existing zsh history on startup', async () => {
+  return new Promise<void>((resolve, reject) => {
+    const tmpHomeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-zsh-home-'))
+    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-zsh-config-'))
+    const historyFile = path.join(tmpHomeDir, '.zsh_history')
+    let output = ''
+    let initialized = false
+    let commandSent = false
+
+    fs.writeFileSync(path.join(tmpHomeDir, '.zshrc'), '# test zshrc\n')
+    fs.writeFileSync(historyFile, 'echo historical_cmd_found\n')
+
+    const timeout = setTimeout(() => {
+      fs.rmSync(tmpHomeDir, { recursive: true, force: true })
+      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+      reject(new Error('Test timed out. Output:\n' + output))
+    }, 15000)
+
+    const proc = spawnHal(['--config', tmpConfigDir], {
+      env: {
+        SHELL: '/bin/zsh',
+        HOME: tmpHomeDir,
+        MODEL: 'mock/default',
+        MOCK_LLM: 'true',
+        PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`
+      }
+    })
+
+    proc.onData(data => {
+      output += data
+
+      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Listening') || output.includes('Idle'))) {
+        initialized = true
+        setTimeout(() => {
+          if (!commandSent) {
+            commandSent = true
+            proc.write('fc -l -1\r')
+          }
+        }, 100)
+      }
+
+      if (commandSent && output.includes('historical_cmd_found')) {
+        clearTimeout(timeout)
+        proc.onExit(() => {
+          fs.rmSync(tmpHomeDir, { recursive: true, force: true })
+          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+          resolve()
+        })
+        proc.write('\x04')
+      }
+    })
+  })
+}, 20000)
+
+test('hal shell initializes zsh history from bash_history when zsh_history does not exist', async () => {
+  return new Promise<void>((resolve, reject) => {
+    const tmpHomeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-zsh-mig-home-'))
+    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-zsh-mig-config-'))
+    const bashHistoryFile = path.join(tmpHomeDir, '.bash_history')
+    const zshHistoryFile = path.join(tmpHomeDir, '.zsh_history')
+    let output = ''
+    let initialized = false
+    let commandSent = false
+
+    fs.writeFileSync(path.join(tmpHomeDir, '.zshrc'), '# test zshrc\n')
+    fs.writeFileSync(bashHistoryFile, 'echo migrated_from_bash\n')
+
+    const timeout = setTimeout(() => {
+      fs.rmSync(tmpHomeDir, { recursive: true, force: true })
+      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+      reject(new Error('Test timed out. Output:\n' + output))
+    }, 15000)
+
+    const proc = spawnHal(['--config', tmpConfigDir], {
+      env: {
+        SHELL: '/bin/zsh',
+        HOME: tmpHomeDir,
+        MODEL: 'mock/default',
+        MOCK_LLM: 'true',
+        PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`
+      }
+    })
+
+    proc.onData(data => {
+      output += data
+
+      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Listening') || output.includes('Idle'))) {
+        initialized = true
+        setTimeout(() => {
+          if (!commandSent) {
+            commandSent = true
+            proc.write('fc -l -1\r')
+          }
+        }, 100)
+      }
+
+      if (commandSent && output.includes('migrated_from_bash')) {
+        clearTimeout(timeout)
+        expect(fs.existsSync(zshHistoryFile)).toBe(true)
+        proc.onExit(() => {
+          fs.rmSync(tmpHomeDir, { recursive: true, force: true })
+          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+          resolve()
+        })
+        proc.write('\x04')
+      }
+    })
+  })
+}, 20000)
+
+
 
 
 
