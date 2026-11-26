@@ -68,7 +68,6 @@ describe('config', () => {
 
     expect(output).toContain(`Initialized default skills and configuration in ${customDir}`)
     expect(fs.existsSync(customDir)).toBe(true)
-    expect(fs.existsSync(path.join(customDir, 'brainstem.md'))).toBe(true)
     expect(fs.existsSync(path.join(customDir, 'config.yaml'))).toBe(true)
   })
 
@@ -84,17 +83,15 @@ describe('config', () => {
 
     expect(output).toContain(`Initialized default skills and configuration in ${autoDir}`)
     expect(fs.existsSync(autoDir)).toBe(true)
-    expect(fs.existsSync(path.join(autoDir, 'brainstem.md'))).toBe(true)
     expect(fs.existsSync(path.join(autoDir, 'config.yaml'))).toBe(true)
   })
 
-  it('initHal initializes directory, brainstem.md, and config.yaml directly', async () => {
+  it('initHal initializes directory and config.yaml directly', async () => {
     const { initHal } = await import('../src/config')
     const directDir = path.join(tempDir, 'direct-init-dir')
     const created = initHal(directDir)
     expect(created).toBe(true)
     expect(fs.existsSync(directDir)).toBe(true)
-    expect(fs.existsSync(path.join(directDir, 'brainstem.md'))).toBe(true)
     expect(fs.existsSync(path.join(directDir, 'config.yaml'))).toBe(true)
 
     // Second call does not re-create

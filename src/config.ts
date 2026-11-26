@@ -309,7 +309,7 @@ export const ensureConfigFile = ensureSettingsFile
 
 export function initHal(dir?: string): boolean {
   const halDir = dir || getHalDir()
-  const mdPath = path.join(halDir, 'brainstem.md')
+  const configPath = path.join(halDir, 'config.yaml')
   let initialized = false
 
   if (!fs.existsSync(halDir)) {
@@ -317,8 +317,7 @@ export function initHal(dir?: string): boolean {
     initialized = true
   }
 
-  if (!fs.existsSync(mdPath)) {
-    fs.writeFileSync(mdPath, '- Write the current date and time to /tmp/brainstem-bg-test.txt\n')
+  if (!fs.existsSync(configPath)) {
     initialized = true
   }
 
