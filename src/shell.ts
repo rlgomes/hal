@@ -1057,6 +1057,25 @@ export class ShellSession implements InteractionHandler {
         this.isPersistentPromptMode = false
         this.spinner.collapseResponse()
         return
+      } else if (chunk === '\x1b[A' || chunk === '\x1bOA') {
+        this.spinner.scrollUp()
+        return
+      } else if (chunk === '\x1b[B' || chunk === '\x1bOB') {
+        this.spinner.scrollDown()
+        return
+      } else if (chunk === '\x1b[5~') {
+        this.spinner.scrollUp(5)
+        return
+      } else if (chunk === '\x1b[6~') {
+        this.spinner.scrollDown(5)
+        return
+      } else if (chunk.includes('\x1b[<64') || chunk.includes('\x1b[<65')) {
+        if (chunk.includes('\x1b[<64')) {
+          this.spinner.scrollUp(3)
+        } else {
+          this.spinner.scrollDown(3)
+        }
+        return
       } else if (this.isPersistentPromptMode) {
         this.pendingFixCommand = ''
         this.spinner.collapseResponse()

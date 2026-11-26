@@ -460,41 +460,43 @@ describe('spinner', () => {
       expect(lines.length).toBeGreaterThan(1)
       expect(lines[0]).toBe('First short line')
 
-      // Truncation when exceeding maxLines without actionMsg (length > maxTextWidth - 3)
-      // On 60 cols, targetWidth=59, rightSideSample="Response ⦿" (10 chars), maxTextWidth = 47.
-      // So a line with 46 chars has length 46 > (47 - 3 = 44).
+      // Increases in height up to 10 lines
       const line46 = 'a'.repeat(46)
-      const linesWith46 = Array.from({ length: 6 }, () => line46).join('\n')
-      spinner.showResponse(linesWith46)
-      expect(spinner.getResponseLines().length).toBe(5)
-      expect(spinner.getResponseLines()[4].endsWith('...')).toBe(true)
+      const linesWith6 = Array.from({ length: 6 }, () => line46).join('\n')
+      spinner.showResponse(linesWith6)
+      expect(spinner.getResponseLines().length).toBe(6)
+      expect(spinner.getBarHeight()).toBe(6)
+      expect(spinner.isResponseScrollable()).toBe(false)
 
-      // With actionMsg: text truncation where last text line length > maxTextWidth - 3
-      spinner.showResponse(linesWith46, 'Run: ls')
-      expect(spinner.getResponseLines().length).toBe(5)
-      expect(spinner.getResponseLines()[3].endsWith('...')).toBe(true)
+      // When exceeding 10 lines, caps at 10 lines and becomes scrollable
+      const linesWith15 = Array.from({ length: 15 }, (_, i) => `Line ${i + 1}`).join('\n')
+      spinner.showResponse(linesWith15)
+      expect(spinner.getResponseLines().length).toBe(10)
+      expect(spinner.getBarHeight()).toBe(10)
+      expect(spinner.isResponseScrollable()).toBe(true)
+      expect(spinner.canScrollUp()).toBe(false)
+      expect(spinner.canScrollDown()).toBe(true)
+      expect(spinner.getResponseLines()[0]).toBe('Line 1')
+      expect(spinner.getResponseLines()[9]).toBe('Line 10')
 
-      // Truncation when exceeding maxLines without actionMsg (length <= maxTextWidth - 3)
-      const manyLinesShort = Array.from({ length: 10 }, (_, i) => `Line ${i}`).join('\n')
-      spinner.showResponse(manyLinesShort)
-      expect(spinner.getResponseLines().length).toBe(5)
-      expect(spinner.getResponseLines()[4]).toBe('Line 4...')
+      // Scroll down
+      spinner.scrollDown()
+      expect(spinner.getScrollOffset()).toBe(1)
+      expect(spinner.getResponseLines()[0]).toBe('Line 2')
+      expect(spinner.getResponseLines()[9]).toBe('Line 11')
+      expect(spinner.canScrollUp()).toBe(true)
 
-      // With actionMsg: strips code blocks and truncates text lines
+      // Scroll up
+      spinner.scrollUp()
+      expect(spinner.getScrollOffset()).toBe(0)
+      expect(spinner.getResponseLines()[0]).toBe('Line 1')
+
+      // With actionMsg: strips code blocks and appends action line
       const codeWithText = 'Analysis output:\n```bash\necho "do not include code"\n```\nExtra line 1\nExtra line 2\nExtra line 3\nExtra line 4'
       spinner.showResponse(codeWithText, 'Run: ls • Tab to accept')
       const actionLines = spinner.getResponseLines()
-      expect(actionLines.length).toBe(5)
       expect(actionLines[actionLines.length - 1]).toBe('Run: ls • Tab to accept')
       expect(actionLines.some(l => l.includes('do not include code'))).toBe(false)
-
-      // With actionMsg: text truncation with short line (<= maxTextWidth - 3)
-      const shortLinesWithAction = 'Line 1\nLine 2\nLine 3\nLine 4\nLine 5\nLine 6'
-      spinner.showResponse(shortLinesWithAction, 'Run: pwd')
-      const shortActionLines = spinner.getResponseLines()
-      expect(shortActionLines.length).toBe(5)
-      expect(shortActionLines[3]).toBe('Line 4...')
-      expect(shortActionLines[4]).toBe('Run: pwd')
 
       // Shrinking response height clears extra rows
       spinner.showResponse('One\nTwo\nThree\nFour\nFive')
@@ -609,28 +611,28 @@ describe('spinner', () => {
       // Idle normal mode hint (only shortcut to chat)
       spinner.idle(true)
       let output = getLastRenderedBar()
-      expect(output).toContain('<Ctrl + Space> to chat • Watching')
+      expect(output).toContain('Ctrl + Space to chat • Watching')
       expect(output).not.toContain('Esc')
       expect(output.endsWith('Watching ⦿')).toBe(true)
 
-      // Prompt mode hint (<Escape> to exit)
+      // Prompt mode hint (Escape to exit)
       spinner.prompt('my question')
       output = getLastRenderedBar()
-      expect(output).toContain('<Escape> to exit • Ask')
+      expect(output).toContain('Escape to exit • Ask')
       expect(output).not.toContain('Ctrl+Space')
       expect(output.endsWith('Ask ⦿')).toBe(true)
 
-      // Response mode hint (<Escape> to exit)
+      // Response mode hint (Escape to exit)
       spinner.showResponse('The response text')
       const lastRawChunk = writtenChunks[writtenChunks.length - 1]
-      expect(stripAnsi(lastRawChunk)).toContain('<Escape> to exit • Response')
+      expect(stripAnsi(lastRawChunk)).toContain('Escape to exit • Response')
 
       // Custom shortcut hint
       spinner.setShortcutHint('alt+h')
       expect(spinner.getShortcutHint()).toBe('Alt + H')
       spinner.idle(true)
       output = getLastRenderedBar()
-      expect(output).toContain('<Alt + H> to chat • Watching')
+      expect(output).toContain('Alt + H to chat • Watching')
     } finally {
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
       Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })

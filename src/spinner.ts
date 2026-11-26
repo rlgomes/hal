@@ -21,6 +21,8 @@ export class Spinner {
   private barHeight = 1
   private responseMode = false
   private responseLines: string[] = []
+  private allResponseLines: string[] = []
+  private responseScrollOffset = 0
   private shortcutHint = 'Ctrl + Space'
 
   setShortcutHint(shortcut?: string) {
@@ -225,10 +227,57 @@ export class Spinner {
     return [...this.responseLines]
   }
 
+  getAllResponseLines(): string[] {
+    return [...this.allResponseLines]
+  }
+
+  isResponseScrollable(): boolean {
+    return this.responseMode && this.allResponseLines.length > this.barHeight
+  }
+
+  canScrollUp(): boolean {
+    return this.responseMode && this.responseScrollOffset > 0
+  }
+
+  canScrollDown(): boolean {
+    return this.responseMode && (this.responseScrollOffset + this.barHeight < this.allResponseLines.length)
+  }
+
+  getScrollOffset(): number {
+    return this.responseScrollOffset
+  }
+
+  scrollUp(delta = 1): boolean {
+    if (!this.responseMode || this.responseScrollOffset <= 0) return false
+    this.responseScrollOffset = Math.max(0, this.responseScrollOffset - delta)
+    this.updateVisibleResponseLines()
+    this.renderResponse()
+    return true
+  }
+
+  scrollDown(delta = 1): boolean {
+    if (!this.responseMode) return false
+    const maxOffset = Math.max(0, this.allResponseLines.length - this.barHeight)
+    if (this.responseScrollOffset >= maxOffset) return false
+    this.responseScrollOffset = Math.min(maxOffset, this.responseScrollOffset + delta)
+    this.updateVisibleResponseLines()
+    this.renderResponse()
+    return true
+  }
+
+  private updateVisibleResponseLines() {
+    this.responseLines = this.allResponseLines.slice(
+      this.responseScrollOffset,
+      this.responseScrollOffset + this.barHeight
+    )
+  }
+
   collapseResponse() {
     if (!this.responseMode && this.barHeight <= 1) return
     this.responseMode = false
     this.responseLines = []
+    this.allResponseLines = []
+    this.responseScrollOffset = 0
     this.clearExtraRows(1)
     this.idle(true)
   }
@@ -282,50 +331,34 @@ export class Spinner {
       }
     }
 
-    const maxLines = Math.min(5, Math.max(1, Math.floor(totalRows / 2)))
-    const lines: string[] = []
+    const maxLines = Math.min(10, Math.max(1, totalRows - 3))
+    const allLines: string[] = []
 
     if (actionMsg) {
-      const maxTextLines = Math.max(0, maxLines - 1)
-      const textLines = wrapped.slice(0, maxTextLines)
-      if (wrapped.length > maxTextLines && textLines.length > 0) {
-        const lastIdx = textLines.length - 1
-        if (textLines[lastIdx].length > maxTextWidth - 3) {
-          textLines[lastIdx] = textLines[lastIdx].slice(0, maxTextWidth - 3) + '...'
-        } else {
-          textLines[lastIdx] += '...'
-        }
-      }
-      lines.push(...textLines)
-      lines.push(actionMsg.trim())
+      allLines.push(...wrapped)
+      allLines.push(actionMsg.trim())
     } else if (wrapped.length > 0) {
-      const textLines = wrapped.slice(0, maxLines)
-      if (wrapped.length > maxLines && textLines.length > 0) {
-        const lastIdx = textLines.length - 1
-        if (textLines[lastIdx].length > maxTextWidth - 3) {
-          textLines[lastIdx] = textLines[lastIdx].slice(0, maxTextWidth - 3) + '...'
-        } else {
-          textLines[lastIdx] += '...'
-        }
-      }
-      lines.push(...textLines)
+      allLines.push(...wrapped)
     } else {
-      lines.push('Done')
+      allLines.push('Done')
     }
 
-    const newHeight = Math.max(1, Math.min(maxLines, lines.length))
-    this.responseLines = lines
+    this.allResponseLines = allLines
+    this.responseScrollOffset = 0
+    const oldHeight = this.barHeight
+    const newHeight = Math.max(1, Math.min(maxLines, allLines.length))
+    this.barHeight = newHeight
+    this.updateVisibleResponseLines()
 
-    if (newHeight > this.barHeight && totalRows > newHeight) {
-      const delta = newHeight - this.barHeight
+    if (newHeight > oldHeight && totalRows > newHeight) {
+      const delta = newHeight - oldHeight
       const save = '\x1b7'
       const restore = '\x1b8'
       process.stdout.write(`\x1b[?25l${save}\x1b[${totalRows};1H${'\n'.repeat(delta)}\x1b[1;${totalRows - newHeight}r${restore}\x1b[?25h`)
-    } else if (newHeight < this.barHeight) {
+    } else if (newHeight < oldHeight) {
       this.clearExtraRows(newHeight)
     }
 
-    this.barHeight = newHeight
     this.renderResponse()
   }
 
@@ -366,8 +399,10 @@ export class Spinner {
         const eye = chalk.bold.cyan(eyeGlyph)
         const statusText = chalk.cyan('Response')
         let hint = ''
-        if (targetWidth >= 35) {
-          hint = '<Escape> to exit'
+        if (targetWidth >= 45 && this.isResponseScrollable()) {
+          hint = '↑↓ to scroll • Escape to exit'
+        } else if (targetWidth >= 35) {
+          hint = 'Escape to exit'
         }
         const hintStyled = hint ? `${chalk.hex('#888888')(hint)} ${chalk.hex('#666666')('•')} ` : ''
         const rightSide = `${hintStyled}${statusText} ${eye}`
@@ -434,7 +469,7 @@ export class Spinner {
       const eyeGlyph = char || HAL_EYE
       let hint = ''
       if (targetWidth >= 35) {
-        hint = '<Escape> to exit'
+        hint = 'Escape to exit'
       }
       const hintStyled = hint ? `${chalk.hex('#888888')(hint)} ${chalk.hex('#666666')('•')} ` : ''
       const rightSide = `${hintStyled}${chalk.cyan('Ask')} ${chalk.bold.cyan(eyeGlyph)}`
@@ -496,7 +531,7 @@ export class Spinner {
     let hint = ''
     if (!activeMsg) {
       if (targetWidth >= 35) {
-        hint = `<${this.shortcutHint}> to chat`
+        hint = `${this.shortcutHint} to chat`
       }
     }
     const hintStyled = hint ? `${chalk.hex('#888888')(hint)} ${chalk.hex('#666666')('•')} ` : ''
