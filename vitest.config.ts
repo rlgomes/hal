@@ -22,6 +22,13 @@ if (isCoverage) {
     fs.mkdirSync(coverageDir, { recursive: true })
   }
   process.env.NODE_V8_COVERAGE = coverageDir
+
+  process.on('exit', () => {
+    const reportPath = path.resolve(process.cwd(), 'coverage/index.html')
+    if (fs.existsSync(reportPath)) {
+      console.log(`\nCoverage report: file://${reportPath}\n`)
+    }
+  })
 }
 
 if (isMockNpx) {
@@ -61,7 +68,7 @@ export default defineConfig({
     testTimeout,
     coverage: {
       provider: 'v8',
-      reporter: ['text', 'text-summary', 'html'],
+      reporter: ['text-summary', 'html'],
       exclude: [
         ...configDefaults.coverage.exclude,
         'tests/**'
