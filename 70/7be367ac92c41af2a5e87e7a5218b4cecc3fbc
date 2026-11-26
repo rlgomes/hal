@@ -1,0 +1,18 @@
+src/shell.ts
+  h_f290e669d7cd1b 1060-1078
+src/spinner.ts
+  h_f290e669d7cd1b 24-25,230-274,279-280,334-335,338-339,341,343,346-351,353-354,358,402-405,472,534
+tests/spinner.spec.ts
+  h_f290e669d7cd1b 463,465-494,614,618,621,625,628,635
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "707be367ac92c41af2a5e87e7a5218b4cecc3fbc",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
