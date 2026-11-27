@@ -1,0 +1,16 @@
+package-lock.json
+  h_f290e669d7cd1b 34,1533-1545,5120-5132,7601-7603,7610
+package.json
+  h_f290e669d7cd1b 50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "01edea35659e509605eb7afd007bf263519848f4",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
