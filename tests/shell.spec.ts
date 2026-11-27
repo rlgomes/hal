@@ -651,6 +651,149 @@ test('hal shell stays in prompt mode across queries until escape is pressed', as
   })
 }, TEST_TIMEOUT)
 
+test('hal shell chat window expands up to 10 lines and supports cursor key scrolling', async () => {
+  return new Promise<void>((resolve, reject) => {
+    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-chat-window-'))
+    let output = ''
+    let initialized = false
+    let promptTriggered = false
+    let promptSent = false
+    let responseChecked = false
+    let escaped = false
+
+    const timeout = setTimeout(() => {
+      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+      reject(new Error('Test timed out. Output:\n' + output))
+    }, TEST_TIMEOUT)
+
+    const longResponse = Array.from({ length: 8 }, (_, i) => `Response detail line ${i + 1}`).join('\n')
+
+    const proc = spawnHal(['--config', tmpConfigDir], {
+      env: {
+        SHELL: 'bash',
+        MODEL: 'mock/default',
+        MOCK_LLM: 'true',
+        PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`,
+        HAL_MOCK_RULES: JSON.stringify([
+          {
+            match: 'chat query',
+            response: longResponse,
+            once: true
+          }
+        ])
+      }
+    })
+
+    proc.onData(data => {
+      output += data
+
+      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
+        initialized = true
+        setTimeout(() => {
+          proc.write('\x00')
+        }, 20)
+      }
+
+      if (initialized && !promptTriggered && (output.includes('Ask') || output.includes('Prompt'))) {
+        promptTriggered = true
+        setTimeout(() => {
+          proc.write('chat query\r')
+          promptSent = true
+        }, 20)
+      }
+
+      if (promptSent && !responseChecked && output.includes('Response detail line 8')) {
+        responseChecked = true
+        setTimeout(() => {
+          proc.write('\x1b[A')
+          setTimeout(() => {
+            proc.write('\x1b')
+            escaped = true
+          }, 40)
+        }, 30)
+      }
+
+      if (escaped && (output.slice(output.lastIndexOf('Response detail line 8')).includes('Watching') || output.slice(output.lastIndexOf('Response detail line 8')).includes('Listening'))) {
+        clearTimeout(timeout)
+        proc.onExit(() => {
+          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+          resolve()
+        })
+        proc.write('\x04')
+      }
+    })
+  })
+}, TEST_TIMEOUT)
+
+test('hal shell supports bracketed paste in chat prompt mode', async () => {
+  return new Promise<void>((resolve, reject) => {
+    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-bracketed-paste-'))
+    let output = ''
+    let initialized = false
+    let promptTriggered = false
+    let pasteSent = false
+    let responseChecked = false
+    let escaped = false
+
+    const timeout = setTimeout(() => {
+      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+      reject(new Error('Test timed out. Output:\n' + output))
+    }, TEST_TIMEOUT)
+
+    const proc = spawnHal(['--config', tmpConfigDir], {
+      env: {
+        SHELL: 'bash',
+        MODEL: 'mock/default',
+        MOCK_LLM: 'true',
+        PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`,
+        HAL_MOCK_RULES: JSON.stringify([
+          {
+            match: 'pasted query with multiple lines',
+            response: 'Bracketed paste processed successfully!',
+            once: true
+          }
+        ])
+      }
+    })
+
+    proc.onData(data => {
+      output += data
+
+      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
+        initialized = true
+        setTimeout(() => {
+          proc.write('\x00')
+        }, 20)
+      }
+
+      if (initialized && !promptTriggered && (output.includes('Ask') || output.includes('Prompt'))) {
+        promptTriggered = true
+        setTimeout(() => {
+          proc.write('\x1b[200~pasted query\nwith multiple\r\nlines\x1b[201~\r')
+          pasteSent = true
+        }, 20)
+      }
+
+      if (pasteSent && !responseChecked && output.includes('Bracketed paste processed successfully!')) {
+        responseChecked = true
+        setTimeout(() => {
+          proc.write('\x1b')
+          escaped = true
+        }, 30)
+      }
+
+      if (escaped && (output.slice(output.lastIndexOf('Bracketed paste processed successfully!')).includes('Watching') || output.slice(output.lastIndexOf('Bracketed paste processed successfully!')).includes('Listening'))) {
+        clearTimeout(timeout)
+        proc.onExit(() => {
+          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+          resolve()
+        })
+        proc.write('\x04')
+      }
+    })
+  })
+}, TEST_TIMEOUT)
+
 test('hal shell loads pre-existing zsh history on startup', async () => {
   return new Promise<void>((resolve, reject) => {
     const tmpHomeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-zsh-home-'))
@@ -760,6 +903,159 @@ test('hal shell initializes zsh history from bash_history when zsh_history does 
     })
   })
 }, 20000)
+
+test('hal shell logs conversations to daily rotating log under conversations dir', async () => {
+  return new Promise<void>((resolve, reject) => {
+    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-chat-log-config-'))
+    const tmpConversationsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-chat-log-dir-'))
+    let output = ''
+    let initialized = false
+    let promptTriggered = false
+    let promptSent = false
+    let responseChecked = false
+    let escaped = false
+
+    const timeout = setTimeout(() => {
+      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+      fs.rmSync(tmpConversationsDir, { recursive: true, force: true })
+      reject(new Error('Test timed out. Output:\n' + output))
+    }, TEST_TIMEOUT)
+
+    const proc = spawnHal(['--config', tmpConfigDir], {
+      env: {
+        SHELL: 'bash',
+        MODEL: 'mock/default',
+        MOCK_LLM: 'true',
+        PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`,
+        HAL_CONVERSATIONS_DIR: tmpConversationsDir,
+        HAL_MOCK_RULES: JSON.stringify([
+          {
+            match: 'test conversation prompt',
+            response: 'Conversation logged successfully!',
+            once: true
+          }
+        ])
+      }
+    })
+
+    proc.onData(data => {
+      output += data
+
+      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
+        initialized = true
+        setTimeout(() => {
+          proc.write('\x00')
+        }, 20)
+      }
+
+      if (initialized && !promptTriggered && (output.includes('Ask') || output.includes('Prompt'))) {
+        promptTriggered = true
+        setTimeout(() => {
+          proc.write('test conversation prompt\r')
+          promptSent = true
+        }, 20)
+      }
+
+      if (promptSent && !responseChecked && output.includes('Conversation logged successfully!')) {
+        responseChecked = true
+        setTimeout(() => {
+          proc.write('\x1b')
+          escaped = true
+        }, 30)
+      }
+
+      if (escaped && (output.slice(output.lastIndexOf('Conversation logged successfully!')).includes('Watching') || output.slice(output.lastIndexOf('Conversation logged successfully!')).includes('Listening'))) {
+        clearTimeout(timeout)
+        proc.onExit(() => {
+          const today = new Date().toISOString().split('T')[0]
+          const logFile = path.join(tmpConversationsDir, `${today}.log`)
+          expect(fs.existsSync(logFile)).toBe(true)
+
+          const logContent = fs.readFileSync(logFile, 'utf-8')
+          expect(logContent).toContain('[User]')
+          expect(logContent).toContain('test conversation prompt')
+          expect(logContent).toContain('[Hal]')
+          expect(logContent).toContain('Conversation logged successfully!')
+
+          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+          fs.rmSync(tmpConversationsDir, { recursive: true, force: true })
+          resolve()
+        })
+        proc.write('\x04')
+      }
+    })
+  })
+}, TEST_TIMEOUT)
+
+test('hal shell shows previous prompts and responses when summoning hal and pressing up', async () => {
+  return new Promise<void>((resolve, reject) => {
+    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-chat-up-config-'))
+    const tmpConversationsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-chat-up-dir-'))
+    let output = ''
+    let initialized = false
+    let promptTriggered = false
+    let upPressed = false
+    let historyVerified = false
+    let escaped = false
+
+    const today = new Date().toISOString().split('T')[0]
+    const logFile = path.join(tmpConversationsDir, `${today}.log`)
+    fs.writeFileSync(logFile, '[2026-11-27T10:00:00.000Z] [User]\nhow do I check disk usage?\n\n[2026-11-27T10:00:05.000Z] [Hal]\nUse df -h to see free disk space.\nAction: Run: df -h\n\n')
+
+    const timeout = setTimeout(() => {
+      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+      fs.rmSync(tmpConversationsDir, { recursive: true, force: true })
+      reject(new Error('Test timed out. Output:\n' + output))
+    }, TEST_TIMEOUT)
+
+    const proc = spawnHal(['--config', tmpConfigDir], {
+      env: {
+        SHELL: 'bash',
+        MODEL: 'mock/default',
+        MOCK_LLM: 'true',
+        PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`,
+        HAL_CONVERSATIONS_DIR: tmpConversationsDir
+      }
+    })
+
+    proc.onData(data => {
+      output += data
+
+      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
+        initialized = true
+        setTimeout(() => {
+          proc.write('\x00')
+        }, 20)
+      }
+
+      if (initialized && !promptTriggered && (output.includes('Ask') || output.includes('Prompt'))) {
+        promptTriggered = true
+        setTimeout(() => {
+          proc.write('\x1b[A')
+          upPressed = true
+        }, 30)
+      }
+
+      if (upPressed && !historyVerified && output.includes('how do I check disk usage?') && output.includes('Use df -h to see free disk space.')) {
+        historyVerified = true
+        setTimeout(() => {
+          proc.write('\x1b')
+          escaped = true
+        }, 30)
+      }
+
+      if (escaped && (output.slice(output.lastIndexOf('Use df -h to see free disk space.')).includes('Watching') || output.slice(output.lastIndexOf('Use df -h to see free disk space.')).includes('Listening'))) {
+        clearTimeout(timeout)
+        proc.onExit(() => {
+          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+          fs.rmSync(tmpConversationsDir, { recursive: true, force: true })
+          resolve()
+        })
+        proc.write('\x04')
+      }
+    })
+  })
+}, TEST_TIMEOUT)
 
 
 

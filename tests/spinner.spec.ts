@@ -611,28 +611,158 @@ describe('spinner', () => {
       // Idle normal mode hint (only shortcut to chat)
       spinner.idle(true)
       let output = getLastRenderedBar()
-      expect(output).toContain('Ctrl + Space to chat • Watching')
+      expect(output).toContain('<Ctrl + Space> to chat • Watching')
       expect(output).not.toContain('Esc')
       expect(output.endsWith('Watching ⦿')).toBe(true)
 
-      // Prompt mode hint (Escape to exit)
       spinner.prompt('my question')
       output = getLastRenderedBar()
-      expect(output).toContain('Escape to exit • Ask')
+      expect(output).toContain('<Escape> to exit • Ask')
       expect(output).not.toContain('Ctrl+Space')
       expect(output.endsWith('Ask ⦿')).toBe(true)
 
-      // Response mode hint (Escape to exit)
       spinner.showResponse('The response text')
       const lastRawChunk = writtenChunks[writtenChunks.length - 1]
-      expect(stripAnsi(lastRawChunk)).toContain('Escape to exit • Response')
+      expect(stripAnsi(lastRawChunk)).toContain('<Escape> to exit • Response')
 
       // Custom shortcut hint
       spinner.setShortcutHint('alt+h')
       expect(spinner.getShortcutHint()).toBe('Alt + H')
       spinner.idle(true)
       output = getLastRenderedBar()
-      expect(output).toContain('Alt + H to chat • Watching')
+      expect(output).toContain('<Alt + H> to chat • Watching')
+    } finally {
+      Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
+    }
+  })
+
+  it('renders chat window, scrolls prompt up, outputs response below, expands up to 10 lines and scrolls back with cursor keys', () => {
+    const origColumns = process.stdout.columns
+    const origRows = process.stdout.rows
+    const spinner = new Spinner()
+
+    try {
+      Object.defineProperty(process.stdout, 'columns', { value: 80, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: 24, configurable: true })
+
+      // Initially prompt mode is 1 line
+      spinner.prompt('first question', 14)
+      expect(spinner.getBarHeight()).toBe(1)
+      expect(spinner.isChatMode()).toBe(false)
+
+      // User hits Enter: prompt scrolls up into chat history and thinking is shown below
+      spinner.addChatPrompt('first question')
+      expect(spinner.isChatMode()).toBe(true)
+      expect(spinner.getBarHeight()).toBe(2)
+      expect(spinner.getChatHistory()).toEqual(['> first question'])
+      let lastChunk = writtenChunks[writtenChunks.length - 1]
+      expect(lastChunk).toContain('> first question')
+      expect(lastChunk).toContain('Thinking')
+
+      // Response arrives: outputs response below the prompt, ready for next chat message
+      spinner.addChatResponse('First answer from Hal')
+      expect(spinner.isChatMode()).toBe(true)
+      expect(spinner.getBarHeight()).toBe(3)
+      expect(spinner.getChatHistory()).toEqual(['> first question', 'First answer from Hal'])
+      lastChunk = writtenChunks[writtenChunks.length - 1]
+      expect(lastChunk).toContain('> first question')
+      expect(lastChunk).toContain('First answer from Hal')
+      expect(lastChunk).toContain('Ask')
+
+      // Continue chat: user types next prompt
+      spinner.prompt('second question')
+      lastChunk = writtenChunks[writtenChunks.length - 1]
+      expect(lastChunk).toContain('second question')
+
+      // User hits Enter on second question
+      spinner.addChatPrompt('second question')
+      expect(spinner.getBarHeight()).toBe(4)
+
+      // Hal provides a multi-line response (e.g. 5 lines)
+      const longResponse = 'Line 1\nLine 2\nLine 3\nLine 4\nLine 5'
+      spinner.addChatResponse(longResponse)
+      expect(spinner.getBarHeight()).toBe(9)
+      expect(spinner.isChatScrollable()).toBe(false)
+
+      // Hal provides another response that pushes total lines > 10
+      spinner.addChatPrompt('third question')
+      spinner.addChatResponse('Line A\nLine B\nLine C')
+      expect(spinner.getBarHeight()).toBe(10)
+      expect(spinner.isChatScrollable()).toBe(true)
+      expect(spinner.canScrollUp()).toBe(true)
+      expect(spinner.canScrollDown()).toBe(false)
+
+      // Cursor keys scroll back through history
+      const initialOffset = spinner.getChatScrollOffset()
+      expect(initialOffset).toBeGreaterThan(0)
+      spinner.scrollUp()
+      expect(spinner.getChatScrollOffset()).toBe(initialOffset - 1)
+      expect(spinner.canScrollDown()).toBe(true)
+
+      spinner.scrollDown()
+      expect(spinner.getChatScrollOffset()).toBe(initialOffset)
+
+      // Scrolling up beyond top stops at 0 and does not wrap
+      spinner.scrollUp(100)
+      expect(spinner.getChatScrollOffset()).toBe(0)
+      expect(spinner.canScrollUp()).toBe(false)
+      expect(spinner.scrollUp()).toBe(false)
+      expect(spinner.getChatScrollOffset()).toBe(0)
+
+      // Scrolling down beyond bottom stops at maxOffset and does not wrap
+      spinner.scrollDown(100)
+      expect(spinner.getChatScrollOffset()).toBe(initialOffset)
+      expect(spinner.canScrollDown()).toBe(false)
+      expect(spinner.scrollDown()).toBe(false)
+      expect(spinner.getChatScrollOffset()).toBe(initialOffset)
+
+      // Typing in prompt snaps view back to bottom
+      spinner.scrollUp(2)
+      expect(spinner.getChatScrollOffset()).toBe(initialOffset - 2)
+      spinner.prompt('typing snaps to bottom')
+      expect(spinner.getChatScrollOffset()).toBe(initialOffset)
+
+      // Escape / collapseChat resets chat window back to 1 line
+      spinner.collapseChat()
+      expect(spinner.getBarHeight()).toBe(1)
+      expect(spinner.isChatMode()).toBe(false)
+      expect(spinner.getChatHistory()).toEqual([])
+    } finally {
+      Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
+    }
+  })
+
+  it('supports loadChatHistory and openChatView to restore previous prompts and responses', () => {
+    const origColumns = process.stdout.columns
+    const origRows = process.stdout.rows
+    const spinner = new Spinner()
+
+    try {
+      Object.defineProperty(process.stdout, 'columns', { value: 80, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: 24, configurable: true })
+
+      spinner.loadChatHistory([
+        { role: 'user', text: 'what is my ip?' },
+        { role: 'hal', text: 'Your IP is 192.168.1.5', action: 'Run: ip a' }
+      ])
+
+      expect(spinner.getChatHistory()).toEqual([
+        '> what is my ip?',
+        'Your IP is 192.168.1.5',
+        'Run: ip a'
+      ])
+
+      spinner.openChatView('draft question', 14)
+      expect(spinner.isChatMode()).toBe(true)
+      expect(spinner.getBarHeight()).toBe(4)
+
+      const lastChunk = writtenChunks[writtenChunks.length - 1]
+      expect(lastChunk).toContain('> what is my ip?')
+      expect(lastChunk).toContain('Your IP is 192.168.1.5')
+      expect(lastChunk).toContain('Run: ip a')
+      expect(lastChunk).toContain('> draft question')
     } finally {
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
       Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })

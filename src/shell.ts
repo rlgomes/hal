@@ -70,6 +70,7 @@ import {
   ScreenReadOptions,
   ScreenSnapshot
 } from './tools/screen'
+import { ConversationLogger } from './conversation'
 
 const { Terminal } = headless
 // eslint-disable-next-line no-control-regex
@@ -97,11 +98,13 @@ export interface ShellOptions extends LLMOptions {
   security?: SecurityConfig
   diagnostics?: DiagnosticsConfig
   voice?: VoiceConfig
+  conversationsDir?: string
 }
 
 export class ShellSession implements InteractionHandler {
   private ptyProcess: pty.IPty
   private terminal: TerminalType
+  private conversationLogger: ConversationLogger
   private voiceConfig: ResolvedVoiceConfig
   private voiceClient: VoiceClient | null = null
   private inputBuffer: string = '' // Tracks current user input line
@@ -165,6 +168,8 @@ export class ShellSession implements InteractionHandler {
   private promptHistory: string[] = []
   private promptHistoryIndex = -1
   private promptSavedDraft = ''
+  private inBracketedPaste = false
+  private bracketedPasteBuffer = ''
 
   private exitHandler = () => {
     this.cleanup()
@@ -208,6 +213,7 @@ export class ShellSession implements InteractionHandler {
       getScreenText: (screenOptions) => this.getScreenText(screenOptions)
     })
     this.history = new ShellHistory(this.brain.llm)
+    this.conversationLogger = new ConversationLogger({ dir: options.conversationsDir })
     this.spinner = new Spinner()
     this.spinner.setShortcutHint(this.rawShortcut)
     this.routineScheduler = new RoutineScheduler()
@@ -604,6 +610,10 @@ export class ShellSession implements InteractionHandler {
 
   getPendingFixCommand(): string {
     return this.pendingFixCommand
+  }
+
+  getConversationLogger(): ConversationLogger {
+    return this.conversationLogger
   }
 
   getScreenText(options?: ScreenReadOptions): Promise<ScreenSnapshot> {
@@ -1231,7 +1241,12 @@ export class ShellSession implements InteractionHandler {
     this.isProcessing = true
     this.pendingResponse = ''
     this.pendingCommand = ''
-    this.spinner.start(query, true)
+    if (this.spinner.isChatMode()) {
+      this.spinner.addChatPrompt(query)
+    } else {
+      this.spinner.start(query, true)
+    }
+    this.conversationLogger.logPrompt(query)
     this.processQuery(query)
   }
 
@@ -1243,8 +1258,28 @@ export class ShellSession implements InteractionHandler {
     this.promptCursor = 0
     this.promptHistoryIndex = -1
     this.promptSavedDraft = ''
+    this.inBracketedPaste = false
+    this.bracketedPasteBuffer = ''
     this.spinner.saveCursor()
+    if (process.stdout.isTTY) {
+      process.stdout.write('\x1b[?2004h')
+    }
     this.spinner.prompt(this.promptBuffer, this.promptCursor)
+  }
+
+  private openPreviousChatHistory(): boolean {
+    if (this.spinner.isChatMode()) return true
+    if (this.spinner.getChatHistory().length === 0) {
+      const entries = this.conversationLogger.getAllEntries(50)
+      if (entries.length > 0) {
+        this.spinner.loadChatHistory(entries)
+      }
+    }
+    if (this.spinner.getChatHistory().length > 0) {
+      this.spinner.openChatView(this.promptBuffer, this.promptCursor)
+      return true
+    }
+    return false
   }
 
   private cancelPromptMode() {
@@ -1255,14 +1290,99 @@ export class ShellSession implements InteractionHandler {
     this.promptCursor = 0
     this.promptHistoryIndex = -1
     this.promptSavedDraft = ''
+    this.inBracketedPaste = false
+    this.bracketedPasteBuffer = ''
+    if (process.stdout.isTTY) {
+      process.stdout.write('\x1b[?2004l')
+    }
+    this.spinner.collapseResponse()
     this.spinner.endPrompt()
     this.spinner.restoreCursor()
     this.spinner.idle(true)
   }
 
+  private insertPastedText(pasted: string) {
+    const sanitized = pasted
+      .replace(/\r\n|\r|\n/g, ' ')
+      .replace(/\t/g, ' ')
+      // eslint-disable-next-line no-control-regex
+      .replace(/[\x00-\x1f\x7f]/g, '')
+    if (sanitized) {
+      this.pendingFixCommand = ''
+      this.promptBuffer = this.promptBuffer.slice(0, this.promptCursor) + sanitized + this.promptBuffer.slice(this.promptCursor)
+      this.promptCursor += sanitized.length
+      this.spinner.prompt(this.promptBuffer, this.promptCursor)
+    }
+  }
+
   private async handlePromptInput(chunk: string) {
-    if (chunk === '\x1b' || chunk === '\x03') {
+    if (chunk === '\x03') {
       this.cancelPromptMode()
+      return
+    }
+
+    if (this.inBracketedPaste) {
+      const pasteEndIndex = chunk.indexOf('\x1b[201~')
+      if (pasteEndIndex === -1) {
+        this.bracketedPasteBuffer += chunk
+        return
+      }
+      this.bracketedPasteBuffer += chunk.slice(0, pasteEndIndex)
+      this.inBracketedPaste = false
+      const pasted = this.bracketedPasteBuffer
+      this.bracketedPasteBuffer = ''
+      this.insertPastedText(pasted)
+      const remainder = chunk.slice(pasteEndIndex + 6)
+      if (remainder) {
+        await this.handlePromptInput(remainder)
+      }
+      return
+    }
+
+    if (chunk.includes('\x1b[200~')) {
+      const pasteStartIndex = chunk.indexOf('\x1b[200~')
+      if (pasteStartIndex > 0) {
+        const prefix = chunk.slice(0, pasteStartIndex)
+        await this.handlePromptInput(prefix)
+      }
+      const afterStart = chunk.slice(pasteStartIndex + 6)
+      const pasteEndIndex = afterStart.indexOf('\x1b[201~')
+      if (pasteEndIndex !== -1) {
+        const pasted = afterStart.slice(0, pasteEndIndex)
+        this.insertPastedText(pasted)
+        const remainder = afterStart.slice(pasteEndIndex + 6)
+        if (remainder) {
+          await this.handlePromptInput(remainder)
+        }
+      } else {
+        this.inBracketedPaste = true
+        this.bracketedPasteBuffer = afterStart
+      }
+      return
+    }
+
+    if (chunk === '\x1b') {
+      this.cancelPromptMode()
+      return
+    }
+
+    if (this.pendingFixCommand && (chunk === '\t' || this.isFixAcceptShortcut(chunk))) {
+      const commandToRun = this.pendingFixCommand
+      this.pendingFixCommand = ''
+      this.lastFailedCommand = null
+      this.cancelPromptMode()
+      if (chunk === '\t') {
+        this.inputBuffer = commandToRun
+        this.ptyProcess.write(`\x15${commandToRun}`)
+      } else {
+        this.spinner.running(commandToRun, true)
+        this.inputBuffer = commandToRun
+        this.outputBuffer = ''
+        this.ptyProcess.write(`\x15${commandToRun}`)
+        setTimeout(() => {
+          this.ptyProcess.write('\r')
+        }, isMockLLM() ? 5 : 30)
+      }
       return
     }
 
@@ -1287,17 +1407,11 @@ export class ShellSession implements InteractionHandler {
         if (this.isPersistentPromptMode) {
           this.spinner.prompt(this.promptBuffer, this.promptCursor)
         } else {
-          this.isPromptMode = false
-          this.spinner.endPrompt()
-          this.spinner.restoreCursor()
-          this.spinner.idle(true)
+          this.cancelPromptMode()
         }
         return
       }
 
-      this.isPromptMode = false
-      this.spinner.endPrompt()
-      this.spinner.restoreCursor()
       this.promptHistory.push(query)
 
       if (this.isProcessing) {
@@ -1310,7 +1424,8 @@ export class ShellSession implements InteractionHandler {
         this.isProcessing = true
         this.pendingResponse = ''
         this.pendingCommand = ''
-        this.spinner.start(query, true)
+        this.spinner.addChatPrompt(query)
+        this.conversationLogger.logPrompt(query)
 
         this.processQuery(query)
       }
@@ -1350,7 +1465,19 @@ export class ShellSession implements InteractionHandler {
       return
     }
 
-    if (chunk === '\x1b[A') {
+    if (chunk === '\x1b[A' || chunk === '\x1bOA') {
+      if (!this.spinner.isChatMode()) {
+        if (this.openPreviousChatHistory()) {
+          return
+        }
+      }
+
+      if (this.spinner.isChatMode()) {
+        if (this.spinner.canScrollUp()) {
+          this.spinner.scrollUp()
+        }
+        return
+      }
       if (this.promptHistory.length > 0) {
         if (this.promptHistoryIndex === -1) {
           this.promptSavedDraft = this.promptBuffer
@@ -1365,7 +1492,13 @@ export class ShellSession implements InteractionHandler {
       return
     }
 
-    if (chunk === '\x1b[B') {
+    if (chunk === '\x1b[B' || chunk === '\x1bOB') {
+      if (this.spinner.isChatMode()) {
+        if (this.spinner.canScrollDown()) {
+          this.spinner.scrollDown()
+        }
+        return
+      }
       if (this.promptHistoryIndex !== -1) {
         if (this.promptHistoryIndex < this.promptHistory.length - 1) {
           this.promptHistoryIndex++
@@ -1376,6 +1509,31 @@ export class ShellSession implements InteractionHandler {
         }
         this.promptCursor = this.promptBuffer.length
         this.spinner.prompt(this.promptBuffer, this.promptCursor)
+      }
+      return
+    }
+
+    if (chunk === '\x1b[5~') {
+      if (!this.spinner.isChatMode()) {
+        this.openPreviousChatHistory()
+      }
+      this.spinner.scrollUp(5)
+      return
+    }
+
+    if (chunk === '\x1b[6~') {
+      this.spinner.scrollDown(5)
+      return
+    }
+
+    if (chunk.includes('\x1b[<64') || chunk.includes('\x1b[<65')) {
+      if (chunk.includes('\x1b[<64')) {
+        if (!this.spinner.isChatMode()) {
+          this.openPreviousChatHistory()
+        }
+        this.spinner.scrollUp(3)
+      } else {
+        this.spinner.scrollDown(3)
       }
       return
     }
@@ -1427,6 +1585,7 @@ export class ShellSession implements InteractionHandler {
     // eslint-disable-next-line no-control-regex
     const clean = chunk.replace(/[\x00-\x1f\x7f]/g, '')
     if (clean) {
+      this.pendingFixCommand = ''
       this.promptBuffer = this.promptBuffer.slice(0, this.promptCursor) + clean + this.promptBuffer.slice(this.promptCursor)
       this.promptCursor += clean.length
       this.spinner.prompt(this.promptBuffer, this.promptCursor)
@@ -1604,7 +1763,9 @@ export class ShellSession implements InteractionHandler {
     }
 
     try {
-      this.spinner.start(query, true)
+      if (!this.spinner.isChatMode()) {
+        this.spinner.start(query, true)
+      }
       const stream = this.brain.think(query)
 
       let hasError = false
@@ -1703,6 +1864,8 @@ export class ShellSession implements InteractionHandler {
       const isHarmful = !securityCheck.isSafe
 
       if (!isHarmful && this.isCommandAutoAllowed(this.pendingCommand)) {
+        this.conversationLogger.logResponse(responseText || `Auto-executing: ${this.pendingCommand}`)
+        this.cancelPromptMode()
         this.spinner.idle(true)
         const cmd = this.pendingCommand
         this.pendingCommand = ''
@@ -1725,7 +1888,14 @@ export class ShellSession implements InteractionHandler {
         this.pendingCommand = ''
         const label = commandToRun.length > 25 ? `${commandToRun.slice(0, 22)}...` : commandToRun
         const actionMsg = `Run: ${label} • Tab to accept • Alt+Enter to run`
-        this.spinner.showResponse(responseText || '', actionMsg)
+        this.conversationLogger.logResponse(responseText || '', actionMsg)
+        if (this.spinner.isChatMode()) {
+          this.spinner.addChatResponse(responseText || '', actionMsg)
+          this.isPromptMode = true
+          this.isPersistentPromptMode = true
+        } else {
+          this.spinner.showResponse(responseText || '', actionMsg)
+        }
         if (this.savedInput) {
           this.inputBuffer = this.savedInput
           this.ptyProcess.write(this.savedInput)
@@ -1734,14 +1904,15 @@ export class ShellSession implements InteractionHandler {
         setTimeout(() => this.processNextQuery(), 10)
       }
     } else {
-      if (responseText && responseText.trim()) {
+      this.conversationLogger.logResponse(responseText || 'Done')
+      if (this.spinner.isChatMode() || this.isPersistentPromptMode) {
+        this.spinner.addChatResponse(responseText || 'Done')
+        this.isPromptMode = true
+        this.isPersistentPromptMode = true
+      } else if (responseText && responseText.trim()) {
         this.spinner.showResponse(responseText)
       } else {
-        if (this.isPersistentPromptMode) {
-          this.startPromptMode(true)
-        } else {
-          this.spinner.idle(true)
-        }
+        this.spinner.idle(true)
       }
       if (this.savedInput) {
         this.inputBuffer = this.savedInput
@@ -1787,7 +1958,7 @@ export class ShellSession implements InteractionHandler {
 
     try {
       if (process.stdout.isTTY) {
-        process.stdout.write('\x1b[?1004l\x1b[=0u\x1b[<u\x1b[<2u\x1b[>4;0m')
+        process.stdout.write('\x1b[?2004l\x1b[?1004l\x1b[=0u\x1b[<u\x1b[<2u\x1b[>4;0m')
       }
       if (process.stdin.isTTY) {
         process.stdin.setRawMode(this.wasRaw)

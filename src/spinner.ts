@@ -23,6 +23,11 @@ export class Spinner {
   private responseLines: string[] = []
   private allResponseLines: string[] = []
   private responseScrollOffset = 0
+  private chatMode = false
+  private chatHistory: string[] = []
+  private chatThinking = false
+  private chatThinkingMsg = 'Thinking'
+  private chatScrollOffset = 0
   private shortcutHint = 'Ctrl + Space'
 
   setShortcutHint(shortcut?: string) {
@@ -73,9 +78,14 @@ export class Spinner {
     if (this.state === 'done' && !force) return
     if (this.state === 'busy' && !force) return
     if (this.promptMode && !force) return
+    if (this.chatMode && !force) return
     this.clearExtraRows(1)
     this.responseMode = false
     this.responseLines = []
+    this.chatMode = false
+    this.chatHistory = []
+    this.chatThinking = false
+    this.chatScrollOffset = 0
     this.state = 'idle'
     this.promptMode = false
     this.runningCmd = ''
@@ -220,34 +230,76 @@ export class Spinner {
   }
 
   isShowingResponse(): boolean {
-    return this.responseMode
+    return this.responseMode || this.chatMode
   }
 
   getResponseLines(): string[] {
+    if (this.chatMode) {
+      return [...this.chatHistory]
+    }
     return [...this.responseLines]
   }
 
   getAllResponseLines(): string[] {
+    if (this.chatMode) {
+      return [...this.chatHistory]
+    }
     return [...this.allResponseLines]
   }
 
   isResponseScrollable(): boolean {
+    if (this.chatMode) {
+      return this.chatHistory.length + 1 > this.barHeight
+    }
     return this.responseMode && this.allResponseLines.length > this.barHeight
   }
 
+  isChatMode(): boolean {
+    return this.chatMode
+  }
+
+  getChatHistory(): string[] {
+    return [...this.chatHistory]
+  }
+
+  getChatScrollOffset(): number {
+    return this.chatScrollOffset
+  }
+
+  isChatScrollable(): boolean {
+    const totalCount = this.chatHistory.length + 1
+    return this.chatMode && totalCount > this.barHeight
+  }
+
   canScrollUp(): boolean {
+    if (this.chatMode) {
+      return this.chatScrollOffset > 0
+    }
     return this.responseMode && this.responseScrollOffset > 0
   }
 
   canScrollDown(): boolean {
+    if (this.chatMode) {
+      const totalCount = this.chatHistory.length + 1
+      return (this.chatScrollOffset + this.barHeight < totalCount)
+    }
     return this.responseMode && (this.responseScrollOffset + this.barHeight < this.allResponseLines.length)
   }
 
   getScrollOffset(): number {
+    if (this.chatMode) {
+      return this.chatScrollOffset
+    }
     return this.responseScrollOffset
   }
 
   scrollUp(delta = 1): boolean {
+    if (this.chatMode) {
+      if (this.chatScrollOffset <= 0) return false
+      this.chatScrollOffset = Math.max(0, this.chatScrollOffset - delta)
+      this.renderChat()
+      return true
+    }
     if (!this.responseMode || this.responseScrollOffset <= 0) return false
     this.responseScrollOffset = Math.max(0, this.responseScrollOffset - delta)
     this.updateVisibleResponseLines()
@@ -256,6 +308,14 @@ export class Spinner {
   }
 
   scrollDown(delta = 1): boolean {
+    if (this.chatMode) {
+      const totalCount = this.chatHistory.length + 1
+      const maxOffset = Math.max(0, totalCount - this.barHeight)
+      if (this.chatScrollOffset >= maxOffset) return false
+      this.chatScrollOffset = Math.min(maxOffset, this.chatScrollOffset + delta)
+      this.renderChat()
+      return true
+    }
     if (!this.responseMode) return false
     const maxOffset = Math.max(0, this.allResponseLines.length - this.barHeight)
     if (this.responseScrollOffset >= maxOffset) return false
@@ -272,7 +332,24 @@ export class Spinner {
     )
   }
 
+  collapseChat() {
+    if (!this.chatMode && this.barHeight <= 1) return
+    this.chatMode = false
+    this.chatHistory = []
+    this.chatThinking = false
+    this.chatScrollOffset = 0
+    this.promptMode = false
+    this.promptText = ''
+    this.promptCursor = 0
+    this.clearExtraRows(1)
+    this.idle(true)
+  }
+
   collapseResponse() {
+    if (this.chatMode) {
+      this.collapseChat()
+      return
+    }
     if (!this.responseMode && this.barHeight <= 1) return
     this.responseMode = false
     this.responseLines = []
@@ -280,6 +357,173 @@ export class Spinner {
     this.responseScrollOffset = 0
     this.clearExtraRows(1)
     this.idle(true)
+  }
+
+  private setBarHeight(newHeight: number) {
+    const totalRows = process.stdout.rows || 24
+    const oldHeight = this.barHeight
+    if (newHeight === oldHeight) return
+    if (newHeight > oldHeight && totalRows > newHeight) {
+      const delta = newHeight - oldHeight
+      const save = '\x1b7'
+      const restore = '\x1b8'
+      process.stdout.write(`\x1b[?25l${save}\x1b[${totalRows};1H${'\n'.repeat(delta)}\x1b[1;${totalRows - newHeight}r${restore}\x1b[?25h`)
+      this.barHeight = newHeight
+    } else if (newHeight < oldHeight) {
+      this.clearExtraRows(newHeight)
+    }
+  }
+
+  private wrapText(text: string, maxWidth: number): string[] {
+    const rawParagraphs = text ? text.split(/\r?\n/) : []
+    const wrapped: string[] = []
+
+    for (const para of rawParagraphs) {
+      const trimmed = para.trim()
+      if (!trimmed) continue
+      if (trimmed.length <= maxWidth) {
+        wrapped.push(trimmed)
+      } else {
+        const words = trimmed.split(/\s+/)
+        let curLine = ''
+        for (const word of words) {
+          if (!curLine) {
+            curLine = word
+          } else if (curLine.length + 1 + word.length <= maxWidth) {
+            curLine += ' ' + word
+          } else {
+            wrapped.push(curLine)
+            curLine = word
+          }
+        }
+        if (curLine) {
+          wrapped.push(curLine)
+        }
+      }
+    }
+    return wrapped
+  }
+
+  addChatPrompt(query: string) {
+    this.chatMode = true
+    this.promptMode = true
+    this.responseMode = false
+    this.state = 'busy'
+    this.color = 'orange'
+    this.status = 'Thinking'
+    this.chatThinking = true
+    this.chatThinkingMsg = 'Thinking'
+
+    const cols = process.stdout.columns || 80
+    const totalRows = process.stdout.rows || 24
+    const targetWidth = Math.max(0, cols - 1)
+    const maxWidth = Math.max(10, targetWidth - 2)
+
+    const promptWrapped = this.wrapText(`> ${query}`, maxWidth)
+    this.chatHistory.push(...(promptWrapped.length > 0 ? promptWrapped : [`> ${query}`]))
+
+    const maxLines = Math.min(10, Math.max(1, totalRows - 3))
+    const totalCount = this.chatHistory.length + 1
+    const newHeight = Math.max(1, Math.min(maxLines, totalCount))
+    this.setBarHeight(newHeight)
+    this.chatScrollOffset = Math.max(0, totalCount - newHeight)
+
+    this.renderChat()
+  }
+
+  setChatThinking(msg = 'Thinking') {
+    this.chatThinking = true
+    this.chatThinkingMsg = msg
+    this.renderChat()
+  }
+
+  addChatResponse(text: string, actionMsg?: string) {
+    this.chatThinking = false
+    this.state = 'done'
+    this.color = 'green'
+    this.status = 'Watching'
+
+    const cols = process.stdout.columns || 80
+    const totalRows = process.stdout.rows || 24
+    const targetWidth = Math.max(0, cols - 1)
+    const maxWidth = Math.max(10, targetWidth - 2)
+
+    let cleanText = stripAnsi(text).trim()
+    if (actionMsg) {
+      cleanText = cleanText.replace(/```[\w]*\n?[\s\S]*?```/g, '').trim()
+    } else {
+      cleanText = cleanText.replace(/```[\w]*\n?/g, '').replace(/```/g, '').trim()
+    }
+
+    const wrapped = this.wrapText(cleanText, maxWidth)
+    if (actionMsg) {
+      this.chatHistory.push(...wrapped)
+      this.chatHistory.push(actionMsg.trim())
+    } else if (wrapped.length > 0) {
+      this.chatHistory.push(...wrapped)
+    } else {
+      this.chatHistory.push('Done')
+    }
+
+    this.promptText = ''
+    this.promptCursor = 0
+    this.promptMode = true
+
+    const maxLines = Math.min(10, Math.max(1, totalRows - 3))
+    const totalCount = this.chatHistory.length + 1
+    const newHeight = Math.max(1, Math.min(maxLines, totalCount))
+    this.setBarHeight(newHeight)
+    this.chatScrollOffset = Math.max(0, totalCount - newHeight)
+
+    this.renderChat()
+  }
+
+  loadChatHistory(entries: Array<{ role: 'user' | 'hal', text: string, action?: string }>) {
+    const cols = process.stdout.columns || 80
+    const targetWidth = Math.max(0, cols - 1)
+    const maxWidth = Math.max(10, targetWidth - 2)
+
+    this.chatHistory = []
+    for (const entry of entries) {
+      if (entry.role === 'user') {
+        const wrapped = this.wrapText(`> ${entry.text}`, maxWidth)
+        this.chatHistory.push(...(wrapped.length > 0 ? wrapped : [`> ${entry.text}`]))
+      } else {
+        let cleanText = stripAnsi(entry.text).trim()
+        if (entry.action) {
+          cleanText = cleanText.replace(/```[\w]*\n?[\s\S]*?```/g, '').trim()
+        } else {
+          cleanText = cleanText.replace(/```[\w]*\n?/g, '').replace(/```/g, '').trim()
+        }
+        const wrapped = cleanText ? this.wrapText(cleanText, maxWidth) : []
+        if (wrapped.length > 0) {
+          this.chatHistory.push(...wrapped)
+        }
+        if (entry.action) {
+          this.chatHistory.push(entry.action.trim())
+        }
+        if (wrapped.length === 0 && !entry.action) {
+          this.chatHistory.push('Done')
+        }
+      }
+    }
+  }
+
+  openChatView(promptText = '', promptCursor?: number) {
+    this.chatMode = true
+    this.promptMode = true
+    this.responseMode = false
+    this.chatThinking = false
+    this.promptText = promptText
+    this.promptCursor = promptCursor !== undefined ? Math.max(0, Math.min(promptText.length, promptCursor)) : promptText.length
+
+    const totalRows = process.stdout.rows || 24
+    const maxLines = Math.min(10, Math.max(1, totalRows - 3))
+    const totalCount = this.chatHistory.length + 1
+    const newHeight = Math.max(1, Math.min(maxLines, totalCount))
+    this.setBarHeight(newHeight)
+    this.chatScrollOffset = Math.max(0, totalCount - newHeight)
+    this.renderChat()
   }
 
   showResponse(text: string, actionMsg?: string) {
@@ -304,32 +548,7 @@ export class Spinner {
       cleanText = cleanText.replace(/```[\w]*\n?/g, '').replace(/```/g, '').trim()
     }
 
-    const rawParagraphs = cleanText ? cleanText.split(/\r?\n/) : []
-    const wrapped: string[] = []
-
-    for (const para of rawParagraphs) {
-      const trimmed = para.trim()
-      if (!trimmed) continue
-      if (trimmed.length <= maxTextWidth) {
-        wrapped.push(trimmed)
-      } else {
-        const words = trimmed.split(/\s+/)
-        let curLine = ''
-        for (const word of words) {
-          if (!curLine) {
-            curLine = word
-          } else if (curLine.length + 1 + word.length <= maxTextWidth) {
-            curLine += ' ' + word
-          } else {
-            wrapped.push(curLine)
-            curLine = word
-          }
-        }
-        if (curLine) {
-          wrapped.push(curLine)
-        }
-      }
-    }
+    const wrapped = this.wrapText(cleanText, maxTextWidth)
 
     const maxLines = Math.min(10, Math.max(1, totalRows - 3))
     const allLines: string[] = []
@@ -345,19 +564,9 @@ export class Spinner {
 
     this.allResponseLines = allLines
     this.responseScrollOffset = 0
-    const oldHeight = this.barHeight
     const newHeight = Math.max(1, Math.min(maxLines, allLines.length))
-    this.barHeight = newHeight
+    this.setBarHeight(newHeight)
     this.updateVisibleResponseLines()
-
-    if (newHeight > oldHeight && totalRows > newHeight) {
-      const delta = newHeight - oldHeight
-      const save = '\x1b7'
-      const restore = '\x1b8'
-      process.stdout.write(`\x1b[?25l${save}\x1b[${totalRows};1H${'\n'.repeat(delta)}\x1b[1;${totalRows - newHeight}r${restore}\x1b[?25h`)
-    } else if (newHeight < oldHeight) {
-      this.clearExtraRows(newHeight)
-    }
 
     this.renderResponse()
   }
@@ -400,9 +609,9 @@ export class Spinner {
         const statusText = chalk.cyan('Response')
         let hint = ''
         if (targetWidth >= 45 && this.isResponseScrollable()) {
-          hint = '↑↓ to scroll • Escape to exit'
+          hint = '↑↓ to scroll • <Escape> to exit'
         } else if (targetWidth >= 35) {
-          hint = 'Escape to exit'
+          hint = '<Escape> to exit'
         }
         const hintStyled = hint ? `${chalk.hex('#888888')(hint)} ${chalk.hex('#666666')('•')} ` : ''
         const rightSide = `${hintStyled}${statusText} ${eye}`
@@ -430,6 +639,144 @@ export class Spinner {
     process.stdout.write(buffer)
   }
 
+  private renderChat() {
+    if (this.paused) return
+    const cols = process.stdout.columns || 80
+    const totalRows = process.stdout.rows || 24
+    const targetWidth = Math.max(0, cols - 1)
+    const K = this.barHeight
+    const bgSeq = chalk.bgHex(STATUS_BG)(' ').replace(' ', '').replace('\x1b[49m', '')
+    const save = '\x1b7'
+    const restore = '\x1b8'
+
+    type ChatItem =
+      | { type: 'history'; text: string }
+      | { type: 'thinking'; message: string }
+      | { type: 'prompt'; text: string; cursor: number }
+
+    const items: ChatItem[] = this.chatHistory.map(text => ({ type: 'history', text }))
+    if (this.chatThinking) {
+      items.push({ type: 'thinking', message: this.chatThinkingMsg })
+    } else {
+      items.push({ type: 'prompt', text: this.promptText, cursor: this.promptCursor })
+    }
+
+    const visibleItems = items.slice(this.chatScrollOffset, this.chatScrollOffset + K)
+
+    let buffer = `\x1b[?25l${save}`
+    let activePromptRow: number | undefined
+    let activePromptCol: number | undefined
+
+    for (let i = 0; i < K; i++) {
+      const r = totalRows - K + 1 + i
+      const item = visibleItems[i]
+      if (!item) {
+        buffer += `\x1b[${r};1H${bgSeq ? `${bgSeq}${' '.repeat(targetWidth)}\x1b[K\x1b[0m` : '\x1b[K'}`
+        continue
+      }
+
+      let content = ''
+
+      if (item.type === 'history') {
+        const lineText = item.text
+        let leftStyled = ''
+        if (lineText.startsWith('> ')) {
+          leftStyled = `${chalk.bold.cyan('> ')}${chalk.hex(TEXT_COLOR)(lineText.slice(2))}`
+        } else if (lineText.startsWith('Run: ')) {
+          leftStyled = chalk.yellow(lineText)
+        } else {
+          leftStyled = chalk.hex(TEXT_COLOR)(lineText)
+        }
+
+        const leftLen = stripAnsi(lineText).length
+
+        if (i === 0 && (this.chatScrollOffset > 0 || !visibleItems.some(v => v.type === 'prompt'))) {
+          const eyeGlyph = HAL_EYE
+          const eye = chalk.bold.cyan(eyeGlyph)
+          const statusText = chalk.cyan('Chat')
+          let hint = ''
+          if (targetWidth >= 45 && this.isChatScrollable()) {
+            hint = '↑↓ to scroll • <Escape> to exit'
+          } else if (targetWidth >= 35) {
+            hint = '<Escape> to exit'
+          }
+          const hintStyled = hint ? `${chalk.hex('#888888')(hint)} ${chalk.hex('#666666')('•')} ` : ''
+          const rightSide = `${hintStyled}${statusText} ${eye}`
+          const rightLen = stripAnsi(rightSide).length
+          const padLen = Math.max(1, targetWidth - leftLen - rightLen)
+          content = `${leftStyled}${' '.repeat(padLen)}${rightSide}`
+        } else {
+          const padLen = Math.max(0, targetWidth - leftLen)
+          content = `${leftStyled}${' '.repeat(padLen)}`
+        }
+      } else if (item.type === 'thinking') {
+        const eyeGlyph = HAL_EYE
+        const eye = chalk.bold.hex('#FFA500')(eyeGlyph)
+        const statusText = chalk.hex('#FFA500')('Thinking')
+        let hint = ''
+        if (targetWidth >= 45 && this.isChatScrollable()) {
+          hint = '↑↓ to scroll • <Escape> to exit'
+        } else if (targetWidth >= 35) {
+          hint = '<Escape> to exit'
+        }
+        const hintStyled = hint ? `${chalk.hex('#888888')(hint)} ${chalk.hex('#666666')('•')} ` : ''
+        const rightSide = `${hintStyled}${statusText} ${eye}`
+        const rightLen = stripAnsi(rightSide).length
+        const leftText = `... ${item.message || 'Thinking'}`
+        const leftStyled = chalk.hex('#FFA500')(leftText)
+        const leftLen = stripAnsi(leftText).length
+        const padLen = Math.max(1, targetWidth - leftLen - rightLen)
+        content = `${leftStyled}${' '.repeat(padLen)}${rightSide}`
+      } else if (item.type === 'prompt') {
+        activePromptRow = r
+        const eyeGlyph = HAL_EYE
+        let hint = ''
+        if (targetWidth >= 45 && this.isChatScrollable()) {
+          hint = '↑↓ to scroll • <Escape> to exit'
+        } else if (targetWidth >= 35) {
+          hint = '<Escape> to exit'
+        }
+        const hintStyled = hint ? `${chalk.hex('#888888')(hint)} ${chalk.hex('#666666')('•')} ` : ''
+        const rightSide = `${hintStyled}${chalk.cyan('Ask')} ${chalk.bold.cyan(eyeGlyph)}`
+        const rightLen = stripAnsi(rightSide).length
+        const prefix = '> '
+        const prefixLen = prefix.length
+        const maxTextLen = Math.max(0, targetWidth - rightLen - prefixLen - 1)
+
+        let displayStart = 0
+        if (item.cursor > maxTextLen - 1) {
+          displayStart = Math.min(item.cursor - maxTextLen + 5, item.text.length - maxTextLen)
+          if (displayStart < 0) displayStart = 0
+        }
+        const visibleText = item.text.slice(displayStart, displayStart + maxTextLen)
+        const relativeCursor = item.cursor - displayStart
+
+        const prefixStyled = chalk.bold.cyan(prefix)
+        const textStyled = chalk.hex(TEXT_COLOR)(visibleText)
+        const leftPart = `${prefixStyled}${textStyled}`
+        const leftLen = prefixLen + visibleText.length
+        const padLen = Math.max(1, targetWidth - leftLen - rightLen)
+        content = `${leftPart}${' '.repeat(padLen)}${rightSide}`
+        activePromptCol = 1 + prefixLen + relativeCursor
+      }
+
+      const styledBar = chalk.bgHex(STATUS_BG)(content)
+      // eslint-disable-next-line no-control-regex
+      const coloredBar = bgSeq ? styledBar.replace(/\x1b\[0m/g, `\x1b[0m${bgSeq}`).replace(/\x1b\[49m$/, '') : styledBar
+      const finalLine = bgSeq ? `${coloredBar}${bgSeq}\x1b[K\x1b[0m` : `${coloredBar}\x1b[K`
+
+      buffer += `\x1b[${r};1H${finalLine}`
+    }
+
+    if (activePromptRow !== undefined && activePromptCol !== undefined) {
+      buffer += `\x1b[${activePromptRow};${activePromptCol}H\x1b[?25h`
+    } else {
+      buffer += `${restore}\x1b[?25l`
+    }
+
+    process.stdout.write(buffer)
+  }
+
   saveCursor() {
     process.stdout.write('\x1b7')
   }
@@ -439,6 +786,16 @@ export class Spinner {
   }
 
   prompt(text: string, cursorOffset?: number) {
+    if (this.chatMode) {
+      this.promptMode = true
+      this.promptText = text
+      this.promptCursor = cursorOffset !== undefined ? Math.max(0, Math.min(text.length, cursorOffset)) : text.length
+      const totalCount = this.chatHistory.length + (this.chatThinking ? 1 : 1)
+      const maxOffset = Math.max(0, totalCount - this.barHeight)
+      this.chatScrollOffset = maxOffset
+      this.renderChat()
+      return
+    }
     this.clearExtraRows(1)
     this.responseMode = false
     this.responseLines = []
@@ -457,6 +814,11 @@ export class Spinner {
   refresh(char?: string, color?: SpinnerColor, message?: string, status?: SpinnerStatus | string) {
     if (this.paused) return
 
+    if (this.chatMode) {
+      this.renderChat()
+      return
+    }
+
     if (this.responseMode) {
       this.renderResponse()
       return
@@ -469,7 +831,7 @@ export class Spinner {
       const eyeGlyph = char || HAL_EYE
       let hint = ''
       if (targetWidth >= 35) {
-        hint = 'Escape to exit'
+        hint = '<Escape> to exit'
       }
       const hintStyled = hint ? `${chalk.hex('#888888')(hint)} ${chalk.hex('#666666')('•')} ` : ''
       const rightSide = `${hintStyled}${chalk.cyan('Ask')} ${chalk.bold.cyan(eyeGlyph)}`
@@ -531,7 +893,7 @@ export class Spinner {
     let hint = ''
     if (!activeMsg) {
       if (targetWidth >= 35) {
-        hint = `${this.shortcutHint} to chat`
+        hint = `<${this.shortcutHint}> to chat`
       }
     }
     const hintStyled = hint ? `${chalk.hex('#888888')(hint)} ${chalk.hex('#666666')('•')} ` : ''
