@@ -342,6 +342,7 @@ export class Spinner {
     this.promptText = ''
     this.promptCursor = 0
     this.clearExtraRows(1)
+    this.restoreCursor()
     this.idle(true)
   }
 
@@ -356,6 +357,7 @@ export class Spinner {
     this.allResponseLines = []
     this.responseScrollOffset = 0
     this.clearExtraRows(1)
+    this.restoreCursor()
     this.idle(true)
   }
 
@@ -365,9 +367,7 @@ export class Spinner {
     if (newHeight === oldHeight) return
     if (newHeight > oldHeight && totalRows > newHeight) {
       const delta = newHeight - oldHeight
-      const save = '\x1b7'
-      const restore = '\x1b8'
-      process.stdout.write(`\x1b[?25l${save}\x1b[${totalRows};1H${'\n'.repeat(delta)}\x1b[1;${totalRows - newHeight}r${restore}\x1b[?25h`)
+      process.stdout.write(`\x1b[?25l\x1b[${totalRows};1H${'\n'.repeat(delta)}\x1b[1;${totalRows - newHeight}r\x1b[?25h`)
       this.barHeight = newHeight
     } else if (newHeight < oldHeight) {
       this.clearExtraRows(newHeight)
@@ -438,6 +438,9 @@ export class Spinner {
   }
 
   addChatResponse(text: string, actionMsg?: string) {
+    this.chatMode = true
+    this.promptMode = true
+    this.responseMode = false
     this.chatThinking = false
     this.state = 'done'
     this.color = 'green'
@@ -574,13 +577,11 @@ export class Spinner {
   private clearExtraRows(newHeight = 1) {
     const totalRows = process.stdout.rows || 24
     if (this.barHeight > newHeight) {
-      const save = '\x1b7'
-      const restore = '\x1b8'
-      let clearSeq = `\x1b[?25l${save}`
+      let clearSeq = '\x1b[?25l'
       for (let r = totalRows - this.barHeight + 1; r <= totalRows - newHeight; r++) {
         clearSeq += `\x1b[${r};1H\x1b[2K`
       }
-      clearSeq += `\x1b[1;${Math.max(1, totalRows - newHeight)}r${restore}\x1b[?25h`
+      clearSeq += `\x1b[1;${Math.max(1, totalRows - newHeight)}r\x1b[?25h`
       process.stdout.write(clearSeq)
       this.barHeight = newHeight
     }
@@ -593,10 +594,8 @@ export class Spinner {
     const targetWidth = Math.max(0, cols - 1)
     const K = this.barHeight
     const bgSeq = chalk.bgHex(STATUS_BG)(' ').replace(' ', '').replace('\x1b[49m', '')
-    const save = '\x1b7'
-    const restore = '\x1b8'
 
-    let buffer = `\x1b[?25l${save}`
+    let buffer = '\x1b[?25l'
 
     for (let i = 0; i < K; i++) {
       const r = totalRows - K + 1 + i
@@ -635,7 +634,7 @@ export class Spinner {
       buffer += `\x1b[${r};1H${finalLine}`
     }
 
-    buffer += `${restore}\x1b[?25h`
+    buffer += '\x1b[?25h'
     process.stdout.write(buffer)
   }
 
@@ -646,8 +645,6 @@ export class Spinner {
     const targetWidth = Math.max(0, cols - 1)
     const K = this.barHeight
     const bgSeq = chalk.bgHex(STATUS_BG)(' ').replace(' ', '').replace('\x1b[49m', '')
-    const save = '\x1b7'
-    const restore = '\x1b8'
 
     type ChatItem =
       | { type: 'history'; text: string }
@@ -663,7 +660,7 @@ export class Spinner {
 
     const visibleItems = items.slice(this.chatScrollOffset, this.chatScrollOffset + K)
 
-    let buffer = `\x1b[?25l${save}`
+    let buffer = '\x1b[?25l'
     let activePromptRow: number | undefined
     let activePromptCol: number | undefined
 
@@ -771,7 +768,7 @@ export class Spinner {
     if (activePromptRow !== undefined && activePromptCol !== undefined) {
       buffer += `\x1b[${activePromptRow};${activePromptCol}H\x1b[?25h`
     } else {
-      buffer += `${restore}\x1b[?25l`
+      buffer += '\x1b[?25l'
     }
 
     process.stdout.write(buffer)

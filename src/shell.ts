@@ -628,6 +628,15 @@ export class ShellSession implements InteractionHandler {
       chunk === '\x1b\n'
   }
 
+  private isEscapeKey(chunk: string): boolean {
+    return chunk === '\x1b' ||
+      chunk === '\x1b\x1b' ||
+      chunk === '\x1b[27u' ||
+      chunk === '\x1b[27;1u' ||
+      chunk === '\x1b[27;1;27~' ||
+      chunk === '\x1b[27;27~'
+  }
+
   private isDiagnosticsShortcut(chunk: string): boolean {
     if (!this.diagnosticsConfig.enabled) return false
     if (this.diagnosticsShortcutSequence && chunk === this.diagnosticsShortcutSequence) {
@@ -886,6 +895,11 @@ export class ShellSession implements InteractionHandler {
       this.voiceClient.stop().catch(() => {})
     }
 
+    if (this.isProcessing && this.isEscapeKey(chunk)) {
+      this.cancelPromptMode()
+      return
+    }
+
     if (this.isPromptMode) {
       await this.handlePromptInput(chunk)
       return
@@ -1062,10 +1076,9 @@ export class ShellSession implements InteractionHandler {
     if (this.spinner.isShowingResponse()) {
       if (this.pendingFixCommand && (chunk === '\t' || this.isFixAcceptShortcut(chunk))) {
         // Handled by fix shortcuts below
-      } else if (chunk === '\x1b') {
+      } else if (this.isEscapeKey(chunk)) {
         this.pendingFixCommand = ''
-        this.isPersistentPromptMode = false
-        this.spinner.collapseResponse()
+        this.cancelPromptMode()
         return
       } else if (chunk === '\x1b[A' || chunk === '\x1bOA') {
         this.spinner.scrollUp()
@@ -1096,7 +1109,7 @@ export class ShellSession implements InteractionHandler {
         return
       } else {
         this.pendingFixCommand = ''
-        this.spinner.collapseResponse()
+        this.cancelPromptMode()
       }
     }
 
@@ -1137,9 +1150,8 @@ export class ShellSession implements InteractionHandler {
     }
 
     if (this.isPersistentPromptMode && !this.isPromptMode && !this.isProcessing && !this.waitingForCommandConfirm && !this.waitingForSecurityConfirm) {
-      if (chunk === '\x1b') {
-        this.isPersistentPromptMode = false
-        this.spinner.idle(true)
+      if (this.isEscapeKey(chunk)) {
+        this.cancelPromptMode()
         return
       }
       this.startPromptMode(true)
@@ -1284,8 +1296,13 @@ export class ShellSession implements InteractionHandler {
 
   private cancelPromptMode() {
     this.isPersistentPromptMode = false
-    if (!this.isPromptMode) return
+    this.pendingFixCommand = ''
+    this.queryQueue = []
+    const wasActive = this.isPromptMode || this.isProcessing || this.spinner.isChatMode() || this.spinner.isShowingResponse()
     this.isPromptMode = false
+    this.isProcessing = false
+    this.pendingResponse = ''
+    this.pendingCommand = ''
     this.promptBuffer = ''
     this.promptCursor = 0
     this.promptHistoryIndex = -1
@@ -1297,8 +1314,15 @@ export class ShellSession implements InteractionHandler {
     }
     this.spinner.collapseResponse()
     this.spinner.endPrompt()
-    this.spinner.restoreCursor()
+    if (wasActive) {
+      this.spinner.restoreCursor()
+    }
     this.spinner.idle(true)
+    if (this.savedInput) {
+      this.inputBuffer = this.savedInput
+      this.ptyProcess.write(this.savedInput)
+      this.savedInput = ''
+    }
   }
 
   private insertPastedText(pasted: string) {
@@ -1361,7 +1385,12 @@ export class ShellSession implements InteractionHandler {
       return
     }
 
-    if (chunk === '\x1b') {
+    if (this.isEscapeKey(chunk)) {
+      this.cancelPromptMode()
+      return
+    }
+
+    if (chunk === '\x04' && !this.promptBuffer) {
       this.cancelPromptMode()
       return
     }
@@ -1838,6 +1867,13 @@ export class ShellSession implements InteractionHandler {
     if (this.deliveryTimeout) {
       clearTimeout(this.deliveryTimeout)
       this.deliveryTimeout = null
+    }
+
+    if (!this.isProcessing && !this.isPromptMode && !this.spinner.isChatMode() && !this.spinner.isShowingResponse()) {
+      this.pendingFixCommand = ''
+      this.pendingCommand = ''
+      this.pendingResponse = ''
+      return
     }
 
     const responseText = this.pendingResponse

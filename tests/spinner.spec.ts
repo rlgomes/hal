@@ -768,4 +768,43 @@ describe('spinner', () => {
       Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
     }
   })
+
+  it('restores cursor correctly without extra line offset when collapsing multi-turn chat', () => {
+    const origColumns = process.stdout.columns
+    const origRows = process.stdout.rows
+    const spinner = new Spinner()
+
+    try {
+      Object.defineProperty(process.stdout, 'columns', { value: 80, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: 24, configurable: true })
+
+      spinner.saveCursor()
+      expect(writtenChunks).toContain('\x1b7')
+
+      // Turn 1
+      spinner.addChatPrompt('first prompt')
+      spinner.addChatResponse('first response')
+      expect(spinner.getBarHeight()).toBe(3)
+
+      // Turn 2
+      spinner.addChatPrompt('second prompt')
+      spinner.addChatResponse('second response')
+      expect(spinner.getBarHeight()).toBe(5)
+
+      writtenChunks = []
+      spinner.collapseChat()
+      expect(spinner.getBarHeight()).toBe(1)
+      expect(spinner.isChatMode()).toBe(false)
+
+      const outputJoined = writtenChunks.join('')
+      // \x1b8 restores directly to the terminal's automatically scrolled cursor position
+      expect(outputJoined).toContain('\x1b8')
+      expect(outputJoined).not.toContain('\x1b[1A')
+      expect(outputJoined).not.toContain('\x1b[4A')
+      expect(outputJoined).toContain('Watching')
+    } finally {
+      Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
+    }
+  })
 })

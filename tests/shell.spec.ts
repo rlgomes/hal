@@ -1057,6 +1057,100 @@ test('hal shell shows previous prompts and responses when summoning hal and pres
   })
 }, TEST_TIMEOUT)
 
+test('hal shell multi-turn chat window allows hitting escape to return to active terminal prompt', async () => {
+  return new Promise<void>((resolve, reject) => {
+    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-escape-chat-config-'))
+    let output = ''
+    let initialized = false
+    let prompt1Sent = false
+    let response1Received = false
+    let prompt2Sent = false
+    let response2Received = false
+    let escapeSent = false
+    let chatCollapsed = false
+    let terminalCommandSent = false
+
+    const timeout = setTimeout(() => {
+      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+      reject(new Error('Test timed out. Output:\n' + output))
+    }, TEST_TIMEOUT)
+
+    const proc = spawnHal(['--config', tmpConfigDir], {
+      env: {
+        SHELL: 'bash',
+        MODEL: 'mock/default',
+        MOCK_LLM: 'true',
+        PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`,
+        HAL_MOCK_RULES: JSON.stringify([
+          {
+            match: 'turn one query',
+            response: 'Turn one answered cleanly',
+            once: true
+          },
+          {
+            match: 'turn two query',
+            response: 'Turn two answered cleanly',
+            action: 'echo suggested_command',
+            once: true
+          }
+        ])
+      }
+    })
+
+    proc.onData(data => {
+      output += data
+
+      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
+        initialized = true
+        setTimeout(() => {
+          proc.write('\x00')
+        }, 20)
+      }
+
+      if (initialized && !prompt1Sent && (output.includes('Ask') || output.includes('Prompt'))) {
+        prompt1Sent = true
+        setTimeout(() => {
+          proc.write('turn one query\r')
+        }, 20)
+      }
+
+      if (prompt1Sent && !response1Received && output.includes('Turn one answered cleanly')) {
+        response1Received = true
+        setTimeout(() => {
+          proc.write('turn two query\r')
+          prompt2Sent = true
+        }, 30)
+      }
+
+      if (prompt2Sent && !response2Received && output.includes('Turn two answered cleanly')) {
+        response2Received = true
+        setTimeout(() => {
+          proc.write('\x1b')
+          escapeSent = true
+        }, 30)
+      }
+
+      if (escapeSent && !chatCollapsed && (output.slice(output.lastIndexOf('Turn two answered cleanly')).includes('Watching') || output.slice(output.lastIndexOf('Turn two answered cleanly')).includes('Listening'))) {
+        chatCollapsed = true
+        setTimeout(() => {
+          proc.write('echo active_in_terminal\r')
+          terminalCommandSent = true
+        }, 30)
+      }
+
+      if (terminalCommandSent && output.includes('active_in_terminal')) {
+        clearTimeout(timeout)
+        proc.onExit(() => {
+          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+          resolve()
+        })
+        proc.write('\x04')
+      }
+    })
+  })
+}, TEST_TIMEOUT)
+
+
 
 
 
