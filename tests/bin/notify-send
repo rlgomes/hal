@@ -1,0 +1,8 @@
+#!/bin/sh
+if [ "$MOCK_NOTIFICATIONS" = "false" ]; then
+  REAL_CMD=$(which -a notify-send 2>/dev/null | grep -v "$0" | head -n 1)
+  if [ -n "$REAL_CMD" ] && [ -x "$REAL_CMD" ]; then
+    exec "$REAL_CMD" "$@"
+  fi
+fi
+exit 0

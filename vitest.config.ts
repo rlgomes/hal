@@ -8,11 +8,6 @@ import * as fs from 'fs'
 const isCoverage = process.argv.includes('--coverage')
 const coverageDir = path.resolve(process.cwd(), 'coverage/tmp')
 const mockBinDir = path.resolve(import.meta.dirname ?? process.cwd(), 'tests/bin')
-const mockNotificationsBinDir = path.resolve(import.meta.dirname ?? process.cwd(), 'tests/bin-notifications')
-const isMockNpx = process.env.MOCK_NPX === 'true' || (
-  process.env.MOCK_NPX !== 'false' && (process.env.CI === 'true' || process.env.GITHUB_ACTIONS === 'true')
-)
-const isMockNotifications = process.env.MOCK_NOTIFICATIONS !== 'false'
 const testTimeout = process.env.TEST_TIMEOUT
   ? parseInt(process.env.TEST_TIMEOUT, 10)
   : (process.env.CI ? 300 * 1000 : 120 * 1000)
@@ -31,18 +26,9 @@ if (isCoverage) {
   })
 }
 
-if (isMockNpx) {
-  const currentPath = process.env.PATH || ''
-  if (!currentPath.startsWith(`${mockBinDir}:`)) {
-    process.env.PATH = `${mockBinDir}:${currentPath}`
-  }
-}
-
-if (isMockNotifications) {
-  const currentPath = process.env.PATH || ''
-  if (!currentPath.split(':').includes(mockNotificationsBinDir)) {
-    process.env.PATH = `${mockNotificationsBinDir}:${currentPath}`
-  }
+const currentPath = process.env.PATH || ''
+if (!currentPath.split(':').includes(mockBinDir)) {
+  process.env.PATH = `${mockBinDir}:${currentPath}`
 }
 
 // Clear Hal shell environment variables so running tests inside Hal does not interfere

@@ -1,5 +1,5 @@
 #!/bin/sh
-if [ "$1" = "skills" ]; then
+if [ "$MOCK_NPX" != "false" ] && [ "$1" = "skills" ]; then
   case "$2" in
     find)
       echo "Install with npx skills add <owner/repo@skill>"
@@ -24,4 +24,10 @@ if [ "$1" = "skills" ]; then
       ;;
   esac
 fi
+
+REAL_NPX=$(which -a npx 2>/dev/null | grep -v "$0" | head -n 1)
+if [ -n "$REAL_NPX" ] && [ -x "$REAL_NPX" ]; then
+  exec "$REAL_NPX" "$@"
+fi
+
 exit 0
