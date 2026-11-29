@@ -7,7 +7,9 @@ import {
 import headless from '@xterm/headless'
 import {
   getScreenTools,
-  readTerminalScreen
+  readTerminalScreen,
+  renderTerminalRows,
+  getTerminalCursorPosition
 } from '../src/tools/screen'
 import { extractRegexToolCall } from '../src/brain'
 
@@ -138,6 +140,66 @@ describe('Screen Tools', () => {
       const output = await tools[0].invoke({})
 
       expect(output).toContain('(screen is currently empty)')
+    })
+  })
+
+  describe('renderTerminalRows and getTerminalCursorPosition', () => {
+    it('renders rows preserving text, SGR attributes, palette colors, 256-colors, and RGB colors', async () => {
+      const terminal = new Terminal({ cols: 80, rows: 8, allowProposedApi: true })
+
+      try {
+        terminal.write(
+          '\x1b[1;2;3;4;7;8;9mstyled\x1b[0m plain\r\n' +
+          '\x1b[31;42mstd\x1b[0m \x1b[91;102mbright\x1b[0m \x1b[38;5;200;48;5;25mpal256\x1b[0m \x1b[38;2;10;20;30;48;2;40;50;60mrgb\x1b[0m\r\n' +
+          'wide: 中 text\r\n' +
+          '\r\n'
+        )
+        await new Promise<void>((resolve) => terminal.write('', resolve))
+
+        const rendered = renderTerminalRows(terminal, 1, 5)
+        expect(rendered).toContain('\x1b[1;1H')
+        expect(rendered).toContain('\x1b[0;1;2;3;4;7;8;9mstyled\x1b[0m plain')
+        expect(rendered).toContain('\x1b[0;31;42mstd')
+        expect(rendered).toContain('\x1b[0;91;102mbright')
+        expect(rendered).toContain('\x1b[0;38;5;200;48;5;25mpal256')
+        expect(rendered).toContain('\x1b[0;38;2;10;20;30;48;2;40;50;60mrgb')
+        expect(rendered).toContain('wide: 中 text')
+        expect(rendered).toContain('\x1b[4;1H\x1b[0m\x1b[0m\x1b[K')
+
+        const cursor = getTerminalCursorPosition(terminal)
+        expect(cursor).toEqual({ row: 5, col: 1 })
+      } finally {
+        terminal.dispose()
+      }
+    })
+
+    it('clamps row ranges and handles out-of-bounds or missing buffer lines', () => {
+      const terminal = new Terminal({ cols: 20, rows: 3, allowProposedApi: true })
+
+      try {
+        const fakeTerminal = {
+          rows: 3,
+          cols: 20,
+          buffer: {
+            active: {
+              baseY: 0,
+              cursorX: 5,
+              cursorY: 2,
+              getLine: () => undefined
+            }
+          }
+        } as unknown as InstanceType<typeof Terminal>
+
+        const rendered = renderTerminalRows(fakeTerminal, 0, 10)
+        expect(rendered).toContain('\x1b[1;1H\x1b[0m\x1b[2K')
+        expect(rendered).toContain('\x1b[3;1H\x1b[0m\x1b[2K')
+        expect(rendered).not.toContain('\x1b[4;1H')
+
+        const cursor = getTerminalCursorPosition(fakeTerminal)
+        expect(cursor).toEqual({ row: 3, col: 6 })
+      } finally {
+        terminal.dispose()
+      }
     })
   })
 

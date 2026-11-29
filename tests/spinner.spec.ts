@@ -884,4 +884,53 @@ describe('spinner', () => {
       Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
     }
   })
+
+  it('covers chat overlay helpers, thinking state, narrow headers, horizontal prompt scrolling, and color rendering', () => {
+    const origColumns = process.stdout.columns
+    const origRows = process.stdout.rows
+    const origLevel = chalk.level
+    const spinner = new Spinner()
+
+    try {
+      Object.defineProperty(process.stdout, 'columns', { value: 30, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: 24, configurable: true })
+      chalk.level = 3
+
+      // Empty prompt fallback, action with fenced code block, and empty response -> Done
+      spinner.addChatPrompt('')
+      spinner.addChatResponse('```bash\nls -la\n```\nListing files', 'Run: ls -la')
+      spinner.addChatResponse('')
+      spinner.addChatResponse('> Auto-executing: ls')
+
+      expect(spinner.getResponseLines()).toContain('you › ')
+      expect(spinner.getAllResponseLines()).toContain('Listing files')
+      expect(spinner.getAllResponseLines()).toContain('Run: ls -la')
+      expect(spinner.getAllResponseLines()).toContain('Done')
+      expect(spinner.getAllResponseLines()).toContain('> Auto-executing: ls')
+      expect(spinner.isResponseScrollable()).toBe(false)
+      expect(spinner.getScrollOffset()).toBe(0)
+
+      // Horizontal scrolling when prompt text exceeds narrow terminal width
+      const longPrompt = 'this is a very long prompt string that exceeds thirty columns'
+      spinner.prompt(longPrompt, longPrompt.length)
+      let lastChunk = writtenChunks[writtenChunks.length - 1]
+      expect(lastChunk).toContain('───')
+      expect(lastChunk).toContain('hal')
+
+      // Thinking indicator inside chat overlay
+      spinner.setChatThinking('Analyzing')
+      lastChunk = writtenChunks[writtenChunks.length - 1]
+      expect(lastChunk).toContain('... Analyzing')
+      expect(lastChunk).toContain('Thinking')
+
+      // Collapse via collapseResponse() while in chat mode
+      spinner.collapseResponse()
+      expect(spinner.isChatMode()).toBe(false)
+      expect(spinner.getBarHeight()).toBe(1)
+    } finally {
+      chalk.level = origLevel
+      Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
+    }
+  })
 })
