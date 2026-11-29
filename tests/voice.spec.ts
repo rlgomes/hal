@@ -36,14 +36,8 @@ import {
   handleVoiceStatus,
   handleVoiceSpeak,
   handleVoiceDaemon,
-  handleVoiceBenchmark,
   registerVoiceCommands
 } from '../src/voice/cli'
-import {
-  benchmarkVoiceDtypes,
-  formatBenchmarkReport,
-  parseBenchmarkDtypes
-} from '../src/voice/benchmark'
 import {
   buildVoiceTimingRows,
   formatVoiceDaemonLogLine,
@@ -1454,7 +1448,7 @@ describe('Voice Service & Tools', () => {
     })
   })
 
-  describe('Voice Dtype Configuration & Benchmark', () => {
+  describe('Voice Dtype Configuration', () => {
     it('resolves dtype from config and HAL_VOICE_DTYPE env with fp32 default', () => {
       const originalEnvDtype = process.env.HAL_VOICE_DTYPE
       delete process.env.HAL_VOICE_DTYPE
@@ -1511,86 +1505,6 @@ describe('Voice Service & Tools', () => {
       })
 
       dtypeDaemon.shutdown()
-    })
-
-    it('parses benchmark dtype lists and rejects invalid values', () => {
-      expect(parseBenchmarkDtypes()).toEqual(['fp32', 'q8', 'q4', 'q4f16'])
-      expect(parseBenchmarkDtypes('fp32, q8, fp32')).toEqual(['fp32', 'q8'])
-      expect(() => parseBenchmarkDtypes('fp32,bogus')).toThrow('Invalid dtype(s): bogus')
-    })
-
-    it('benchmarks dtypes, sorts fastest first, and formats report', async () => {
-      const progressMessages: string[] = []
-      const results = await benchmarkVoiceDtypes({
-        dtypes: ['fp32', 'q8'],
-        runs: 2,
-        text: 'Hello benchmark world.',
-        voice: 'bm_george',
-        onProgress: (msg) => progressMessages.push(msg)
-      })
-      const report = formatBenchmarkReport(results, {
-        text: 'Hello benchmark world.',
-        voice: 'bm_george',
-        runs: 2
-      })
-
-      expect(results.length).toBe(2)
-      expect(results[0].runsMs.length).toBe(2)
-      expect(results[0].avgSynthMs).toBeLessThanOrEqual(results[1].avgSynthMs)
-      expect(progressMessages.length).toBeGreaterThan(0)
-      expect(report).toContain('Hal Voice CPU Dtype Benchmark')
-      expect(report).toContain('<- fastest')
-      expect(report).toContain('dtype:')
-    })
-
-    it('registers and executes voice benchmark CLI command', async () => {
-      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
-      const prog = new Command()
-      const voiceCmd = registerVoiceCommands(prog)
-      const subcmds = voiceCmd.commands.map((c) => c.name())
-
-      expect(subcmds).toContain('benchmark')
-
-      await handleVoiceBenchmark({ dtypes: 'fp32,q8', runs: '1', voice: 'bm_george' })
-      expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('Hal Voice CPU Dtype Benchmark'))
-      logSpy.mockRestore()
-    })
-
-    it('benchmarks dtypes with audio duration, RTF, speed, and playback', async () => {
-      const { KokoroTTS } = await import('kokoro-js')
-      const fromPretrainedMock = vi.mocked(KokoroTTS.from_pretrained)
-      const playedFiles: string[] = []
-      const mockPlayAudio = vi.fn().mockImplementation((filePath: string) => {
-        playedFiles.push(filePath)
-        return {
-          stop: vi.fn(),
-          promise: Promise.resolve(),
-          command: 'paplay',
-          timings: { command: 'paplay', resolveCommandMs: 0, spawnMs: 0, playbackMs: 1, totalMs: 1 }
-        }
-      })
-
-      fromPretrainedMock.mockResolvedValueOnce({
-        generate: vi.fn().mockResolvedValue({
-          audio: new Float32Array(24000),
-          sampling_rate: 24000,
-          save: vi.fn().mockResolvedValue(undefined)
-        })
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      } as any)
-
-      const results = await benchmarkVoiceDtypes({
-        dtypes: ['fp32'],
-        runs: 1,
-        speed: 1.1,
-        play: true,
-        playAudioFn: mockPlayAudio as unknown as typeof playAudioFile
-      })
-
-      expect(results[0].audioDurationMs).toBe(1000)
-      expect(results[0].rtf).toBeGreaterThanOrEqual(0)
-      expect(mockPlayAudio).toHaveBeenCalledTimes(1)
-      expect(playedFiles[0]).toContain('hal-bench-fp32-')
     })
   })
 
@@ -1713,11 +1627,10 @@ describe('Voice Service & Tools', () => {
       expect(finalOut.join(' ')).toContain('code block omitted')
     })
 
-    it('covers CLI dtype validation, debug start/status output, and benchmark commander action', async () => {
+    it('covers CLI dtype validation and debug start/status output', async () => {
       const originalDebug = process.env.DEBUG
       const originalEnvDtype = process.env.HAL_VOICE_DTYPE
       const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
-      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
       const mockClient = {
         isDaemonRunning: vi.fn().mockResolvedValue(false),
         startDaemon: vi.fn().mockResolvedValue(undefined),
@@ -1748,15 +1661,6 @@ describe('Voice Service & Tools', () => {
       await handleVoiceStatus(mockClient)
       expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('Model Dtype:'))
 
-      const prog = new Command()
-      registerVoiceCommands(prog)
-      await prog.parseAsync(['node', 'hal', 'voice', 'benchmark', '--dtypes', 'fp32', '--runs', '1'])
-      expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('Hal Voice CPU Dtype Benchmark'))
-
-      await prog.parseAsync(['node', 'hal', 'voice', 'benchmark', '--dtypes', 'nope'])
-      expect(process.exitCode).toBe(1)
-      process.exitCode = 0
-
       if (originalDebug !== undefined) {
         process.env.DEBUG = originalDebug
       } else {
@@ -1768,7 +1672,6 @@ describe('Voice Service & Tools', () => {
         delete process.env.HAL_VOICE_DTYPE
       }
       logSpy.mockRestore()
-      errSpy.mockRestore()
     })
 
     it('covers VoiceClient concurrent ensureDaemonRunning, start timing propagation, and debug IPC errors', async () => {

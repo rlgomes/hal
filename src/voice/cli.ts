@@ -9,12 +9,6 @@ import {
   isVoiceDtype
 } from './types'
 import {
-  DEFAULT_BENCHMARK_TEXT,
-  benchmarkVoiceDtypes,
-  formatBenchmarkReport,
-  parseBenchmarkDtypes
-} from './benchmark'
-import {
   isVoiceDebugEnabled,
   logVoiceDaemonTimings
 } from './debug'
@@ -136,28 +130,6 @@ export async function handleVoiceDaemon(
   })
 }
 
-export async function handleVoiceBenchmark(
-  options: { dtypes?: string, runs?: string | number, text?: string, voice?: string, play?: boolean } = {}
-): Promise<void> {
-  const dtypes = parseBenchmarkDtypes(options.dtypes)
-  const parsedRuns = options.runs !== undefined ? parseInt(String(options.runs), 10) : 3
-  const runs = !isNaN(parsedRuns) && parsedRuns > 0 ? parsedRuns : 3
-  const text = options.text && options.text.trim() ? options.text.trim() : DEFAULT_BENCHMARK_TEXT
-  const voice = options.voice || 'bm_george'
-
-  console.log(chalk.cyan(`Benchmarking Kokoro TTS dtypes on CPU: ${dtypes.join(', ')} (${runs} runs each)...`))
-  const results = await benchmarkVoiceDtypes({
-    dtypes,
-    runs,
-    text,
-    voice,
-    play: Boolean(options.play),
-    onProgress: (msg) => console.log(chalk.gray(`  ${msg}`))
-  })
-  console.log('')
-  console.log(formatBenchmarkReport(results, { text, voice, runs }))
-}
-
 export function registerVoiceCommands(program: Command): Command {
   const voiceCmd = program
     .command('voice')
@@ -210,23 +182,6 @@ export function registerVoiceCommands(program: Command): Command {
     .option('--dtype <dtype>', `Model quantization dtype (${VALID_VOICE_DTYPES.join(', ')})`)
     .action(async (options) => {
       await handleVoiceDaemon(options)
-    })
-
-  voiceCmd
-    .command('benchmark')
-    .description('Benchmark Kokoro TTS model dtypes (fp32, q8, q4, q4f16) on your CPU')
-    .option('--dtypes <list>', 'Comma-separated list of dtypes to test (default: fp32,q8,q4,q4f16)')
-    .option('-r, --runs <count>', 'Measured synthesis runs per dtype', '3')
-    .option('-v, --voice <name>', 'Voice to use during benchmark', 'bm_george')
-    .option('-t, --text <text>', 'Sample text to synthesize')
-    .option('--play', 'Play the synthesized audio for each dtype to compare quality')
-    .action(async (options) => {
-      try {
-        await handleVoiceBenchmark(options)
-      } catch (err) {
-        console.error(chalk.red(`Error: ${err instanceof Error ? err.message : String(err)}`))
-        process.exitCode = 1
-      }
     })
 
   return voiceCmd
