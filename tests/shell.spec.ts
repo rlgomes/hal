@@ -16,6 +16,44 @@ import {
 import { setHalDir } from '../src/config'
 import { getPeerTools } from '../src/tools/peers'
 
+function exitShellGracefully(
+  proc: ReturnType<typeof spawnHal>,
+  onDone: () => void
+): void {
+  let finished = false
+  const sendEof = () => {
+    try {
+      proc.write('\x04')
+    } catch {
+      // PTY already closed
+    }
+  }
+  const retryInterval = setInterval(sendEof, 150)
+  const forceKillTimer = setTimeout(() => {
+    clearInterval(retryInterval)
+    if (!finished) {
+      finished = true
+      try {
+        proc.kill()
+      } catch {
+        // already exited
+      }
+      onDone()
+    }
+  }, 5000)
+
+  proc.onExit(() => {
+    clearInterval(retryInterval)
+    clearTimeout(forceKillTimer)
+    if (!finished) {
+      finished = true
+      onDone()
+    }
+  })
+
+  setTimeout(sendEof, 50)
+}
+
 test('hal will prompt the user to run a command', async () => {
   const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-config-'))
   const targetFile = path.join(tmpConfigDir, 'test-prompt.txt')
@@ -972,7 +1010,7 @@ test('hal shell logs conversations to daily rotating log under conversations dir
       if (escaped && (output.slice(output.lastIndexOf('Conversation logged successfully!')).includes('Watching') || output.slice(output.lastIndexOf('Conversation logged successfully!')).includes('Listening'))) {
         escaped = false
         clearTimeout(timeout)
-        proc.onExit(() => {
+        exitShellGracefully(proc, () => {
           const today = new Date().toISOString().split('T')[0]
           const logFile = path.join(tmpConversationsDir, `${today}.log`)
           expect(fs.existsSync(logFile)).toBe(true)
@@ -987,7 +1025,6 @@ test('hal shell logs conversations to daily rotating log under conversations dir
           fs.rmSync(tmpConversationsDir, { recursive: true, force: true })
           resolve()
         })
-        proc.write('\x04')
       }
     })
   })
@@ -1053,12 +1090,11 @@ test('hal shell shows previous prompts and responses when summoning hal and pres
       if (escaped && (output.slice(output.lastIndexOf('Use df -h to see free disk space.')).includes('Watching') || output.slice(output.lastIndexOf('Use df -h to see free disk space.')).includes('Listening'))) {
         escaped = false
         clearTimeout(timeout)
-        proc.onExit(() => {
+        exitShellGracefully(proc, () => {
           fs.rmSync(tmpConfigDir, { recursive: true, force: true })
           fs.rmSync(tmpConversationsDir, { recursive: true, force: true })
           resolve()
         })
-        proc.write('\x04')
       }
     })
   })
@@ -1148,13 +1184,10 @@ test('hal shell multi-turn chat window allows hitting escape to return to active
       if (terminalCommandSent && output.includes('active_in_terminal')) {
         terminalCommandSent = false
         clearTimeout(timeout)
-        proc.onExit(() => {
+        exitShellGracefully(proc, () => {
           fs.rmSync(tmpConfigDir, { recursive: true, force: true })
           resolve()
         })
-        setTimeout(() => {
-          proc.write('\x04')
-        }, 50)
       }
     })
   })
@@ -1214,14 +1247,11 @@ test('hal shell auto-executes safe read-only commands and outputs results to ter
       if (promptSent && !completed && output.includes(sentinelFile)) {
         completed = true
         clearTimeout(timeout)
-        proc.onExit(() => {
+        exitShellGracefully(proc, () => {
           fs.rmSync(tmpConfigDir, { recursive: true, force: true })
           fs.rmSync(tmpTargetDir, { recursive: true, force: true })
           resolve()
         })
-        setTimeout(() => {
-          proc.write('\x04')
-        }, 50)
       }
     })
   })
@@ -1296,14 +1326,11 @@ test('hal shell opens 10-line chat overlay on ctrl+space with history and restor
         if (afterOverlay.includes('BG_ROW_18') && afterOverlay.includes('Watching')) {
           completed = true
           clearTimeout(timeout)
-          proc.onExit(() => {
+          exitShellGracefully(proc, () => {
             fs.rmSync(tmpConfigDir, { recursive: true, force: true })
             fs.rmSync(tmpConversationsDir, { recursive: true, force: true })
             resolve()
           })
-          setTimeout(() => {
-            proc.write('\x04')
-          }, 50)
         }
       }
     })
@@ -1359,13 +1386,10 @@ test('hal shell toggles chat overlay closed when pressing ctrl+space while open'
         if (afterOverlay.includes('Watching')) {
           completed = true
           clearTimeout(timeout)
-          proc.onExit(() => {
+          exitShellGracefully(proc, () => {
             fs.rmSync(tmpConfigDir, { recursive: true, force: true })
             resolve()
           })
-          setTimeout(() => {
-            proc.write('\x04')
-          }, 50)
         }
       }
     })
@@ -1431,13 +1455,10 @@ test('hal shell streams live background console output above the chat overlay wh
         if (afterLive.includes('Watching')) {
           completed = true
           clearTimeout(timeout)
-          proc.onExit(() => {
+          exitShellGracefully(proc, () => {
             fs.rmSync(tmpConfigDir, { recursive: true, force: true })
             resolve()
           })
-          setTimeout(() => {
-            proc.write('\x04')
-          }, 50)
         }
       }
     })
@@ -1509,15 +1530,12 @@ test('hal shell supports /clear and /help slash commands in chat overlay', async
         if (afterHelp.includes('Ask hal anything...')) {
           completed = true
           clearTimeout(timeout)
-          proc.onExit(() => {
+          proc.write('\x1b')
+          exitShellGracefully(proc, () => {
             fs.rmSync(tmpConfigDir, { recursive: true, force: true })
             fs.rmSync(tmpConversationsDir, { recursive: true, force: true })
             resolve()
           })
-          setTimeout(() => {
-            proc.write('\x1b')
-            setTimeout(() => proc.write('\x04'), 50)
-          }, 20)
         }
       }
     })
@@ -1571,20 +1589,11 @@ test('hal shell supports /reload slash command to restart hal in place', async (
         expect(sessionMatches[0][1]).not.toBe(sessionMatches[1][1])
         completed = true
         clearTimeout(timeout)
-        proc.onExit(() => {
+        exitShellGracefully(proc, () => {
           fs.rmSync(tmpConfigDir, { recursive: true, force: true })
           resolve()
         })
-        setTimeout(() => {
-          proc.write('\x04')
-        }, 100)
       }
     })
   })
 }, TEST_TIMEOUT)
-
-
-
-
-
-

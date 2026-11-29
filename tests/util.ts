@@ -11,7 +11,7 @@ export function isMockLLM(): boolean {
   if (process.env.REAL_LLM === 'true') {
     return false
   }
-  return process.env.MOCK_LLM === 'true' || process.env.CI === 'true' || process.env.GITHUB_ACTIONS === 'true'
+  return process.env.MOCK_LLM === 'true' || process.env.CI === 'true'
 }
 
 export function getCoverageDir(): string {
