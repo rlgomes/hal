@@ -1535,7 +1535,7 @@ test('hal shell supports /clear and /help slash commands in chat overlay', async
 
       if (clearSent && !completed) {
         const afterHelp = cleanOutput.slice(cleanOutput.lastIndexOf('/reload - Restart Hal in place'))
-        if (afterHelp.includes('Ask hal anything...')) {
+        if (afterHelp.includes('╭─── hal ───') && afterHelp.includes('│ > ') && !afterHelp.includes('old cleared answer')) {
           completed = true
           clearTimeout(timeout)
           proc.write('\x1b')
@@ -1595,6 +1595,7 @@ test('hal shell supports /reload slash command to restart hal in place', async (
 
       if (reloadSent && !completed && sessionMatches.length >= 2) {
         expect(sessionMatches[0][1]).not.toBe(sessionMatches[1][1])
+        expect(output).toContain('\x1b[2J\x1b[H')
         completed = true
         clearTimeout(timeout)
         exitShellGracefully(proc, () => {

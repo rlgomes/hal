@@ -12,6 +12,7 @@ export interface ChatHistoryLine {
 }
 
 const HAL_EYE = '⦿'
+const BASE_BAR_HEIGHT = 2
 const STATUS_BG = '#e4e4e4'
 const DIALOG_BG = STATUS_BG
 const TEXT_COLOR = '#1f1f1f'
@@ -36,7 +37,7 @@ export class Spinner {
   private promptText = ''
   private promptCursor = 0
   private runningCmd = ''
-  private barHeight = 1
+  private barHeight = BASE_BAR_HEIGHT
   private responseMode = false
   private responseLines: string[] = []
   private allResponseLines: string[] = []
@@ -79,8 +80,8 @@ export class Spinner {
     const save = '\x1b7'
     const restore = '\x1b8'
 
-    if (rows <= 1) return
-    process.stdout.write(`\n\x1b[1A${save}\x1b[1;${rows - 1}r${restore}`)
+    if (rows <= BASE_BAR_HEIGHT) return
+    process.stdout.write(`\n\n\x1b[2A${save}\x1b[1;${rows - BASE_BAR_HEIGHT}r${restore}`)
   }
 
   applyScrollRegion() {
@@ -88,7 +89,7 @@ export class Spinner {
     const save = '\x1b7'
     const restore = '\x1b8'
 
-    if (rows <= 1) return
+    if (rows <= BASE_BAR_HEIGHT) return
     const bottom = Math.max(1, rows - this.barHeight)
     process.stdout.write(`${save}\x1b[1;${bottom}r${restore}`)
   }
@@ -109,7 +110,7 @@ export class Spinner {
     if (this.promptMode && !force) return
     if (this.chatMode && !force) return
     if (this.alertMode && !force) return
-    this.clearExtraRows(1)
+    this.clearExtraRows(BASE_BAR_HEIGHT)
     this.responseMode = false
     this.responseLines = []
     this.chatMode = false
@@ -140,7 +141,7 @@ export class Spinner {
   running(cmd: string, force = false) {
     if (this.state === 'done' && !force) return
     if (this.state === 'busy' && !force) return
-    this.clearExtraRows(1)
+    this.clearExtraRows(BASE_BAR_HEIGHT)
     this.responseMode = false
     this.responseLines = []
     this.state = 'busy'
@@ -167,7 +168,7 @@ export class Spinner {
 
   start(message?: string, force = false) {
     if (this.state === 'busy' && !force) return
-    this.clearExtraRows(1)
+    this.clearExtraRows(BASE_BAR_HEIGHT)
     this.responseMode = false
     this.responseLines = []
     this.state = 'busy'
@@ -185,7 +186,7 @@ export class Spinner {
 
   waiting(message?: string, force = false) {
     if (this.state === 'busy' && !force) return
-    this.clearExtraRows(1)
+    this.clearExtraRows(BASE_BAR_HEIGHT)
     this.responseMode = false
     this.responseLines = []
     this.state = 'done'
@@ -198,7 +199,7 @@ export class Spinner {
   }
 
   error(message = 'Failed') {
-    this.clearExtraRows(1)
+    this.clearExtraRows(BASE_BAR_HEIGHT)
     this.responseMode = false
     this.responseLines = []
     this.state = 'done'
@@ -216,7 +217,7 @@ export class Spinner {
 
   stop(finalChar?: string, color: SpinnerColor = 'green', message?: string, status?: SpinnerStatus) {
     if (this.state !== 'busy') return
-    this.clearExtraRows(1)
+    this.clearExtraRows(BASE_BAR_HEIGHT)
     this.responseMode = false
     this.responseLines = []
     this.state = 'done'
@@ -233,14 +234,19 @@ export class Spinner {
     const save = '\x1b7'
     const restore = '\x1b8'
 
-    this.clearExtraRows(1)
+    this.clearExtraRows(BASE_BAR_HEIGHT)
     this.responseMode = false
     this.responseLines = []
     this.state = 'idle'
     this.paused = false
     this.promptMode = false
     this.runningCmd = ''
-    process.stdout.write(`${save}\x1b[${rows};1H\x1b[0m\x1b[2K\x1b[r${restore}`)
+    const topBarRow = Math.max(1, rows - BASE_BAR_HEIGHT + 1)
+    let clearSeq = ''
+    for (let r = topBarRow; r <= rows; r++) {
+      clearSeq += `\x1b[${r};1H\x1b[0m\x1b[2K`
+    }
+    process.stdout.write(`${save}${clearSeq}\x1b[r${restore}`)
   }
 
   isActive() {
@@ -445,7 +451,7 @@ export class Spinner {
   }
 
   collapseChat() {
-    if (!this.chatMode && this.barHeight <= 1) return
+    if (!this.chatMode && this.barHeight <= BASE_BAR_HEIGHT) return
     this.chatMode = false
     this.chatHistory = []
     this.chatThinking = false
@@ -453,7 +459,7 @@ export class Spinner {
     this.promptMode = false
     this.promptText = ''
     this.promptCursor = 0
-    this.clearExtraRows(1)
+    this.clearExtraRows(BASE_BAR_HEIGHT)
     if (!this.overlayClearHandler) {
       this.restoreCursor()
     }
@@ -461,12 +467,12 @@ export class Spinner {
   }
 
   collapseAlert() {
-    if (!this.alertMode && this.barHeight <= 1) return
+    if (!this.alertMode && this.barHeight <= BASE_BAR_HEIGHT) return
     this.alertMode = false
     this.alertLines = []
     this.alertPrompt = ''
     this.alertScrollOffset = 0
-    this.clearExtraRows(1)
+    this.clearExtraRows(BASE_BAR_HEIGHT)
     if (!this.overlayClearHandler) {
       this.restoreCursor()
     }
@@ -482,12 +488,12 @@ export class Spinner {
       this.collapseChat()
       return
     }
-    if (!this.responseMode && this.barHeight <= 1) return
+    if (!this.responseMode && this.barHeight <= BASE_BAR_HEIGHT) return
     this.responseMode = false
     this.responseLines = []
     this.allResponseLines = []
     this.responseScrollOffset = 0
-    this.clearExtraRows(1)
+    this.clearExtraRows(BASE_BAR_HEIGHT)
     if (!this.overlayClearHandler) {
       this.restoreCursor()
     }
@@ -550,7 +556,7 @@ export class Spinner {
   addChatPrompt(query: string) {
     const cols = process.stdout.columns || 80
     const targetWidth = Math.max(0, cols - 1)
-    const maxWidth = Math.max(10, targetWidth - 2)
+    const maxWidth = Math.max(10, targetWidth - 4)
     const newHeight = this.getChatHeight()
 
     this.chatMode = true
@@ -579,7 +585,7 @@ export class Spinner {
   addChatResponse(text: string, actionMsg?: string) {
     const cols = process.stdout.columns || 80
     const targetWidth = Math.max(0, cols - 1)
-    const maxWidth = Math.max(10, targetWidth - 2)
+    const maxWidth = Math.max(10, targetWidth - 4)
     const newHeight = this.getChatHeight()
 
     this.chatMode = true
@@ -605,7 +611,7 @@ export class Spinner {
   loadChatHistory(entries: Array<{ role: 'user' | 'hal', text: string, action?: string }>) {
     const cols = process.stdout.columns || 80
     const targetWidth = Math.max(0, cols - 1)
-    const maxWidth = Math.max(10, targetWidth - 2)
+    const maxWidth = Math.max(10, targetWidth - 4)
 
     this.chatHistory = []
     for (const entry of entries) {
@@ -687,7 +693,7 @@ export class Spinner {
     this.renderResponse()
   }
 
-  private clearExtraRows(newHeight = 1) {
+  private clearExtraRows(newHeight = BASE_BAR_HEIGHT) {
     const totalRows = process.stdout.rows || 24
     if (this.barHeight > newHeight) {
       const startRow = totalRows - this.barHeight + 1
@@ -798,6 +804,18 @@ export class Spinner {
     return wrapped
   }
 
+  private buildFramedRow(innerStyled: string, innerVisibleLen: number, targetWidth: number): string {
+    const border = chalk.hex(DIALOG_RULE_COLOR)('│')
+    const innerWidth = Math.max(0, targetWidth - 4)
+    const padLen = Math.max(0, innerWidth - innerVisibleLen)
+    return `${border} ${innerStyled}${' '.repeat(padLen)} ${border}`
+  }
+
+  private buildTopBorderRow(targetWidth: number): string {
+    const innerWidth = Math.max(0, targetWidth - 2)
+    return chalk.hex(DIALOG_RULE_COLOR)(`╭${'─'.repeat(innerWidth)}╮`)
+  }
+
   showAlert(
     message: string,
     promptText: string,
@@ -807,7 +825,7 @@ export class Spinner {
     const cols = process.stdout.columns || 80
     const totalRows = process.stdout.rows || 24
     const targetWidth = Math.max(0, cols - 1)
-    const maxWidth = Math.max(10, targetWidth - 2)
+    const maxWidth = Math.max(10, targetWidth - 4)
     const maxHeight = Math.max(3, totalRows - 3)
 
     this.alertMode = true
@@ -834,6 +852,7 @@ export class Spinner {
     const cols = process.stdout.columns || 80
     const totalRows = process.stdout.rows || 24
     const targetWidth = Math.max(0, cols - 1)
+    const innerWidth = Math.max(0, targetWidth - 4)
     const K = this.barHeight
     const bgSeq = chalk.bgHex(DIALOG_BG)(' ').replace(' ', '').replace('\x1b[49m', '')
     const bodyRowCount = this.getChatHistoryRowCount()
@@ -856,23 +875,24 @@ export class Spinner {
         const hintStyled = hint ? `${chalk.hex(DIALOG_MUTED_COLOR)(hint)} ${chalk.hex(DIALOG_RULE_COLOR)('•')} ` : ''
         const rightSide = `${hintStyled}${statusText} ${eye}`
         const rightLen = stripAnsi(rightSide).length
-        const titlePlain = '─── hal ───'
-        const titleStyled = `${chalk.hex(DIALOG_RULE_COLOR)('───')} ${chalk.bold.hex(DIALOG_DANGER_COLOR)('hal')} ${chalk.hex(DIALOG_RULE_COLOR)('───')}`
-        const remaining = targetWidth - titlePlain.length - rightLen
+        const titlePlain = '╭─── hal ───'
+        const titleStyled = `${chalk.hex(DIALOG_RULE_COLOR)('╭───')} ${chalk.bold.hex(DIALOG_DANGER_COLOR)('hal')} ${chalk.hex(DIALOG_RULE_COLOR)('───')}`
+        const rightCap = chalk.hex(DIALOG_RULE_COLOR)(' ─╮')
+        const rightCapLen = 3
+        const remaining = targetWidth - titlePlain.length - rightLen - rightCapLen
         if (remaining >= 2) {
           const ruleFill = chalk.hex(DIALOG_RULE_COLOR)('─'.repeat(remaining - 1))
-          content = `${titleStyled}${ruleFill} ${rightSide}`
+          content = `${titleStyled}${ruleFill} ${rightSide}${rightCap}`
         } else {
-          const padLen = Math.max(1, targetWidth - titlePlain.length - rightLen)
-          content = `${titleStyled}${' '.repeat(padLen)}${rightSide}`
+          const padLen = Math.max(1, targetWidth - titlePlain.length - rightLen - rightCapLen)
+          content = `${titleStyled}${' '.repeat(padLen)}${rightSide}${rightCap}`
         }
       } else if (i === K - 1) {
         promptRow = r
-        const promptText = this.alertPrompt.slice(0, Math.max(0, targetWidth - 1))
+        const promptText = this.alertPrompt.slice(0, Math.max(0, innerWidth))
         const leftStyled = chalk.bold.hex(DIALOG_WARN_COLOR)(promptText)
-        const padLen = Math.max(0, targetWidth - promptText.length)
-        content = `${leftStyled}${' '.repeat(padLen)}`
-        promptCol = 1 + promptText.length
+        content = this.buildFramedRow(leftStyled, promptText.length, targetWidth)
+        promptCol = 3 + promptText.length
       } else {
         const lineText = visibleLines[i - 1] ?? ''
         let leftStyled = chalk.hex(DIALOG_TEXT_COLOR)(lineText)
@@ -896,8 +916,7 @@ export class Spinner {
           leftStyled = chalk.hex(DIALOG_TEXT_COLOR)(lineText).replace(/\[(HIGH|MEDIUM|LOW)\]/, (m) => chalk.bold.hex(DIALOG_WARN_COLOR)(m))
         }
         const leftLen = stripAnsi(lineText).length
-        const padLen = Math.max(0, targetWidth - leftLen)
-        content = `${leftStyled}${' '.repeat(padLen)}`
+        content = this.buildFramedRow(leftStyled, leftLen, targetWidth)
       }
 
       const styledBar = chalk.bgHex(DIALOG_BG)(content)
@@ -922,6 +941,7 @@ export class Spinner {
     const cols = process.stdout.columns || 80
     const totalRows = process.stdout.rows || 24
     const targetWidth = Math.max(0, cols - 1)
+    const innerWidth = Math.max(0, targetWidth - 4)
     const K = this.barHeight
     const bgSeq = chalk.bgHex(DIALOG_BG)(' ').replace(' ', '').replace('\x1b[49m', '')
     const historyRowCount = this.getChatHistoryRowCount()
@@ -948,28 +968,29 @@ export class Spinner {
         const hintStyled = hint ? `${chalk.hex(DIALOG_MUTED_COLOR)(hint)} ${chalk.hex(DIALOG_RULE_COLOR)('•')} ` : ''
         const rightSide = `${hintStyled}${statusText} ${eye}`
         const rightLen = stripAnsi(rightSide).length
-        const titlePlain = '─── hal ───'
-        const titleStyled = `${chalk.hex(DIALOG_RULE_COLOR)('───')} ${chalk.bold.hex(DIALOG_ACCENT_COLOR)('hal')} ${chalk.hex(DIALOG_RULE_COLOR)('───')}`
-        const remaining = targetWidth - titlePlain.length - rightLen
+        const titlePlain = '╭─── hal ───'
+        const titleStyled = `${chalk.hex(DIALOG_RULE_COLOR)('╭───')} ${chalk.bold.hex(DIALOG_ACCENT_COLOR)('hal')} ${chalk.hex(DIALOG_RULE_COLOR)('───')}`
+        const rightCap = chalk.hex(DIALOG_RULE_COLOR)(' ─╮')
+        const rightCapLen = 3
+        const remaining = targetWidth - titlePlain.length - rightLen - rightCapLen
         if (remaining >= 2) {
           const ruleFill = chalk.hex(DIALOG_RULE_COLOR)('─'.repeat(remaining - 1))
-          content = `${titleStyled}${ruleFill} ${rightSide}`
+          content = `${titleStyled}${ruleFill} ${rightSide}${rightCap}`
         } else {
-          const padLen = Math.max(1, targetWidth - titlePlain.length - rightLen)
-          content = `${titleStyled}${' '.repeat(padLen)}${rightSide}`
+          const padLen = Math.max(1, targetWidth - titlePlain.length - rightLen - rightCapLen)
+          content = `${titleStyled}${' '.repeat(padLen)}${rightSide}${rightCap}`
         }
       } else if (i === K - 1) {
         if (this.chatThinking) {
           const leftText = `... ${this.chatThinkingMsg || 'Thinking'}`
           const leftStyled = chalk.bold.hex(DIALOG_WARN_COLOR)(leftText)
           const leftLen = stripAnsi(leftText).length
-          const padLen = Math.max(0, targetWidth - leftLen)
-          content = `${leftStyled}${' '.repeat(padLen)}`
+          content = this.buildFramedRow(leftStyled, leftLen, targetWidth)
         } else {
           activePromptRow = r
           const prefix = '> '
           const prefixLen = prefix.length
-          const maxTextLen = Math.max(0, targetWidth - prefixLen - 1)
+          const maxTextLen = Math.max(0, innerWidth - prefixLen)
 
           let displayStart = 0
           if (this.promptCursor > maxTextLen - 1) {
@@ -983,9 +1004,8 @@ export class Spinner {
           const textStyled = chalk.hex(DIALOG_TEXT_COLOR)(visibleText)
           const leftPart = `${prefixStyled}${textStyled}`
           const leftLen = prefixLen + visibleText.length
-          const padLen = Math.max(0, targetWidth - leftLen)
-          content = `${leftPart}${' '.repeat(padLen)}`
-          activePromptCol = 1 + prefixLen + relativeCursor
+          content = this.buildFramedRow(leftPart, leftLen, targetWidth)
+          activePromptCol = 3 + prefixLen + relativeCursor
         }
       } else {
         const historyIdx = i - 1
@@ -1007,15 +1027,9 @@ export class Spinner {
             leftStyled = chalk.hex(DIALOG_TEXT_COLOR)(entry.text)
           }
           const leftLen = stripAnsi(displayText).length
-          const padLen = Math.max(0, targetWidth - leftLen)
-          content = `${leftStyled}${' '.repeat(padLen)}`
-        } else if (this.chatHistory.length === 0 && historyIdx === 0) {
-          const placeholder = 'Ask hal anything...'
-          const leftStyled = chalk.hex(DIALOG_MUTED_COLOR)(placeholder)
-          const padLen = Math.max(0, targetWidth - placeholder.length)
-          content = `${leftStyled}${' '.repeat(padLen)}`
+          content = this.buildFramedRow(leftStyled, leftLen, targetWidth)
         } else {
-          content = ' '.repeat(targetWidth)
+          content = this.buildFramedRow('', 0, targetWidth)
         }
       }
 
@@ -1055,7 +1069,7 @@ export class Spinner {
       this.renderChat()
       return
     }
-    this.clearExtraRows(1)
+    this.clearExtraRows(BASE_BAR_HEIGHT)
     this.responseMode = false
     this.responseLines = []
     this.promptMode = true
@@ -1085,6 +1099,7 @@ export class Spinner {
 
     const cols = process.stdout.columns || 80
     const targetWidth = Math.max(0, cols - 1)
+    const innerWidth = Math.max(0, targetWidth - 4)
 
     if (this.promptMode) {
       const eyeGlyph = char || HAL_EYE
@@ -1097,7 +1112,7 @@ export class Spinner {
       const rightLen = stripAnsi(rightSide).length
       const prefix = '> '
       const prefixLen = prefix.length
-      const maxTextLen = Math.max(0, targetWidth - rightLen - prefixLen - 1)
+      const maxTextLen = Math.max(0, innerWidth - rightLen - prefixLen - 1)
 
       let displayStart = 0
       if (this.promptCursor > maxTextLen - 1) {
@@ -1111,8 +1126,9 @@ export class Spinner {
       const textStyled = chalk.hex(TEXT_COLOR)(visibleText)
       const leftPart = `${prefixStyled}${textStyled}`
       const leftLen = prefixLen + visibleText.length
-      const padLen = Math.max(1, targetWidth - leftLen - rightLen)
-      const content = `${leftPart}${' '.repeat(padLen)}${rightSide}`
+      const padLen = Math.max(1, innerWidth - leftLen - rightLen)
+      const innerContent = `${leftPart}${' '.repeat(padLen)}${rightSide}`
+      const content = this.buildFramedRow(innerContent, leftLen + padLen + rightLen, targetWidth)
 
       const styledBar = chalk.bgHex(STATUS_BG)(content)
       const bgSeq = chalk.bgHex(STATUS_BG)(' ').replace(' ', '').replace('\x1b[49m', '')
@@ -1120,7 +1136,7 @@ export class Spinner {
       const coloredBar = bgSeq ? styledBar.replace(/\x1b\[0m/g, `\x1b[0m${bgSeq}`).replace(/\x1b\[49m$/, '') : styledBar
       const finalContent = bgSeq ? `${coloredBar}${bgSeq}\x1b[K\x1b[0m` : `${coloredBar}\x1b[K`
 
-      const cursorCol = 1 + prefixLen + relativeCursor
+      const cursorCol = 3 + prefixLen + relativeCursor
       this.renderBottomBar(finalContent, cursorCol)
       return
     }
@@ -1159,10 +1175,11 @@ export class Spinner {
     const rightSide = `${hintStyled}${statusText} ${eye}`
     const rightLen = stripAnsi(rightSide).length
 
-    let content = ''
+    let innerContent = ''
+    let innerVisibleLen = rightLen
 
     if (activeMsg) {
-      const maxLeftLen = Math.max(0, targetWidth - rightLen - 1)
+      const maxLeftLen = Math.max(0, innerWidth - rightLen - 1)
       const rawLeft = activeMsg.trim()
       const rawLeftLen = stripAnsi(rawLeft).length
       const displayLeft = rawLeftLen > maxLeftLen
@@ -1172,22 +1189,33 @@ export class Spinner {
 
       let leftStyled = displayLeft
       if (!displayLeft.includes('\x1b[')) {
-        leftStyled = chalk.hex(TEXT_COLOR)(displayLeft)
+        if (displayLeft.startsWith('Fix:')) {
+          leftStyled = `${chalk.bold.hex(DIALOG_SUCCESS_COLOR)('Fix:')}${chalk.hex(TEXT_COLOR)(displayLeft.slice(4))}`
+        } else if (displayLeft.startsWith('Diagnosing failure')) {
+          leftStyled = chalk.bold.hex(DIALOG_WARN_COLOR)(displayLeft)
+        } else {
+          leftStyled = chalk.hex(TEXT_COLOR)(displayLeft)
+        }
       }
 
-      if (leftLen > 0 && targetWidth > rightLen) {
-        const padLen = Math.max(1, targetWidth - leftLen - rightLen)
-        content = `${leftStyled}${' '.repeat(padLen)}${rightSide}`
+      if (leftLen > 0 && innerWidth > rightLen) {
+        const padLen = Math.max(1, innerWidth - leftLen - rightLen)
+        innerContent = `${leftStyled}${' '.repeat(padLen)}${rightSide}`
+        innerVisibleLen = leftLen + padLen + rightLen
       } else {
-        const padLen = Math.max(0, targetWidth - rightLen)
-        content = `${' '.repeat(padLen)}${rightSide}`
+        const padLen = Math.max(0, innerWidth - rightLen)
+        innerContent = `${' '.repeat(padLen)}${rightSide}`
+        innerVisibleLen = padLen + rightLen
       }
     } else {
-      const padLen = Math.max(0, targetWidth - rightLen)
-      content = `${' '.repeat(padLen)}${rightSide}`
+      const padLen = Math.max(0, innerWidth - rightLen)
+      innerContent = `${' '.repeat(padLen)}${rightSide}`
+      innerVisibleLen = padLen + rightLen
     }
 
-    // Apply subtle dark gray background to the entire status bar
+    const content = this.buildFramedRow(innerContent, innerVisibleLen, targetWidth)
+
+    // Apply light background to the entire status bar
     const styledBar = chalk.bgHex(STATUS_BG)(content)
     const bgSeq = chalk.bgHex(STATUS_BG)(' ').replace(' ', '').replace('\x1b[49m', '')
     // eslint-disable-next-line no-control-regex
@@ -1198,14 +1226,24 @@ export class Spinner {
   }
 
   private renderBottomBar(content: string, cursorCol?: number) {
+    const cols = process.stdout.columns || 80
     const rows = process.stdout.rows || 24
+    const targetWidth = Math.max(0, cols - 1)
     const save = '\x1b7'
     const restore = '\x1b8'
+    const topBorderRaw = this.buildTopBorderRow(targetWidth)
+    const bgSeq = chalk.bgHex(STATUS_BG)(' ').replace(' ', '').replace('\x1b[49m', '')
+    const styledTop = chalk.bgHex(STATUS_BG)(topBorderRaw)
+    // eslint-disable-next-line no-control-regex
+    const coloredTop = bgSeq ? styledTop.replace(/\x1b\[0m/g, `\x1b[0m${bgSeq}`).replace(/\x1b\[49m$/, '') : styledTop
+    const finalTop = bgSeq ? `${coloredTop}${bgSeq}\x1b[K\x1b[0m` : `${coloredTop}\x1b[K`
+    const topRow = Math.max(1, rows - 1)
+    const topSeq = rows > 1 ? `\x1b[${topRow};1H${finalTop}` : ''
 
     if (cursorCol !== undefined) {
-      process.stdout.write(`\x1b[?25l\x1b[${rows};1H${content}\x1b[${rows};${cursorCol}H\x1b[?25h`)
+      process.stdout.write(`\x1b[?25l${topSeq}\x1b[${rows};1H${content}\x1b[${rows};${cursorCol}H\x1b[?25h`)
     } else {
-      process.stdout.write(`\x1b[?25l${save}\x1b[${rows};1H${content}${restore}\x1b[?25h`)
+      process.stdout.write(`\x1b[?25l${save}${topSeq}\x1b[${rows};1H${content}${restore}\x1b[?25h`)
     }
   }
 }

@@ -197,7 +197,7 @@ export class ShellSession implements InteractionHandler {
     const cleanEnv: Record<string, string> = {}
     const cols = process.stdout.columns || 80
     const totalRows = process.stdout.rows || 24
-    const rows = Math.max(1, totalRows - 1)
+    const rows = Math.max(1, totalRows - 2)
     const config = loadConfig()
     const shortcut = options.shortcut !== undefined ? options.shortcut : (config.shortcut || 'ctrl+space')
 
@@ -289,7 +289,7 @@ export class ShellSession implements InteractionHandler {
     process.stdout.on('resize', () => {
       const cols = process.stdout.columns || 80
       const totalRows = process.stdout.rows || 24
-      const rows = Math.max(1, totalRows - 1)
+      const rows = Math.max(1, totalRows - 2)
       this.ptyProcess.resize(cols, rows)
       this.terminal.resize(cols, rows)
       if (process.stdout.isTTY && !this.inAlternateScreen) {
@@ -1457,6 +1457,10 @@ export class ShellSession implements InteractionHandler {
       this.ptyProcess.kill()
     } catch {
       // ignore if PTY already exited
+    }
+
+    if (process.stdout.isTTY) {
+      process.stdout.write('\x1b[2J\x1b[H')
     }
 
     process.on('SIGINT', () => {})
