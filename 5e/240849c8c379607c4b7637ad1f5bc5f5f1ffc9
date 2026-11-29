@@ -1,0 +1,24 @@
+src/security.ts
+  h_f290e669d7cd1b 544-560,584-587
+src/shell.ts
+  h_f290e669d7cd1b 423,930-954,956-958,997,1006,1011-1013,1228,1233-1235,1416
+src/spinner.ts
+  h_f290e669d7cd1b 5,15-26,49-54,111,119-122,267-271,367-369,377-379,387-389,397-402,417-423,463-475,477-480,728-729,736,762-919,926,940-941,948,952,955,964,982-983,998,1000,1003,1005,1007,1014,1022,1095-1096,1110,1142-1143,1145-1146,1148-1149,1158
+tests/security.spec.ts
+  h_f290e669d7cd1b 254-264
+tests/shell.spec.ts
+  h_f290e669d7cd1b 341-343,351-355,357
+tests/spinner.spec.ts
+  h_f290e669d7cd1b 329,336,952-1019
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "5e240849c8c379607c4b7637ad1f5bc5f5f1ffc9",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
