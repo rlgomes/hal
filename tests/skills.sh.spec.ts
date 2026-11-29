@@ -4,9 +4,26 @@ import {
   expect
 } from 'vitest'
 import { TEST_TIMEOUT } from './util'
-import { getSkillTools } from '../src/tools/skills'
+import { cleanListSkillsOutput, getSkillTools } from '../src/tools/skills'
 
 describe('skill.sh', () => {
+  test('cleanListSkillsOutput removes Agents lines including ANSI-styled ones', () => {
+    const rawOutput = [
+      '\x1b[1mGlobal Skills\x1b[0m',
+      '',
+      '\x1b[36mfind-skills\x1b[0m \x1b[38;5;102m~/.agents/skills/find-skills\x1b[0m',
+      '  \x1b[38;5;102mAgents:\x1b[0m \x1b[33mnot linked\x1b[0m',
+      '    Agents: Claude Code, Cursor',
+      ''
+    ].join('\n')
+
+    const cleaned = cleanListSkillsOutput(rawOutput)
+    expect(cleaned).toContain('Global Skills')
+    expect(cleaned).toContain('find-skills')
+    expect(cleaned).not.toContain('Agents:')
+    expect(cleaned).not.toContain('not linked')
+    expect(cleanListSkillsOutput('')).toBe('')
+  })
   test('can find, install, list, update and read a skill directly using tools', async () => {
     // Pass a dummy SkillManager context since getSkillTools requires it
     const tools = getSkillTools({
@@ -32,6 +49,7 @@ describe('skill.sh', () => {
     // 3. List skills
     const listRes = await listTool.invoke({})
     expect(listRes.toLowerCase()).toContain('find-skills')
+    expect(listRes).not.toMatch(/agents:/i)
 
     // 4. Update the skill
     const updateRes = await updateTool.invoke({ skill: 'vercel-labs/skills@find-skills' })

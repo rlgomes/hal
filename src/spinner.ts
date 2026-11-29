@@ -334,8 +334,10 @@ export class Spinner {
 
   private getChatHeight(): number {
     const totalRows = process.stdout.rows || 24
-    const oneThird = Math.floor(totalRows / 3)
-    return Math.min(Math.max(3, oneThird), Math.max(3, totalRows - 3))
+    const maxHeight = Math.max(3, totalRows)
+    const baseHeight = Math.min(Math.max(3, Math.floor(totalRows / 3)), Math.max(3, totalRows - 3))
+    const neededHeight = this.chatHistory.length + 2
+    return Math.min(maxHeight, Math.max(baseHeight, neededHeight))
   }
 
   private getChatHistoryRowCount(): number {
@@ -557,7 +559,6 @@ export class Spinner {
     const cols = process.stdout.columns || 80
     const targetWidth = Math.max(0, cols - 1)
     const maxWidth = Math.max(10, targetWidth - 4)
-    const newHeight = this.getChatHeight()
 
     this.chatMode = true
     this.promptMode = true
@@ -570,7 +571,7 @@ export class Spinner {
 
     this.pushUserChatLines(query, maxWidth)
 
-    this.setOverlayHeight(newHeight)
+    this.setOverlayHeight(this.getChatHeight())
     this.chatScrollOffset = Math.max(0, this.chatHistory.length - this.getChatHistoryRowCount())
 
     this.renderChat()
@@ -586,7 +587,6 @@ export class Spinner {
     const cols = process.stdout.columns || 80
     const targetWidth = Math.max(0, cols - 1)
     const maxWidth = Math.max(10, targetWidth - 4)
-    const newHeight = this.getChatHeight()
 
     this.chatMode = true
     this.promptMode = true
@@ -602,7 +602,7 @@ export class Spinner {
     this.promptCursor = 0
     this.promptMode = true
 
-    this.setOverlayHeight(newHeight)
+    this.setOverlayHeight(this.getChatHeight())
     this.chatScrollOffset = Math.max(0, this.chatHistory.length - this.getChatHistoryRowCount())
 
     this.renderChat()
@@ -629,6 +629,7 @@ export class Spinner {
     this.promptText = ''
     this.promptCursor = 0
     if (this.chatMode) {
+      this.setOverlayHeight(this.getChatHeight())
       this.renderChat()
     }
   }
@@ -1088,6 +1089,9 @@ export class Spinner {
     if (this.paused) return
 
     if (this.chatMode) {
+      this.setOverlayHeight(this.getChatHeight())
+      const maxOffset = Math.max(0, this.chatHistory.length - this.getChatHistoryRowCount())
+      this.chatScrollOffset = Math.min(this.chatScrollOffset, maxOffset)
       this.renderChat()
       return
     }

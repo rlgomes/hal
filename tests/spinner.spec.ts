@@ -653,7 +653,7 @@ describe('spinner', () => {
     }
   })
 
-  it('renders chat window, scrolls prompt up, outputs response below, expands up to 10 lines and scrolls back with cursor keys', () => {
+  it('renders chat window, expands up to screen height for longer output, and scrolls back with cursor keys', () => {
     const origColumns = process.stdout.columns
     const origRows = process.stdout.rows
     const spinner = new Spinner()
@@ -702,10 +702,17 @@ describe('spinner', () => {
       expect(spinner.getBarHeight()).toBe(8)
       expect(spinner.isChatScrollable()).toBe(false)
 
-      // Hal provides another response that pushes history lines > 6 viewport rows
+      // Hal provides another response that pushes history lines past 1/3 screen height (10 total lines -> 12-row dialog)
       spinner.addChatPrompt('third question')
       spinner.addChatResponse('Line A\nLine B\nLine C')
-      expect(spinner.getBarHeight()).toBe(8)
+      expect(spinner.getBarHeight()).toBe(12)
+      expect(spinner.isChatScrollable()).toBe(false)
+
+      // Long response expands dialog up to full screen height (24 rows) and enables scrolling once > 22 lines
+      const longResponse = Array.from({ length: 16 }, (_, i) => `Detail ${i + 1}`).join('\n')
+      spinner.addChatPrompt('fourth question')
+      spinner.addChatResponse(longResponse)
+      expect(spinner.getBarHeight()).toBe(24)
       expect(spinner.isChatScrollable()).toBe(true)
       expect(spinner.canScrollUp()).toBe(true)
       expect(spinner.canScrollDown()).toBe(false)
@@ -739,6 +746,11 @@ describe('spinner', () => {
       expect(spinner.getChatScrollOffset()).toBe(initialOffset - 2)
       spinner.prompt('typing snaps to bottom')
       expect(spinner.getChatScrollOffset()).toBe(initialOffset)
+
+      // Clear chat history shrinks an expanded dialog back to base 1/3 height
+      spinner.clearChatHistory()
+      expect(spinner.getBarHeight()).toBe(8)
+      expect(spinner.isChatScrollable()).toBe(false)
 
       // Escape / collapseChat resets chat window back to 2-row status bar
       spinner.collapseChat()

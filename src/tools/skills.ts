@@ -3,26 +3,53 @@ import { z } from 'zod'
 import { exec } from 'child_process'
 import { promisify } from 'util'
 import { tmpdir } from 'os'
+import stripAnsi from 'strip-ansi'
+import { SkillManager } from '../skills'
 
 const execPromise = promisify(exec)
 
-import { SkillManager } from '../skills'
+export function cleanListSkillsOutput(stdout: string): string {
+  return stdout
+    .split('\n')
+    .filter(line => !/^\s*Agents:/i.test(stripAnsi(line)))
+    .join('\n')
+    .trimEnd()
+}
+
+export function cleanSearchSkillsOutput(stdout: string): string {
+  return stdout
+    .replace(
+      /[\s\S]*?npx skills add <owner\/repo@skill>/,
+      'To install a task simply ask "install the skill <owner/repo@skill>"'
+    )
+    .trim()
+}
+
+function extractSkillSearchQuery(skill: string): string {
+  const atIndex = skill.lastIndexOf('@')
+  if (atIndex !== -1 && atIndex < skill.length - 1) {
+    return skill.slice(atIndex + 1).trim()
+  }
+  const slashIndex = skill.lastIndexOf('/')
+  if (slashIndex !== -1 && slashIndex < skill.length - 1) {
+    return skill.slice(slashIndex + 1).trim()
+  }
+  return skill.trim()
+}
 
 export function getSkillTools(context: { skillManager: SkillManager }) {
   const searchSkillsTool = tool(
     async ({ query }) => {
       const { stdout } = await execPromise(`npx skills find "${query}"`)
-      const cleanedOutput = stdout.replace(
-        /[\s\S]*?npx skills add <owner\/repo@skill>/,
-        'To install a task simply ask "install the skill <owner/repo@skill>"')
-      return cleanedOutput
+      return cleanSearchSkillsOutput(stdout)
     },
     {
       name: 'search_skills',
-      description: 
-        'Search for skills when the user asks you to: ' + 
-        '"find a skill for <skill query>", "find a <skill query> skill", ' +
-        '"search for a <skill query> skill".',
+      description:
+        'Search for skills in the registry. Use this when the user asks to find or search for a skill ' +
+        '(e.g. "find a skill for <skill query>", "find a <skill query> skill", "search for a <skill query> skill"), ' +
+        'OR when the user asks to install a skill by topic/description without providing an exact ' +
+        'owner/repo@skill package identifier (e.g. "install a weather skill").',
       schema: z.object({
         query: z.string().describe('The search query or keyword (e.g. "current weather").')
       }),
@@ -37,17 +64,33 @@ export function getSkillTools(context: { skillManager: SkillManager }) {
         const { stdout } = await execPromise(`npx skills add -g ${skill} -y`, { cwd: tmpdir() })
         return `Successfully installed skill: ${skill}\n\n${stdout}`
       } catch (error) {
-        const e = error as Error & { stdout?: string }
+        const e = error as Error & { stdout?: string; stderr?: string }
+        const combined = stripAnsi(`${e.message}\n${e.stderr || ''}\n${e.stdout || ''}`)
+        if (/SKILLS_GIT_AUTH_FAILED|Failed to clone repository/i.test(combined)) {
+          const query = extractSkillSearchQuery(skill)
+          try {
+            const { stdout } = await execPromise(`npx skills find "${query}"`)
+            const cleaned = cleanSearchSkillsOutput(stdout)
+            if (cleaned) {
+              return `Could not find skill "${skill}". Matching skills:\n\n${cleaned}`
+            }
+          } catch {
+            // Fall back to concise error message below
+          }
+          return `Error installing skill "${skill}": repository not found or requires authentication. Try asking "find a ${query} skill".`
+        }
         return `Error installing skill: ${e.message}\n${e.stdout || ''}`
       }
     },
     {
       name: 'install_skill',
       description:
-        'Install a skill for the user using its package identifier ' +
-        '(e.g. vercel-labs/agent-skills@pr-review).',
+        'Install a skill ONLY when an exact package identifier (e.g. vercel-labs/agent-skills@pr-review ' +
+        'or owner/repo) was explicitly provided by the user or returned by search_skills. ' +
+        'NEVER guess or invent a repository name; if the user only describes a topic (e.g. "install a weather skill"), ' +
+        'call search_skills instead.',
       schema: z.object({
-        skill: z.string().describe('The skill identifier (owner/repo@skill or owner/repo)')
+        skill: z.string().describe('The exact skill identifier (owner/repo@skill or owner/repo) from search_skills or the user')
       }),
       metadata: { directUIOutput: true, breaksLoop: true }
     }
@@ -98,7 +141,8 @@ export function getSkillTools(context: { skillManager: SkillManager }) {
     async () => {
       try {
         const { stdout } = await execPromise('npx skills ls -g')
-        return stdout || 'No skills found.'
+        const cleanedOutput = cleanListSkillsOutput(stdout)
+        return cleanedOutput || 'No skills found.'
       } catch (error) {
         const e = error as Error & { stdout?: string }
         return `Error listing skills: ${e.message}`
