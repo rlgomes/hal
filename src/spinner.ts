@@ -304,7 +304,8 @@ export class Spinner {
 
   private getChatHeight(): number {
     const totalRows = process.stdout.rows || 24
-    return Math.min(10, Math.max(3, totalRows - 3))
+    const oneThird = Math.floor(totalRows / 3)
+    return Math.min(Math.max(3, oneThird), Math.max(3, totalRows - 3))
   }
 
   private getChatHistoryRowCount(): number {
@@ -550,6 +551,16 @@ export class Spinner {
       } else {
         this.pushHalChatLines(entry.text, maxWidth, entry.action)
       }
+    }
+  }
+
+  clearChatHistory() {
+    this.chatHistory = []
+    this.chatScrollOffset = 0
+    this.promptText = ''
+    this.promptCursor = 0
+    if (this.chatMode) {
+      this.renderChat()
     }
   }
 
@@ -817,6 +828,7 @@ export class Spinner {
       this.promptMode = true
       this.promptText = text
       this.promptCursor = cursorOffset !== undefined ? Math.max(0, Math.min(text.length, cursorOffset)) : text.length
+      this.setOverlayHeight(this.getChatHeight())
       const maxOffset = Math.max(0, this.chatHistory.length - this.getChatHistoryRowCount())
       this.chatScrollOffset = maxOffset
       this.renderChat()

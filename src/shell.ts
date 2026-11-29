@@ -14,6 +14,7 @@ import * as os from 'os'
 import * as path from 'path'
 import stripAnsi from 'strip-ansi'
 import {
+  spawn,
   spawnSync,
   execSync
 } from 'child_process'
@@ -173,6 +174,9 @@ export class ShellSession implements InteractionHandler {
   private inBracketedPaste = false
   private bracketedPasteBuffer = ''
   private ptyOutputWhileOverlayOpen = false
+  private overlayBackgroundRepaintTimer: NodeJS.Timeout | null = null
+  private chatClearedAt: string | null = null
+  private isReloading = false
 
   private exitHandler = () => {
     this.cleanup()
@@ -418,6 +422,7 @@ export class ShellSession implements InteractionHandler {
         this.terminal.write(processData)
         if (this.spinner.isChatMode() && !this.inAlternateScreen) {
           this.ptyOutputWhileOverlayOpen = true
+          this.scheduleOverlayBackgroundRepaint()
         } else {
           process.stdout.write(processData)
         }
@@ -459,6 +464,7 @@ export class ShellSession implements InteractionHandler {
     })
 
     this.ptyProcess.onExit(() => {
+      if (this.isReloading) return
       this.flushHistory()
       // eslint-disable-next-line no-control-regex
       if (this.inputBuffer.replace(/[\x00-\x1F\x7F]/g, '').trim()) {
@@ -1265,6 +1271,10 @@ export class ShellSession implements InteractionHandler {
   private processNextQuery() {
     if (this.isProcessing || this.queryQueue.length === 0) return
     const query = this.queryQueue.shift()!
+    if (this.handleSlashCommand(query)) {
+      setTimeout(() => this.processNextQuery(), 10)
+      return
+    }
     this.isProcessing = true
     this.pendingResponse = ''
     this.pendingCommand = ''
@@ -1293,7 +1303,9 @@ export class ShellSession implements InteractionHandler {
       process.stdout.write('\x1b[?2004h')
     }
     if (this.spinner.getChatHistory().length === 0) {
-      const entries = this.conversationLogger.getAllEntries(50)
+      const entries = this.conversationLogger
+        .getAllEntries(50)
+        .filter(e => !this.chatClearedAt || e.timestamp > this.chatClearedAt)
       if (entries.length > 0) {
         this.spinner.loadChatHistory(entries)
       }
@@ -1304,7 +1316,9 @@ export class ShellSession implements InteractionHandler {
   private openPreviousChatHistory(): boolean {
     if (this.spinner.isChatMode()) return true
     if (this.spinner.getChatHistory().length === 0) {
-      const entries = this.conversationLogger.getAllEntries(50)
+      const entries = this.conversationLogger
+        .getAllEntries(50)
+        .filter(e => !this.chatClearedAt || e.timestamp > this.chatClearedAt)
       if (entries.length > 0) {
         this.spinner.loadChatHistory(entries)
       }
@@ -1316,7 +1330,82 @@ export class ShellSession implements InteractionHandler {
     return false
   }
 
+  private handleSlashCommand(query: string): boolean {
+    const cmd = query.trim().toLowerCase()
+    if (cmd === '/clear') {
+      this.chatClearedAt = new Date().toISOString()
+      this.spinner.clearChatHistory()
+      return true
+    }
+    if (cmd === '/reload') {
+      this.reloadSelf()
+      return true
+    }
+    if (cmd === '/help') {
+      this.spinner.addChatPrompt('/help')
+      this.spinner.addChatResponse('Slash commands:\n/clear - Clear the chat window\n/reload - Restart Hal in place\n/help - Show available slash commands')
+      return true
+    }
+    return false
+  }
+
+  private reloadSelf() {
+    const cwd = this.getShellCwd()
+    const reloadEnv: Record<string, string> = {}
+    for (const [key, value] of Object.entries(process.env)) {
+      if (value !== undefined && key !== 'HAL_SHELL' && key !== 'HAL_SHELL_SOCKET' && key !== 'HAL_SESSION_ID') {
+        reloadEnv[key] = value
+      }
+    }
+
+    this.isReloading = true
+    this.flushHistory()
+    this.cleanup()
+    this.terminal.dispose()
+    try {
+      this.ptyProcess.kill()
+    } catch {
+      // ignore if PTY already exited
+    }
+
+    process.on('SIGINT', () => {})
+    const child = spawn(process.execPath, process.argv.slice(1), {
+      cwd,
+      env: reloadEnv,
+      stdio: 'inherit'
+    })
+    child.on('exit', (code, signal) => {
+      if (signal) {
+        process.exit(1)
+      }
+      process.exit(code ?? 0)
+    })
+  }
+
+  private scheduleOverlayBackgroundRepaint() {
+    if (this.overlayBackgroundRepaintTimer) return
+    const delayMs = isMockLLM() ? 10 : 30
+    this.overlayBackgroundRepaintTimer = setTimeout(() => {
+      this.overlayBackgroundRepaintTimer = null
+      if (!this.spinner.isChatMode() || this.inAlternateScreen) return
+      const totalRows = process.stdout.rows || 24
+      const topRows = Math.max(0, totalRows - this.spinner.getBarHeight())
+      if (topRows <= 0) return
+      const rendered = renderTerminalRows(this.terminal, 1, topRows)
+      const cursorShow = this.isProcessing ? '' : '\x1b[?25h'
+      process.stdout.write(`\x1b7\x1b[?25l${rendered}\x1b8${cursorShow}`)
+    }, delayMs)
+  }
+
+  private clearOverlayBackgroundRepaintTimer() {
+    if (this.overlayBackgroundRepaintTimer) {
+      clearTimeout(this.overlayBackgroundRepaintTimer)
+      this.overlayBackgroundRepaintTimer = null
+    }
+  }
+
   private cancelPromptMode() {
+    this.clearOverlayBackgroundRepaintTimer()
     this.isPersistentPromptMode = false
     this.pendingFixCommand = ''
     this.queryQueue = []
@@ -1466,6 +1555,10 @@ export class ShellSession implements InteractionHandler {
       }
 
       this.promptHistory.push(query)
+
+      if (this.handleSlashCommand(query)) {
+        return
+      }
 
       if (this.isProcessing) {
         this.queryQueue.push(query)
@@ -2035,6 +2128,7 @@ export class ShellSession implements InteractionHandler {
     process.off('SIGHUP', this.signalHandler)
     process.off('SIGQUIT', this.signalHandler)
 
+    this.clearOverlayBackgroundRepaintTimer()
     if (this.responseDeliveryTimer) {
       clearTimeout(this.responseDeliveryTimer)
       this.responseDeliveryTimer = null

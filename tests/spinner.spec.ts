@@ -651,10 +651,10 @@ describe('spinner', () => {
       expect(spinner.getBarHeight()).toBe(1)
       expect(spinner.isChatMode()).toBe(false)
 
-      // User hits Enter: chat overlay opens at 10 lines tall with header, prompt, and thinking indicator
+      // User hits Enter: chat overlay opens at 1/3 screen height (8 rows on 24-row terminal)
       spinner.addChatPrompt('first question')
       expect(spinner.isChatMode()).toBe(true)
-      expect(spinner.getBarHeight()).toBe(10)
+      expect(spinner.getBarHeight()).toBe(8)
       expect(spinner.getChatHistory()).toEqual(['you › first question'])
       let lastChunk = writtenChunks[writtenChunks.length - 1]
       expect(lastChunk).toContain('─── hal ───')
@@ -664,7 +664,7 @@ describe('spinner', () => {
       // Response arrives: outputs response below the prompt, ready for next chat message
       spinner.addChatResponse('First answer from Hal')
       expect(spinner.isChatMode()).toBe(true)
-      expect(spinner.getBarHeight()).toBe(10)
+      expect(spinner.getBarHeight()).toBe(8)
       expect(spinner.getChatHistory()).toEqual(['you › first question', 'First answer from Hal'])
       lastChunk = writtenChunks[writtenChunks.length - 1]
       expect(lastChunk).toContain('you › first question')
@@ -678,18 +678,18 @@ describe('spinner', () => {
 
       // User hits Enter on second question
       spinner.addChatPrompt('second question')
-      expect(spinner.getBarHeight()).toBe(10)
+      expect(spinner.getBarHeight()).toBe(8)
 
-      // Hal provides a multi-line response (e.g. 5 lines) — 8 total history lines fit in 8 viewport rows
-      const longResponse = 'Line 1\nLine 2\nLine 3\nLine 4\nLine 5'
-      spinner.addChatResponse(longResponse)
-      expect(spinner.getBarHeight()).toBe(10)
+      // Hal provides a 3-line response (6 total history lines fit in 6 viewport rows)
+      const mediumResponse = 'Line 1\nLine 2\nLine 3'
+      spinner.addChatResponse(mediumResponse)
+      expect(spinner.getBarHeight()).toBe(8)
       expect(spinner.isChatScrollable()).toBe(false)
 
-      // Hal provides another response that pushes history lines > 8 viewport rows
+      // Hal provides another response that pushes history lines > 6 viewport rows
       spinner.addChatPrompt('third question')
       spinner.addChatResponse('Line A\nLine B\nLine C')
-      expect(spinner.getBarHeight()).toBe(10)
+      expect(spinner.getBarHeight()).toBe(8)
       expect(spinner.isChatScrollable()).toBe(true)
       expect(spinner.canScrollUp()).toBe(true)
       expect(spinner.canScrollDown()).toBe(false)
@@ -762,7 +762,7 @@ describe('spinner', () => {
 
       spinner.openChatView('draft question', 14)
       expect(spinner.isChatMode()).toBe(true)
-      expect(spinner.getBarHeight()).toBe(10)
+      expect(spinner.getBarHeight()).toBe(8)
 
       const lastChunk = writtenChunks[writtenChunks.length - 1]
       expect(lastChunk).toContain('─── hal ───')
@@ -829,12 +829,12 @@ describe('spinner', () => {
       // Turn 1
       spinner.addChatPrompt('first prompt')
       spinner.addChatResponse('first response')
-      expect(spinner.getBarHeight()).toBe(10)
+      expect(spinner.getBarHeight()).toBe(8)
 
       // Turn 2
       spinner.addChatPrompt('second prompt')
       spinner.addChatResponse('second response')
-      expect(spinner.getBarHeight()).toBe(10)
+      expect(spinner.getBarHeight()).toBe(8)
 
       writtenChunks = []
       spinner.collapseChat()
@@ -869,16 +869,25 @@ describe('spinner', () => {
 
       writtenChunks = []
       spinner.openChatView('', 0)
-      expect(spinner.getBarHeight()).toBe(10)
+      expect(spinner.getBarHeight()).toBe(8)
       const openOutput = writtenChunks.join('')
       // Overlay should not push newlines to scroll the terminal
       expect(openOutput).not.toContain('\n\n')
       expect(openOutput).toContain('─── hal ───')
       expect(openOutput).toContain('Ask hal anything...')
 
+      // Resizing to a taller terminal scales chat height to 1/3 of screen height
+      Object.defineProperty(process.stdout, 'rows', { value: 45, configurable: true })
+      spinner.prompt('', 0)
+      expect(spinner.getBarHeight()).toBe(15)
+
+      Object.defineProperty(process.stdout, 'rows', { value: 24, configurable: true })
+      spinner.prompt('', 0)
+      expect(spinner.getBarHeight()).toBe(8)
+
       spinner.collapseChat()
       expect(spinner.getBarHeight()).toBe(1)
-      expect(clearedRanges).toEqual([{ startRow: 15, endRow: 23 }])
+      expect(clearedRanges[clearedRanges.length - 1]).toEqual({ startRow: 17, endRow: 23 })
     } finally {
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
       Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
@@ -922,6 +931,13 @@ describe('spinner', () => {
       lastChunk = writtenChunks[writtenChunks.length - 1]
       expect(lastChunk).toContain('... Analyzing')
       expect(lastChunk).toContain('Thinking')
+
+      // Clear chat history while open resets display to empty placeholder
+      spinner.clearChatHistory()
+      expect(spinner.getChatHistory()).toEqual([])
+      expect(spinner.getChatScrollOffset()).toBe(0)
+      lastChunk = writtenChunks[writtenChunks.length - 1]
+      expect(lastChunk).toContain('Ask hal anything...')
 
       // Collapse via collapseResponse() while in chat mode
       spinner.collapseResponse()

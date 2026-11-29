@@ -1372,6 +1372,217 @@ test('hal shell toggles chat overlay closed when pressing ctrl+space while open'
   })
 }, TEST_TIMEOUT)
 
+test('hal shell streams live background console output above the chat overlay while chatting', async () => {
+  return new Promise<void>((resolve, reject) => {
+    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-live-bg-config-'))
+    let output = ''
+    let initialized = false
+    let overlayOpened = false
+    let liveOutputSeen = false
+    let completed = false
+
+    const timeout = setTimeout(() => {
+      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+      reject(new Error('Test timed out. Output:\n' + output))
+    }, TEST_TIMEOUT)
+
+    const proc = spawnHal(['--config', tmpConfigDir], {
+      rows: 24,
+      cols: 80,
+      env: {
+        SHELL: 'bash',
+        MODEL: 'mock/default',
+        MOCK_LLM: 'true',
+        PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`
+      }
+    })
+
+    proc.onData(data => {
+      output += data
+      const cleanOutput = stripAnsi(output)
+
+      if (!initialized && (cleanOutput.includes('Starting Hal Shell') || cleanOutput.includes('Watching'))) {
+        initialized = true
+        setTimeout(() => {
+          // Start a short delayed background print so it outputs while the chat overlay is open
+          proc.write('(sleep 0.15; echo "LIVE_BG_LINE_1"; echo "LIVE_BG_LINE_2") &\r')
+          setTimeout(() => {
+            proc.write('\x00')
+          }, 40)
+        }, 20)
+      }
+
+      if (initialized && !overlayOpened && cleanOutput.includes('─── hal ───')) {
+        overlayOpened = true
+      }
+
+      if (overlayOpened && !liveOutputSeen) {
+        const afterOverlay = cleanOutput.slice(cleanOutput.lastIndexOf('─── hal ───'))
+        if (afterOverlay.includes('LIVE_BG_LINE_1') && afterOverlay.includes('LIVE_BG_LINE_2')) {
+          liveOutputSeen = true
+          setTimeout(() => {
+            proc.write('\x1b')
+          }, 30)
+        }
+      }
+
+      if (liveOutputSeen && !completed) {
+        const afterLive = cleanOutput.slice(cleanOutput.lastIndexOf('LIVE_BG_LINE_2'))
+        if (afterLive.includes('Watching')) {
+          completed = true
+          clearTimeout(timeout)
+          proc.onExit(() => {
+            fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+            resolve()
+          })
+          setTimeout(() => {
+            proc.write('\x04')
+          }, 50)
+        }
+      }
+    })
+  })
+}, TEST_TIMEOUT)
+
+test('hal shell supports /clear and /help slash commands in chat overlay', async () => {
+  return new Promise<void>((resolve, reject) => {
+    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-slash-clear-'))
+    const tmpConversationsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-slash-conv-'))
+    const today = new Date().toISOString().split('T')[0]
+    const logFile = path.join(tmpConversationsDir, `${today}.log`)
+    let output = ''
+    let initialized = false
+    let helpSent = false
+    let clearSent = false
+    let completed = false
+
+    fs.writeFileSync(
+      logFile,
+      '[2026-11-28T10:00:00.000Z] [User]\nold cleared question\n\n[2026-11-28T10:00:02.000Z] [Hal]\nold cleared answer\n\n'
+    )
+
+    const timeout = setTimeout(() => {
+      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+      fs.rmSync(tmpConversationsDir, { recursive: true, force: true })
+      reject(new Error('Test timed out. Output:\n' + output))
+    }, TEST_TIMEOUT)
+
+    const proc = spawnHal(['--config', tmpConfigDir], {
+      rows: 24,
+      cols: 80,
+      env: {
+        SHELL: 'bash',
+        MODEL: 'mock/default',
+        MOCK_LLM: 'true',
+        PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`,
+        HAL_CONVERSATIONS_DIR: tmpConversationsDir
+      }
+    })
+
+    proc.onData(data => {
+      output += data
+      const cleanOutput = stripAnsi(output)
+
+      if (!initialized && (cleanOutput.includes('Starting Hal Shell') || cleanOutput.includes('Watching'))) {
+        initialized = true
+        setTimeout(() => {
+          proc.write('\x00')
+        }, 20)
+      }
+
+      if (initialized && !helpSent && cleanOutput.includes('old cleared answer')) {
+        helpSent = true
+        setTimeout(() => {
+          proc.write('/help\r')
+        }, 20)
+      }
+
+      if (helpSent && !clearSent && cleanOutput.includes('/clear - Clear the chat window') && cleanOutput.includes('/reload - Restart Hal in place')) {
+        clearSent = true
+        setTimeout(() => {
+          proc.write('/clear\r')
+        }, 20)
+      }
+
+      if (clearSent && !completed) {
+        const afterHelp = cleanOutput.slice(cleanOutput.lastIndexOf('/reload - Restart Hal in place'))
+        if (afterHelp.includes('Ask hal anything...')) {
+          completed = true
+          clearTimeout(timeout)
+          proc.onExit(() => {
+            fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+            fs.rmSync(tmpConversationsDir, { recursive: true, force: true })
+            resolve()
+          })
+          setTimeout(() => {
+            proc.write('\x1b')
+            setTimeout(() => proc.write('\x04'), 50)
+          }, 20)
+        }
+      }
+    })
+  })
+}, TEST_TIMEOUT)
+
+test('hal shell supports /reload slash command to restart hal in place', async () => {
+  return new Promise<void>((resolve, reject) => {
+    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-slash-reload-'))
+    let output = ''
+    let initialized = false
+    let reloadSent = false
+    let completed = false
+
+    const timeout = setTimeout(() => {
+      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+      reject(new Error('Test timed out. Output:\n' + output))
+    }, TEST_TIMEOUT)
+
+    const proc = spawnHal(['--config', tmpConfigDir], {
+      rows: 24,
+      cols: 80,
+      env: {
+        SHELL: 'bash',
+        MODEL: 'mock/default',
+        MOCK_LLM: 'true',
+        PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`
+      }
+    })
+
+    proc.onData(data => {
+      output += data
+      const cleanOutput = stripAnsi(output)
+      const sessionMatches = [...cleanOutput.matchAll(/Starting Hal Shell \[(hal-[a-f0-9]+)\]/g)]
+
+      if (!initialized && sessionMatches.length >= 1 && cleanOutput.includes('Watching')) {
+        initialized = true
+        setTimeout(() => {
+          proc.write('\x00')
+        }, 20)
+      }
+
+      if (initialized && !reloadSent && cleanOutput.includes('─── hal ───')) {
+        reloadSent = true
+        setTimeout(() => {
+          proc.write('/reload\r')
+        }, 20)
+      }
+
+      if (reloadSent && !completed && sessionMatches.length >= 2) {
+        expect(sessionMatches[0][1]).not.toBe(sessionMatches[1][1])
+        completed = true
+        clearTimeout(timeout)
+        proc.onExit(() => {
+          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+          resolve()
+        })
+        setTimeout(() => {
+          proc.write('\x04')
+        }, 100)
+      }
+    })
+  })
+}, TEST_TIMEOUT)
+
 
 
 
