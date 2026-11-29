@@ -1,0 +1,14 @@
+tests/voice.spec.ts
+  h_f290e669d7cd1b 1451,1630
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "950f3939ba095b41e7f824246d2e35ec2b4f6609",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
