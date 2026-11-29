@@ -111,6 +111,9 @@ export class ShellSession implements InteractionHandler {
   private voiceConfig: ResolvedVoiceConfig
   private voiceClient: VoiceClient | null = null
   private inputBuffer: string = '' // Tracks current user input line
+  private inputBufferDirty = false
+  private promptStartRow: number | null = null
+  private promptStartCol: number | null = null
   private outputBuffer: string = ''
   private commandStartTime = new Date()
   private pendingInput: string = ''
@@ -978,6 +981,9 @@ export class ShellSession implements InteractionHandler {
             this.spinner.running(commandToRun, true)
           }
           this.inputBuffer = ''
+          this.inputBufferDirty = false
+          this.promptStartRow = null
+          this.promptStartCol = null
           this.outputBuffer = ''
           this.commandStartTime = new Date()
           if (commandToRun !== cmd) {
@@ -992,6 +998,9 @@ export class ShellSession implements InteractionHandler {
         this.pendingSecurityResult = null
         this.pendingSecurityContinuation = undefined
         this.inputBuffer = ''
+        this.inputBufferDirty = false
+        this.promptStartRow = null
+        this.promptStartCol = null
         this.outputBuffer = ''
         this.ptyProcess.write('\x15\x03')
         this.spinner.error('Command execution aborted by user.')
@@ -1220,7 +1229,13 @@ export class ShellSession implements InteractionHandler {
     if (chunk === '\r') {
       this.pendingFixCommand = ''
       this.ambientDiagnosisId++
-      const input = stripAnsi(this.inputBuffer).trim()
+      let input = stripAnsi(this.inputBuffer).trim()
+      if ((this.inputBufferDirty || !input) && !this.isCommandRunning()) {
+        const terminalLineCmd = await this.getCommandFromTerminalLine()
+        if (terminalLineCmd) {
+          input = terminalLineCmd
+        }
+      }
 
       if (this.securityConfig.enabled && input) {
         const securityCheck = this.securityAgent.checkCommand(input)
@@ -1241,7 +1256,7 @@ export class ShellSession implements InteractionHandler {
       }
 
       this.flushHistory()
-      this.pendingInput = this.inputBuffer
+      this.pendingInput = input || this.inputBuffer
       this.pendingStartTime = this.commandStartTime
 
       // Show the command running in the status bar
@@ -1252,6 +1267,9 @@ export class ShellSession implements InteractionHandler {
       }
 
       this.inputBuffer = ''
+      this.inputBufferDirty = false
+      this.promptStartRow = null
+      this.promptStartCol = null
       this.outputBuffer = ''
       this.commandStartTime = new Date()
     } else {
@@ -1263,9 +1281,21 @@ export class ShellSession implements InteractionHandler {
       } else if (!this.isProcessing && !this.waitingForCommandConfirm && !this.waitingForSecurityConfirm && !this.activeInteractionPrompt) {
         this.spinner.idle()
       }
-      if (chunk === '\x7f' || chunk === '\b') {
+      if (this.promptStartCol === null && !this.inputBuffer && !this.isCommandRunning()) {
+        const buffer = this.terminal.buffer.active
+        this.promptStartRow = buffer.baseY + buffer.cursorY
+        this.promptStartCol = buffer.cursorX
+      }
+      if (chunk === '\x03' || chunk === '\x15') {
+        this.inputBuffer = ''
+        this.inputBufferDirty = false
+        this.promptStartRow = null
+        this.promptStartCol = null
+      } else if (chunk === '\x7f' || chunk === '\b') {
         this.inputBuffer = this.inputBuffer.slice(0, -1)
-      } else if (chunk !== '\x1b[A' && chunk !== '\x1b[B' && chunk !== '\x1b[C' && chunk !== '\x1b[D') {
+      } else if (chunk === '\x1b[A' || chunk === '\x1b[B' || chunk === '\x1b[C' || chunk === '\x1b[D' || chunk === '\x1bOA' || chunk === '\x1bOB' || chunk === '\t' || chunk === '\x12') {
+        this.inputBufferDirty = true
+      } else if (!chunk.startsWith('\x1b')) {
         this.inputBuffer += chunk
       }
     }
@@ -1276,6 +1306,41 @@ export class ShellSession implements InteractionHandler {
         this.getShellCwd()
       }, 50)
     }
+  }
+
+  private async getCommandFromTerminalLine(): Promise<string> {
+    await new Promise<void>((resolve) => {
+      this.terminal.write('', resolve)
+    })
+
+    const buffer = this.terminal.buffer.active
+    const cursorLineIdx = buffer.baseY + buffer.cursorY
+    let startIdx = this.promptStartRow !== null && this.promptStartRow <= cursorLineIdx
+      ? this.promptStartRow
+      : cursorLineIdx
+
+    while (startIdx > 0 && buffer.getLine(startIdx)?.isWrapped) {
+      startIdx--
+    }
+
+    let fullLine = ''
+    let endIdx = startIdx
+    while (endIdx < buffer.length) {
+      const line = buffer.getLine(endIdx)
+      if (!line) break
+      const nextLine = endIdx + 1 < buffer.length ? buffer.getLine(endIdx + 1) : undefined
+      const continues = Boolean(nextLine && nextLine.isWrapped)
+      fullLine += line.translateToString(!continues)
+      if (!continues) break
+      endIdx++
+    }
+
+    if (this.promptStartCol !== null && startIdx === this.promptStartRow) {
+      return fullLine.slice(this.promptStartCol).trim()
+    }
+
+    const promptMatch = fullLine.match(/^[^$#%❯➜]*[$#%❯➜]\s+(.*)$/)
+    return promptMatch ? promptMatch[1].trim() : fullLine.trim()
   }
 
   private async processPastedChunk(chunk: string) {

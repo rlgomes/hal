@@ -1605,3 +1605,71 @@ test('hal shell supports /reload slash command to restart hal in place', async (
     })
   })
 }, TEST_TIMEOUT)
+
+test('hal shell intercepts harmful commands recalled via up-arrow history before executing', async () => {
+  return new Promise<void>((resolve, reject) => {
+    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-sec-history-'))
+    const histFile = path.join(tmpConfigDir, '.bash_history')
+    let output = ''
+    let initialized = false
+    let recalled = false
+    let enterSent = false
+    let declined = false
+    let completed = false
+
+    fs.writeFileSync(histFile, 'rm -fr ~/.hal\n')
+
+    const timeout = setTimeout(() => {
+      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+      reject(new Error('Test timed out. Output:\n' + stripAnsi(output)))
+    }, Math.max(1000, TEST_TIMEOUT - 1000))
+
+    const proc = spawnHal(['--config', tmpConfigDir], {
+      rows: 24,
+      cols: 80,
+      env: {
+        SHELL: 'bash',
+        HISTFILE: histFile,
+        MODEL: 'mock/default',
+        MOCK_LLM: 'true',
+        PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`
+      }
+    })
+
+    proc.onData(data => {
+      output += data
+      const cleanOutput = stripAnsi(output)
+
+      if (!initialized && cleanOutput.includes('Watching')) {
+        initialized = true
+        setTimeout(() => {
+          proc.write('\x1b[A')
+          recalled = true
+        }, 50)
+      }
+
+      if (recalled && !enterSent && cleanOutput.includes('rm -fr ~/.hal')) {
+        enterSent = true
+        setTimeout(() => {
+          proc.write('\r')
+        }, 50)
+      }
+
+      if (enterSent && !declined && cleanOutput.includes('Warning') && cleanOutput.includes('Hal detected potentially harmful or deceptive command execution!')) {
+        declined = true
+        setTimeout(() => {
+          proc.write('n')
+        }, 30)
+      }
+
+      if (declined && !completed && cleanOutput.includes('Command execution aborted by user')) {
+        completed = true
+        clearTimeout(timeout)
+        exitShellGracefully(proc, () => {
+          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+          resolve()
+        })
+      }
+    })
+  })
+}, TEST_TIMEOUT)
