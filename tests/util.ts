@@ -1,4 +1,5 @@
 import * as pty from 'node-pty'
+import * as os from 'os'
 import * as path from 'path'
 import * as fs from 'fs'
 
@@ -35,6 +36,8 @@ export function getTestEnv(extraEnv: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv 
   delete env.HAL_SESSION_ID
   delete env.HAL_CONFIG
   delete env.HAL_CONFIG_FILE
+  delete env.HAL_CONVERSATIONS_DIR
+  delete env.HAL_HISTORY_DIR
   delete env.HAL_ORIGINAL_ZDOTDIR
   delete env.HISTFILE
   delete env.ZDOTDIR
@@ -45,13 +48,33 @@ export function getTestEnv(extraEnv: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv 
 }
 
 export function spawnHal(args: string[] = [], options: pty.IPtyForkOptions = {}) {
+  const hasConfigArg = args.includes('--config') || args.includes('-c')
   const env = getTestEnv(options.env)
-  return pty.spawn('hal', args, {
+  let fallbackTmpDir: string | null = null
+
+  if (!hasConfigArg && !env.HAL_CONVERSATIONS_DIR) {
+    fallbackTmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-isolated-'))
+    env.HAL_CONVERSATIONS_DIR = path.join(fallbackTmpDir, 'conversations')
+    if (!env.HAL_HISTORY_DIR) {
+      env.HAL_HISTORY_DIR = path.join(fallbackTmpDir, 'history')
+    }
+  }
+
+  const proc = pty.spawn('hal', args, {
     name: 'xterm-color',
     cwd: process.cwd(),
     ...options,
     env
   })
+
+  if (fallbackTmpDir) {
+    const dirToClean = fallbackTmpDir
+    proc.onExit(() => {
+      fs.rmSync(dirToClean, { recursive: true, force: true })
+    })
+  }
+
+  return proc
 }
 
 export async function hal({

@@ -58,16 +58,17 @@ test('hal will auto-execute a safe read-only command without prompt', async () =
 test('prevent nested hal shells', async () => {
   // expect(exitCode).toBe(1)
   return new Promise<void>((resolve, reject) => {
+    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-nested-'))
     let output = ''
     let initialized = false
 
     // We increase timeout since LLMs can take time.
     const timeout = setTimeout(() => {
+      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
       reject(new Error('Test timed out'))
     }, TEST_TIMEOUT)
 
-    // Start hal shell without args
-    const proc = spawnHal([], {
+    const proc = spawnHal(['--config', tmpConfigDir], {
       env: { SHELL: 'bash' }
     })
 
@@ -84,6 +85,7 @@ test('prevent nested hal shells', async () => {
       if (output.includes('Nested shell sessions are not supported.')) {
         clearTimeout(timeout)
         proc.kill()
+        fs.rmSync(tmpConfigDir, { recursive: true, force: true })
         resolve()
       }
     })
@@ -92,17 +94,18 @@ test('prevent nested hal shells', async () => {
 
 test('hal shell can query history interactively', async () => {
   return new Promise<void>((resolve, reject) => {
+    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-interactive-'))
     let output = ''
     let initialized = false
     let halTriggered = false
 
     // We increase timeout since LLMs can take time.
     const timeout = setTimeout(() => {
+      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
       reject(new Error('Test timed out'))
     }, TEST_TIMEOUT)
 
-    // Start hal shell without args
-    const proc = spawnHal([], {
+    const proc = spawnHal(['--config', tmpConfigDir], {
       env: { SHELL: 'bash' }
     })
 
@@ -131,6 +134,7 @@ test('hal shell can query history interactively', async () => {
         clearTimeout(timeout)
         proc.write('\x04')
         proc.kill()
+        fs.rmSync(tmpConfigDir, { recursive: true, force: true })
         resolve()
       }
     })
@@ -965,6 +969,7 @@ test('hal shell logs conversations to daily rotating log under conversations dir
       }
 
       if (escaped && (output.slice(output.lastIndexOf('Conversation logged successfully!')).includes('Watching') || output.slice(output.lastIndexOf('Conversation logged successfully!')).includes('Listening'))) {
+        escaped = false
         clearTimeout(timeout)
         proc.onExit(() => {
           const today = new Date().toISOString().split('T')[0]
@@ -1045,6 +1050,7 @@ test('hal shell shows previous prompts and responses when summoning hal and pres
       }
 
       if (escaped && (output.slice(output.lastIndexOf('Use df -h to see free disk space.')).includes('Watching') || output.slice(output.lastIndexOf('Use df -h to see free disk space.')).includes('Listening'))) {
+        escaped = false
         clearTimeout(timeout)
         proc.onExit(() => {
           fs.rmSync(tmpConfigDir, { recursive: true, force: true })
@@ -1139,12 +1145,82 @@ test('hal shell multi-turn chat window allows hitting escape to return to active
       }
 
       if (terminalCommandSent && output.includes('active_in_terminal')) {
+        terminalCommandSent = false
         clearTimeout(timeout)
         proc.onExit(() => {
           fs.rmSync(tmpConfigDir, { recursive: true, force: true })
           resolve()
         })
-        proc.write('\x04')
+        setTimeout(() => {
+          proc.write('\x04')
+        }, 50)
+      }
+    })
+  })
+}, TEST_TIMEOUT)
+
+test('hal shell auto-executes safe read-only commands and outputs results to terminal', async () => {
+  return new Promise<void>((resolve, reject) => {
+    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-autoexec-config-'))
+    const tmpTargetDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-autoexec-files-'))
+    const sentinelFile = 'hal_autoexec_sentinel.txt'
+    let output = ''
+    let initialized = false
+    let promptSent = false
+    let completed = false
+
+    fs.writeFileSync(path.join(tmpTargetDir, sentinelFile), 'ok')
+
+    const timeout = setTimeout(() => {
+      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+      fs.rmSync(tmpTargetDir, { recursive: true, force: true })
+      reject(new Error('Test timed out. Output:\n' + output))
+    }, TEST_TIMEOUT)
+
+    const proc = spawnHal(['--config', tmpConfigDir], {
+      env: {
+        SHELL: 'bash',
+        MODEL: 'mock/default',
+        MOCK_LLM: 'true',
+        PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`,
+        HAL_MOCK_RULES: JSON.stringify([
+          {
+            match: 'list files in target dir',
+            response: `\`\`\`bash\nls ${tmpTargetDir}\n\`\`\``,
+            once: true
+          }
+        ])
+      }
+    })
+
+    proc.onData(data => {
+      output += data
+
+      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
+        initialized = true
+        setTimeout(() => {
+          proc.write('\x00')
+        }, 20)
+      }
+
+      if (initialized && !promptSent && (output.includes('Ask') || output.includes('Prompt'))) {
+        promptSent = true
+        setTimeout(() => {
+          proc.write('list files in target dir\r')
+        }, 20)
+      }
+
+      if (promptSent && !completed && output.includes(sentinelFile)) {
+        completed = true
+        clearTimeout(timeout)
+        proc.onExit(() => {
+          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+          fs.rmSync(tmpTargetDir, { recursive: true, force: true })
+          resolve()
+        })
+        setTimeout(() => {
+          proc.write('\x04')
+        }, 50)
       }
     })
   })

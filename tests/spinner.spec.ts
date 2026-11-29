@@ -655,18 +655,18 @@ describe('spinner', () => {
       spinner.addChatPrompt('first question')
       expect(spinner.isChatMode()).toBe(true)
       expect(spinner.getBarHeight()).toBe(2)
-      expect(spinner.getChatHistory()).toEqual(['> first question'])
+      expect(spinner.getChatHistory()).toEqual(['you › first question'])
       let lastChunk = writtenChunks[writtenChunks.length - 1]
-      expect(lastChunk).toContain('> first question')
+      expect(lastChunk).toContain('you › first question')
       expect(lastChunk).toContain('Thinking')
 
       // Response arrives: outputs response below the prompt, ready for next chat message
       spinner.addChatResponse('First answer from Hal')
       expect(spinner.isChatMode()).toBe(true)
       expect(spinner.getBarHeight()).toBe(3)
-      expect(spinner.getChatHistory()).toEqual(['> first question', 'First answer from Hal'])
+      expect(spinner.getChatHistory()).toEqual(['you › first question', 'First answer from Hal'])
       lastChunk = writtenChunks[writtenChunks.length - 1]
-      expect(lastChunk).toContain('> first question')
+      expect(lastChunk).toContain('you › first question')
       expect(lastChunk).toContain('First answer from Hal')
       expect(lastChunk).toContain('Ask')
 
@@ -749,9 +749,14 @@ describe('spinner', () => {
       ])
 
       expect(spinner.getChatHistory()).toEqual([
-        '> what is my ip?',
+        'you › what is my ip?',
         'Your IP is 192.168.1.5',
         'Run: ip a'
+      ])
+      expect(spinner.getChatHistoryEntries()).toEqual([
+        { role: 'user', text: 'what is my ip?' },
+        { role: 'hal', text: 'Your IP is 192.168.1.5' },
+        { role: 'action', text: 'Run: ip a' }
       ])
 
       spinner.openChatView('draft question', 14)
@@ -759,10 +764,48 @@ describe('spinner', () => {
       expect(spinner.getBarHeight()).toBe(4)
 
       const lastChunk = writtenChunks[writtenChunks.length - 1]
-      expect(lastChunk).toContain('> what is my ip?')
+      expect(lastChunk).toContain('you › what is my ip?')
       expect(lastChunk).toContain('Your IP is 192.168.1.5')
       expect(lastChunk).toContain('Run: ip a')
       expect(lastChunk).toContain('> draft question')
+    } finally {
+      Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
+    }
+  })
+
+  it('distinguishes wrapped user prompts from Hal responses starting with "> "', () => {
+    const origColumns = process.stdout.columns
+    const origRows = process.stdout.rows
+    const spinner = new Spinner()
+
+    try {
+      Object.defineProperty(process.stdout, 'columns', { value: 40, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: 24, configurable: true })
+
+      spinner.loadChatHistory([
+        { role: 'user', text: 'this is a long user prompt that should wrap onto a second line cleanly' },
+        { role: 'hal', text: '> Auto-executing: ls\n> Active Hal shell session:' }
+      ])
+
+      const entries = spinner.getChatHistoryEntries()
+      const userEntries = entries.filter(e => e.role === 'user')
+      const halEntries = entries.filter(e => e.role === 'hal')
+
+      expect(userEntries.length).toBeGreaterThan(1)
+      expect(userEntries[0].isContinuation).toBeUndefined()
+      expect(userEntries[1].isContinuation).toBe(true)
+
+      expect(halEntries).toEqual([
+        { role: 'hal', text: '> Auto-executing: ls' },
+        { role: 'hal', text: '> Active Hal shell session:' }
+      ])
+
+      const formatted = spinner.getChatHistory()
+      expect(formatted[0].startsWith('you › ')).toBe(true)
+      expect(formatted[1].startsWith('      ')).toBe(true)
+      expect(formatted).toContain('> Auto-executing: ls')
+      expect(formatted).toContain('> Active Hal shell session:')
     } finally {
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
       Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })

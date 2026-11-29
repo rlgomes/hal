@@ -3,10 +3,19 @@ import stripAnsi from 'strip-ansi'
 
 export type SpinnerColor = 'green' | 'orange' | 'yellow' | 'red'
 export type SpinnerStatus = 'Watching' | 'Working' | 'Thinking' | 'Waiting' | 'Ask' | 'Response' | 'Failed' | 'Listening' | 'Running' | 'Error'
+export type ChatHistoryRole = 'user' | 'hal' | 'action'
+
+export interface ChatHistoryLine {
+  role: ChatHistoryRole
+  text: string
+  isContinuation?: boolean
+}
 
 const HAL_EYE = '⦿'
 const STATUS_BG = '#303030'
 const TEXT_COLOR = '#e6e6e6'
+const USER_TEXT_COLOR = '#9cdcfe'
+const USER_PREFIX = 'you › '
 
 export class Spinner {
   private state: 'idle' | 'busy' | 'done' = 'idle'
@@ -24,7 +33,7 @@ export class Spinner {
   private allResponseLines: string[] = []
   private responseScrollOffset = 0
   private chatMode = false
-  private chatHistory: string[] = []
+  private chatHistory: ChatHistoryLine[] = []
   private chatThinking = false
   private chatThinkingMsg = 'Thinking'
   private chatScrollOffset = 0
@@ -233,16 +242,57 @@ export class Spinner {
     return this.responseMode || this.chatMode
   }
 
+  private formatChatHistoryLine(entry: ChatHistoryLine): string {
+    if (entry.role === 'user') {
+      const prefix = entry.isContinuation ? ' '.repeat(USER_PREFIX.length) : USER_PREFIX
+      return `${prefix}${entry.text}`
+    }
+    return entry.text
+  }
+
+  private pushUserChatLines(query: string, maxWidth: number) {
+    const contentWidth = Math.max(10, maxWidth - USER_PREFIX.length)
+    const wrapped = this.wrapText(query, contentWidth)
+    const lines = wrapped.length > 0 ? wrapped : [query]
+    lines.forEach((line, index) => {
+      this.chatHistory.push({
+        role: 'user',
+        text: line,
+        ...(index > 0 ? { isContinuation: true } : {})
+      })
+    })
+  }
+
+  private pushHalChatLines(text: string, maxWidth: number, actionMsg?: string) {
+    let cleanText = stripAnsi(text).trim()
+    if (actionMsg) {
+      cleanText = cleanText.replace(/```[\w]*\n?[\s\S]*?```/g, '').trim()
+    } else {
+      cleanText = cleanText.replace(/```[\w]*\n?/g, '').replace(/```/g, '').trim()
+    }
+
+    const wrapped = cleanText ? this.wrapText(cleanText, maxWidth) : []
+    wrapped.forEach((line) => {
+      this.chatHistory.push({ role: 'hal', text: line })
+    })
+
+    if (actionMsg) {
+      this.chatHistory.push({ role: 'action', text: actionMsg.trim() })
+    } else if (wrapped.length === 0) {
+      this.chatHistory.push({ role: 'hal', text: 'Done' })
+    }
+  }
+
   getResponseLines(): string[] {
     if (this.chatMode) {
-      return [...this.chatHistory]
+      return this.chatHistory.map(entry => this.formatChatHistoryLine(entry))
     }
     return [...this.responseLines]
   }
 
   getAllResponseLines(): string[] {
     if (this.chatMode) {
-      return [...this.chatHistory]
+      return this.chatHistory.map(entry => this.formatChatHistoryLine(entry))
     }
     return [...this.allResponseLines]
   }
@@ -259,7 +309,11 @@ export class Spinner {
   }
 
   getChatHistory(): string[] {
-    return [...this.chatHistory]
+    return this.chatHistory.map(entry => this.formatChatHistoryLine(entry))
+  }
+
+  getChatHistoryEntries(): ChatHistoryLine[] {
+    return this.chatHistory.map(entry => ({ ...entry }))
   }
 
   getChatScrollOffset(): number {
@@ -405,6 +459,12 @@ export class Spinner {
   }
 
   addChatPrompt(query: string) {
+    const cols = process.stdout.columns || 80
+    const totalRows = process.stdout.rows || 24
+    const targetWidth = Math.max(0, cols - 1)
+    const maxWidth = Math.max(10, targetWidth - 2)
+    const maxLines = Math.min(10, Math.max(1, totalRows - 3))
+
     this.chatMode = true
     this.promptMode = true
     this.responseMode = false
@@ -414,15 +474,8 @@ export class Spinner {
     this.chatThinking = true
     this.chatThinkingMsg = 'Thinking'
 
-    const cols = process.stdout.columns || 80
-    const totalRows = process.stdout.rows || 24
-    const targetWidth = Math.max(0, cols - 1)
-    const maxWidth = Math.max(10, targetWidth - 2)
+    this.pushUserChatLines(query, maxWidth)
 
-    const promptWrapped = this.wrapText(`> ${query}`, maxWidth)
-    this.chatHistory.push(...(promptWrapped.length > 0 ? promptWrapped : [`> ${query}`]))
-
-    const maxLines = Math.min(10, Math.max(1, totalRows - 3))
     const totalCount = this.chatHistory.length + 1
     const newHeight = Math.max(1, Math.min(maxLines, totalCount))
     this.setBarHeight(newHeight)
@@ -438,6 +491,12 @@ export class Spinner {
   }
 
   addChatResponse(text: string, actionMsg?: string) {
+    const cols = process.stdout.columns || 80
+    const totalRows = process.stdout.rows || 24
+    const targetWidth = Math.max(0, cols - 1)
+    const maxWidth = Math.max(10, targetWidth - 2)
+    const maxLines = Math.min(10, Math.max(1, totalRows - 3))
+
     this.chatMode = true
     this.promptMode = true
     this.responseMode = false
@@ -446,33 +505,12 @@ export class Spinner {
     this.color = 'green'
     this.status = 'Watching'
 
-    const cols = process.stdout.columns || 80
-    const totalRows = process.stdout.rows || 24
-    const targetWidth = Math.max(0, cols - 1)
-    const maxWidth = Math.max(10, targetWidth - 2)
-
-    let cleanText = stripAnsi(text).trim()
-    if (actionMsg) {
-      cleanText = cleanText.replace(/```[\w]*\n?[\s\S]*?```/g, '').trim()
-    } else {
-      cleanText = cleanText.replace(/```[\w]*\n?/g, '').replace(/```/g, '').trim()
-    }
-
-    const wrapped = this.wrapText(cleanText, maxWidth)
-    if (actionMsg) {
-      this.chatHistory.push(...wrapped)
-      this.chatHistory.push(actionMsg.trim())
-    } else if (wrapped.length > 0) {
-      this.chatHistory.push(...wrapped)
-    } else {
-      this.chatHistory.push('Done')
-    }
+    this.pushHalChatLines(text, maxWidth, actionMsg)
 
     this.promptText = ''
     this.promptCursor = 0
     this.promptMode = true
 
-    const maxLines = Math.min(10, Math.max(1, totalRows - 3))
     const totalCount = this.chatHistory.length + 1
     const newHeight = Math.max(1, Math.min(maxLines, totalCount))
     this.setBarHeight(newHeight)
@@ -489,25 +527,9 @@ export class Spinner {
     this.chatHistory = []
     for (const entry of entries) {
       if (entry.role === 'user') {
-        const wrapped = this.wrapText(`> ${entry.text}`, maxWidth)
-        this.chatHistory.push(...(wrapped.length > 0 ? wrapped : [`> ${entry.text}`]))
+        this.pushUserChatLines(entry.text, maxWidth)
       } else {
-        let cleanText = stripAnsi(entry.text).trim()
-        if (entry.action) {
-          cleanText = cleanText.replace(/```[\w]*\n?[\s\S]*?```/g, '').trim()
-        } else {
-          cleanText = cleanText.replace(/```[\w]*\n?/g, '').replace(/```/g, '').trim()
-        }
-        const wrapped = cleanText ? this.wrapText(cleanText, maxWidth) : []
-        if (wrapped.length > 0) {
-          this.chatHistory.push(...wrapped)
-        }
-        if (entry.action) {
-          this.chatHistory.push(entry.action.trim())
-        }
-        if (wrapped.length === 0 && !entry.action) {
-          this.chatHistory.push('Done')
-        }
+        this.pushHalChatLines(entry.text, maxWidth, entry.action)
       }
     }
   }
@@ -647,11 +669,11 @@ export class Spinner {
     const bgSeq = chalk.bgHex(STATUS_BG)(' ').replace(' ', '').replace('\x1b[49m', '')
 
     type ChatItem =
-      | { type: 'history'; text: string }
+      | { type: 'history'; entry: ChatHistoryLine }
       | { type: 'thinking'; message: string }
       | { type: 'prompt'; text: string; cursor: number }
 
-    const items: ChatItem[] = this.chatHistory.map(text => ({ type: 'history', text }))
+    const items: ChatItem[] = this.chatHistory.map(entry => ({ type: 'history', entry }))
     if (this.chatThinking) {
       items.push({ type: 'thinking', message: this.chatThinkingMsg })
     } else {
@@ -675,17 +697,24 @@ export class Spinner {
       let content = ''
 
       if (item.type === 'history') {
-        const lineText = item.text
+        const entry = item.entry
+        const displayText = this.formatChatHistoryLine(entry)
         let leftStyled = ''
-        if (lineText.startsWith('> ')) {
-          leftStyled = `${chalk.bold.cyan('> ')}${chalk.hex(TEXT_COLOR)(lineText.slice(2))}`
-        } else if (lineText.startsWith('Run: ')) {
-          leftStyled = chalk.yellow(lineText)
+        if (entry.role === 'user') {
+          if (entry.isContinuation) {
+            leftStyled = `${' '.repeat(USER_PREFIX.length)}${chalk.hex(USER_TEXT_COLOR)(entry.text)}`
+          } else {
+            leftStyled = `${chalk.bold.cyan(USER_PREFIX)}${chalk.hex(USER_TEXT_COLOR)(entry.text)}`
+          }
+        } else if (entry.role === 'action') {
+          leftStyled = chalk.yellow(entry.text)
+        } else if (entry.text.startsWith('> Auto-executing:')) {
+          leftStyled = chalk.yellow(entry.text)
         } else {
-          leftStyled = chalk.hex(TEXT_COLOR)(lineText)
+          leftStyled = chalk.hex(TEXT_COLOR)(entry.text)
         }
 
-        const leftLen = stripAnsi(lineText).length
+        const leftLen = stripAnsi(displayText).length
 
         if (i === 0 && (this.chatScrollOffset > 0 || !visibleItems.some(v => v.type === 'prompt'))) {
           const eyeGlyph = HAL_EYE

@@ -1900,20 +1900,21 @@ export class ShellSession implements InteractionHandler {
       const isHarmful = !securityCheck.isSafe
 
       if (!isHarmful && this.isCommandAutoAllowed(this.pendingCommand)) {
-        this.conversationLogger.logResponse(responseText || `Auto-executing: ${this.pendingCommand}`)
-        this.cancelPromptMode()
-        this.spinner.idle(true)
         const cmd = this.pendingCommand
-        this.pendingCommand = ''
+        const savedInput = this.savedInput
+        const remainingQueries = [...this.queryQueue]
+        this.savedInput = ''
+        this.conversationLogger.logResponse(responseText || `Auto-executing: ${cmd}`)
+        this.cancelPromptMode()
+        this.queryQueue = remainingQueries
         this.pendingInput = cmd
         this.pendingStartTime = new Date()
         this.outputBuffer = ''
-        this.executeCommand(cmd)
-        this.ptyProcess.write('\r')
-        if (this.savedInput) {
-          this.inputBuffer = this.savedInput
-          this.ptyProcess.write(this.savedInput)
-          this.savedInput = ''
+        this.spinner.running(cmd, true)
+        this.ptyProcess.write(`${cmd}\r`)
+        if (savedInput) {
+          this.inputBuffer = savedInput
+          this.ptyProcess.write(savedInput)
         }
         setTimeout(() => this.processNextQuery(), 10)
       } else {
