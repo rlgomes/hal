@@ -6,6 +6,7 @@ import {
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
+import stripAnsi from 'strip-ansi'
 
 import {
   hal,
@@ -1221,6 +1222,151 @@ test('hal shell auto-executes safe read-only commands and outputs results to ter
         setTimeout(() => {
           proc.write('\x04')
         }, 50)
+      }
+    })
+  })
+}, TEST_TIMEOUT)
+
+test('hal shell opens 10-line chat overlay on ctrl+space with history and restores covered terminal output on escape', async () => {
+  return new Promise<void>((resolve, reject) => {
+    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-overlay-config-'))
+    const tmpConversationsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-overlay-conv-'))
+    const today = new Date().toISOString().split('T')[0]
+    const logFile = path.join(tmpConversationsDir, `${today}.log`)
+    let output = ''
+    let initialized = false
+    let backgroundPrinted = false
+    let overlayOpened = false
+    let escapeSent = false
+    let completed = false
+
+    fs.writeFileSync(
+      logFile,
+      '[2026-11-28T10:00:00.000Z] [User]\nprevious overlay question\n\n[2026-11-28T10:00:02.000Z] [Hal]\nprevious overlay answer\n\n'
+    )
+
+    const timeout = setTimeout(() => {
+      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+      fs.rmSync(tmpConversationsDir, { recursive: true, force: true })
+      reject(new Error('Test timed out. Output:\n' + output))
+    }, TEST_TIMEOUT)
+
+    const proc = spawnHal(['--config', tmpConfigDir], {
+      rows: 24,
+      cols: 80,
+      env: {
+        SHELL: 'bash',
+        MODEL: 'mock/default',
+        MOCK_LLM: 'true',
+        PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`,
+        HAL_CONVERSATIONS_DIR: tmpConversationsDir
+      }
+    })
+
+    proc.onData(data => {
+      output += data
+
+      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Watching'))) {
+        initialized = true
+        setTimeout(() => {
+          // Print enough lines so the sentinel lands in the bottom 10 rows covered by the overlay
+          proc.write('for i in $(seq 1 18); do echo "BG_ROW_$i"; done\r')
+        }, 30)
+      }
+
+      if (initialized && !backgroundPrinted && output.includes('BG_ROW_18')) {
+        backgroundPrinted = true
+        setTimeout(() => {
+          proc.write('\x00')
+        }, 50)
+      }
+
+      const cleanOutput = stripAnsi(output)
+
+      if (backgroundPrinted && !overlayOpened && cleanOutput.includes('─── hal ───') && cleanOutput.includes('previous overlay question') && cleanOutput.includes('previous overlay answer')) {
+        overlayOpened = true
+        setTimeout(() => {
+          proc.write('\x1b')
+          escapeSent = true
+        }, 30)
+      }
+
+      if (escapeSent && !completed) {
+        const afterOverlay = cleanOutput.slice(cleanOutput.lastIndexOf('─── hal ───'))
+        if (afterOverlay.includes('BG_ROW_18') && afterOverlay.includes('Watching')) {
+          completed = true
+          clearTimeout(timeout)
+          proc.onExit(() => {
+            fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+            fs.rmSync(tmpConversationsDir, { recursive: true, force: true })
+            resolve()
+          })
+          setTimeout(() => {
+            proc.write('\x04')
+          }, 50)
+        }
+      }
+    })
+  })
+}, TEST_TIMEOUT)
+
+test('hal shell toggles chat overlay closed when pressing ctrl+space while open', async () => {
+  return new Promise<void>((resolve, reject) => {
+    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-toggle-config-'))
+    let output = ''
+    let initialized = false
+    let overlayOpened = false
+    let toggleSent = false
+    let completed = false
+
+    const timeout = setTimeout(() => {
+      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+      reject(new Error('Test timed out. Output:\n' + output))
+    }, TEST_TIMEOUT)
+
+    const proc = spawnHal(['--config', tmpConfigDir], {
+      rows: 24,
+      cols: 80,
+      env: {
+        SHELL: 'bash',
+        MODEL: 'mock/default',
+        MOCK_LLM: 'true',
+        PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`
+      }
+    })
+
+    proc.onData(data => {
+      output += data
+      const cleanOutput = stripAnsi(output)
+
+      if (!initialized && (cleanOutput.includes('Starting Hal Shell') || cleanOutput.includes('Watching'))) {
+        initialized = true
+        setTimeout(() => {
+          proc.write('\x00')
+        }, 20)
+      }
+
+      if (initialized && !overlayOpened && cleanOutput.includes('─── hal ───')) {
+        overlayOpened = true
+        setTimeout(() => {
+          proc.write('\x00')
+          toggleSent = true
+        }, 30)
+      }
+
+      if (toggleSent && !completed) {
+        const afterOverlay = cleanOutput.slice(cleanOutput.lastIndexOf('─── hal ───'))
+        if (afterOverlay.includes('Watching')) {
+          completed = true
+          clearTimeout(timeout)
+          proc.onExit(() => {
+            fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+            resolve()
+          })
+          setTimeout(() => {
+            proc.write('\x04')
+          }, 50)
+        }
       }
     })
   })

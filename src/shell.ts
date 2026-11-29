@@ -67,6 +67,8 @@ import {
 import { analyzeCommandFailure } from './diagnostics'
 import {
   readTerminalScreen,
+  renderTerminalRows,
+  getTerminalCursorPosition,
   ScreenReadOptions,
   ScreenSnapshot
 } from './tools/screen'
@@ -170,6 +172,7 @@ export class ShellSession implements InteractionHandler {
   private promptSavedDraft = ''
   private inBracketedPaste = false
   private bracketedPasteBuffer = ''
+  private ptyOutputWhileOverlayOpen = false
 
   private exitHandler = () => {
     this.cleanup()
@@ -216,6 +219,14 @@ export class ShellSession implements InteractionHandler {
     this.conversationLogger = new ConversationLogger({ dir: options.conversationsDir })
     this.spinner = new Spinner()
     this.spinner.setShortcutHint(this.rawShortcut)
+    this.spinner.setOverlayClearHandler((startRow, endRow) => {
+      const repaintStart = this.ptyOutputWhileOverlayOpen ? 1 : startRow
+      const repaintEnd = this.ptyOutputWhileOverlayOpen ? this.terminal.rows : endRow
+      this.ptyOutputWhileOverlayOpen = false
+      const rendered = renderTerminalRows(this.terminal, repaintStart, repaintEnd)
+      const cursor = getTerminalCursorPosition(this.terminal)
+      process.stdout.write(`\x1b[?25l${rendered}\x1b[${cursor.row};${cursor.col}H\x1b[?25h`)
+    })
     this.routineScheduler = new RoutineScheduler()
     this.shell = shell
 
@@ -404,8 +415,12 @@ export class ShellSession implements InteractionHandler {
         }
 
         this.outputBuffer += processData
-        process.stdout.write(processData)
         this.terminal.write(processData)
+        if (this.spinner.isChatMode() && !this.inAlternateScreen) {
+          this.ptyOutputWhileOverlayOpen = true
+        } else {
+          process.stdout.write(processData)
+        }
 
         if (exitingAltScreen) {
           this.inAlternateScreen = false
@@ -895,7 +910,7 @@ export class ShellSession implements InteractionHandler {
       this.voiceClient.stop().catch(() => {})
     }
 
-    if (this.isProcessing && this.isEscapeKey(chunk)) {
+    if (this.isProcessing && (this.isEscapeKey(chunk) || (this.shortcutSequence && chunk === this.shortcutSequence))) {
       this.cancelPromptMode()
       return
     }
@@ -1076,7 +1091,7 @@ export class ShellSession implements InteractionHandler {
     if (this.spinner.isShowingResponse()) {
       if (this.pendingFixCommand && (chunk === '\t' || this.isFixAcceptShortcut(chunk))) {
         // Handled by fix shortcuts below
-      } else if (this.isEscapeKey(chunk)) {
+      } else if (this.isEscapeKey(chunk) || (this.shortcutSequence && chunk === this.shortcutSequence)) {
         this.pendingFixCommand = ''
         this.cancelPromptMode()
         return
@@ -1272,11 +1287,18 @@ export class ShellSession implements InteractionHandler {
     this.promptSavedDraft = ''
     this.inBracketedPaste = false
     this.bracketedPasteBuffer = ''
+    this.ptyOutputWhileOverlayOpen = false
     this.spinner.saveCursor()
     if (process.stdout.isTTY) {
       process.stdout.write('\x1b[?2004h')
     }
-    this.spinner.prompt(this.promptBuffer, this.promptCursor)
+    if (this.spinner.getChatHistory().length === 0) {
+      const entries = this.conversationLogger.getAllEntries(50)
+      if (entries.length > 0) {
+        this.spinner.loadChatHistory(entries)
+      }
+    }
+    this.spinner.openChatView(this.promptBuffer, this.promptCursor)
   }
 
   private openPreviousChatHistory(): boolean {
@@ -1298,7 +1320,8 @@ export class ShellSession implements InteractionHandler {
     this.isPersistentPromptMode = false
     this.pendingFixCommand = ''
     this.queryQueue = []
-    const wasActive = this.isPromptMode || this.isProcessing || this.spinner.isChatMode() || this.spinner.isShowingResponse()
+    const wasOverlay = this.spinner.isChatMode() || this.spinner.isShowingResponse()
+    const wasActive = this.isPromptMode || this.isProcessing || wasOverlay
     this.isPromptMode = false
     this.isProcessing = false
     this.pendingResponse = ''
@@ -1314,7 +1337,7 @@ export class ShellSession implements InteractionHandler {
     }
     this.spinner.collapseResponse()
     this.spinner.endPrompt()
-    if (wasActive) {
+    if (wasActive && !wasOverlay) {
       this.spinner.restoreCursor()
     }
     this.spinner.idle(true)
@@ -1416,6 +1439,7 @@ export class ShellSession implements InteractionHandler {
     }
 
     if (this.shortcutSequence && chunk === this.shortcutSequence) {
+      this.cancelPromptMode()
       return
     }
 

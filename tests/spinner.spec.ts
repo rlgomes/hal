@@ -651,19 +651,20 @@ describe('spinner', () => {
       expect(spinner.getBarHeight()).toBe(1)
       expect(spinner.isChatMode()).toBe(false)
 
-      // User hits Enter: prompt scrolls up into chat history and thinking is shown below
+      // User hits Enter: chat overlay opens at 10 lines tall with header, prompt, and thinking indicator
       spinner.addChatPrompt('first question')
       expect(spinner.isChatMode()).toBe(true)
-      expect(spinner.getBarHeight()).toBe(2)
+      expect(spinner.getBarHeight()).toBe(10)
       expect(spinner.getChatHistory()).toEqual(['you › first question'])
       let lastChunk = writtenChunks[writtenChunks.length - 1]
+      expect(lastChunk).toContain('─── hal ───')
       expect(lastChunk).toContain('you › first question')
       expect(lastChunk).toContain('Thinking')
 
       // Response arrives: outputs response below the prompt, ready for next chat message
       spinner.addChatResponse('First answer from Hal')
       expect(spinner.isChatMode()).toBe(true)
-      expect(spinner.getBarHeight()).toBe(3)
+      expect(spinner.getBarHeight()).toBe(10)
       expect(spinner.getChatHistory()).toEqual(['you › first question', 'First answer from Hal'])
       lastChunk = writtenChunks[writtenChunks.length - 1]
       expect(lastChunk).toContain('you › first question')
@@ -677,15 +678,15 @@ describe('spinner', () => {
 
       // User hits Enter on second question
       spinner.addChatPrompt('second question')
-      expect(spinner.getBarHeight()).toBe(4)
+      expect(spinner.getBarHeight()).toBe(10)
 
-      // Hal provides a multi-line response (e.g. 5 lines)
+      // Hal provides a multi-line response (e.g. 5 lines) — 8 total history lines fit in 8 viewport rows
       const longResponse = 'Line 1\nLine 2\nLine 3\nLine 4\nLine 5'
       spinner.addChatResponse(longResponse)
-      expect(spinner.getBarHeight()).toBe(9)
+      expect(spinner.getBarHeight()).toBe(10)
       expect(spinner.isChatScrollable()).toBe(false)
 
-      // Hal provides another response that pushes total lines > 10
+      // Hal provides another response that pushes history lines > 8 viewport rows
       spinner.addChatPrompt('third question')
       spinner.addChatResponse('Line A\nLine B\nLine C')
       expect(spinner.getBarHeight()).toBe(10)
@@ -761,9 +762,10 @@ describe('spinner', () => {
 
       spinner.openChatView('draft question', 14)
       expect(spinner.isChatMode()).toBe(true)
-      expect(spinner.getBarHeight()).toBe(4)
+      expect(spinner.getBarHeight()).toBe(10)
 
       const lastChunk = writtenChunks[writtenChunks.length - 1]
+      expect(lastChunk).toContain('─── hal ───')
       expect(lastChunk).toContain('you › what is my ip?')
       expect(lastChunk).toContain('Your IP is 192.168.1.5')
       expect(lastChunk).toContain('Run: ip a')
@@ -827,12 +829,12 @@ describe('spinner', () => {
       // Turn 1
       spinner.addChatPrompt('first prompt')
       spinner.addChatResponse('first response')
-      expect(spinner.getBarHeight()).toBe(3)
+      expect(spinner.getBarHeight()).toBe(10)
 
       // Turn 2
       spinner.addChatPrompt('second prompt')
       spinner.addChatResponse('second response')
-      expect(spinner.getBarHeight()).toBe(5)
+      expect(spinner.getBarHeight()).toBe(10)
 
       writtenChunks = []
       spinner.collapseChat()
@@ -840,11 +842,43 @@ describe('spinner', () => {
       expect(spinner.isChatMode()).toBe(false)
 
       const outputJoined = writtenChunks.join('')
-      // \x1b8 restores directly to the terminal's automatically scrolled cursor position
+      // \x1b8 restores directly to the terminal's saved cursor position when no overlay handler is set
       expect(outputJoined).toContain('\x1b8')
       expect(outputJoined).not.toContain('\x1b[1A')
       expect(outputJoined).not.toContain('\x1b[4A')
       expect(outputJoined).toContain('Watching')
+    } finally {
+      Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
+    }
+  })
+
+  it('invokes overlayClearHandler instead of scrolling or blanking rows when collapsing chat overlay', () => {
+    const origColumns = process.stdout.columns
+    const origRows = process.stdout.rows
+    const spinner = new Spinner()
+    const clearedRanges: Array<{ startRow: number; endRow: number }> = []
+
+    try {
+      Object.defineProperty(process.stdout, 'columns', { value: 80, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: 24, configurable: true })
+
+      spinner.setOverlayClearHandler((startRow, endRow) => {
+        clearedRanges.push({ startRow, endRow })
+      })
+
+      writtenChunks = []
+      spinner.openChatView('', 0)
+      expect(spinner.getBarHeight()).toBe(10)
+      const openOutput = writtenChunks.join('')
+      // Overlay should not push newlines to scroll the terminal
+      expect(openOutput).not.toContain('\n\n')
+      expect(openOutput).toContain('─── hal ───')
+      expect(openOutput).toContain('Ask hal anything...')
+
+      spinner.collapseChat()
+      expect(spinner.getBarHeight()).toBe(1)
+      expect(clearedRanges).toEqual([{ startRow: 15, endRow: 23 }])
     } finally {
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
       Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })

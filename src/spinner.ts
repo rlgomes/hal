@@ -38,6 +38,11 @@ export class Spinner {
   private chatThinkingMsg = 'Thinking'
   private chatScrollOffset = 0
   private shortcutHint = 'Ctrl + Space'
+  private overlayClearHandler?: (startRow: number, endRow: number) => void
+
+  setOverlayClearHandler(handler?: (startRow: number, endRow: number) => void) {
+    this.overlayClearHandler = handler
+  }
 
   setShortcutHint(shortcut?: string) {
     if (!shortcut || shortcut === 'none') {
@@ -297,9 +302,18 @@ export class Spinner {
     return [...this.allResponseLines]
   }
 
+  private getChatHeight(): number {
+    const totalRows = process.stdout.rows || 24
+    return Math.min(10, Math.max(3, totalRows - 3))
+  }
+
+  private getChatHistoryRowCount(): number {
+    return Math.max(1, this.barHeight - 2)
+  }
+
   isResponseScrollable(): boolean {
     if (this.chatMode) {
-      return this.chatHistory.length + 1 > this.barHeight
+      return this.chatHistory.length > this.getChatHistoryRowCount()
     }
     return this.responseMode && this.allResponseLines.length > this.barHeight
   }
@@ -321,8 +335,7 @@ export class Spinner {
   }
 
   isChatScrollable(): boolean {
-    const totalCount = this.chatHistory.length + 1
-    return this.chatMode && totalCount > this.barHeight
+    return this.chatMode && this.chatHistory.length > this.getChatHistoryRowCount()
   }
 
   canScrollUp(): boolean {
@@ -334,8 +347,7 @@ export class Spinner {
 
   canScrollDown(): boolean {
     if (this.chatMode) {
-      const totalCount = this.chatHistory.length + 1
-      return (this.chatScrollOffset + this.barHeight < totalCount)
+      return (this.chatScrollOffset + this.getChatHistoryRowCount() < this.chatHistory.length)
     }
     return this.responseMode && (this.responseScrollOffset + this.barHeight < this.allResponseLines.length)
   }
@@ -363,8 +375,7 @@ export class Spinner {
 
   scrollDown(delta = 1): boolean {
     if (this.chatMode) {
-      const totalCount = this.chatHistory.length + 1
-      const maxOffset = Math.max(0, totalCount - this.barHeight)
+      const maxOffset = Math.max(0, this.chatHistory.length - this.getChatHistoryRowCount())
       if (this.chatScrollOffset >= maxOffset) return false
       this.chatScrollOffset = Math.min(maxOffset, this.chatScrollOffset + delta)
       this.renderChat()
@@ -396,7 +407,9 @@ export class Spinner {
     this.promptText = ''
     this.promptCursor = 0
     this.clearExtraRows(1)
-    this.restoreCursor()
+    if (!this.overlayClearHandler) {
+      this.restoreCursor()
+    }
     this.idle(true)
   }
 
@@ -411,8 +424,20 @@ export class Spinner {
     this.allResponseLines = []
     this.responseScrollOffset = 0
     this.clearExtraRows(1)
-    this.restoreCursor()
+    if (!this.overlayClearHandler) {
+      this.restoreCursor()
+    }
     this.idle(true)
+  }
+
+  private setOverlayHeight(newHeight: number) {
+    const oldHeight = this.barHeight
+    if (newHeight === oldHeight) return
+    if (newHeight > oldHeight) {
+      this.barHeight = newHeight
+    } else if (newHeight < oldHeight) {
+      this.clearExtraRows(newHeight)
+    }
   }
 
   private setBarHeight(newHeight: number) {
@@ -460,10 +485,9 @@ export class Spinner {
 
   addChatPrompt(query: string) {
     const cols = process.stdout.columns || 80
-    const totalRows = process.stdout.rows || 24
     const targetWidth = Math.max(0, cols - 1)
     const maxWidth = Math.max(10, targetWidth - 2)
-    const maxLines = Math.min(10, Math.max(1, totalRows - 3))
+    const newHeight = this.getChatHeight()
 
     this.chatMode = true
     this.promptMode = true
@@ -476,10 +500,8 @@ export class Spinner {
 
     this.pushUserChatLines(query, maxWidth)
 
-    const totalCount = this.chatHistory.length + 1
-    const newHeight = Math.max(1, Math.min(maxLines, totalCount))
-    this.setBarHeight(newHeight)
-    this.chatScrollOffset = Math.max(0, totalCount - newHeight)
+    this.setOverlayHeight(newHeight)
+    this.chatScrollOffset = Math.max(0, this.chatHistory.length - this.getChatHistoryRowCount())
 
     this.renderChat()
   }
@@ -492,10 +514,9 @@ export class Spinner {
 
   addChatResponse(text: string, actionMsg?: string) {
     const cols = process.stdout.columns || 80
-    const totalRows = process.stdout.rows || 24
     const targetWidth = Math.max(0, cols - 1)
     const maxWidth = Math.max(10, targetWidth - 2)
-    const maxLines = Math.min(10, Math.max(1, totalRows - 3))
+    const newHeight = this.getChatHeight()
 
     this.chatMode = true
     this.promptMode = true
@@ -511,10 +532,8 @@ export class Spinner {
     this.promptCursor = 0
     this.promptMode = true
 
-    const totalCount = this.chatHistory.length + 1
-    const newHeight = Math.max(1, Math.min(maxLines, totalCount))
-    this.setBarHeight(newHeight)
-    this.chatScrollOffset = Math.max(0, totalCount - newHeight)
+    this.setOverlayHeight(newHeight)
+    this.chatScrollOffset = Math.max(0, this.chatHistory.length - this.getChatHistoryRowCount())
 
     this.renderChat()
   }
@@ -535,6 +554,8 @@ export class Spinner {
   }
 
   openChatView(promptText = '', promptCursor?: number) {
+    const newHeight = this.getChatHeight()
+
     this.chatMode = true
     this.promptMode = true
     this.responseMode = false
@@ -542,12 +563,8 @@ export class Spinner {
     this.promptText = promptText
     this.promptCursor = promptCursor !== undefined ? Math.max(0, Math.min(promptText.length, promptCursor)) : promptText.length
 
-    const totalRows = process.stdout.rows || 24
-    const maxLines = Math.min(10, Math.max(1, totalRows - 3))
-    const totalCount = this.chatHistory.length + 1
-    const newHeight = Math.max(1, Math.min(maxLines, totalCount))
-    this.setBarHeight(newHeight)
-    this.chatScrollOffset = Math.max(0, totalCount - newHeight)
+    this.setOverlayHeight(newHeight)
+    this.chatScrollOffset = Math.max(0, this.chatHistory.length - this.getChatHistoryRowCount())
     this.renderChat()
   }
 
@@ -599,13 +616,21 @@ export class Spinner {
   private clearExtraRows(newHeight = 1) {
     const totalRows = process.stdout.rows || 24
     if (this.barHeight > newHeight) {
-      let clearSeq = '\x1b[?25l'
-      for (let r = totalRows - this.barHeight + 1; r <= totalRows - newHeight; r++) {
-        clearSeq += `\x1b[${r};1H\x1b[2K`
-      }
-      clearSeq += `\x1b[1;${Math.max(1, totalRows - newHeight)}r\x1b[?25h`
-      process.stdout.write(clearSeq)
+      const startRow = totalRows - this.barHeight + 1
+      const endRow = totalRows - newHeight
       this.barHeight = newHeight
+
+      if (this.overlayClearHandler) {
+        process.stdout.write(`\x1b[1;${Math.max(1, totalRows - newHeight)}r`)
+        this.overlayClearHandler(startRow, endRow)
+      } else {
+        let clearSeq = '\x1b[?25l'
+        for (let r = startRow; r <= endRow; r++) {
+          clearSeq += `\x1b[${r};1H\x1b[2K`
+        }
+        clearSeq += `\x1b[1;${Math.max(1, totalRows - newHeight)}r\x1b[?25h`
+        process.stdout.write(clearSeq)
+      }
     }
   }
 
@@ -667,20 +692,8 @@ export class Spinner {
     const targetWidth = Math.max(0, cols - 1)
     const K = this.barHeight
     const bgSeq = chalk.bgHex(STATUS_BG)(' ').replace(' ', '').replace('\x1b[49m', '')
-
-    type ChatItem =
-      | { type: 'history'; entry: ChatHistoryLine }
-      | { type: 'thinking'; message: string }
-      | { type: 'prompt'; text: string; cursor: number }
-
-    const items: ChatItem[] = this.chatHistory.map(entry => ({ type: 'history', entry }))
-    if (this.chatThinking) {
-      items.push({ type: 'thinking', message: this.chatThinkingMsg })
-    } else {
-      items.push({ type: 'prompt', text: this.promptText, cursor: this.promptCursor })
-    }
-
-    const visibleItems = items.slice(this.chatScrollOffset, this.chatScrollOffset + K)
+    const historyRowCount = this.getChatHistoryRowCount()
+    const visibleHistory = this.chatHistory.slice(this.chatScrollOffset, this.chatScrollOffset + historyRowCount)
 
     let buffer = '\x1b[?25l'
     let activePromptRow: number | undefined
@@ -688,59 +701,14 @@ export class Spinner {
 
     for (let i = 0; i < K; i++) {
       const r = totalRows - K + 1 + i
-      const item = visibleItems[i]
-      if (!item) {
-        buffer += `\x1b[${r};1H${bgSeq ? `${bgSeq}${' '.repeat(targetWidth)}\x1b[K\x1b[0m` : '\x1b[K'}`
-        continue
-      }
-
       let content = ''
 
-      if (item.type === 'history') {
-        const entry = item.entry
-        const displayText = this.formatChatHistoryLine(entry)
-        let leftStyled = ''
-        if (entry.role === 'user') {
-          if (entry.isContinuation) {
-            leftStyled = `${' '.repeat(USER_PREFIX.length)}${chalk.hex(USER_TEXT_COLOR)(entry.text)}`
-          } else {
-            leftStyled = `${chalk.bold.cyan(USER_PREFIX)}${chalk.hex(USER_TEXT_COLOR)(entry.text)}`
-          }
-        } else if (entry.role === 'action') {
-          leftStyled = chalk.yellow(entry.text)
-        } else if (entry.text.startsWith('> Auto-executing:')) {
-          leftStyled = chalk.yellow(entry.text)
-        } else {
-          leftStyled = chalk.hex(TEXT_COLOR)(entry.text)
-        }
-
-        const leftLen = stripAnsi(displayText).length
-
-        if (i === 0 && (this.chatScrollOffset > 0 || !visibleItems.some(v => v.type === 'prompt'))) {
-          const eyeGlyph = HAL_EYE
-          const eye = chalk.bold.cyan(eyeGlyph)
-          const statusText = chalk.cyan('Chat')
-          let hint = ''
-          if (targetWidth >= 45 && this.isChatScrollable()) {
-            hint = '↑↓ to scroll • <Escape> to exit'
-          } else if (targetWidth >= 35) {
-            hint = '<Escape> to exit'
-          }
-          const hintStyled = hint ? `${chalk.hex('#888888')(hint)} ${chalk.hex('#666666')('•')} ` : ''
-          const rightSide = `${hintStyled}${statusText} ${eye}`
-          const rightLen = stripAnsi(rightSide).length
-          const padLen = Math.max(1, targetWidth - leftLen - rightLen)
-          content = `${leftStyled}${' '.repeat(padLen)}${rightSide}`
-        } else {
-          const padLen = Math.max(0, targetWidth - leftLen)
-          content = `${leftStyled}${' '.repeat(padLen)}`
-        }
-      } else if (item.type === 'thinking') {
+      if (i === 0) {
         const eyeGlyph = HAL_EYE
-        const eye = chalk.bold.hex('#FFA500')(eyeGlyph)
-        const statusText = chalk.hex('#FFA500')('Thinking')
+        const eye = this.chatThinking ? chalk.bold.hex('#FFA500')(eyeGlyph) : chalk.bold.cyan(eyeGlyph)
+        const statusText = this.chatThinking ? chalk.hex('#FFA500')('Thinking') : chalk.cyan('Ask')
         let hint = ''
-        if (targetWidth >= 45 && this.isChatScrollable()) {
+        if (targetWidth >= 50 && this.isChatScrollable()) {
           hint = '↑↓ to scroll • <Escape> to exit'
         } else if (targetWidth >= 35) {
           hint = '<Escape> to exit'
@@ -748,42 +716,75 @@ export class Spinner {
         const hintStyled = hint ? `${chalk.hex('#888888')(hint)} ${chalk.hex('#666666')('•')} ` : ''
         const rightSide = `${hintStyled}${statusText} ${eye}`
         const rightLen = stripAnsi(rightSide).length
-        const leftText = `... ${item.message || 'Thinking'}`
-        const leftStyled = chalk.hex('#FFA500')(leftText)
-        const leftLen = stripAnsi(leftText).length
-        const padLen = Math.max(1, targetWidth - leftLen - rightLen)
-        content = `${leftStyled}${' '.repeat(padLen)}${rightSide}`
-      } else if (item.type === 'prompt') {
-        activePromptRow = r
-        const eyeGlyph = HAL_EYE
-        let hint = ''
-        if (targetWidth >= 45 && this.isChatScrollable()) {
-          hint = '↑↓ to scroll • <Escape> to exit'
-        } else if (targetWidth >= 35) {
-          hint = '<Escape> to exit'
+        const titlePlain = '─── hal ───'
+        const titleStyled = `${chalk.hex('#666666')('───')} ${chalk.bold.cyan('hal')} ${chalk.hex('#666666')('───')}`
+        const remaining = targetWidth - titlePlain.length - rightLen
+        if (remaining >= 2) {
+          const ruleFill = chalk.hex('#555555')('─'.repeat(remaining - 1))
+          content = `${titleStyled}${ruleFill} ${rightSide}`
+        } else {
+          const padLen = Math.max(1, targetWidth - titlePlain.length - rightLen)
+          content = `${titleStyled}${' '.repeat(padLen)}${rightSide}`
         }
-        const hintStyled = hint ? `${chalk.hex('#888888')(hint)} ${chalk.hex('#666666')('•')} ` : ''
-        const rightSide = `${hintStyled}${chalk.cyan('Ask')} ${chalk.bold.cyan(eyeGlyph)}`
-        const rightLen = stripAnsi(rightSide).length
-        const prefix = '> '
-        const prefixLen = prefix.length
-        const maxTextLen = Math.max(0, targetWidth - rightLen - prefixLen - 1)
+      } else if (i === K - 1) {
+        if (this.chatThinking) {
+          const leftText = `... ${this.chatThinkingMsg || 'Thinking'}`
+          const leftStyled = chalk.hex('#FFA500')(leftText)
+          const leftLen = stripAnsi(leftText).length
+          const padLen = Math.max(0, targetWidth - leftLen)
+          content = `${leftStyled}${' '.repeat(padLen)}`
+        } else {
+          activePromptRow = r
+          const prefix = '> '
+          const prefixLen = prefix.length
+          const maxTextLen = Math.max(0, targetWidth - prefixLen - 1)
 
-        let displayStart = 0
-        if (item.cursor > maxTextLen - 1) {
-          displayStart = Math.min(item.cursor - maxTextLen + 5, item.text.length - maxTextLen)
-          if (displayStart < 0) displayStart = 0
+          let displayStart = 0
+          if (this.promptCursor > maxTextLen - 1) {
+            displayStart = Math.min(this.promptCursor - maxTextLen + 5, this.promptText.length - maxTextLen)
+            if (displayStart < 0) displayStart = 0
+          }
+          const visibleText = this.promptText.slice(displayStart, displayStart + maxTextLen)
+          const relativeCursor = this.promptCursor - displayStart
+
+          const prefixStyled = chalk.bold.cyan(prefix)
+          const textStyled = chalk.hex(TEXT_COLOR)(visibleText)
+          const leftPart = `${prefixStyled}${textStyled}`
+          const leftLen = prefixLen + visibleText.length
+          const padLen = Math.max(0, targetWidth - leftLen)
+          content = `${leftPart}${' '.repeat(padLen)}`
+          activePromptCol = 1 + prefixLen + relativeCursor
         }
-        const visibleText = item.text.slice(displayStart, displayStart + maxTextLen)
-        const relativeCursor = item.cursor - displayStart
-
-        const prefixStyled = chalk.bold.cyan(prefix)
-        const textStyled = chalk.hex(TEXT_COLOR)(visibleText)
-        const leftPart = `${prefixStyled}${textStyled}`
-        const leftLen = prefixLen + visibleText.length
-        const padLen = Math.max(1, targetWidth - leftLen - rightLen)
-        content = `${leftPart}${' '.repeat(padLen)}${rightSide}`
-        activePromptCol = 1 + prefixLen + relativeCursor
+      } else {
+        const historyIdx = i - 1
+        const entry = visibleHistory[historyIdx]
+        if (entry) {
+          const displayText = this.formatChatHistoryLine(entry)
+          let leftStyled = ''
+          if (entry.role === 'user') {
+            if (entry.isContinuation) {
+              leftStyled = `${' '.repeat(USER_PREFIX.length)}${chalk.hex(USER_TEXT_COLOR)(entry.text)}`
+            } else {
+              leftStyled = `${chalk.bold.cyan(USER_PREFIX)}${chalk.hex(USER_TEXT_COLOR)(entry.text)}`
+            }
+          } else if (entry.role === 'action') {
+            leftStyled = chalk.yellow(entry.text)
+          } else if (entry.text.startsWith('> Auto-executing:')) {
+            leftStyled = chalk.yellow(entry.text)
+          } else {
+            leftStyled = chalk.hex(TEXT_COLOR)(entry.text)
+          }
+          const leftLen = stripAnsi(displayText).length
+          const padLen = Math.max(0, targetWidth - leftLen)
+          content = `${leftStyled}${' '.repeat(padLen)}`
+        } else if (this.chatHistory.length === 0 && historyIdx === 0) {
+          const placeholder = 'Ask hal anything...'
+          const leftStyled = chalk.hex('#777777')(placeholder)
+          const padLen = Math.max(0, targetWidth - placeholder.length)
+          content = `${leftStyled}${' '.repeat(padLen)}`
+        } else {
+          content = ' '.repeat(targetWidth)
+        }
       }
 
       const styledBar = chalk.bgHex(STATUS_BG)(content)
@@ -816,8 +817,7 @@ export class Spinner {
       this.promptMode = true
       this.promptText = text
       this.promptCursor = cursorOffset !== undefined ? Math.max(0, Math.min(text.length, cursorOffset)) : text.length
-      const totalCount = this.chatHistory.length + (this.chatThinking ? 1 : 1)
-      const maxOffset = Math.max(0, totalCount - this.barHeight)
+      const maxOffset = Math.max(0, this.chatHistory.length - this.getChatHistoryRowCount())
       this.chatScrollOffset = maxOffset
       this.renderChat()
       return
