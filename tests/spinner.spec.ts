@@ -326,14 +326,14 @@ describe('spinner', () => {
     }
   })
 
-  it('renders status bar with subtle dark gray background styling when color support is enabled', () => {
+  it('renders status bar with light gray background styling when color support is enabled', () => {
     const origLevel = (chalk as { level?: number }).level
     try {
       Object.defineProperty(chalk, 'level', { value: 3, configurable: true })
       const spinner = new Spinner()
       spinner.thinking('Analyzing command', true)
       const lastRawChunk = writtenChunks[writtenChunks.length - 1]
-      expect(lastRawChunk).toContain('\x1b[48;2;48;48;48m')
+      expect(lastRawChunk).toContain('\x1b[48;2;228;228;228m')
     } finally {
       Object.defineProperty(chalk, 'level', { value: origLevel, configurable: true })
     }
@@ -942,6 +942,74 @@ describe('spinner', () => {
       // Collapse via collapseResponse() while in chat mode
       spinner.collapseResponse()
       expect(spinner.isChatMode()).toBe(false)
+      expect(spinner.getBarHeight()).toBe(1)
+    } finally {
+      chalk.level = origLevel
+      Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
+    }
+  })
+
+  it('renders security alert dialog overlay with red Warning status, scrolling, and collapse', () => {
+    const origColumns = process.stdout.columns
+    const origRows = process.stdout.rows
+    const origLevel = chalk.level
+    const spinner = new Spinner()
+
+    try {
+      Object.defineProperty(process.stdout, 'columns', { value: 60, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: 24, configurable: true })
+      chalk.level = 3
+
+      const alertBody = [
+        'Hal detected potentially harmful or deceptive command execution!',
+        '  Command: rm -fr ~/.hal',
+        '',
+        '  Issues Identified:',
+        '   • [CRITICAL] Destructive command: Recursively deletes root directory, home directory, or parent directory contents.',
+        '   • [HIGH] Extra issue to make the alert dialog scrollable across multiple lines.',
+        '  Corrected Command to Execute: ls ~/.hal'
+      ].join('\n')
+
+      spinner.showAlert(alertBody, 'Do you want to proceed with executing this command? (y/N) ', 'Warning', 'red')
+      expect(spinner.isAlertMode()).toBe(true)
+      expect(spinner.isShowingResponse()).toBe(true)
+      // Fits content height cleanly on a tall terminal (no wasted rows)
+      expect(spinner.getBarHeight()).toBeGreaterThanOrEqual(8)
+      expect(spinner.canScrollUp()).toBe(false)
+      expect(spinner.canScrollDown()).toBe(false)
+
+      let lastChunk = writtenChunks[writtenChunks.length - 1]
+      expect(lastChunk).toContain('Warning')
+      expect(lastChunk).toContain('Hal detected potentially harmful')
+      expect(lastChunk).toContain('Do you want to proceed with executing this command? (y/N) ')
+
+      // On a shorter terminal, caps at totalRows - 3 and enables scrolling
+      Object.defineProperty(process.stdout, 'rows', { value: 10, configurable: true })
+      spinner.showAlert(alertBody, 'Do you want to proceed with executing this command? (y/N) ', 'Warning', 'red')
+      expect(spinner.getBarHeight()).toBe(7)
+      expect(spinner.canScrollUp()).toBe(false)
+      expect(spinner.canScrollDown()).toBe(true)
+
+      // Scroll down and back up inside the alert overlay
+      expect(spinner.scrollDown()).toBe(true)
+      expect(spinner.getScrollOffset()).toBe(1)
+      expect(spinner.canScrollUp()).toBe(true)
+      expect(spinner.scrollUp()).toBe(true)
+      expect(spinner.getScrollOffset()).toBe(0)
+      expect(spinner.scrollUp()).toBe(false)
+
+      // Short warning only expands to the 3 rows needed (header + 1 line + prompt)
+      Object.defineProperty(process.stdout, 'columns', { value: 25, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: 24, configurable: true })
+      spinner.showAlert('Short warning', 'Proceed? (y/N) ', 'Warning', 'orange')
+      expect(spinner.getBarHeight()).toBe(3)
+      lastChunk = writtenChunks[writtenChunks.length - 1]
+      expect(lastChunk).toContain('Warning')
+
+      // Collapse via collapseResponse() delegates to collapseAlert()
+      spinner.collapseResponse()
+      expect(spinner.isAlertMode()).toBe(false)
       expect(spinner.getBarHeight()).toBe(1)
     } finally {
       chalk.level = origLevel

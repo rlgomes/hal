@@ -541,6 +541,23 @@ export function formatSecurityAlert(command: string, result: SecurityCheckResult
   return output
 }
 
+export function formatSecurityDialogAlert(command: string, result: SecurityCheckResult): string {
+  const header = 'Hal detected potentially harmful or deceptive command execution!'
+  const cmdDisplay = `  Command: ${command}`
+  const issueLines = result.issues.map(issue => {
+    const tag = `[${issue.risk.toUpperCase()}]`
+    return `   • ${tag} ${issue.message}`
+  }).join('\n')
+
+  let output = `${header}\n${cmdDisplay}\n\n  Issues Identified:\n${issueLines}`
+
+  if (result.normalizedCommand && result.normalizedCommand !== command) {
+    output += `\n\n  Corrected Command to Execute: ${result.normalizedCommand}`
+  }
+
+  return output
+}
+
 export class SecurityAgent {
   private config: ResolvedSecurityConfig
 
@@ -562,6 +579,10 @@ export class SecurityAgent {
 
   public formatAlert(command: string, result: SecurityCheckResult): string {
     return formatSecurityAlert(command, result)
+  }
+
+  public formatDialogAlert(command: string, result: SecurityCheckResult): string {
+    return formatSecurityDialogAlert(command, result)
   }
 
   public async analyzeWithLlm(command: string, llm: LLM): Promise<SecurityCheckResult> {

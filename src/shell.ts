@@ -420,7 +420,7 @@ export class ShellSession implements InteractionHandler {
 
         this.outputBuffer += processData
         this.terminal.write(processData)
-        if (this.spinner.isChatMode() && !this.inAlternateScreen) {
+        if ((this.spinner.isChatMode() || this.spinner.isAlertMode()) && !this.inAlternateScreen) {
           this.ptyOutputWhileOverlayOpen = true
           this.scheduleOverlayBackgroundRepaint()
         } else {
@@ -927,9 +927,36 @@ export class ShellSession implements InteractionHandler {
     }
 
     if (this.waitingForSecurityConfirm) {
+      if (chunk === '\x1b[A' || chunk === '\x1bOA') {
+        this.spinner.scrollUp()
+        return
+      }
+      if (chunk === '\x1b[B' || chunk === '\x1bOB') {
+        this.spinner.scrollDown()
+        return
+      }
+      if (chunk === '\x1b[5~') {
+        this.spinner.scrollUp(5)
+        return
+      }
+      if (chunk === '\x1b[6~') {
+        this.spinner.scrollDown(5)
+        return
+      }
+      if (chunk.includes('\x1b[<64') || chunk.includes('\x1b[<65')) {
+        if (chunk.includes('\x1b[<64')) {
+          this.spinner.scrollUp(3)
+        } else {
+          this.spinner.scrollDown(3)
+        }
+        return
+      }
+
       const key = chunk.toLowerCase()
+      this.clearOverlayBackgroundRepaintTimer()
+      this.spinner.collapseAlert()
+
       if (key === 'y') {
-        process.stdout.write('y\n')
         const cmd = this.pendingSecurityCommand
         const continuation = this.pendingSecurityContinuation
         const result = this.pendingSecurityResult
@@ -960,8 +987,6 @@ export class ShellSession implements InteractionHandler {
           }
         }
       } else {
-        process.stdout.write(key === '\x03' ? '^C\n' : 'n\n')
-        process.stdout.write(chalk.red('Command execution aborted by user.\n'))
         this.waitingForSecurityConfirm = false
         this.pendingSecurityCommand = ''
         this.pendingSecurityResult = null
@@ -969,7 +994,7 @@ export class ShellSession implements InteractionHandler {
         this.inputBuffer = ''
         this.outputBuffer = ''
         this.ptyProcess.write('\x15\x03')
-        this.spinner.idle(true)
+        this.spinner.error('Command execution aborted by user.')
       }
       return
     }
@@ -978,15 +1003,15 @@ export class ShellSession implements InteractionHandler {
       if (this.securityConfig.enabled) {
         const pasteCheck = this.securityAgent.checkPaste(chunk)
         if (!pasteCheck.isSafe) {
-          this.spinner.stop()
-          const alert = this.securityAgent.formatAlert(chunk.trim(), pasteCheck)
+          const alert = this.securityAgent.formatDialogAlert(chunk.trim(), pasteCheck)
           const isCorrected = Boolean(pasteCheck.normalizedCommand && pasteCheck.normalizedCommand !== chunk.trim())
           const promptText = isCorrected
             ? 'Do you want to proceed with executing the corrected pasted content? (y/N) '
             : 'Do you want to proceed with executing this pasted content? (y/N) '
-          process.stdout.write(alert + '\n' + chalk.yellow(promptText))
+          this.ptyOutputWhileOverlayOpen = false
+          this.spinner.saveCursor()
+          this.spinner.showAlert(alert, promptText, 'Warning', 'red')
           this.waitingForSecurityConfirm = true
-          this.spinner.waiting(promptText.trim())
           this.pendingSecurityCommand = chunk.trim()
           this.pendingSecurityResult = pasteCheck
           this.pendingSecurityContinuation = async () => {
@@ -1200,13 +1225,14 @@ export class ShellSession implements InteractionHandler {
       if (this.securityConfig.enabled && input) {
         const securityCheck = this.securityAgent.checkCommand(input)
         if (!securityCheck.isSafe) {
-          this.spinner.stop()
-          const alert = this.securityAgent.formatAlert(input, securityCheck)
+          const alert = this.securityAgent.formatDialogAlert(input, securityCheck)
           const isCorrected = Boolean(securityCheck.normalizedCommand && securityCheck.normalizedCommand !== input)
           const promptText = isCorrected
             ? 'Do you want to proceed with executing the corrected command? (y/N) '
             : 'Do you want to proceed with executing this command? (y/N) '
-          process.stdout.write(alert + '\n' + chalk.yellow(promptText))
+          this.ptyOutputWhileOverlayOpen = false
+          this.spinner.saveCursor()
+          this.spinner.showAlert(alert, promptText, 'Warning', 'red')
           this.waitingForSecurityConfirm = true
           this.pendingSecurityCommand = input
           this.pendingSecurityResult = securityCheck
@@ -1387,7 +1413,7 @@ export class ShellSession implements InteractionHandler {
     const delayMs = isMockLLM() ? 10 : 30
     this.overlayBackgroundRepaintTimer = setTimeout(() => {
       this.overlayBackgroundRepaintTimer = null
-      if (!this.spinner.isChatMode() || this.inAlternateScreen) return
+      if ((!this.spinner.isChatMode() && !this.spinner.isAlertMode()) || this.inAlternateScreen) return
       const totalRows = process.stdout.rows || 24
       const topRows = Math.max(0, totalRows - this.spinner.getBarHeight())
       if (topRows <= 0) return

@@ -251,6 +251,17 @@ describe('security module', () => {
 
       expect(result.isSafe).toBe(false)
       expect(agent.formatAlert('rm -rf /', result)).toContain('SECURITY ALERT')
+
+      const dialogAlert = agent.formatDialogAlert('rm -rf /', result)
+      expect(dialogAlert).toContain('Hal detected potentially harmful or deceptive command execution!')
+      expect(dialogAlert).toContain('Command: rm -rf /')
+      expect(dialogAlert).toContain('Issues Identified:')
+      expect(dialogAlert).toContain('[CRITICAL]')
+      expect(dialogAlert).not.toContain('CRITICAL SECURITY ALERT')
+
+      const homoglyphResult = agent.checkCommand('c\u0430t /etc/passwd')
+      const homoglyphDialog = agent.formatDialogAlert('c\u0430t /etc/passwd', homoglyphResult)
+      expect(homoglyphDialog).toContain('Corrected Command to Execute: cat /etc/passwd')
     })
 
     it('analyzes command with mock LLM when requested', async () => {

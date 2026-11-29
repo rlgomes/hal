@@ -338,7 +338,9 @@ test('hal shell alerts on homoglyph command and aborts on user decline', async (
         }, 50)
       }
 
-      if (commandSent && !aborted && output.includes('SECURITY ALERT') && output.includes('Do you want to proceed')) {
+      const cleanOutput = stripAnsi(output)
+
+      if (commandSent && !aborted && cleanOutput.includes('Warning') && cleanOutput.includes('Hal detected potentially harmful or deceptive command execution!') && cleanOutput.includes('Do you want to proceed')) {
         aborted = true
         setTimeout(() => {
           // Send 'n' to decline execution
@@ -346,15 +348,16 @@ test('hal shell alerts on homoglyph command and aborts on user decline', async (
         }, 50)
       }
 
-      if (aborted && output.includes('Command execution aborted by user')) {
-        expect(output).toContain('Corrected Command to Execute')
-        expect(output).toContain('Do you want to proceed with executing the corrected')
+      if (aborted && cleanOutput.includes('Command execution aborted by user')) {
+        expect(cleanOutput).toContain('─── hal ───')
+        expect(cleanOutput).toContain('Warning')
+        expect(cleanOutput).toContain('Do you want to proceed with executing the corrected')
+        expect(cleanOutput).not.toContain('CRITICAL SECURITY ALERT')
         clearTimeout(timeout)
-        proc.onExit(() => {
+        exitShellGracefully(proc, () => {
           fs.rmSync(tmpConfigDir, { recursive: true, force: true })
           resolve()
         })
-        proc.write('\x04')
       }
     })
   })

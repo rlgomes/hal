@@ -2,7 +2,7 @@ import chalk from 'chalk'
 import stripAnsi from 'strip-ansi'
 
 export type SpinnerColor = 'green' | 'orange' | 'yellow' | 'red'
-export type SpinnerStatus = 'Watching' | 'Working' | 'Thinking' | 'Waiting' | 'Ask' | 'Response' | 'Failed' | 'Listening' | 'Running' | 'Error'
+export type SpinnerStatus = 'Watching' | 'Working' | 'Thinking' | 'Waiting' | 'Ask' | 'Response' | 'Failed' | 'Listening' | 'Running' | 'Error' | 'Warning'
 export type ChatHistoryRole = 'user' | 'hal' | 'action'
 
 export interface ChatHistoryLine {
@@ -12,9 +12,18 @@ export interface ChatHistoryLine {
 }
 
 const HAL_EYE = '⦿'
-const STATUS_BG = '#303030'
-const TEXT_COLOR = '#e6e6e6'
-const USER_TEXT_COLOR = '#9cdcfe'
+const STATUS_BG = '#e4e4e4'
+const DIALOG_BG = STATUS_BG
+const TEXT_COLOR = '#1f1f1f'
+const DIALOG_TEXT_COLOR = TEXT_COLOR
+const DIALOG_USER_TEXT_COLOR = '#0b5394'
+const DIALOG_ACCENT_COLOR = '#00668c'
+const DIALOG_SUCCESS_COLOR = '#1b7f37'
+const DIALOG_MUTED_COLOR = '#5c5c5c'
+const DIALOG_RULE_COLOR = '#a8a8a8'
+const DIALOG_WARN_COLOR = '#a65100'
+const DIALOG_DANGER_COLOR = '#c01c28'
+const DIALOG_CORRECTED_COLOR = '#7b1fa2'
 const USER_PREFIX = 'you › '
 
 export class Spinner {
@@ -37,6 +46,12 @@ export class Spinner {
   private chatThinking = false
   private chatThinkingMsg = 'Thinking'
   private chatScrollOffset = 0
+  private alertMode = false
+  private alertLines: string[] = []
+  private alertPrompt = ''
+  private alertScrollOffset = 0
+  private alertStatus: SpinnerStatus = 'Warning'
+  private alertColor: SpinnerColor = 'red'
   private shortcutHint = 'Ctrl + Space'
   private overlayClearHandler?: (startRow: number, endRow: number) => void
 
@@ -93,6 +108,7 @@ export class Spinner {
     if (this.state === 'busy' && !force) return
     if (this.promptMode && !force) return
     if (this.chatMode && !force) return
+    if (this.alertMode && !force) return
     this.clearExtraRows(1)
     this.responseMode = false
     this.responseLines = []
@@ -100,6 +116,10 @@ export class Spinner {
     this.chatHistory = []
     this.chatThinking = false
     this.chatScrollOffset = 0
+    this.alertMode = false
+    this.alertLines = []
+    this.alertPrompt = ''
+    this.alertScrollOffset = 0
     this.state = 'idle'
     this.promptMode = false
     this.runningCmd = ''
@@ -244,7 +264,11 @@ export class Spinner {
   }
 
   isShowingResponse(): boolean {
-    return this.responseMode || this.chatMode
+    return this.responseMode || this.chatMode || this.alertMode
+  }
+
+  isAlertMode(): boolean {
+    return this.alertMode
   }
 
   private formatChatHistoryLine(entry: ChatHistoryLine): string {
@@ -340,6 +364,9 @@ export class Spinner {
   }
 
   canScrollUp(): boolean {
+    if (this.alertMode) {
+      return this.alertScrollOffset > 0
+    }
     if (this.chatMode) {
       return this.chatScrollOffset > 0
     }
@@ -347,6 +374,9 @@ export class Spinner {
   }
 
   canScrollDown(): boolean {
+    if (this.alertMode) {
+      return (this.alertScrollOffset + this.getChatHistoryRowCount() < this.alertLines.length)
+    }
     if (this.chatMode) {
       return (this.chatScrollOffset + this.getChatHistoryRowCount() < this.chatHistory.length)
     }
@@ -354,6 +384,9 @@ export class Spinner {
   }
 
   getScrollOffset(): number {
+    if (this.alertMode) {
+      return this.alertScrollOffset
+    }
     if (this.chatMode) {
       return this.chatScrollOffset
     }
@@ -361,6 +394,12 @@ export class Spinner {
   }
 
   scrollUp(delta = 1): boolean {
+    if (this.alertMode) {
+      if (this.alertScrollOffset <= 0) return false
+      this.alertScrollOffset = Math.max(0, this.alertScrollOffset - delta)
+      this.renderAlert()
+      return true
+    }
     if (this.chatMode) {
       if (this.chatScrollOffset <= 0) return false
       this.chatScrollOffset = Math.max(0, this.chatScrollOffset - delta)
@@ -375,6 +414,13 @@ export class Spinner {
   }
 
   scrollDown(delta = 1): boolean {
+    if (this.alertMode) {
+      const maxOffset = Math.max(0, this.alertLines.length - this.getChatHistoryRowCount())
+      if (this.alertScrollOffset >= maxOffset) return false
+      this.alertScrollOffset = Math.min(maxOffset, this.alertScrollOffset + delta)
+      this.renderAlert()
+      return true
+    }
     if (this.chatMode) {
       const maxOffset = Math.max(0, this.chatHistory.length - this.getChatHistoryRowCount())
       if (this.chatScrollOffset >= maxOffset) return false
@@ -414,7 +460,24 @@ export class Spinner {
     this.idle(true)
   }
 
+  collapseAlert() {
+    if (!this.alertMode && this.barHeight <= 1) return
+    this.alertMode = false
+    this.alertLines = []
+    this.alertPrompt = ''
+    this.alertScrollOffset = 0
+    this.clearExtraRows(1)
+    if (!this.overlayClearHandler) {
+      this.restoreCursor()
+    }
+    this.idle(true)
+  }
+
   collapseResponse() {
+    if (this.alertMode) {
+      this.collapseAlert()
+      return
+    }
     if (this.chatMode) {
       this.collapseChat()
       return
@@ -662,15 +725,15 @@ export class Spinner {
 
       if (i === 0) {
         const eyeGlyph = HAL_EYE
-        const eye = chalk.bold.cyan(eyeGlyph)
-        const statusText = chalk.cyan('Response')
+        const eye = chalk.bold.hex(DIALOG_ACCENT_COLOR)(eyeGlyph)
+        const statusText = chalk.bold.hex(DIALOG_ACCENT_COLOR)('Response')
         let hint = ''
         if (targetWidth >= 45 && this.isResponseScrollable()) {
           hint = '↑↓ to scroll • <Escape> to exit'
         } else if (targetWidth >= 35) {
           hint = '<Escape> to exit'
         }
-        const hintStyled = hint ? `${chalk.hex('#888888')(hint)} ${chalk.hex('#666666')('•')} ` : ''
+        const hintStyled = hint ? `${chalk.hex(DIALOG_MUTED_COLOR)(hint)} ${chalk.hex(DIALOG_RULE_COLOR)('•')} ` : ''
         const rightSide = `${hintStyled}${statusText} ${eye}`
         const rightLen = stripAnsi(rightSide).length
         const leftStyled = chalk.hex(TEXT_COLOR)(lineText)
@@ -696,13 +759,171 @@ export class Spinner {
     process.stdout.write(buffer)
   }
 
+  private wrapIndentedText(text: string, maxWidth: number): string[] {
+    const rawLines = text ? text.split(/\r?\n/) : []
+    const wrapped: string[] = []
+
+    for (const rawLine of rawLines) {
+      const clean = stripAnsi(rawLine)
+      if (!clean.trim()) {
+        wrapped.push('')
+        continue
+      }
+      const indentMatch = clean.match(/^(\s*)/)
+      const indent = indentMatch ? indentMatch[1] : ''
+      const content = clean.slice(indent.length).trim()
+      const availableWidth = Math.max(10, maxWidth - indent.length)
+
+      if (content.length <= availableWidth) {
+        wrapped.push(`${indent}${content}`)
+      } else {
+        const words = content.split(/\s+/)
+        let curLine = ''
+        const continuationIndent = content.startsWith('• ') ? `${indent}  ` : indent
+        for (const word of words) {
+          if (!curLine) {
+            curLine = word
+          } else if (curLine.length + 1 + word.length <= availableWidth) {
+            curLine += ' ' + word
+          } else {
+            wrapped.push(`${wrapped.length === 0 || curLine.startsWith('• ') ? indent : continuationIndent}${curLine}`)
+            curLine = word
+          }
+        }
+        if (curLine) {
+          wrapped.push(`${curLine.startsWith('• ') ? indent : continuationIndent}${curLine}`)
+        }
+      }
+    }
+    return wrapped
+  }
+
+  showAlert(
+    message: string,
+    promptText: string,
+    status: SpinnerStatus = 'Warning',
+    color: SpinnerColor = 'red'
+  ) {
+    const cols = process.stdout.columns || 80
+    const totalRows = process.stdout.rows || 24
+    const targetWidth = Math.max(0, cols - 1)
+    const maxWidth = Math.max(10, targetWidth - 2)
+    const maxHeight = Math.max(3, totalRows - 3)
+
+    this.alertMode = true
+    this.chatMode = false
+    this.responseMode = false
+    this.promptMode = false
+    this.state = 'done'
+    this.status = status
+    this.color = color
+    this.alertStatus = status
+    this.alertColor = color
+    this.alertPrompt = promptText
+    this.alertLines = this.wrapIndentedText(message, maxWidth)
+    this.alertScrollOffset = 0
+
+    const neededHeight = this.alertLines.length + 2
+    const newHeight = Math.max(3, Math.min(maxHeight, neededHeight))
+    this.setOverlayHeight(newHeight)
+    this.renderAlert()
+  }
+
+  private renderAlert() {
+    if (this.paused) return
+    const cols = process.stdout.columns || 80
+    const totalRows = process.stdout.rows || 24
+    const targetWidth = Math.max(0, cols - 1)
+    const K = this.barHeight
+    const bgSeq = chalk.bgHex(DIALOG_BG)(' ').replace(' ', '').replace('\x1b[49m', '')
+    const bodyRowCount = this.getChatHistoryRowCount()
+    const visibleLines = this.alertLines.slice(this.alertScrollOffset, this.alertScrollOffset + bodyRowCount)
+    const isScrollable = this.alertLines.length > bodyRowCount
+
+    let buffer = '\x1b[?25l'
+    let promptRow: number | undefined
+    let promptCol: number | undefined
+
+    for (let i = 0; i < K; i++) {
+      const r = totalRows - K + 1 + i
+      let content = ''
+
+      if (i === 0) {
+        const eyeGlyph = HAL_EYE
+        const eye = this.alertColor === 'red' ? chalk.bold.hex(DIALOG_DANGER_COLOR)(eyeGlyph) : chalk.bold.hex(DIALOG_WARN_COLOR)(eyeGlyph)
+        const statusText = this.alertColor === 'red' ? chalk.bold.hex(DIALOG_DANGER_COLOR)(this.alertStatus) : chalk.bold.hex(DIALOG_WARN_COLOR)(this.alertStatus)
+        const hint = (targetWidth >= 50 && isScrollable) ? '↑↓ to scroll' : ''
+        const hintStyled = hint ? `${chalk.hex(DIALOG_MUTED_COLOR)(hint)} ${chalk.hex(DIALOG_RULE_COLOR)('•')} ` : ''
+        const rightSide = `${hintStyled}${statusText} ${eye}`
+        const rightLen = stripAnsi(rightSide).length
+        const titlePlain = '─── hal ───'
+        const titleStyled = `${chalk.hex(DIALOG_RULE_COLOR)('───')} ${chalk.bold.hex(DIALOG_DANGER_COLOR)('hal')} ${chalk.hex(DIALOG_RULE_COLOR)('───')}`
+        const remaining = targetWidth - titlePlain.length - rightLen
+        if (remaining >= 2) {
+          const ruleFill = chalk.hex(DIALOG_RULE_COLOR)('─'.repeat(remaining - 1))
+          content = `${titleStyled}${ruleFill} ${rightSide}`
+        } else {
+          const padLen = Math.max(1, targetWidth - titlePlain.length - rightLen)
+          content = `${titleStyled}${' '.repeat(padLen)}${rightSide}`
+        }
+      } else if (i === K - 1) {
+        promptRow = r
+        const promptText = this.alertPrompt.slice(0, Math.max(0, targetWidth - 1))
+        const leftStyled = chalk.bold.hex(DIALOG_WARN_COLOR)(promptText)
+        const padLen = Math.max(0, targetWidth - promptText.length)
+        content = `${leftStyled}${' '.repeat(padLen)}`
+        promptCol = 1 + promptText.length
+      } else {
+        const lineText = visibleLines[i - 1] ?? ''
+        let leftStyled = chalk.hex(DIALOG_TEXT_COLOR)(lineText)
+        if (lineText.startsWith('Hal detected ')) {
+          leftStyled = chalk.bold.hex(DIALOG_DANGER_COLOR)(lineText)
+        } else if (lineText.trimStart().startsWith('Command:')) {
+          const idx = lineText.indexOf('Command:')
+          const prefix = lineText.slice(0, idx + 'Command:'.length)
+          const rest = lineText.slice(idx + 'Command:'.length)
+          leftStyled = `${chalk.bold.hex(DIALOG_WARN_COLOR)(prefix)}${chalk.bold.hex(DIALOG_ACCENT_COLOR)(rest)}`
+        } else if (lineText.trimStart().startsWith('Corrected Command to Execute:')) {
+          const idx = lineText.indexOf('Corrected Command to Execute:')
+          const prefix = lineText.slice(0, idx + 'Corrected Command to Execute:'.length)
+          const rest = lineText.slice(idx + 'Corrected Command to Execute:'.length)
+          leftStyled = `${chalk.bold.hex(DIALOG_CORRECTED_COLOR)(prefix)}${chalk.bold.hex(DIALOG_TEXT_COLOR)(rest)}`
+        } else if (lineText.trimStart().startsWith('Issues Identified:')) {
+          leftStyled = chalk.bold.hex(DIALOG_TEXT_COLOR)(lineText)
+        } else if (lineText.includes('[CRITICAL]')) {
+          leftStyled = chalk.hex(DIALOG_TEXT_COLOR)(lineText).replace('[CRITICAL]', chalk.bold.hex(DIALOG_DANGER_COLOR)('[CRITICAL]'))
+        } else if (/\[(HIGH|MEDIUM|LOW)\]/.test(lineText)) {
+          leftStyled = chalk.hex(DIALOG_TEXT_COLOR)(lineText).replace(/\[(HIGH|MEDIUM|LOW)\]/, (m) => chalk.bold.hex(DIALOG_WARN_COLOR)(m))
+        }
+        const leftLen = stripAnsi(lineText).length
+        const padLen = Math.max(0, targetWidth - leftLen)
+        content = `${leftStyled}${' '.repeat(padLen)}`
+      }
+
+      const styledBar = chalk.bgHex(DIALOG_BG)(content)
+      // eslint-disable-next-line no-control-regex
+      const coloredBar = bgSeq ? styledBar.replace(/\x1b\[0m/g, `\x1b[0m${bgSeq}`).replace(/\x1b\[49m$/, '') : styledBar
+      const finalLine = bgSeq ? `${coloredBar}${bgSeq}\x1b[K\x1b[0m` : `${coloredBar}\x1b[K`
+
+      buffer += `\x1b[${r};1H${finalLine}`
+    }
+
+    if (promptRow !== undefined && promptCol !== undefined) {
+      buffer += `\x1b[${promptRow};${promptCol}H\x1b[?25h`
+    } else {
+      buffer += '\x1b[?25l'
+    }
+
+    process.stdout.write(buffer)
+  }
+
   private renderChat() {
     if (this.paused) return
     const cols = process.stdout.columns || 80
     const totalRows = process.stdout.rows || 24
     const targetWidth = Math.max(0, cols - 1)
     const K = this.barHeight
-    const bgSeq = chalk.bgHex(STATUS_BG)(' ').replace(' ', '').replace('\x1b[49m', '')
+    const bgSeq = chalk.bgHex(DIALOG_BG)(' ').replace(' ', '').replace('\x1b[49m', '')
     const historyRowCount = this.getChatHistoryRowCount()
     const visibleHistory = this.chatHistory.slice(this.chatScrollOffset, this.chatScrollOffset + historyRowCount)
 
@@ -716,22 +937,22 @@ export class Spinner {
 
       if (i === 0) {
         const eyeGlyph = HAL_EYE
-        const eye = this.chatThinking ? chalk.bold.hex('#FFA500')(eyeGlyph) : chalk.bold.cyan(eyeGlyph)
-        const statusText = this.chatThinking ? chalk.hex('#FFA500')('Thinking') : chalk.cyan('Ask')
+        const eye = this.chatThinking ? chalk.bold.hex(DIALOG_WARN_COLOR)(eyeGlyph) : chalk.bold.hex(DIALOG_ACCENT_COLOR)(eyeGlyph)
+        const statusText = this.chatThinking ? chalk.bold.hex(DIALOG_WARN_COLOR)('Thinking') : chalk.bold.hex(DIALOG_ACCENT_COLOR)('Ask')
         let hint = ''
         if (targetWidth >= 50 && this.isChatScrollable()) {
           hint = '↑↓ to scroll • <Escape> to exit'
         } else if (targetWidth >= 35) {
           hint = '<Escape> to exit'
         }
-        const hintStyled = hint ? `${chalk.hex('#888888')(hint)} ${chalk.hex('#666666')('•')} ` : ''
+        const hintStyled = hint ? `${chalk.hex(DIALOG_MUTED_COLOR)(hint)} ${chalk.hex(DIALOG_RULE_COLOR)('•')} ` : ''
         const rightSide = `${hintStyled}${statusText} ${eye}`
         const rightLen = stripAnsi(rightSide).length
         const titlePlain = '─── hal ───'
-        const titleStyled = `${chalk.hex('#666666')('───')} ${chalk.bold.cyan('hal')} ${chalk.hex('#666666')('───')}`
+        const titleStyled = `${chalk.hex(DIALOG_RULE_COLOR)('───')} ${chalk.bold.hex(DIALOG_ACCENT_COLOR)('hal')} ${chalk.hex(DIALOG_RULE_COLOR)('───')}`
         const remaining = targetWidth - titlePlain.length - rightLen
         if (remaining >= 2) {
-          const ruleFill = chalk.hex('#555555')('─'.repeat(remaining - 1))
+          const ruleFill = chalk.hex(DIALOG_RULE_COLOR)('─'.repeat(remaining - 1))
           content = `${titleStyled}${ruleFill} ${rightSide}`
         } else {
           const padLen = Math.max(1, targetWidth - titlePlain.length - rightLen)
@@ -740,7 +961,7 @@ export class Spinner {
       } else if (i === K - 1) {
         if (this.chatThinking) {
           const leftText = `... ${this.chatThinkingMsg || 'Thinking'}`
-          const leftStyled = chalk.hex('#FFA500')(leftText)
+          const leftStyled = chalk.bold.hex(DIALOG_WARN_COLOR)(leftText)
           const leftLen = stripAnsi(leftText).length
           const padLen = Math.max(0, targetWidth - leftLen)
           content = `${leftStyled}${' '.repeat(padLen)}`
@@ -758,8 +979,8 @@ export class Spinner {
           const visibleText = this.promptText.slice(displayStart, displayStart + maxTextLen)
           const relativeCursor = this.promptCursor - displayStart
 
-          const prefixStyled = chalk.bold.cyan(prefix)
-          const textStyled = chalk.hex(TEXT_COLOR)(visibleText)
+          const prefixStyled = chalk.bold.hex(DIALOG_ACCENT_COLOR)(prefix)
+          const textStyled = chalk.hex(DIALOG_TEXT_COLOR)(visibleText)
           const leftPart = `${prefixStyled}${textStyled}`
           const leftLen = prefixLen + visibleText.length
           const padLen = Math.max(0, targetWidth - leftLen)
@@ -774,23 +995,23 @@ export class Spinner {
           let leftStyled = ''
           if (entry.role === 'user') {
             if (entry.isContinuation) {
-              leftStyled = `${' '.repeat(USER_PREFIX.length)}${chalk.hex(USER_TEXT_COLOR)(entry.text)}`
+              leftStyled = `${' '.repeat(USER_PREFIX.length)}${chalk.hex(DIALOG_USER_TEXT_COLOR)(entry.text)}`
             } else {
-              leftStyled = `${chalk.bold.cyan(USER_PREFIX)}${chalk.hex(USER_TEXT_COLOR)(entry.text)}`
+              leftStyled = `${chalk.bold.hex(DIALOG_ACCENT_COLOR)(USER_PREFIX)}${chalk.hex(DIALOG_USER_TEXT_COLOR)(entry.text)}`
             }
           } else if (entry.role === 'action') {
-            leftStyled = chalk.yellow(entry.text)
+            leftStyled = chalk.bold.hex(DIALOG_WARN_COLOR)(entry.text)
           } else if (entry.text.startsWith('> Auto-executing:')) {
-            leftStyled = chalk.yellow(entry.text)
+            leftStyled = chalk.bold.hex(DIALOG_WARN_COLOR)(entry.text)
           } else {
-            leftStyled = chalk.hex(TEXT_COLOR)(entry.text)
+            leftStyled = chalk.hex(DIALOG_TEXT_COLOR)(entry.text)
           }
           const leftLen = stripAnsi(displayText).length
           const padLen = Math.max(0, targetWidth - leftLen)
           content = `${leftStyled}${' '.repeat(padLen)}`
         } else if (this.chatHistory.length === 0 && historyIdx === 0) {
           const placeholder = 'Ask hal anything...'
-          const leftStyled = chalk.hex('#777777')(placeholder)
+          const leftStyled = chalk.hex(DIALOG_MUTED_COLOR)(placeholder)
           const padLen = Math.max(0, targetWidth - placeholder.length)
           content = `${leftStyled}${' '.repeat(padLen)}`
         } else {
@@ -798,7 +1019,7 @@ export class Spinner {
         }
       }
 
-      const styledBar = chalk.bgHex(STATUS_BG)(content)
+      const styledBar = chalk.bgHex(DIALOG_BG)(content)
       // eslint-disable-next-line no-control-regex
       const coloredBar = bgSeq ? styledBar.replace(/\x1b\[0m/g, `\x1b[0m${bgSeq}`).replace(/\x1b\[49m$/, '') : styledBar
       const finalLine = bgSeq ? `${coloredBar}${bgSeq}\x1b[K\x1b[0m` : `${coloredBar}\x1b[K`
@@ -871,8 +1092,8 @@ export class Spinner {
       if (targetWidth >= 35) {
         hint = '<Escape> to exit'
       }
-      const hintStyled = hint ? `${chalk.hex('#888888')(hint)} ${chalk.hex('#666666')('•')} ` : ''
-      const rightSide = `${hintStyled}${chalk.cyan('Ask')} ${chalk.bold.cyan(eyeGlyph)}`
+      const hintStyled = hint ? `${chalk.hex(DIALOG_MUTED_COLOR)(hint)} ${chalk.hex(DIALOG_RULE_COLOR)('•')} ` : ''
+      const rightSide = `${hintStyled}${chalk.bold.hex(DIALOG_ACCENT_COLOR)('Ask')} ${chalk.bold.hex(DIALOG_ACCENT_COLOR)(eyeGlyph)}`
       const rightLen = stripAnsi(rightSide).length
       const prefix = '> '
       const prefixLen = prefix.length
@@ -886,7 +1107,7 @@ export class Spinner {
       const visibleText = this.promptText.slice(displayStart, displayStart + maxTextLen)
       const relativeCursor = this.promptCursor - displayStart
 
-      const prefixStyled = chalk.bold.cyan(prefix)
+      const prefixStyled = chalk.bold.hex(DIALOG_ACCENT_COLOR)(prefix)
       const textStyled = chalk.hex(TEXT_COLOR)(visibleText)
       const leftPart = `${prefixStyled}${textStyled}`
       const leftLen = prefixLen + visibleText.length
@@ -918,14 +1139,14 @@ export class Spinner {
     let statusText = ''
 
     if (activeColor === 'green') {
-      eye = chalk.bold.greenBright(eyeGlyph)
-      statusText = chalk.green(activeStatus)
+      eye = chalk.bold.hex(DIALOG_SUCCESS_COLOR)(eyeGlyph)
+      statusText = chalk.bold.hex(DIALOG_SUCCESS_COLOR)(activeStatus)
     } else if (activeColor === 'orange' || activeColor === 'yellow') {
-      eye = chalk.bold.hex('#FFA500')(eyeGlyph)
-      statusText = chalk.hex('#FFA500')(activeStatus)
+      eye = chalk.bold.hex(DIALOG_WARN_COLOR)(eyeGlyph)
+      statusText = chalk.bold.hex(DIALOG_WARN_COLOR)(activeStatus)
     } else {
-      eye = chalk.bold.redBright(eyeGlyph)
-      statusText = chalk.red(activeStatus)
+      eye = chalk.bold.hex(DIALOG_DANGER_COLOR)(eyeGlyph)
+      statusText = chalk.bold.hex(DIALOG_DANGER_COLOR)(activeStatus)
     }
 
     let hint = ''
@@ -934,7 +1155,7 @@ export class Spinner {
         hint = `<${this.shortcutHint}> to chat`
       }
     }
-    const hintStyled = hint ? `${chalk.hex('#888888')(hint)} ${chalk.hex('#666666')('•')} ` : ''
+    const hintStyled = hint ? `${chalk.hex(DIALOG_MUTED_COLOR)(hint)} ${chalk.hex(DIALOG_RULE_COLOR)('•')} ` : ''
     const rightSide = `${hintStyled}${statusText} ${eye}`
     const rightLen = stripAnsi(rightSide).length
 
