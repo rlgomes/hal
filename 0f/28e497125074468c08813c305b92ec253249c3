@@ -1,0 +1,22 @@
+src/spinner.ts
+  h_f290e669d7cd1b 337-340,574,605,632,1092-1094
+src/tools/skills.ts
+  h_f290e669d7cd1b 6-7,11-38,44,48-52,67-81,88-91,93,144-145
+tests/skills.sh.spec.ts
+  h_f290e669d7cd1b 7,10-26,52
+tests/spinner.spec.ts
+  h_f290e669d7cd1b 656,705,708-715,750-754
+tests/tools.skills.error.spec.ts
+  h_f290e669d7cd1b 9-18,21,48-79
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "0f28e497125074468c08813c305b92ec253249c3",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
