@@ -319,8 +319,8 @@ test('hal shell alerts on homoglyph command and aborts on user decline', async (
 
     const timeout = setTimeout(() => {
       fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-      reject(new Error('Test timed out. Output:\n' + output))
-    }, TEST_TIMEOUT)
+      reject(new Error('Test timed out. Output:\n' + stripAnsi(output)))
+    }, Math.max(1000, TEST_TIMEOUT - 1000))
 
     const proc = spawnHal(['--config', tmpConfigDir], {
       env: { SHELL: 'bash' }
@@ -368,8 +368,8 @@ test('hal shell rejects dangerous remote commands via MCP tool', async () => {
 
     const timeout = setTimeout(() => {
       fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-      reject(new Error('Test timed out. Output:\n' + output))
-    }, TEST_TIMEOUT)
+      reject(new Error('Test timed out. Output:\n' + stripAnsi(output)))
+    }, Math.max(1000, TEST_TIMEOUT - 1000))
 
     const proc = spawnHal(['--config', tmpConfigDir], {
       env: { SHELL: 'bash' }
@@ -430,8 +430,8 @@ test('hal shell prompts suggested command in status bar as pending fix', async (
 
     const timeout = setTimeout(() => {
       fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-      reject(new Error('Test timed out. Output:\n' + output))
-    }, TEST_TIMEOUT)
+      reject(new Error('Test timed out. Output:\n' + stripAnsi(output)))
+    }, Math.max(1000, TEST_TIMEOUT - 1000))
 
     const proc = spawnHal(['--config', tmpConfigDir], {
       env: {
@@ -494,8 +494,8 @@ test('hal shell supports prompt input directly in status bar via ctrl+space shor
 
     const timeout = setTimeout(() => {
       fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-      reject(new Error('Test timed out. Output:\n' + output))
-    }, TEST_TIMEOUT)
+      reject(new Error('Test timed out. Output:\n' + stripAnsi(output)))
+    }, Math.max(1000, TEST_TIMEOUT - 1000))
 
     const proc = spawnHal(['--config', tmpConfigDir], {
       env: {
@@ -565,8 +565,8 @@ test('hal shell prompt mode can be cancelled via escape key', async () => {
 
     const timeout = setTimeout(() => {
       fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-      reject(new Error('Test timed out. Output:\n' + output))
-    }, TEST_TIMEOUT)
+      reject(new Error('Test timed out. Output:\n' + stripAnsi(output)))
+    }, Math.max(1000, TEST_TIMEOUT - 1000))
 
     const proc = spawnHal(['--config', tmpConfigDir], {
       env: {
@@ -622,8 +622,8 @@ test('hal shell stays in prompt mode across queries until escape is pressed', as
 
     const timeout = setTimeout(() => {
       fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-      reject(new Error('Test timed out. Output:\n' + output))
-    }, TEST_TIMEOUT)
+      reject(new Error('Test timed out. Output:\n' + stripAnsi(output)))
+    }, Math.max(1000, TEST_TIMEOUT - 1000))
 
     const proc = spawnHal(['--config', tmpConfigDir], {
       env: {
@@ -706,8 +706,8 @@ test('hal shell chat window expands up to 10 lines and supports cursor key scrol
 
     const timeout = setTimeout(() => {
       fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-      reject(new Error('Test timed out. Output:\n' + output))
-    }, TEST_TIMEOUT)
+      reject(new Error('Test timed out. Output:\n' + stripAnsi(output)))
+    }, Math.max(1000, TEST_TIMEOUT - 1000))
 
     const longResponse = Array.from({ length: 8 }, (_, i) => `Response detail line ${i + 1}`).join('\n')
 
@@ -780,8 +780,8 @@ test('hal shell supports bracketed paste in chat prompt mode', async () => {
 
     const timeout = setTimeout(() => {
       fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-      reject(new Error('Test timed out. Output:\n' + output))
-    }, TEST_TIMEOUT)
+      reject(new Error('Test timed out. Output:\n' + stripAnsi(output)))
+    }, Math.max(1000, TEST_TIMEOUT - 1000))
 
     const proc = spawnHal(['--config', tmpConfigDir], {
       env: {
@@ -1061,6 +1061,16 @@ test('hal shell shows previous prompts and responses when summoning hal and pres
       }
     })
 
+    const checkHistoryAndEscape = () => {
+      if (upPressed && !historyVerified && output.includes('how do I check disk usage?') && output.includes('Use df -h to see free disk space.')) {
+        historyVerified = true
+        setTimeout(() => {
+          proc.write('\x1b')
+          escaped = true
+        }, 30)
+      }
+    }
+
     proc.onData(data => {
       output += data
 
@@ -1076,16 +1086,11 @@ test('hal shell shows previous prompts and responses when summoning hal and pres
         setTimeout(() => {
           proc.write('\x1b[A')
           upPressed = true
+          checkHistoryAndEscape()
         }, 30)
       }
 
-      if (upPressed && !historyVerified && output.includes('how do I check disk usage?') && output.includes('Use df -h to see free disk space.')) {
-        historyVerified = true
-        setTimeout(() => {
-          proc.write('\x1b')
-          escaped = true
-        }, 30)
-      }
+      checkHistoryAndEscape()
 
       if (escaped && (output.slice(output.lastIndexOf('Use df -h to see free disk space.')).includes('Watching') || output.slice(output.lastIndexOf('Use df -h to see free disk space.')).includes('Listening'))) {
         escaped = false
@@ -1115,8 +1120,8 @@ test('hal shell multi-turn chat window allows hitting escape to return to active
 
     const timeout = setTimeout(() => {
       fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-      reject(new Error('Test timed out. Output:\n' + output))
-    }, TEST_TIMEOUT)
+      reject(new Error('Test timed out. Output:\n' + stripAnsi(output)))
+    }, Math.max(1000, TEST_TIMEOUT - 1000))
 
     const proc = spawnHal(['--config', tmpConfigDir], {
       env: {
@@ -1348,8 +1353,8 @@ test('hal shell toggles chat overlay closed when pressing ctrl+space while open'
 
     const timeout = setTimeout(() => {
       fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-      reject(new Error('Test timed out. Output:\n' + output))
-    }, TEST_TIMEOUT)
+      reject(new Error('Test timed out. Output:\n' + stripAnsi(output)))
+    }, Math.max(1000, TEST_TIMEOUT - 1000))
 
     const proc = spawnHal(['--config', tmpConfigDir], {
       rows: 24,
@@ -1407,8 +1412,8 @@ test('hal shell streams live background console output above the chat overlay wh
 
     const timeout = setTimeout(() => {
       fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-      reject(new Error('Test timed out. Output:\n' + output))
-    }, TEST_TIMEOUT)
+      reject(new Error('Test timed out. Output:\n' + stripAnsi(output)))
+    }, Math.max(1000, TEST_TIMEOUT - 1000))
 
     const proc = spawnHal(['--config', tmpConfigDir], {
       rows: 24,
@@ -1552,8 +1557,8 @@ test('hal shell supports /reload slash command to restart hal in place', async (
 
     const timeout = setTimeout(() => {
       fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-      reject(new Error('Test timed out. Output:\n' + output))
-    }, TEST_TIMEOUT)
+      reject(new Error('Test timed out. Output:\n' + stripAnsi(output)))
+    }, Math.max(1000, TEST_TIMEOUT - 1000))
 
     const proc = spawnHal(['--config', tmpConfigDir], {
       rows: 24,
@@ -1569,7 +1574,7 @@ test('hal shell supports /reload slash command to restart hal in place', async (
     proc.onData(data => {
       output += data
       const cleanOutput = stripAnsi(output)
-      const sessionMatches = [...cleanOutput.matchAll(/Starting Hal Shell \[(hal-[a-f0-9]+)\]/g)]
+      const sessionMatches = [...cleanOutput.matchAll(/Hal Shell \[(hal-[a-f0-9]+)\]/g)]
 
       if (!initialized && sessionMatches.length >= 1 && cleanOutput.includes('Watching')) {
         initialized = true
