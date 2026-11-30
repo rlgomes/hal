@@ -27,7 +27,12 @@ import {
 } from './llm'
 import { Brain } from './brain'
 import { ShellHistory } from './history'
-import { Spinner } from './spinner'
+import {
+  OSC_11_QUERY,
+  Spinner,
+  detectThemeFromColorFgBg,
+  parseOsc11Theme
+} from './spinner'
 import { InteractionHandler } from './interaction'
 import { RoutineScheduler } from './routines/scheduler'
 import {
@@ -167,6 +172,7 @@ export class ShellSession implements InteractionHandler {
   private pendingSecurityResult: SecurityCheckResult | null = null
   private pendingSecurityContinuation?: () => Promise<void> | void
   private inAlternateScreen = false
+  private ptyBracketedPasteEnabled = false
   private isPromptMode = false
   private isPersistentPromptMode = false
   private promptBuffer = ''
@@ -292,7 +298,7 @@ export class ShellSession implements InteractionHandler {
       const rows = Math.max(1, totalRows - 2)
       this.ptyProcess.resize(cols, rows)
       this.terminal.resize(cols, rows)
-      if (process.stdout.isTTY && !this.inAlternateScreen) {
+      if (process.stdout.isTTY) {
         this.spinner.applyScrollRegion()
         if (this.isPromptMode) {
           this.spinner.prompt(this.promptBuffer, this.promptCursor)
@@ -416,30 +422,38 @@ export class ShellSession implements InteractionHandler {
         const enteringAltScreen = lastAltEnter > lastAltExit
         const exitingAltScreen = lastAltExit > lastAltEnter
 
+        const bpEnterIdx = processData.lastIndexOf('\x1b[?2004h')
+        const bpExitIdx = processData.lastIndexOf('\x1b[?2004l')
+        if (bpEnterIdx > bpExitIdx) {
+          this.ptyBracketedPasteEnabled = true
+        } else if (bpExitIdx > bpEnterIdx) {
+          this.ptyBracketedPasteEnabled = false
+        }
+
         if (enteringAltScreen) {
           this.inAlternateScreen = true
-          this.spinner.pause()
+        } else if (exitingAltScreen) {
+          this.inAlternateScreen = false
         }
 
         this.outputBuffer += processData
         this.terminal.write(processData)
-        if ((this.spinner.isChatMode() || this.spinner.isAlertMode()) && !this.inAlternateScreen) {
+
+        const isOverlayOpen = this.spinner.isChatMode() || this.spinner.isAlertMode()
+        if (isOverlayOpen) {
+          if (enteringAltScreen || exitingAltScreen) {
+            process.stdout.write(enteringAltScreen ? '\x1b[?1049h' : '\x1b[?1049l')
+            this.spinner.applyScrollRegion()
+            this.spinner.refresh()
+          }
           this.ptyOutputWhileOverlayOpen = true
           this.scheduleOverlayBackgroundRepaint()
         } else {
           process.stdout.write(processData)
-        }
-
-        if (exitingAltScreen) {
-          this.inAlternateScreen = false
-          this.spinner.resume()
-        } else if (!this.inAlternateScreen) {
-          if (SCROLL_REGION_RESET_REGEX.test(processData)) {
+          if (enteringAltScreen || exitingAltScreen || SCROLL_REGION_RESET_REGEX.test(processData)) {
             this.spinner.applyScrollRegion()
             this.spinner.refresh()
-          } else if (CLEAR_SCREEN_REGEX.test(processData)) {
-            this.spinner.refresh()
-          } else if (CLEAR_BELOW_REGEX.test(processData)) {
+          } else if (CLEAR_SCREEN_REGEX.test(processData) || CLEAR_BELOW_REGEX.test(processData)) {
             this.spinner.refresh()
           }
         }
@@ -492,6 +506,15 @@ export class ShellSession implements InteractionHandler {
       await this.handleInput(chunk.toString())
     }
     process.stdin.on('data', this.stdinListener)
+
+    // Detect terminal light/dark theme from COLORFGBG and OSC 11 background color query
+    const envTheme = detectThemeFromColorFgBg(process.env.COLORFGBG)
+    if (envTheme) {
+      this.spinner.setTheme(envTheme)
+    }
+    if (process.stdout.isTTY && process.stdin.isTTY) {
+      process.stdout.write(OSC_11_QUERY)
+    }
 
     // Show watching status after shell prompt appears
     setTimeout(() => this.spinner.idle(), 0)
@@ -887,11 +910,25 @@ export class ShellSession implements InteractionHandler {
       const lastOut = chunk.lastIndexOf('\x1b[O')
       if (lastIn > lastOut) {
         this.isFocused = true
+        if (process.stdout.isTTY && process.stdin.isTTY) {
+          process.stdout.write(OSC_11_QUERY)
+        }
       } else if (lastOut > lastIn) {
         this.isFocused = false
       }
       // eslint-disable-next-line no-control-regex
       chunk = chunk.replace(/\x1b\[[IO]/g, '')
+      if (!chunk) {
+        return
+      }
+    }
+
+    if (chunk.includes('\x1b]11;')) {
+      const { theme, cleaned } = parseOsc11Theme(chunk)
+      if (theme) {
+        this.spinner.setTheme(theme)
+      }
+      chunk = cleaned
       if (!chunk) {
         return
       }
@@ -1196,10 +1233,6 @@ export class ShellSession implements InteractionHandler {
     }
 
     if (this.shortcutSequence && chunk === this.shortcutSequence) {
-      if (this.inAlternateScreen) {
-        this.ptyProcess.write(chunk)
-        return
-      }
       this.startPromptMode(true)
       return
     }
@@ -1211,6 +1244,11 @@ export class ShellSession implements InteractionHandler {
       }
       this.startPromptMode(true)
       await this.handlePromptInput(chunk)
+      return
+    }
+
+    if (this.inAlternateScreen) {
+      this.ptyProcess.write(chunk)
       return
     }
 
@@ -1482,7 +1520,7 @@ export class ShellSession implements InteractionHandler {
     const delayMs = isMockLLM() ? 10 : 30
     this.overlayBackgroundRepaintTimer = setTimeout(() => {
       this.overlayBackgroundRepaintTimer = null
-      if ((!this.spinner.isChatMode() && !this.spinner.isAlertMode()) || this.inAlternateScreen) return
+      if (!this.spinner.isChatMode() && !this.spinner.isAlertMode()) return
       const totalRows = process.stdout.rows || 24
       const topRows = Math.max(0, totalRows - this.spinner.getBarHeight())
       if (topRows <= 0) return
@@ -1516,7 +1554,7 @@ export class ShellSession implements InteractionHandler {
     this.promptSavedDraft = ''
     this.inBracketedPaste = false
     this.bracketedPasteBuffer = ''
-    if (process.stdout.isTTY) {
+    if (process.stdout.isTTY && !this.ptyBracketedPasteEnabled) {
       process.stdout.write('\x1b[?2004l')
     }
     this.spinner.collapseResponse()

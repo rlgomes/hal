@@ -4,6 +4,7 @@ import stripAnsi from 'strip-ansi'
 export type SpinnerColor = 'green' | 'orange' | 'yellow' | 'red'
 export type SpinnerStatus = 'Watching' | 'Working' | 'Thinking' | 'Waiting' | 'Ask' | 'Response' | 'Failed' | 'Listening' | 'Running' | 'Error' | 'Warning'
 export type ChatHistoryRole = 'user' | 'hal' | 'action'
+export type TerminalTheme = 'light' | 'dark'
 
 export interface ChatHistoryLine {
   role: ChatHistoryRole
@@ -11,21 +12,77 @@ export interface ChatHistoryLine {
   isContinuation?: boolean
 }
 
+interface ThemePalette {
+  bg: string
+  text: string
+  userText: string
+  accent: string
+  success: string
+  muted: string
+  rule: string
+  warn: string
+  danger: string
+  corrected: string
+}
+
 const HAL_EYE = '⦿'
 const BASE_BAR_HEIGHT = 2
-const STATUS_BG = '#e4e4e4'
-const DIALOG_BG = STATUS_BG
-const TEXT_COLOR = '#1f1f1f'
-const DIALOG_TEXT_COLOR = TEXT_COLOR
-const DIALOG_USER_TEXT_COLOR = '#0b5394'
-const DIALOG_ACCENT_COLOR = '#00668c'
-const DIALOG_SUCCESS_COLOR = '#1b7f37'
-const DIALOG_MUTED_COLOR = '#5c5c5c'
-const DIALOG_RULE_COLOR = '#a8a8a8'
-const DIALOG_WARN_COLOR = '#a65100'
-const DIALOG_DANGER_COLOR = '#c01c28'
-const DIALOG_CORRECTED_COLOR = '#7b1fa2'
 const USER_PREFIX = 'you › '
+
+const THEMES: Record<TerminalTheme, ThemePalette> = {
+  light: {
+    bg: '#e4e4e4',
+    text: '#1f1f1f',
+    userText: '#0b5394',
+    accent: '#00668c',
+    success: '#1b7f37',
+    muted: '#5c5c5c',
+    rule: '#a8a8a8',
+    warn: '#a65100',
+    danger: '#c01c28',
+    corrected: '#7b1fa2'
+  },
+  dark: {
+    bg: '#2b2b2b',
+    text: '#e6e6e6',
+    userText: '#6cb6ff',
+    accent: '#56d4dd',
+    success: '#57d176',
+    muted: '#a0a0a0',
+    rule: '#5a5a5a',
+    warn: '#f0a04b',
+    danger: '#ff6b6b',
+    corrected: '#c792ea'
+  }
+}
+
+export const OSC_11_QUERY = '\x1b]11;?\x07'
+
+export function detectThemeFromColorFgBg(colorFgBg?: string): TerminalTheme | undefined {
+  if (!colorFgBg) return undefined
+  const parts = colorFgBg.split(';').map(part => part.trim()).filter(Boolean)
+  if (parts.length === 0) return undefined
+  const bg = parseInt(parts[parts.length - 1], 10)
+  if (isNaN(bg)) return undefined
+  if ((bg >= 0 && bg <= 6) || bg === 8) return 'dark'
+  if (bg === 7 || (bg >= 9 && bg <= 15)) return 'light'
+  return undefined
+}
+
+export function parseOsc11Theme(input: string): { theme?: TerminalTheme, cleaned: string } {
+  // eslint-disable-next-line no-control-regex
+  const osc11Regex = /\x1b\]11;rgb:([0-9a-fA-F]{1,4})\/([0-9a-fA-F]{1,4})\/([0-9a-fA-F]{1,4})(?:\x07|\x1b\\)/g
+  let theme: TerminalTheme | undefined
+  const cleaned = input.replace(osc11Regex, (_match, rHex: string, gHex: string, bHex: string) => {
+    const r = parseInt(rHex, 16) / ((1 << (rHex.length * 4)) - 1)
+    const g = parseInt(gHex, 16) / ((1 << (gHex.length * 4)) - 1)
+    const b = parseInt(bHex, 16) / ((1 << (bHex.length * 4)) - 1)
+    const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    theme = luminance < 0.5 ? 'dark' : 'light'
+    return ''
+  })
+  return { theme, cleaned }
+}
 
 export class Spinner {
   private state: 'idle' | 'busy' | 'done' = 'idle'
@@ -54,7 +111,27 @@ export class Spinner {
   private alertStatus: SpinnerStatus = 'Warning'
   private alertColor: SpinnerColor = 'red'
   private shortcutHint = 'Ctrl + Space'
+  private theme: TerminalTheme = 'light'
   private overlayClearHandler?: (startRow: number, endRow: number) => void
+
+  private palette(): ThemePalette {
+    return THEMES[this.theme]
+  }
+
+  getTheme(): TerminalTheme {
+    return this.theme
+  }
+
+  setTheme(theme: TerminalTheme) {
+    if (this.theme === theme) return
+    this.theme = theme
+    if (this.paused) return
+    if (this.alertMode) {
+      this.renderAlert()
+    } else {
+      this.refresh()
+    }
+  }
 
   setOverlayClearHandler(handler?: (startRow: number, endRow: number) => void) {
     this.overlayClearHandler = handler
@@ -717,11 +794,12 @@ export class Spinner {
 
   private renderResponse() {
     if (this.paused) return
+    const palette = this.palette()
     const cols = process.stdout.columns || 80
     const totalRows = process.stdout.rows || 24
     const targetWidth = Math.max(0, cols - 1)
     const K = this.barHeight
-    const bgSeq = chalk.bgHex(STATUS_BG)(' ').replace(' ', '').replace('\x1b[49m', '')
+    const bgSeq = chalk.bgHex(palette.bg)(' ').replace(' ', '').replace('\x1b[49m', '')
 
     let buffer = '\x1b[?25l'
 
@@ -732,29 +810,29 @@ export class Spinner {
 
       if (i === 0) {
         const eyeGlyph = HAL_EYE
-        const eye = chalk.bold.hex(DIALOG_ACCENT_COLOR)(eyeGlyph)
-        const statusText = chalk.bold.hex(DIALOG_ACCENT_COLOR)('Response')
+        const eye = chalk.bold.hex(palette.accent)(eyeGlyph)
+        const statusText = chalk.bold.hex(palette.accent)('Response')
         let hint = ''
         if (targetWidth >= 45 && this.isResponseScrollable()) {
           hint = '↑↓ to scroll • <Escape> to exit'
         } else if (targetWidth >= 35) {
           hint = '<Escape> to exit'
         }
-        const hintStyled = hint ? `${chalk.hex(DIALOG_MUTED_COLOR)(hint)} ${chalk.hex(DIALOG_RULE_COLOR)('•')} ` : ''
+        const hintStyled = hint ? `${chalk.hex(palette.muted)(hint)} ${chalk.hex(palette.rule)('•')} ` : ''
         const rightSide = `${hintStyled}${statusText} ${eye}`
         const rightLen = stripAnsi(rightSide).length
-        const leftStyled = chalk.hex(TEXT_COLOR)(lineText)
+        const leftStyled = chalk.hex(palette.text)(lineText)
         const leftLen = stripAnsi(lineText).length
         const padLen = Math.max(1, targetWidth - leftLen - rightLen)
         content = `${leftStyled}${' '.repeat(padLen)}${rightSide}`
       } else {
-        const leftStyled = chalk.hex(TEXT_COLOR)(lineText)
+        const leftStyled = chalk.hex(palette.text)(lineText)
         const leftLen = stripAnsi(lineText).length
         const padLen = Math.max(0, targetWidth - leftLen)
         content = `${leftStyled}${' '.repeat(padLen)}`
       }
 
-      const styledBar = chalk.bgHex(STATUS_BG)(content)
+      const styledBar = chalk.bgHex(palette.bg)(content)
       // eslint-disable-next-line no-control-regex
       const coloredBar = bgSeq ? styledBar.replace(/\x1b\[0m/g, `\x1b[0m${bgSeq}`).replace(/\x1b\[49m$/, '') : styledBar
       const finalLine = bgSeq ? `${coloredBar}${bgSeq}\x1b[K\x1b[0m` : `${coloredBar}\x1b[K`
@@ -806,7 +884,7 @@ export class Spinner {
   }
 
   private buildFramedRow(innerStyled: string, innerVisibleLen: number, targetWidth: number): string {
-    const border = chalk.hex(DIALOG_RULE_COLOR)('│')
+    const border = chalk.hex(this.palette().rule)('│')
     const innerWidth = Math.max(0, targetWidth - 4)
     const padLen = Math.max(0, innerWidth - innerVisibleLen)
     return `${border} ${innerStyled}${' '.repeat(padLen)} ${border}`
@@ -814,7 +892,7 @@ export class Spinner {
 
   private buildTopBorderRow(targetWidth: number): string {
     const innerWidth = Math.max(0, targetWidth - 2)
-    return chalk.hex(DIALOG_RULE_COLOR)(`╭${'─'.repeat(innerWidth)}╮`)
+    return chalk.hex(this.palette().rule)(`╭${'─'.repeat(innerWidth)}╮`)
   }
 
   showAlert(
@@ -850,12 +928,13 @@ export class Spinner {
 
   private renderAlert() {
     if (this.paused) return
+    const palette = this.palette()
     const cols = process.stdout.columns || 80
     const totalRows = process.stdout.rows || 24
     const targetWidth = Math.max(0, cols - 1)
     const innerWidth = Math.max(0, targetWidth - 4)
     const K = this.barHeight
-    const bgSeq = chalk.bgHex(DIALOG_BG)(' ').replace(' ', '').replace('\x1b[49m', '')
+    const bgSeq = chalk.bgHex(palette.bg)(' ').replace(' ', '').replace('\x1b[49m', '')
     const bodyRowCount = this.getChatHistoryRowCount()
     const visibleLines = this.alertLines.slice(this.alertScrollOffset, this.alertScrollOffset + bodyRowCount)
     const isScrollable = this.alertLines.length > bodyRowCount
@@ -870,19 +949,19 @@ export class Spinner {
 
       if (i === 0) {
         const eyeGlyph = HAL_EYE
-        const eye = this.alertColor === 'red' ? chalk.bold.hex(DIALOG_DANGER_COLOR)(eyeGlyph) : chalk.bold.hex(DIALOG_WARN_COLOR)(eyeGlyph)
-        const statusText = this.alertColor === 'red' ? chalk.bold.hex(DIALOG_DANGER_COLOR)(this.alertStatus) : chalk.bold.hex(DIALOG_WARN_COLOR)(this.alertStatus)
+        const eye = this.alertColor === 'red' ? chalk.bold.hex(palette.danger)(eyeGlyph) : chalk.bold.hex(palette.warn)(eyeGlyph)
+        const statusText = this.alertColor === 'red' ? chalk.bold.hex(palette.danger)(this.alertStatus) : chalk.bold.hex(palette.warn)(this.alertStatus)
         const hint = (targetWidth >= 50 && isScrollable) ? '↑↓ to scroll' : ''
-        const hintStyled = hint ? `${chalk.hex(DIALOG_MUTED_COLOR)(hint)} ${chalk.hex(DIALOG_RULE_COLOR)('•')} ` : ''
+        const hintStyled = hint ? `${chalk.hex(palette.muted)(hint)} ${chalk.hex(palette.rule)('•')} ` : ''
         const rightSide = `${hintStyled}${statusText} ${eye}`
         const rightLen = stripAnsi(rightSide).length
         const titlePlain = '╭─── hal ───'
-        const titleStyled = `${chalk.hex(DIALOG_RULE_COLOR)('╭───')} ${chalk.bold.hex(DIALOG_DANGER_COLOR)('hal')} ${chalk.hex(DIALOG_RULE_COLOR)('───')}`
-        const rightCap = chalk.hex(DIALOG_RULE_COLOR)(' ─╮')
+        const titleStyled = `${chalk.hex(palette.rule)('╭───')} ${chalk.bold.hex(palette.danger)('hal')} ${chalk.hex(palette.rule)('───')}`
+        const rightCap = chalk.hex(palette.rule)(' ─╮')
         const rightCapLen = 3
         const remaining = targetWidth - titlePlain.length - rightLen - rightCapLen
         if (remaining >= 2) {
-          const ruleFill = chalk.hex(DIALOG_RULE_COLOR)('─'.repeat(remaining - 1))
+          const ruleFill = chalk.hex(palette.rule)('─'.repeat(remaining - 1))
           content = `${titleStyled}${ruleFill} ${rightSide}${rightCap}`
         } else {
           const padLen = Math.max(1, targetWidth - titlePlain.length - rightLen - rightCapLen)
@@ -891,36 +970,36 @@ export class Spinner {
       } else if (i === K - 1) {
         promptRow = r
         const promptText = this.alertPrompt.slice(0, Math.max(0, innerWidth))
-        const leftStyled = chalk.bold.hex(DIALOG_WARN_COLOR)(promptText)
+        const leftStyled = chalk.bold.hex(palette.warn)(promptText)
         content = this.buildFramedRow(leftStyled, promptText.length, targetWidth)
         promptCol = 3 + promptText.length
       } else {
         const lineText = visibleLines[i - 1] ?? ''
-        let leftStyled = chalk.hex(DIALOG_TEXT_COLOR)(lineText)
+        let leftStyled = chalk.hex(palette.text)(lineText)
         if (lineText.startsWith('Hal detected ')) {
-          leftStyled = chalk.bold.hex(DIALOG_DANGER_COLOR)(lineText)
+          leftStyled = chalk.bold.hex(palette.danger)(lineText)
         } else if (lineText.trimStart().startsWith('Command:')) {
           const idx = lineText.indexOf('Command:')
           const prefix = lineText.slice(0, idx + 'Command:'.length)
           const rest = lineText.slice(idx + 'Command:'.length)
-          leftStyled = `${chalk.bold.hex(DIALOG_WARN_COLOR)(prefix)}${chalk.bold.hex(DIALOG_ACCENT_COLOR)(rest)}`
+          leftStyled = `${chalk.bold.hex(palette.warn)(prefix)}${chalk.bold.hex(palette.accent)(rest)}`
         } else if (lineText.trimStart().startsWith('Corrected Command to Execute:')) {
           const idx = lineText.indexOf('Corrected Command to Execute:')
           const prefix = lineText.slice(0, idx + 'Corrected Command to Execute:'.length)
           const rest = lineText.slice(idx + 'Corrected Command to Execute:'.length)
-          leftStyled = `${chalk.bold.hex(DIALOG_CORRECTED_COLOR)(prefix)}${chalk.bold.hex(DIALOG_TEXT_COLOR)(rest)}`
+          leftStyled = `${chalk.bold.hex(palette.corrected)(prefix)}${chalk.bold.hex(palette.text)(rest)}`
         } else if (lineText.trimStart().startsWith('Issues Identified:')) {
-          leftStyled = chalk.bold.hex(DIALOG_TEXT_COLOR)(lineText)
+          leftStyled = chalk.bold.hex(palette.text)(lineText)
         } else if (lineText.includes('[CRITICAL]')) {
-          leftStyled = chalk.hex(DIALOG_TEXT_COLOR)(lineText).replace('[CRITICAL]', chalk.bold.hex(DIALOG_DANGER_COLOR)('[CRITICAL]'))
+          leftStyled = chalk.hex(palette.text)(lineText).replace('[CRITICAL]', chalk.bold.hex(palette.danger)('[CRITICAL]'))
         } else if (/\[(HIGH|MEDIUM|LOW)\]/.test(lineText)) {
-          leftStyled = chalk.hex(DIALOG_TEXT_COLOR)(lineText).replace(/\[(HIGH|MEDIUM|LOW)\]/, (m) => chalk.bold.hex(DIALOG_WARN_COLOR)(m))
+          leftStyled = chalk.hex(palette.text)(lineText).replace(/\[(HIGH|MEDIUM|LOW)\]/, (m) => chalk.bold.hex(palette.warn)(m))
         }
         const leftLen = stripAnsi(lineText).length
         content = this.buildFramedRow(leftStyled, leftLen, targetWidth)
       }
 
-      const styledBar = chalk.bgHex(DIALOG_BG)(content)
+      const styledBar = chalk.bgHex(palette.bg)(content)
       // eslint-disable-next-line no-control-regex
       const coloredBar = bgSeq ? styledBar.replace(/\x1b\[0m/g, `\x1b[0m${bgSeq}`).replace(/\x1b\[49m$/, '') : styledBar
       const finalLine = bgSeq ? `${coloredBar}${bgSeq}\x1b[K\x1b[0m` : `${coloredBar}\x1b[K`
@@ -939,12 +1018,13 @@ export class Spinner {
 
   private renderChat() {
     if (this.paused) return
+    const palette = this.palette()
     const cols = process.stdout.columns || 80
     const totalRows = process.stdout.rows || 24
     const targetWidth = Math.max(0, cols - 1)
     const innerWidth = Math.max(0, targetWidth - 4)
     const K = this.barHeight
-    const bgSeq = chalk.bgHex(DIALOG_BG)(' ').replace(' ', '').replace('\x1b[49m', '')
+    const bgSeq = chalk.bgHex(palette.bg)(' ').replace(' ', '').replace('\x1b[49m', '')
     const historyRowCount = this.getChatHistoryRowCount()
     const visibleHistory = this.chatHistory.slice(this.chatScrollOffset, this.chatScrollOffset + historyRowCount)
 
@@ -958,24 +1038,24 @@ export class Spinner {
 
       if (i === 0) {
         const eyeGlyph = HAL_EYE
-        const eye = this.chatThinking ? chalk.bold.hex(DIALOG_WARN_COLOR)(eyeGlyph) : chalk.bold.hex(DIALOG_ACCENT_COLOR)(eyeGlyph)
-        const statusText = this.chatThinking ? chalk.bold.hex(DIALOG_WARN_COLOR)('Thinking') : chalk.bold.hex(DIALOG_ACCENT_COLOR)('Ask')
+        const eye = this.chatThinking ? chalk.bold.hex(palette.warn)(eyeGlyph) : chalk.bold.hex(palette.accent)(eyeGlyph)
+        const statusText = this.chatThinking ? chalk.bold.hex(palette.warn)('Thinking') : chalk.bold.hex(palette.accent)('Ask')
         let hint = ''
         if (targetWidth >= 50 && this.isChatScrollable()) {
           hint = '↑↓ to scroll • <Escape> to exit'
         } else if (targetWidth >= 35) {
           hint = '<Escape> to exit'
         }
-        const hintStyled = hint ? `${chalk.hex(DIALOG_MUTED_COLOR)(hint)} ${chalk.hex(DIALOG_RULE_COLOR)('•')} ` : ''
+        const hintStyled = hint ? `${chalk.hex(palette.muted)(hint)} ${chalk.hex(palette.rule)('•')} ` : ''
         const rightSide = `${hintStyled}${statusText} ${eye}`
         const rightLen = stripAnsi(rightSide).length
         const titlePlain = '╭─── hal ───'
-        const titleStyled = `${chalk.hex(DIALOG_RULE_COLOR)('╭───')} ${chalk.bold.hex(DIALOG_ACCENT_COLOR)('hal')} ${chalk.hex(DIALOG_RULE_COLOR)('───')}`
-        const rightCap = chalk.hex(DIALOG_RULE_COLOR)(' ─╮')
+        const titleStyled = `${chalk.hex(palette.rule)('╭───')} ${chalk.bold.hex(palette.accent)('hal')} ${chalk.hex(palette.rule)('───')}`
+        const rightCap = chalk.hex(palette.rule)(' ─╮')
         const rightCapLen = 3
         const remaining = targetWidth - titlePlain.length - rightLen - rightCapLen
         if (remaining >= 2) {
-          const ruleFill = chalk.hex(DIALOG_RULE_COLOR)('─'.repeat(remaining - 1))
+          const ruleFill = chalk.hex(palette.rule)('─'.repeat(remaining - 1))
           content = `${titleStyled}${ruleFill} ${rightSide}${rightCap}`
         } else {
           const padLen = Math.max(1, targetWidth - titlePlain.length - rightLen - rightCapLen)
@@ -984,7 +1064,7 @@ export class Spinner {
       } else if (i === K - 1) {
         if (this.chatThinking) {
           const leftText = `... ${this.chatThinkingMsg || 'Thinking'}`
-          const leftStyled = chalk.bold.hex(DIALOG_WARN_COLOR)(leftText)
+          const leftStyled = chalk.bold.hex(palette.warn)(leftText)
           const leftLen = stripAnsi(leftText).length
           content = this.buildFramedRow(leftStyled, leftLen, targetWidth)
         } else {
@@ -1001,8 +1081,8 @@ export class Spinner {
           const visibleText = this.promptText.slice(displayStart, displayStart + maxTextLen)
           const relativeCursor = this.promptCursor - displayStart
 
-          const prefixStyled = chalk.bold.hex(DIALOG_ACCENT_COLOR)(prefix)
-          const textStyled = chalk.hex(DIALOG_TEXT_COLOR)(visibleText)
+          const prefixStyled = chalk.bold.hex(palette.accent)(prefix)
+          const textStyled = chalk.hex(palette.text)(visibleText)
           const leftPart = `${prefixStyled}${textStyled}`
           const leftLen = prefixLen + visibleText.length
           content = this.buildFramedRow(leftPart, leftLen, targetWidth)
@@ -1016,16 +1096,16 @@ export class Spinner {
           let leftStyled = ''
           if (entry.role === 'user') {
             if (entry.isContinuation) {
-              leftStyled = `${' '.repeat(USER_PREFIX.length)}${chalk.hex(DIALOG_USER_TEXT_COLOR)(entry.text)}`
+              leftStyled = `${' '.repeat(USER_PREFIX.length)}${chalk.hex(palette.userText)(entry.text)}`
             } else {
-              leftStyled = `${chalk.bold.hex(DIALOG_ACCENT_COLOR)(USER_PREFIX)}${chalk.hex(DIALOG_USER_TEXT_COLOR)(entry.text)}`
+              leftStyled = `${chalk.bold.hex(palette.accent)(USER_PREFIX)}${chalk.hex(palette.userText)(entry.text)}`
             }
           } else if (entry.role === 'action') {
-            leftStyled = chalk.bold.hex(DIALOG_WARN_COLOR)(entry.text)
+            leftStyled = chalk.bold.hex(palette.warn)(entry.text)
           } else if (entry.text.startsWith('> Auto-executing:')) {
-            leftStyled = chalk.bold.hex(DIALOG_WARN_COLOR)(entry.text)
+            leftStyled = chalk.bold.hex(palette.warn)(entry.text)
           } else {
-            leftStyled = chalk.hex(DIALOG_TEXT_COLOR)(entry.text)
+            leftStyled = chalk.hex(palette.text)(entry.text)
           }
           const leftLen = stripAnsi(displayText).length
           content = this.buildFramedRow(leftStyled, leftLen, targetWidth)
@@ -1034,7 +1114,7 @@ export class Spinner {
         }
       }
 
-      const styledBar = chalk.bgHex(DIALOG_BG)(content)
+      const styledBar = chalk.bgHex(palette.bg)(content)
       // eslint-disable-next-line no-control-regex
       const coloredBar = bgSeq ? styledBar.replace(/\x1b\[0m/g, `\x1b[0m${bgSeq}`).replace(/\x1b\[49m$/, '') : styledBar
       const finalLine = bgSeq ? `${coloredBar}${bgSeq}\x1b[K\x1b[0m` : `${coloredBar}\x1b[K`
@@ -1088,6 +1168,11 @@ export class Spinner {
   refresh(char?: string, color?: SpinnerColor, message?: string, status?: SpinnerStatus | string) {
     if (this.paused) return
 
+    if (this.alertMode) {
+      this.renderAlert()
+      return
+    }
+
     if (this.chatMode) {
       this.setOverlayHeight(this.getChatHeight())
       const maxOffset = Math.max(0, this.chatHistory.length - this.getChatHistoryRowCount())
@@ -1101,6 +1186,7 @@ export class Spinner {
       return
     }
 
+    const palette = this.palette()
     const cols = process.stdout.columns || 80
     const targetWidth = Math.max(0, cols - 1)
     const innerWidth = Math.max(0, targetWidth - 4)
@@ -1111,8 +1197,8 @@ export class Spinner {
       if (targetWidth >= 35) {
         hint = '<Escape> to exit'
       }
-      const hintStyled = hint ? `${chalk.hex(DIALOG_MUTED_COLOR)(hint)} ${chalk.hex(DIALOG_RULE_COLOR)('•')} ` : ''
-      const rightSide = `${hintStyled}${chalk.bold.hex(DIALOG_ACCENT_COLOR)('Ask')} ${chalk.bold.hex(DIALOG_ACCENT_COLOR)(eyeGlyph)}`
+      const hintStyled = hint ? `${chalk.hex(palette.muted)(hint)} ${chalk.hex(palette.rule)('•')} ` : ''
+      const rightSide = `${hintStyled}${chalk.bold.hex(palette.accent)('Ask')} ${chalk.bold.hex(palette.accent)(eyeGlyph)}`
       const rightLen = stripAnsi(rightSide).length
       const prefix = '> '
       const prefixLen = prefix.length
@@ -1126,16 +1212,16 @@ export class Spinner {
       const visibleText = this.promptText.slice(displayStart, displayStart + maxTextLen)
       const relativeCursor = this.promptCursor - displayStart
 
-      const prefixStyled = chalk.bold.hex(DIALOG_ACCENT_COLOR)(prefix)
-      const textStyled = chalk.hex(TEXT_COLOR)(visibleText)
+      const prefixStyled = chalk.bold.hex(palette.accent)(prefix)
+      const textStyled = chalk.hex(palette.text)(visibleText)
       const leftPart = `${prefixStyled}${textStyled}`
       const leftLen = prefixLen + visibleText.length
       const padLen = Math.max(1, innerWidth - leftLen - rightLen)
       const innerContent = `${leftPart}${' '.repeat(padLen)}${rightSide}`
       const content = this.buildFramedRow(innerContent, leftLen + padLen + rightLen, targetWidth)
 
-      const styledBar = chalk.bgHex(STATUS_BG)(content)
-      const bgSeq = chalk.bgHex(STATUS_BG)(' ').replace(' ', '').replace('\x1b[49m', '')
+      const styledBar = chalk.bgHex(palette.bg)(content)
+      const bgSeq = chalk.bgHex(palette.bg)(' ').replace(' ', '').replace('\x1b[49m', '')
       // eslint-disable-next-line no-control-regex
       const coloredBar = bgSeq ? styledBar.replace(/\x1b\[0m/g, `\x1b[0m${bgSeq}`).replace(/\x1b\[49m$/, '') : styledBar
       const finalContent = bgSeq ? `${coloredBar}${bgSeq}\x1b[K\x1b[0m` : `${coloredBar}\x1b[K`
@@ -1159,14 +1245,14 @@ export class Spinner {
     let statusText = ''
 
     if (activeColor === 'green') {
-      eye = chalk.bold.hex(DIALOG_SUCCESS_COLOR)(eyeGlyph)
-      statusText = chalk.bold.hex(DIALOG_SUCCESS_COLOR)(activeStatus)
+      eye = chalk.bold.hex(palette.success)(eyeGlyph)
+      statusText = chalk.bold.hex(palette.success)(activeStatus)
     } else if (activeColor === 'orange' || activeColor === 'yellow') {
-      eye = chalk.bold.hex(DIALOG_WARN_COLOR)(eyeGlyph)
-      statusText = chalk.bold.hex(DIALOG_WARN_COLOR)(activeStatus)
+      eye = chalk.bold.hex(palette.warn)(eyeGlyph)
+      statusText = chalk.bold.hex(palette.warn)(activeStatus)
     } else {
-      eye = chalk.bold.hex(DIALOG_DANGER_COLOR)(eyeGlyph)
-      statusText = chalk.bold.hex(DIALOG_DANGER_COLOR)(activeStatus)
+      eye = chalk.bold.hex(palette.danger)(eyeGlyph)
+      statusText = chalk.bold.hex(palette.danger)(activeStatus)
     }
 
     let hint = ''
@@ -1175,7 +1261,7 @@ export class Spinner {
         hint = `<${this.shortcutHint}> to chat`
       }
     }
-    const hintStyled = hint ? `${chalk.hex(DIALOG_MUTED_COLOR)(hint)} ${chalk.hex(DIALOG_RULE_COLOR)('•')} ` : ''
+    const hintStyled = hint ? `${chalk.hex(palette.muted)(hint)} ${chalk.hex(palette.rule)('•')} ` : ''
     const rightSide = `${hintStyled}${statusText} ${eye}`
     const rightLen = stripAnsi(rightSide).length
 
@@ -1194,11 +1280,11 @@ export class Spinner {
       let leftStyled = displayLeft
       if (!displayLeft.includes('\x1b[')) {
         if (displayLeft.startsWith('Fix:')) {
-          leftStyled = `${chalk.bold.hex(DIALOG_SUCCESS_COLOR)('Fix:')}${chalk.hex(TEXT_COLOR)(displayLeft.slice(4))}`
+          leftStyled = `${chalk.bold.hex(palette.success)('Fix:')}${chalk.hex(palette.text)(displayLeft.slice(4))}`
         } else if (displayLeft.startsWith('Diagnosing failure')) {
-          leftStyled = chalk.bold.hex(DIALOG_WARN_COLOR)(displayLeft)
+          leftStyled = chalk.bold.hex(palette.warn)(displayLeft)
         } else {
-          leftStyled = chalk.hex(TEXT_COLOR)(displayLeft)
+          leftStyled = chalk.hex(palette.text)(displayLeft)
         }
       }
 
@@ -1219,9 +1305,9 @@ export class Spinner {
 
     const content = this.buildFramedRow(innerContent, innerVisibleLen, targetWidth)
 
-    // Apply light background to the entire status bar
-    const styledBar = chalk.bgHex(STATUS_BG)(content)
-    const bgSeq = chalk.bgHex(STATUS_BG)(' ').replace(' ', '').replace('\x1b[49m', '')
+    // Apply themed background to the entire status bar
+    const styledBar = chalk.bgHex(palette.bg)(content)
+    const bgSeq = chalk.bgHex(palette.bg)(' ').replace(' ', '').replace('\x1b[49m', '')
     // eslint-disable-next-line no-control-regex
     const coloredBar = bgSeq ? styledBar.replace(/\x1b\[0m/g, `\x1b[0m${bgSeq}`).replace(/\x1b\[49m$/, '') : styledBar
     const finalContent = bgSeq ? `${coloredBar}${bgSeq}\x1b[K\x1b[0m` : `${coloredBar}\x1b[K`
@@ -1230,14 +1316,15 @@ export class Spinner {
   }
 
   private renderBottomBar(content: string, cursorCol?: number) {
+    const palette = this.palette()
     const cols = process.stdout.columns || 80
     const rows = process.stdout.rows || 24
     const targetWidth = Math.max(0, cols - 1)
     const save = '\x1b7'
     const restore = '\x1b8'
     const topBorderRaw = this.buildTopBorderRow(targetWidth)
-    const bgSeq = chalk.bgHex(STATUS_BG)(' ').replace(' ', '').replace('\x1b[49m', '')
-    const styledTop = chalk.bgHex(STATUS_BG)(topBorderRaw)
+    const bgSeq = chalk.bgHex(palette.bg)(' ').replace(' ', '').replace('\x1b[49m', '')
+    const styledTop = chalk.bgHex(palette.bg)(topBorderRaw)
     // eslint-disable-next-line no-control-regex
     const coloredTop = bgSeq ? styledTop.replace(/\x1b\[0m/g, `\x1b[0m${bgSeq}`).replace(/\x1b\[49m$/, '') : styledTop
     const finalTop = bgSeq ? `${coloredTop}${bgSeq}\x1b[K\x1b[0m` : `${coloredTop}\x1b[K`

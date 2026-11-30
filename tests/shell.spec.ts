@@ -1674,3 +1674,101 @@ test('hal shell intercepts harmful commands recalled via up-arrow history before
     })
   })
 }, TEST_TIMEOUT)
+
+test('hal status bar and chat overlay work over alternate-screen CLI apps (e.g. vim/agy)', async () => {
+  const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-tui-'))
+  const tuiScript = path.join(tmpConfigDir, 'fake-tui.mjs')
+
+  fs.writeFileSync(
+    tuiScript,
+    [
+      "process.stdout.write('\\x1b[?1049h\\x1b[2J\\x1b[HFAKE_TUI_APP_LINE_1\\x1b[18;1HFAKE_TUI_APP_ROW_18')",
+      'process.stdin.setRawMode?.(true)',
+      'process.stdin.resume()',
+      "process.stdin.on('data', (d) => {",
+      "  if (d.toString().includes('q')) {",
+      "    process.stdout.write('\\x1b[?1049l')",
+      '    process.exit(0)',
+      '  }',
+      '})'
+    ].join('\n')
+  )
+
+  return new Promise<void>((resolve, reject) => {
+    let output = ''
+    let launchedTui = false
+    let openedOverlay = false
+    let sentQuestion = false
+    let closedOverlay = false
+    let completed = false
+
+    const timeout = setTimeout(() => {
+      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+      reject(new Error('Test timed out. Output:\n' + stripAnsi(output)))
+    }, Math.max(1000, TEST_TIMEOUT - 1000))
+
+    const proc = spawnHal(['--config', tmpConfigDir], {
+      rows: 24,
+      cols: 80,
+      env: {
+        SHELL: 'bash',
+        MODEL: 'mock/default',
+        MOCK_LLM: 'true',
+        HAL_MOCK_RULES: JSON.stringify([
+          {
+            match: 'help with tui',
+            response: 'Hal answered right over the TUI app.',
+            once: true
+          }
+        ]),
+        PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`
+      }
+    })
+
+    proc.onData(data => {
+      output += data
+      const cleanOutput = stripAnsi(output)
+
+      if (!launchedTui && cleanOutput.includes('Watching')) {
+        launchedTui = true
+        setTimeout(() => {
+          proc.write(`node ${tuiScript}\r`)
+        }, 50)
+      }
+
+      if (launchedTui && !openedOverlay && cleanOutput.includes('FAKE_TUI_APP_LINE_1')) {
+        openedOverlay = true
+        setTimeout(() => {
+          proc.write('\x00')
+        }, 100)
+      }
+
+      if (openedOverlay && !sentQuestion && cleanOutput.includes('Ask')) {
+        sentQuestion = true
+        setTimeout(() => {
+          proc.write('help with tui\r')
+        }, 50)
+      }
+
+      if (sentQuestion && !closedOverlay && cleanOutput.includes('Hal answered right over the TUI app.')) {
+        closedOverlay = true
+        output = ''
+        setTimeout(() => {
+          proc.write('\x1b')
+        }, 50)
+      }
+
+      if (closedOverlay && !completed && stripAnsi(output).includes('FAKE_TUI_APP_ROW_18')) {
+        completed = true
+        clearTimeout(timeout)
+        proc.write('q')
+        setTimeout(() => {
+          exitShellGracefully(proc, () => {
+            fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+            resolve()
+          })
+        }, 50)
+      }
+    })
+  })
+}, TEST_TIMEOUT)

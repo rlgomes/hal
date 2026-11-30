@@ -8,7 +8,11 @@ import {
 } from 'vitest'
 import stripAnsi from 'strip-ansi'
 import chalk from 'chalk'
-import { Spinner } from '../src/spinner'
+import {
+  Spinner,
+  detectThemeFromColorFgBg,
+  parseOsc11Theme
+} from '../src/spinner'
 
 describe('spinner', () => {
   let stdoutWriteSpy: ReturnType<typeof vi.spyOn>
@@ -1049,6 +1053,61 @@ describe('spinner', () => {
       chalk.level = origLevel
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
       Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
+    }
+  })
+
+  it('detects terminal light/dark theme from COLORFGBG and OSC 11 and switches background gray palette', () => {
+    const origLevel = chalk.level
+    const spinner = new Spinner()
+
+    try {
+      chalk.level = 3
+
+      // COLORFGBG parsing
+      expect(detectThemeFromColorFgBg('15;0')).toBe('dark')
+      expect(detectThemeFromColorFgBg('15;default;0')).toBe('dark')
+      expect(detectThemeFromColorFgBg('0;15')).toBe('light')
+      expect(detectThemeFromColorFgBg('0;7')).toBe('light')
+      expect(detectThemeFromColorFgBg('')).toBeUndefined()
+      expect(detectThemeFromColorFgBg('invalid')).toBeUndefined()
+
+      // OSC 11 parsing (BEL and ST terminators, compound input stripping)
+      expect(parseOsc11Theme('\x1b]11;rgb:1e1e/1e1e/2e2e\x07')).toEqual({
+        theme: 'dark',
+        cleaned: ''
+      })
+      expect(parseOsc11Theme('\x1b]11;rgb:ffff/ffff/ffff\x1b\\')).toEqual({
+        theme: 'light',
+        cleaned: ''
+      })
+      expect(parseOsc11Theme('\x1b]11;rgb:10/10/10\x07hello')).toEqual({
+        theme: 'dark',
+        cleaned: 'hello'
+      })
+
+      // Default is light theme (#e4e4e4 -> 228, 228, 228)
+      expect(spinner.getTheme()).toBe('light')
+      spinner.idle(true)
+      expect(writtenChunks[writtenChunks.length - 1]).toContain('\x1b[48;2;228;228;228m')
+
+      // Switching to dark theme repaints with darker gray background (#2b2b2b -> 43, 43, 43)
+      spinner.setTheme('dark')
+      expect(spinner.getTheme()).toBe('dark')
+      expect(writtenChunks[writtenChunks.length - 1]).toContain('\x1b[48;2;43;43;43m')
+
+      // Dark theme also applies to chat dialog and alert overlay
+      spinner.addChatPrompt('hello dark mode')
+      expect(writtenChunks[writtenChunks.length - 1]).toContain('\x1b[48;2;43;43;43m')
+
+      spinner.showAlert('Alert body', 'Proceed? (y/N) ')
+      expect(writtenChunks[writtenChunks.length - 1]).toContain('\x1b[48;2;43;43;43m')
+
+      // Switching back to light theme repaints alert with light gray background
+      spinner.setTheme('light')
+      expect(spinner.getTheme()).toBe('light')
+      expect(writtenChunks[writtenChunks.length - 1]).toContain('\x1b[48;2;228;228;228m')
+    } finally {
+      chalk.level = origLevel
     }
   })
 })
