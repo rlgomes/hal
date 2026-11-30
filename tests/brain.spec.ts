@@ -25,6 +25,11 @@ import { setHalDir } from '../src/config'
 import { InteractionHandler } from '../src/interaction'
 import { ShellHistory } from '../src/history'
 import * as creatorModule from '../src/routines/creator'
+import { VoiceClient } from '../src/voice/client'
+import {
+  isSpeakAloudIntent,
+  isStopSpeakingIntent
+} from '../src/tools/voice'
 
 class MockInteractionHandler implements InteractionHandler {
   public closed = false
@@ -832,6 +837,7 @@ describe('think execution', () => {
     let boundToolNames: string[] = []
 
     vi.spyOn(skillManager, 'getSkills').mockReturnValue([])
+    const speakSpy = vi.spyOn(VoiceClient.prototype, 'speak').mockResolvedValue({ success: true })
     brain.llm = {
       preload: vi.fn().mockResolvedValue(undefined),
       getSystemPrompt: vi.fn().mockReturnValue(undefined),
@@ -840,15 +846,65 @@ describe('think execution', () => {
       })
     } as unknown as LLM
 
-    await collectResponses(brain.think('say hi'))
-    expect(bindToolsMock).toHaveBeenCalledTimes(1)
-    boundToolNames = bindToolsMock.mock.calls[0][0].map((t: { name: string }) => t.name)
-    expect(boundToolNames).toEqual([
-      'execute_command',
-      'store_memory',
-      'search_memory',
-      'speak',
-      'stop_speaking'
-    ])
+    try {
+      await collectResponses(brain.think('say hi'))
+      expect(bindToolsMock).toHaveBeenCalledTimes(1)
+      boundToolNames = bindToolsMock.mock.calls[0][0].map((t: { name: string }) => t.name)
+      expect(boundToolNames).toEqual([
+        'execute_command',
+        'store_memory',
+        'search_memory',
+        'speak',
+        'stop_speaking'
+      ])
+    } finally {
+      speakSpy.mockRestore()
+    }
+  })
+
+  it('invokes speak and stop_speaking fallbacks when LLM replies in text for explicit voice intents', async () => {
+    expect(isSpeakAloudIntent('say something')).toBe(true)
+    expect(isSpeakAloudIntent('please say hello')).toBe(true)
+    expect(isSpeakAloudIntent('read this aloud')).toBe(true)
+    expect(isSpeakAloudIntent('what did the error say?')).toBe(false)
+    expect(isStopSpeakingIntent('shut up')).toBe(true)
+    expect(isStopSpeakingIntent('stop speaking')).toBe(true)
+    expect(isSpeakAloudIntent('stop speaking')).toBe(false)
+
+    const origMock = process.env.MOCK_LLM
+    const origCi = process.env.CI
+    delete process.env.MOCK_LLM
+    delete process.env.CI
+
+    const speakSpy = vi.spyOn(VoiceClient.prototype, 'speak').mockResolvedValue({ success: true })
+    const stopSpy = vi.spyOn(VoiceClient.prototype, 'stop').mockResolvedValue({ success: true })
+
+    try {
+      const brain = new Brain()
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      vi.spyOn((brain as any).skillManager, 'getSkills').mockReturnValue([])
+      brain.llm = {
+        preload: vi.fn().mockResolvedValue(undefined),
+        getSystemPrompt: vi.fn().mockReturnValue(undefined),
+        getDelegate: vi.fn().mockReturnValue({
+          bindTools: vi.fn().mockReturnValue({
+            stream: vi.fn().mockImplementation(async function* () {
+              yield { content: 'Hello from Hal!' }
+            })
+          })
+        })
+      } as unknown as LLM
+
+      await collectResponses(brain.think('say something'))
+      expect(speakSpy).toHaveBeenCalledWith('Hello from Hal!', expect.objectContaining({ voice: expect.any(String) }))
+
+      await collectResponses(brain.think('shut up'))
+      expect(stopSpy).toHaveBeenCalledTimes(1)
+    } finally {
+      speakSpy.mockRestore()
+      stopSpy.mockRestore()
+      if (origMock !== undefined) process.env.MOCK_LLM = origMock
+      if (origCi !== undefined) process.env.CI = origCi
+    }
   })
 })
