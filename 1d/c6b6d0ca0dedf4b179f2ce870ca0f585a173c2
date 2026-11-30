@@ -1,0 +1,22 @@
+src/mock-llm.ts
+  h_f290e669d7cd1b 19,60-61,153-155
+src/shell.ts
+  h_f290e669d7cd1b 156-157,961-969,1416-1417,1550-1579,1589-1590,1746-1747,2187,2192-2193,2226-2233,2249-2256
+src/spinner.ts
+  h_f290e669d7cd1b 414-416,420,547-578,691-698
+tests/shell.spec.ts
+  h_f290e669d7cd1b 1685,1761,1775-1855
+tests/spinner.spec.ts
+  h_f290e669d7cd1b 674,677,684,687,699,701,703,754,756,797,864,869,904-905,915-922,925,929,933,1121-1167
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "1dc6b6d0ca0dedf4b179f2ce870ca0f585a173c2",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
