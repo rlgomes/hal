@@ -671,20 +671,20 @@ describe('spinner', () => {
       expect(spinner.getBarHeight()).toBe(2)
       expect(spinner.isChatMode()).toBe(false)
 
-      // User hits Enter: chat overlay opens at 1/3 screen height (8 rows on 24-row terminal)
+      // User hits Enter: chat overlay expands to fit 1 prompt line (3 rows: header + 1 line + thinking)
       spinner.addChatPrompt('first question')
       expect(spinner.isChatMode()).toBe(true)
-      expect(spinner.getBarHeight()).toBe(8)
+      expect(spinner.getBarHeight()).toBe(3)
       expect(spinner.getChatHistory()).toEqual(['you › first question'])
       let lastChunk = writtenChunks[writtenChunks.length - 1]
       expect(lastChunk).toContain('─── hal ───')
       expect(lastChunk).toContain('you › first question')
       expect(lastChunk).toContain('Thinking')
 
-      // Response arrives: outputs response below the prompt, ready for next chat message
+      // Response arrives: expands to 4 rows (header + 2 lines + prompt)
       spinner.addChatResponse('First answer from Hal')
       expect(spinner.isChatMode()).toBe(true)
-      expect(spinner.getBarHeight()).toBe(8)
+      expect(spinner.getBarHeight()).toBe(4)
       expect(spinner.getChatHistory()).toEqual(['you › first question', 'First answer from Hal'])
       lastChunk = writtenChunks[writtenChunks.length - 1]
       expect(lastChunk).toContain('you › first question')
@@ -696,11 +696,11 @@ describe('spinner', () => {
       lastChunk = writtenChunks[writtenChunks.length - 1]
       expect(lastChunk).toContain('second question')
 
-      // User hits Enter on second question
+      // User hits Enter on second question (3 history lines -> 5 rows)
       spinner.addChatPrompt('second question')
-      expect(spinner.getBarHeight()).toBe(8)
+      expect(spinner.getBarHeight()).toBe(5)
 
-      // Hal provides a 3-line response (6 total history lines fit in 6 viewport rows on 8-row dialog)
+      // Hal provides a 3-line response (6 total history lines -> 8 rows)
       const mediumResponse = 'Line 1\nLine 2\nLine 3'
       spinner.addChatResponse(mediumResponse)
       expect(spinner.getBarHeight()).toBe(8)
@@ -751,9 +751,9 @@ describe('spinner', () => {
       spinner.prompt('typing snaps to bottom')
       expect(spinner.getChatScrollOffset()).toBe(initialOffset)
 
-      // Clear chat history shrinks an expanded dialog back to base 1/3 height
+      // Clear chat history shrinks an expanded dialog back to 2-line empty height
       spinner.clearChatHistory()
-      expect(spinner.getBarHeight()).toBe(8)
+      expect(spinner.getBarHeight()).toBe(2)
       expect(spinner.isChatScrollable()).toBe(false)
 
       // Escape / collapseChat resets chat window back to 2-row status bar
@@ -794,7 +794,7 @@ describe('spinner', () => {
 
       spinner.openChatView('draft question', 14)
       expect(spinner.isChatMode()).toBe(true)
-      expect(spinner.getBarHeight()).toBe(8)
+      expect(spinner.getBarHeight()).toBe(5)
 
       const lastChunk = writtenChunks[writtenChunks.length - 1]
       expect(lastChunk).toContain('─── hal ───')
@@ -861,12 +861,12 @@ describe('spinner', () => {
       // Turn 1
       spinner.addChatPrompt('first prompt')
       spinner.addChatResponse('first response')
-      expect(spinner.getBarHeight()).toBe(8)
+      expect(spinner.getBarHeight()).toBe(4)
 
       // Turn 2
       spinner.addChatPrompt('second prompt')
       spinner.addChatResponse('second response')
-      expect(spinner.getBarHeight()).toBe(8)
+      expect(spinner.getBarHeight()).toBe(6)
 
       writtenChunks = []
       spinner.collapseChat()
@@ -901,7 +901,8 @@ describe('spinner', () => {
 
       writtenChunks = []
       spinner.openChatView('', 0)
-      expect(spinner.getBarHeight()).toBe(8)
+      // Empty chat dialog opens at 2 lines (header + prompt) when there is nothing to show
+      expect(spinner.getBarHeight()).toBe(2)
       const openOutput = writtenChunks.join('')
       // Overlay should not push newlines to scroll the terminal
       expect(openOutput).not.toContain('\n\n')
@@ -911,18 +912,25 @@ describe('spinner', () => {
       expect(openOutput).toContain('\x1b[24;1H')
       expect(openOutput).toContain('│ > ')
 
-      // Resizing to a taller terminal scales chat height to 1/3 of screen height
+      // Once there is content, chat dialog fits only the text within it and caps at screen height on resize
+      spinner.addChatPrompt('hello')
+      expect(spinner.getBarHeight()).toBe(3)
+
+      const manyLines = Array.from({ length: 28 }, (_, i) => `Line ${i + 1}`).join('\n')
+      spinner.addChatResponse(manyLines)
+      expect(spinner.getBarHeight()).toBe(24)
+
       Object.defineProperty(process.stdout, 'rows', { value: 45, configurable: true })
       spinner.prompt('', 0)
-      expect(spinner.getBarHeight()).toBe(15)
+      expect(spinner.getBarHeight()).toBe(31)
 
       Object.defineProperty(process.stdout, 'rows', { value: 24, configurable: true })
       spinner.prompt('', 0)
-      expect(spinner.getBarHeight()).toBe(8)
+      expect(spinner.getBarHeight()).toBe(24)
 
       spinner.collapseChat()
       expect(spinner.getBarHeight()).toBe(2)
-      expect(clearedRanges[clearedRanges.length - 1]).toEqual({ startRow: 17, endRow: 22 })
+      expect(clearedRanges[clearedRanges.length - 1]).toEqual({ startRow: 1, endRow: 22 })
     } finally {
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
       Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
@@ -1108,6 +1116,53 @@ describe('spinner', () => {
       expect(writtenChunks[writtenChunks.length - 1]).toContain('\x1b[48;2;228;228;228m')
     } finally {
       chalk.level = origLevel
+    }
+  })
+
+  it('minimizes chat while thinking without losing history and reopens cleanly', () => {
+    const origColumns = process.stdout.columns
+    const origRows = process.stdout.rows
+    const spinner = new Spinner()
+
+    try {
+      Object.defineProperty(process.stdout, 'columns', { value: 80, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: 24, configurable: true })
+
+      spinner.addChatPrompt('are there other sessions running?')
+      expect(spinner.isChatMode()).toBe(true)
+      expect(spinner.getBarHeight()).toBe(3)
+
+      // Minimize to 2-row Thinking status bar while preserving chat history
+      spinner.minimizeChat('are there other sessions running?')
+      expect(spinner.isChatMode()).toBe(false)
+      expect(spinner.isActive()).toBe(true)
+      expect(spinner.getBarHeight()).toBe(2)
+      expect(spinner.getChatHistory()).toEqual(['you › are there other sessions running?'])
+      expect(getLastRenderedBar()).toContain('Thinking ⦿')
+
+      // Live thinking updates refresh the 2-row status bar while minimized
+      spinner.setChatThinking('Checking sessions')
+      expect(getLastRenderedBar()).toContain('Checking sessions')
+      expect(getLastRenderedBar()).toContain('Thinking ⦿')
+
+      // Reopening restores chat overlay in thinking state
+      spinner.reopenChatThinking()
+      expect(spinner.isChatMode()).toBe(true)
+      expect(spinner.getBarHeight()).toBe(3)
+      expect(writtenChunks[writtenChunks.length - 1]).toContain('you › are there other sessions running?')
+
+      // Minimizing again then delivering response reopens chat dialog with both prompt and response
+      spinner.minimizeChat('are there other sessions running?')
+      spinner.addChatResponse('Yes, 2 other sessions are active.')
+      expect(spinner.isChatMode()).toBe(true)
+      expect(spinner.getBarHeight()).toBe(4)
+      expect(spinner.getChatHistory()).toEqual([
+        'you › are there other sessions running?',
+        'Yes, 2 other sessions are active.'
+      ])
+    } finally {
+      Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
     }
   })
 })

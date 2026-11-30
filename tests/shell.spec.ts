@@ -1682,7 +1682,7 @@ test('hal status bar and chat overlay work over alternate-screen CLI apps (e.g. 
   fs.writeFileSync(
     tuiScript,
     [
-      "process.stdout.write('\\x1b[?1049h\\x1b[2J\\x1b[HFAKE_TUI_APP_LINE_1\\x1b[18;1HFAKE_TUI_APP_ROW_18')",
+      "process.stdout.write('\\x1b[?1049h\\x1b[2J\\x1b[HFAKE_TUI_APP_LINE_1\\x1b[22;1HFAKE_TUI_APP_ROW_22')",
       'process.stdin.setRawMode?.(true)',
       'process.stdin.resume()',
       "process.stdin.on('data', (d) => {",
@@ -1758,7 +1758,7 @@ test('hal status bar and chat overlay work over alternate-screen CLI apps (e.g. 
         }, 50)
       }
 
-      if (closedOverlay && !completed && stripAnsi(output).includes('FAKE_TUI_APP_ROW_18')) {
+      if (closedOverlay && !completed && stripAnsi(output).includes('FAKE_TUI_APP_ROW_22')) {
         completed = true
         clearTimeout(timeout)
         proc.write('q')
@@ -1768,6 +1768,87 @@ test('hal status bar and chat overlay work over alternate-screen CLI apps (e.g. 
             resolve()
           })
         }, 50)
+      }
+    })
+  })
+}, TEST_TIMEOUT)
+
+test('hal keeps running a prompt after Escape and reopens the dialog when the result is ready', async () => {
+  const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-bg-prompt-'))
+
+  return new Promise<void>((resolve, reject) => {
+    let output = ''
+    let openedPrompt = false
+    let submittedQuery = false
+    let escapedWhileThinking = false
+    let sawMinimizedThinking = false
+    let completed = false
+
+    const timeout = setTimeout(() => {
+      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+      reject(new Error('Test timed out. Output:\n' + stripAnsi(output)))
+    }, Math.max(1000, TEST_TIMEOUT - 1000))
+
+    const proc = spawnHal(['--config', tmpConfigDir], {
+      rows: 24,
+      cols: 80,
+      env: {
+        SHELL: 'bash',
+        MODEL: 'mock/default',
+        MOCK_LLM: 'true',
+        HAL_MOCK_RULES: JSON.stringify([
+          {
+            match: 'are there other sessions running',
+            response: 'There are 2 other Hal sessions active.',
+            delayMs: 300,
+            once: true
+          }
+        ]),
+        PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`
+      }
+    })
+
+    proc.onData(data => {
+      output += data
+      const cleanOutput = stripAnsi(output)
+
+      if (!openedPrompt && cleanOutput.includes('Watching')) {
+        openedPrompt = true
+        setTimeout(() => {
+          proc.write('\x00')
+        }, 50)
+      }
+
+      if (openedPrompt && !submittedQuery && cleanOutput.includes('Ask')) {
+        submittedQuery = true
+        setTimeout(() => {
+          proc.write('are there other sessions running ?\r')
+        }, 50)
+      }
+
+      if (submittedQuery && !escapedWhileThinking && cleanOutput.includes('you › are there other sessions running ?')) {
+        escapedWhileThinking = true
+        output = ''
+        setTimeout(() => {
+          proc.write('\x1b')
+        }, 30)
+      }
+
+      if (escapedWhileThinking && !sawMinimizedThinking && stripAnsi(output).includes('Thinking')) {
+        sawMinimizedThinking = true
+        expect(stripAnsi(output)).not.toContain('Watching')
+      }
+
+      if (escapedWhileThinking && !completed && stripAnsi(output).includes('There are 2 other Hal sessions active.')) {
+        completed = true
+        expect(sawMinimizedThinking).toBe(true)
+        expect(stripAnsi(output)).toContain('─── hal ───')
+        expect(stripAnsi(output)).toContain('you › are there other sessions running ?')
+        clearTimeout(timeout)
+        exitShellGracefully(proc, () => {
+          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+          resolve()
+        })
       }
     })
   })

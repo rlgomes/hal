@@ -411,14 +411,13 @@ export class Spinner {
 
   private getChatHeight(): number {
     const totalRows = process.stdout.rows || 24
-    const maxHeight = Math.max(3, totalRows)
-    const baseHeight = Math.min(Math.max(3, Math.floor(totalRows / 3)), Math.max(3, totalRows - 3))
-    const neededHeight = this.chatHistory.length + 2
-    return Math.min(maxHeight, Math.max(baseHeight, neededHeight))
+    const maxHeight = Math.max(BASE_BAR_HEIGHT, totalRows)
+    const neededHeight = this.chatHistory.length + BASE_BAR_HEIGHT
+    return Math.min(maxHeight, neededHeight)
   }
 
   private getChatHistoryRowCount(): number {
-    return Math.max(1, this.barHeight - 2)
+    return Math.max(0, this.barHeight - 2)
   }
 
   isResponseScrollable(): boolean {
@@ -545,6 +544,38 @@ export class Spinner {
     this.idle(true)
   }
 
+  minimizeChat(message?: string) {
+    if (this.chatMode || this.barHeight > BASE_BAR_HEIGHT) {
+      this.chatMode = false
+      this.promptMode = false
+      this.clearExtraRows(BASE_BAR_HEIGHT)
+      if (!this.overlayClearHandler) {
+        this.restoreCursor()
+      }
+    } else {
+      this.chatMode = false
+      this.promptMode = false
+    }
+    this.state = 'busy'
+    this.color = 'orange'
+    this.status = 'Thinking'
+    this.message = message || this.chatThinkingMsg || ''
+    this.refresh()
+  }
+
+  reopenChatThinking() {
+    this.chatMode = true
+    this.promptMode = true
+    this.responseMode = false
+    this.chatThinking = true
+    this.state = 'busy'
+    this.color = 'orange'
+    this.status = 'Thinking'
+    this.setOverlayHeight(this.getChatHeight())
+    this.chatScrollOffset = Math.max(0, this.chatHistory.length - this.getChatHistoryRowCount())
+    this.renderChat()
+  }
+
   collapseAlert() {
     if (!this.alertMode && this.barHeight <= BASE_BAR_HEIGHT) return
     this.alertMode = false
@@ -657,7 +688,14 @@ export class Spinner {
   setChatThinking(msg = 'Thinking') {
     this.chatThinking = true
     this.chatThinkingMsg = msg
-    this.renderChat()
+    if (this.chatMode) {
+      this.renderChat()
+    } else if (this.state === 'busy') {
+      this.message = msg
+      this.status = 'Thinking'
+      this.color = 'orange'
+      this.refresh()
+    }
   }
 
   addChatResponse(text: string, actionMsg?: string) {

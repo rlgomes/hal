@@ -16,6 +16,7 @@ export interface MockRule {
   match: string | RegExp | ((text: string, messages: BaseMessage[]) => boolean)
   response: MockResponse
   once?: boolean
+  delayMs?: number
 }
 
 async function toAIMessage(res: MockResponse, messages: BaseMessage[]): Promise<AIMessage> {
@@ -56,7 +57,8 @@ export class MockChatModel extends BaseChatModel {
               this.rules.push({
                 match: item.match,
                 response: item.response,
-                once: item.once
+                once: item.once,
+                delayMs: typeof item.delayMs === 'number' ? item.delayMs : undefined
               })
             }
           }
@@ -147,6 +149,9 @@ export class MockChatModel extends BaseChatModel {
       const rule = this.rules[instanceIndex]
       if (rule.once) {
         this.rules.splice(instanceIndex, 1)
+      }
+      if (rule.delayMs && rule.delayMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, rule.delayMs))
       }
       return toAIMessage(rule.response, messages)
     }

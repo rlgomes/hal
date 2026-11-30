@@ -153,6 +153,8 @@ export class ShellSession implements InteractionHandler {
   private permissions?: PermissionsConfig
   private responseDeliveryTimer: NodeJS.Timeout | null = null
   private isProcessing = false
+  private isBackgroundProcessing = false
+  private activeQuery = ''
   private isDiagnosing = false
   private ambientDiagnosisId = 0
   private responseReadyForDelivery = false
@@ -956,9 +958,15 @@ export class ShellSession implements InteractionHandler {
       this.voiceClient.stop().catch(() => {})
     }
 
-    if (this.isProcessing && (this.isEscapeKey(chunk) || (this.shortcutSequence && chunk === this.shortcutSequence))) {
-      this.cancelPromptMode()
-      return
+    if (this.isProcessing) {
+      if ((this.isPromptMode || this.spinner.isChatMode()) && (this.isEscapeKey(chunk) || (this.shortcutSequence && chunk === this.shortcutSequence))) {
+        this.minimizeProcessingDialog()
+        return
+      }
+      if (this.isBackgroundProcessing && this.shortcutSequence && chunk === this.shortcutSequence) {
+        this.reopenProcessingDialog()
+        return
+      }
     }
 
     if (this.isPromptMode) {
@@ -1405,6 +1413,8 @@ export class ShellSession implements InteractionHandler {
       return
     }
     this.isProcessing = true
+    this.isBackgroundProcessing = false
+    this.activeQuery = query
     this.pendingResponse = ''
     this.pendingCommand = ''
     if (this.spinner.isChatMode()) {
@@ -1537,6 +1547,36 @@ export class ShellSession implements InteractionHandler {
     }
   }
 
+  private minimizeProcessingDialog() {
+    this.clearOverlayBackgroundRepaintTimer()
+    this.isPromptMode = false
+    this.isPersistentPromptMode = false
+    this.isBackgroundProcessing = true
+    this.inBracketedPaste = false
+    this.bracketedPasteBuffer = ''
+    if (process.stdout.isTTY && !this.ptyBracketedPasteEnabled) {
+      process.stdout.write('\x1b[?2004l')
+    }
+    this.spinner.minimizeChat(this.activeQuery || 'Thinking')
+    if (this.savedInput) {
+      this.inputBuffer = this.savedInput
+      this.ptyProcess.write(this.savedInput)
+      this.savedInput = ''
+    }
+  }
+
+  private reopenProcessingDialog() {
+    this.isBackgroundProcessing = false
+    this.isPromptMode = true
+    this.isPersistentPromptMode = true
+    this.ptyOutputWhileOverlayOpen = false
+    this.spinner.saveCursor()
+    if (process.stdout.isTTY) {
+      process.stdout.write('\x1b[?2004h')
+    }
+    this.spinner.reopenChatThinking()
+  }
+
   private cancelPromptMode() {
     this.clearOverlayBackgroundRepaintTimer()
     this.isPersistentPromptMode = false
@@ -1546,6 +1586,8 @@ export class ShellSession implements InteractionHandler {
     const wasActive = this.isPromptMode || this.isProcessing || wasOverlay
     this.isPromptMode = false
     this.isProcessing = false
+    this.isBackgroundProcessing = false
+    this.activeQuery = ''
     this.pendingResponse = ''
     this.pendingCommand = ''
     this.promptBuffer = ''
@@ -1701,6 +1743,8 @@ export class ShellSession implements InteractionHandler {
         this.pendingStartTime = new Date()
 
         this.isProcessing = true
+        this.isBackgroundProcessing = false
+        this.activeQuery = query
         this.pendingResponse = ''
         this.pendingCommand = ''
         this.spinner.addChatPrompt(query)
@@ -2140,10 +2184,13 @@ export class ShellSession implements InteractionHandler {
         })
       }
     }
+    const wasBackgroundProcessing = this.isBackgroundProcessing
     this.flushHistory()
     this.outputBuffer = ''
     this.pendingResponse = ''
     this.isProcessing = false
+    this.isBackgroundProcessing = false
+    this.activeQuery = ''
 
     if (this.pendingCommand) {
       const securityCheck = this.securityConfig.enabled ? this.securityAgent.checkCommand(this.pendingCommand) : { isSafe: true, riskLevel: 'none' as const, issues: [], warningSummary: '' }
@@ -2176,7 +2223,14 @@ export class ShellSession implements InteractionHandler {
         const label = commandToRun.length > 25 ? `${commandToRun.slice(0, 22)}...` : commandToRun
         const actionMsg = `Run: ${label} • Tab to accept • Alt+Enter to run`
         this.conversationLogger.logResponse(responseText || '', actionMsg)
-        if (this.spinner.isChatMode()) {
+        if (this.spinner.isChatMode() || wasBackgroundProcessing) {
+          if (wasBackgroundProcessing) {
+            this.ptyOutputWhileOverlayOpen = false
+            this.spinner.saveCursor()
+            if (process.stdout.isTTY) {
+              process.stdout.write('\x1b[?2004h')
+            }
+          }
           this.spinner.addChatResponse(responseText || '', actionMsg)
           this.isPromptMode = true
           this.isPersistentPromptMode = true
@@ -2192,7 +2246,14 @@ export class ShellSession implements InteractionHandler {
       }
     } else {
       this.conversationLogger.logResponse(responseText || 'Done')
-      if (this.spinner.isChatMode() || this.isPersistentPromptMode) {
+      if (this.spinner.isChatMode() || this.isPersistentPromptMode || wasBackgroundProcessing) {
+        if (wasBackgroundProcessing) {
+          this.ptyOutputWhileOverlayOpen = false
+          this.spinner.saveCursor()
+          if (process.stdout.isTTY) {
+            process.stdout.write('\x1b[?2004h')
+          }
+        }
         this.spinner.addChatResponse(responseText || 'Done')
         this.isPromptMode = true
         this.isPersistentPromptMode = true
