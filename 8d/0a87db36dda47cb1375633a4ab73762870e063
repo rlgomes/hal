@@ -1,0 +1,18 @@
+src/brain.ts
+  h_f290e669d7cd1b 3-6,42,46-49,191-193,314-317,365-367,373,376-378,630,642-663
+src/tools/voice.ts
+  h_f290e669d7cd1b 5-17,30
+tests/brain.spec.ts
+  h_f290e669d7cd1b 28-32,840,849-908
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8d0a87db36dda47cb1375633a4ab73762870e063",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
