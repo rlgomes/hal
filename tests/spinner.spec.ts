@@ -30,6 +30,14 @@ describe('spinner', () => {
     stdoutWriteSpy.mockRestore()
   })
 
+  const getLastRenderedHeader = (): string => {
+    if (writtenChunks.length === 0) return ''
+    const last = writtenChunks[writtenChunks.length - 1]
+    const clean = stripAnsi(last)
+    const match = clean.match(/(╭.*╮)/)
+    return match ? match[1] : clean
+  }
+
   const getLastRenderedBar = (): string => {
     if (writtenChunks.length === 0) return ''
     const last = writtenChunks[writtenChunks.length - 1]
@@ -38,25 +46,32 @@ describe('spinner', () => {
     return match ? match[1] : clean
   }
 
-  it('initializes in idle state and renders glowing green HAL eye on idle() with Watching status', () => {
+  it('initializes in idle state and renders glowing green HAL eye on top header with empty prompt row', () => {
     const spinner = new Spinner()
     expect(spinner.isActive()).toBe(false)
 
     spinner.idle(true)
-    const output = getLastRenderedBar()
-    expect(output).toContain('Watching')
-    expect(output).toContain('⦿')
-    expect(output.endsWith('Watching ⦿')).toBe(true)
+    const header = getLastRenderedHeader()
+    const body = getLastRenderedBar()
+    expect(header.startsWith('╭─ ⦿ Watching')).toBe(true)
+    expect(header).not.toContain('hal')
+    expect(header).toContain('Watching')
+    expect(header).toContain('⦿')
+    expect(header.endsWith('╮')).toBe(true)
+    expect(body.trim()).toBe('')
+    expect(body).not.toContain('>')
   })
 
   it('sets orange HAL eye when start() is called with default Thinking status and custom messages', () => {
     const spinner = new Spinner()
     spinner.start()
     expect(spinner.isActive()).toBe(true)
+    let header = getLastRenderedHeader()
     let output = getLastRenderedBar()
-    expect(output).toContain('Thinking')
-    expect(output).toContain('⦿')
-    expect(output.endsWith('Thinking ⦿')).toBe(true)
+    expect(header).toContain('Thinking')
+    expect(header).toContain('⦿')
+    expect(header.startsWith('╭─ ⦿ Thinking')).toBe(true)
+    expect(output.trim()).toBe('')
 
     // Calling start() again while busy should be a no-op
     writtenChunks = []
@@ -66,10 +81,11 @@ describe('spinner', () => {
     // Stop and restart with custom message
     spinner.stop()
     spinner.start('Analyzing codebase')
+    header = getLastRenderedHeader()
     output = getLastRenderedBar()
     expect(output).toContain('Analyzing codebase')
     expect(output.startsWith('Analyzing codebase')).toBe(true)
-    expect(output.endsWith('Thinking ⦿')).toBe(true)
+    expect(header.startsWith('╭─ ⦿ Thinking')).toBe(true)
   })
 
   it('sets orange HAL eye and formats command when running() is called with dynamic width allocation', () => {
@@ -80,18 +96,20 @@ describe('spinner', () => {
       Object.defineProperty(process.stdout, 'columns', { value: 80, configurable: true })
       spinner.running('git status', true)
       expect(spinner.isActive()).toBe(true)
+      let header = getLastRenderedHeader()
       let output = getLastRenderedBar()
       expect(output).toContain("Running 'git status'")
       expect(output.startsWith("Running 'git status'")).toBe(true)
-      expect(output.endsWith('Working ⦿')).toBe(true)
+      expect(header.startsWith('╭─ ⦿ Working')).toBe(true)
 
       // Uses up to half the available width (40 chars on 80 cols)
       spinner.stop()
       spinner.running('docker-compose up -d --build --remove-orphans', true)
+      header = getLastRenderedHeader()
       output = getLastRenderedBar()
       expect(output).toContain("Running 'docker-compose up -d --build --remove...'")
       expect(output.startsWith("Running 'docker-compose up -d --build --remove...'")).toBe(true)
-      expect(output.endsWith('Working ⦿')).toBe(true)
+      expect(header.startsWith('╭─ ⦿ Working')).toBe(true)
 
       // On wider terminals (e.g. 120 cols), does not truncate commands that fit in half width
       Object.defineProperty(process.stdout, 'columns', { value: 120, configurable: true })
@@ -111,8 +129,8 @@ describe('spinner', () => {
       // Handles empty or whitespace-only command
       spinner.stop()
       spinner.running('   ', true)
-      output = getLastRenderedBar()
-      expect(output.endsWith('Working ⦿')).toBe(true)
+      header = getLastRenderedHeader()
+      expect(header.startsWith('╭─ ⦿ Working')).toBe(true)
     } finally {
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
     }
@@ -152,20 +170,22 @@ describe('spinner', () => {
     spinner.start()
     spinner.error('Task failed')
     expect(spinner.isActive()).toBe(false)
+    const header = getLastRenderedHeader()
     const output = getLastRenderedBar()
     expect(output).toContain('Task failed')
     expect(output.startsWith('Task failed')).toBe(true)
-    expect(output.endsWith('Failed ⦿')).toBe(true)
+    expect(header.startsWith('╭─ ⦿ Failed')).toBe(true)
   })
 
   it('sets orange HAL eye when fix() is called with fix message and Waiting status', () => {
     const spinner = new Spinner()
     spinner.fix('Fix: mkdir -p /tmp/foo • Ctrl+Enter to run')
     expect(spinner.isActive()).toBe(false)
+    const header = getLastRenderedHeader()
     const output = getLastRenderedBar()
     expect(output).toContain('Fix: mkdir -p /tmp/foo • Ctrl+Enter to run')
     expect(output.startsWith('Fix: mkdir -p /tmp/foo • Ctrl+Enter to run')).toBe(true)
-    expect(output.endsWith('Waiting ⦿')).toBe(true)
+    expect(header.startsWith('╭─ ⦿ Waiting')).toBe(true)
   })
 
   it('renders red HAL eye when stop() is called with red color or default Error message', () => {
@@ -173,9 +193,10 @@ describe('spinner', () => {
     spinner.start()
     spinner.stop(undefined, 'red')
     expect(spinner.isActive()).toBe(false)
+    let header = getLastRenderedHeader()
     let output = getLastRenderedBar()
-    expect(output).toContain('Failed')
-    expect(output.endsWith('Failed ⦿')).toBe(true)
+    expect(header).toContain('Failed')
+    expect(header.startsWith('╭─ ⦿ Failed')).toBe(true)
 
     // Calling stop when not busy is a no-op
     writtenChunks = []
@@ -185,10 +206,11 @@ describe('spinner', () => {
     // Stop with custom yellow/orange color
     spinner.start()
     spinner.stop(undefined, 'yellow', 'Warning')
+    header = getLastRenderedHeader()
     output = getLastRenderedBar()
     expect(output).toContain('Warning')
     expect(output.startsWith('Warning')).toBe(true)
-    expect(output.endsWith('Waiting ⦿')).toBe(true)
+    expect(header.startsWith('╭─ ⦿ Waiting')).toBe(true)
   })
 
   it('hides bottom bar, resets scroll region, and resets state to idle on hide()', () => {
@@ -228,14 +250,15 @@ describe('spinner', () => {
       expect(idleChunk).toContain('\x1b[29;1H')
       expect(idleChunk).toContain('\x1b[30;1H')
       expect(idleChunk).toContain('\x1b[K')
-      expect(stripAnsi(idleChunk)).toContain('╭─')
-      expect(stripAnsi(idleChunk).endsWith('Watching ⦿ │')).toBe(true)
+      expect(stripAnsi(idleChunk)).toContain('╭─ ⦿ Watching')
+      expect(getLastRenderedHeader().startsWith('╭─ ⦿ Watching')).toBe(true)
+      expect(getLastRenderedBar().trim()).toBe('')
 
       spinner.running('git status', true)
       const runningChunk = writtenChunks[writtenChunks.length - 1]
       expect(runningChunk).toContain('\x1b[30;1H')
       expect(stripAnsi(runningChunk)).toContain("│ Running 'git status'")
-      expect(stripAnsi(runningChunk).endsWith('Working ⦿ │')).toBe(true)
+      expect(getLastRenderedHeader().startsWith('╭─ ⦿ Working')).toBe(true)
 
       // Pauses during alternate screen and resumes with scroll region + refresh
       writtenChunks = []
@@ -248,7 +271,7 @@ describe('spinner', () => {
       expect(writtenChunks[0]).toContain('\x1b[1;28r')
       expect(writtenChunks[1]).toContain('\x1b[30;1H')
       expect(stripAnsi(writtenChunks[1])).toContain("│ Running 'git status'")
-      expect(stripAnsi(writtenChunks[1]).endsWith('Working ⦿ │')).toBe(true)
+      expect(getLastRenderedHeader().startsWith('╭─ ⦿ Working')).toBe(true)
     } finally {
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
       Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
@@ -265,9 +288,10 @@ describe('spinner', () => {
       Object.defineProperty(process.stdout, 'rows', { value: 24, configurable: true })
 
       spinner.fix('Fix: a very long command suggestion that exceeds 24 columns')
+      const header = getLastRenderedHeader()
       const rendered = getLastRenderedBar()
       expect(rendered.startsWith('Fix: ')).toBe(true)
-      expect(rendered.endsWith('Waiting ⦿')).toBe(true)
+      expect(header.startsWith('╭─ ⦿ Waiting')).toBe(true)
       expect(rendered.length).toBeLessThanOrEqual(19)
     } finally {
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
@@ -278,17 +302,18 @@ describe('spinner', () => {
   it('supports listening(), watching(), and thinking() convenience aliases', () => {
     const spinner = new Spinner()
     spinner.thinking('Processing query', true)
-    let output = getLastRenderedBar()
+    let header = getLastRenderedHeader()
+    const output = getLastRenderedBar()
     expect(output).toContain('Processing query')
-    expect(output.endsWith('Thinking ⦿')).toBe(true)
+    expect(header.startsWith('╭─ ⦿ Thinking')).toBe(true)
 
     spinner.watching(true)
-    output = getLastRenderedBar()
-    expect(output.endsWith('Watching ⦿')).toBe(true)
+    header = getLastRenderedHeader()
+    expect(header.startsWith('╭─ ⦿ Watching')).toBe(true)
 
     spinner.listening(true)
-    output = getLastRenderedBar()
-    expect(output.endsWith('Watching ⦿')).toBe(true)
+    header = getLastRenderedHeader()
+    expect(header.startsWith('╭─ ⦿ Watching')).toBe(true)
   })
 
   it('handles refresh with custom characters, colors, and columns fallback', () => {
@@ -296,32 +321,35 @@ describe('spinner', () => {
 
     // Custom glyph and green
     spinner.refresh('◉', 'green', 'Custom green')
+    let header = getLastRenderedHeader()
     let output = getLastRenderedBar()
     expect(output).toContain('Custom green')
-    expect(output).toContain('◉')
+    expect(header).toContain('◉')
     expect(output.startsWith('Custom green')).toBe(true)
-    expect(output.endsWith('Watching ◉')).toBe(true)
+    expect(header.startsWith('╭─ ◉ Watching')).toBe(true)
 
     // Orange color
     spinner.refresh(undefined, 'orange', 'Custom orange')
+    header = getLastRenderedHeader()
     output = getLastRenderedBar()
     expect(output).toContain('Custom orange')
-    expect(output.endsWith('Thinking ⦿')).toBe(true)
+    expect(header.startsWith('╭─ ⦿ Thinking')).toBe(true)
 
     // Red color
     spinner.refresh(undefined, 'red', 'Custom red')
+    header = getLastRenderedHeader()
     output = getLastRenderedBar()
     expect(output).toContain('Custom red')
-    expect(output.endsWith('Failed ⦿')).toBe(true)
+    expect(header.startsWith('╭─ ⦿ Failed')).toBe(true)
 
     // Default message fallbacks when message is omitted
     spinner.refresh(undefined, 'red', '')
-    output = getLastRenderedBar()
-    expect(output).toContain('Failed')
+    header = getLastRenderedHeader()
+    expect(header).toContain('Failed')
 
     spinner.refresh(undefined, 'orange', '')
-    output = getLastRenderedBar()
-    expect(output).toContain('Thinking')
+    header = getLastRenderedHeader()
+    expect(header).toContain('Thinking')
 
     // Test columns fallback when process.stdout.columns is 0 or undefined
     const origColumns = process.stdout.columns
@@ -612,7 +640,7 @@ describe('spinner', () => {
       // refresh when columns is too narrow (targetWidth <= rightLen)
       Object.defineProperty(process.stdout, 'columns', { value: 10, configurable: true })
       spinner.refresh(undefined, 'green', 'Short')
-      expect(getLastRenderedBar()).toContain('Watching')
+      expect(getLastRenderedHeader()).toContain('Watching')
     } finally {
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
       Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
@@ -628,18 +656,20 @@ describe('spinner', () => {
       Object.defineProperty(process.stdout, 'columns', { value: 80, configurable: true })
       Object.defineProperty(process.stdout, 'rows', { value: 24, configurable: true })
 
-      // Idle normal mode hint (only shortcut to chat)
+      // Idle normal mode hint (icon + state first, then shortcut to chat, on left of top border; no 'hal' name or '>')
       spinner.idle(true)
-      let output = getLastRenderedBar()
-      expect(output).toContain('<Ctrl + Space> to chat • Watching')
-      expect(output).not.toContain('Esc')
-      expect(output.endsWith('Watching ⦿')).toBe(true)
+      let header = getLastRenderedHeader()
+      expect(header).not.toContain('hal')
+      expect(header.startsWith('╭─ ⦿ Watching • <Ctrl + Space> to chat')).toBe(true)
+      expect(header).not.toContain('Esc')
+      expect(getLastRenderedBar().trim()).toBe('')
+      expect(getLastRenderedBar()).not.toContain('>')
 
       spinner.prompt('my question')
-      output = getLastRenderedBar()
-      expect(output).toContain('<Escape> to exit • Ask')
-      expect(output).not.toContain('Ctrl+Space')
-      expect(output.endsWith('Ask ⦿')).toBe(true)
+      header = getLastRenderedHeader()
+      expect(header.startsWith('╭─ ⦿ Ask • <Escape> to exit')).toBe(true)
+      expect(header).not.toContain('Ctrl+Space')
+      expect(getLastRenderedBar()).toContain('> my question')
 
       spinner.showResponse('The response text')
       const lastRawChunk = writtenChunks[writtenChunks.length - 1]
@@ -649,8 +679,8 @@ describe('spinner', () => {
       spinner.setShortcutHint('alt+h')
       expect(spinner.getShortcutHint()).toBe('Alt + H')
       spinner.idle(true)
-      output = getLastRenderedBar()
-      expect(output).toContain('<Alt + H> to chat • Watching')
+      header = getLastRenderedHeader()
+      expect(header.startsWith('╭─ ⦿ Watching • <Alt + H> to chat')).toBe(true)
     } finally {
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
       Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
@@ -677,7 +707,7 @@ describe('spinner', () => {
       expect(spinner.getBarHeight()).toBe(3)
       expect(spinner.getChatHistory()).toEqual(['you › first question'])
       let lastChunk = writtenChunks[writtenChunks.length - 1]
-      expect(lastChunk).toContain('─── hal ───')
+      expect(lastChunk).toContain('╭─ ⦿')
       expect(lastChunk).toContain('you › first question')
       expect(lastChunk).toContain('Thinking')
 
@@ -797,7 +827,7 @@ describe('spinner', () => {
       expect(spinner.getBarHeight()).toBe(5)
 
       const lastChunk = writtenChunks[writtenChunks.length - 1]
-      expect(lastChunk).toContain('─── hal ───')
+      expect(lastChunk).toContain('╭─ ⦿')
       expect(lastChunk).toContain('you › what is my ip?')
       expect(lastChunk).toContain('Your IP is 192.168.1.5')
       expect(lastChunk).toContain('Run: ip a')
@@ -906,7 +936,7 @@ describe('spinner', () => {
       const openOutput = writtenChunks.join('')
       // Overlay should not push newlines to scroll the terminal
       expect(openOutput).not.toContain('\n\n')
-      expect(openOutput).toContain('─── hal ───')
+      expect(openOutput).toContain('╭─ ⦿ Ask')
       expect(openOutput).not.toContain('Ask hal anything...')
       expect(openOutput).not.toContain('╰───')
       expect(openOutput).toContain('\x1b[24;1H')
@@ -967,7 +997,7 @@ describe('spinner', () => {
       spinner.prompt(longPrompt, longPrompt.length)
       let lastChunk = writtenChunks[writtenChunks.length - 1]
       expect(lastChunk).toContain('───')
-      expect(lastChunk).toContain('hal')
+      expect(lastChunk).toContain('Ask')
 
       // Thinking indicator inside chat overlay
       spinner.setChatThinking('Analyzing')
@@ -983,10 +1013,13 @@ describe('spinner', () => {
       expect(lastChunk).not.toContain('Ask hal anything...')
       expect(lastChunk).not.toContain('Listing files')
 
-      // Collapse via collapseResponse() while in chat mode
+      // Collapse via collapseResponse() while in chat mode after clearChatHistory()
+      writtenChunks = []
       spinner.collapseResponse()
       expect(spinner.isChatMode()).toBe(false)
       expect(spinner.getBarHeight()).toBe(2)
+      expect(writtenChunks.join('')).toContain('\x1b8')
+      expect(getLastRenderedHeader().startsWith('╭─ ⦿ Watching')).toBe(true)
     } finally {
       chalk.level = origLevel
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
@@ -1024,7 +1057,7 @@ describe('spinner', () => {
       expect(spinner.canScrollDown()).toBe(false)
 
       let lastChunk = writtenChunks[writtenChunks.length - 1]
-      expect(lastChunk).toContain('╭───')
+      expect(lastChunk).toContain('╭─')
       expect(lastChunk).not.toContain('╰───')
       expect(lastChunk).toContain('Warning')
       expect(lastChunk).toContain('Hal detected potentially harmful')
@@ -1138,12 +1171,12 @@ describe('spinner', () => {
       expect(spinner.isActive()).toBe(true)
       expect(spinner.getBarHeight()).toBe(2)
       expect(spinner.getChatHistory()).toEqual(['you › are there other sessions running?'])
-      expect(getLastRenderedBar()).toContain('Thinking ⦿')
+      expect(getLastRenderedHeader()).toContain('⦿ Thinking')
 
       // Live thinking updates refresh the 2-row status bar while minimized
       spinner.setChatThinking('Checking sessions')
       expect(getLastRenderedBar()).toContain('Checking sessions')
-      expect(getLastRenderedBar()).toContain('Thinking ⦿')
+      expect(getLastRenderedHeader()).toContain('⦿ Thinking')
 
       // Reopening restores chat overlay in thinking state
       spinner.reopenChatThinking()

@@ -537,8 +537,9 @@ export class Spinner {
     this.promptMode = false
     this.promptText = ''
     this.promptCursor = 0
+    const hadExtraRows = this.barHeight > BASE_BAR_HEIGHT
     this.clearExtraRows(BASE_BAR_HEIGHT)
-    if (!this.overlayClearHandler) {
+    if (!hadExtraRows || !this.overlayClearHandler) {
       this.restoreCursor()
     }
     this.idle(true)
@@ -582,8 +583,9 @@ export class Spinner {
     this.alertLines = []
     this.alertPrompt = ''
     this.alertScrollOffset = 0
+    const hadExtraRows = this.barHeight > BASE_BAR_HEIGHT
     this.clearExtraRows(BASE_BAR_HEIGHT)
-    if (!this.overlayClearHandler) {
+    if (!hadExtraRows || !this.overlayClearHandler) {
       this.restoreCursor()
     }
     this.idle(true)
@@ -603,8 +605,9 @@ export class Spinner {
     this.responseLines = []
     this.allResponseLines = []
     this.responseScrollOffset = 0
+    const hadExtraRows = this.barHeight > BASE_BAR_HEIGHT
     this.clearExtraRows(BASE_BAR_HEIGHT)
-    if (!this.overlayClearHandler) {
+    if (!hadExtraRows || !this.overlayClearHandler) {
       this.restoreCursor()
     }
     this.idle(true)
@@ -928,9 +931,26 @@ export class Spinner {
     return `${border} ${innerStyled}${' '.repeat(padLen)} ${border}`
   }
 
-  private buildTopBorderRow(targetWidth: number): string {
-    const innerWidth = Math.max(0, targetWidth - 2)
-    return chalk.hex(this.palette().rule)(`╭${'─'.repeat(innerWidth)}╮`)
+  private buildHeaderBorderRow(targetWidth: number, leftSide?: string): string {
+    const palette = this.palette()
+
+    if (!leftSide) {
+      const innerWidth = Math.max(0, targetWidth - 2)
+      return chalk.hex(palette.rule)(`╭${'─'.repeat(innerWidth)}╮`)
+    }
+
+    const leftCap = chalk.hex(palette.rule)('╭─ ')
+    const leftCapLen = 3
+    const leftLen = stripAnsi(leftSide).length
+    const rightCap = chalk.hex(palette.rule)('╮')
+    const rightCapLen = 1
+    const remaining = targetWidth - leftCapLen - leftLen - rightCapLen
+    if (remaining >= 2) {
+      const ruleFill = chalk.hex(palette.rule)('─'.repeat(remaining - 1))
+      return `${leftCap}${leftSide} ${ruleFill}${rightCap}`
+    }
+    const padLen = Math.max(0, remaining)
+    return `${leftCap}${leftSide}${' '.repeat(padLen)}${rightCap}`
   }
 
   showAlert(
@@ -990,21 +1010,9 @@ export class Spinner {
         const eye = this.alertColor === 'red' ? chalk.bold.hex(palette.danger)(eyeGlyph) : chalk.bold.hex(palette.warn)(eyeGlyph)
         const statusText = this.alertColor === 'red' ? chalk.bold.hex(palette.danger)(this.alertStatus) : chalk.bold.hex(palette.warn)(this.alertStatus)
         const hint = (targetWidth >= 50 && isScrollable) ? '↑↓ to scroll' : ''
-        const hintStyled = hint ? `${chalk.hex(palette.muted)(hint)} ${chalk.hex(palette.rule)('•')} ` : ''
-        const rightSide = `${hintStyled}${statusText} ${eye}`
-        const rightLen = stripAnsi(rightSide).length
-        const titlePlain = '╭─── hal ───'
-        const titleStyled = `${chalk.hex(palette.rule)('╭───')} ${chalk.bold.hex(palette.danger)('hal')} ${chalk.hex(palette.rule)('───')}`
-        const rightCap = chalk.hex(palette.rule)(' ─╮')
-        const rightCapLen = 3
-        const remaining = targetWidth - titlePlain.length - rightLen - rightCapLen
-        if (remaining >= 2) {
-          const ruleFill = chalk.hex(palette.rule)('─'.repeat(remaining - 1))
-          content = `${titleStyled}${ruleFill} ${rightSide}${rightCap}`
-        } else {
-          const padLen = Math.max(1, targetWidth - titlePlain.length - rightLen - rightCapLen)
-          content = `${titleStyled}${' '.repeat(padLen)}${rightSide}${rightCap}`
-        }
+        const hintStyled = hint ? ` ${chalk.hex(palette.rule)('•')} ${chalk.hex(palette.muted)(hint)}` : ''
+        const leftSide = `${eye} ${statusText}${hintStyled}`
+        content = this.buildHeaderBorderRow(targetWidth, leftSide)
       } else if (i === K - 1) {
         promptRow = r
         const promptText = this.alertPrompt.slice(0, Math.max(0, innerWidth))
@@ -1084,21 +1092,9 @@ export class Spinner {
         } else if (targetWidth >= 35) {
           hint = '<Escape> to exit'
         }
-        const hintStyled = hint ? `${chalk.hex(palette.muted)(hint)} ${chalk.hex(palette.rule)('•')} ` : ''
-        const rightSide = `${hintStyled}${statusText} ${eye}`
-        const rightLen = stripAnsi(rightSide).length
-        const titlePlain = '╭─── hal ───'
-        const titleStyled = `${chalk.hex(palette.rule)('╭───')} ${chalk.bold.hex(palette.accent)('hal')} ${chalk.hex(palette.rule)('───')}`
-        const rightCap = chalk.hex(palette.rule)(' ─╮')
-        const rightCapLen = 3
-        const remaining = targetWidth - titlePlain.length - rightLen - rightCapLen
-        if (remaining >= 2) {
-          const ruleFill = chalk.hex(palette.rule)('─'.repeat(remaining - 1))
-          content = `${titleStyled}${ruleFill} ${rightSide}${rightCap}`
-        } else {
-          const padLen = Math.max(1, targetWidth - titlePlain.length - rightLen - rightCapLen)
-          content = `${titleStyled}${' '.repeat(padLen)}${rightSide}${rightCap}`
-        }
+        const hintStyled = hint ? ` ${chalk.hex(palette.rule)('•')} ${chalk.hex(palette.muted)(hint)}` : ''
+        const leftSide = `${eye} ${statusText}${hintStyled}`
+        content = this.buildHeaderBorderRow(targetWidth, leftSide)
       } else if (i === K - 1) {
         if (this.chatThinking) {
           const leftText = `... ${this.chatThinkingMsg || 'Thinking'}`
@@ -1235,12 +1231,11 @@ export class Spinner {
       if (targetWidth >= 35) {
         hint = '<Escape> to exit'
       }
-      const hintStyled = hint ? `${chalk.hex(palette.muted)(hint)} ${chalk.hex(palette.rule)('•')} ` : ''
-      const rightSide = `${hintStyled}${chalk.bold.hex(palette.accent)('Ask')} ${chalk.bold.hex(palette.accent)(eyeGlyph)}`
-      const rightLen = stripAnsi(rightSide).length
+      const hintStyled = hint ? ` ${chalk.hex(palette.rule)('•')} ${chalk.hex(palette.muted)(hint)}` : ''
+      const leftSide = `${chalk.bold.hex(palette.accent)(eyeGlyph)} ${chalk.bold.hex(palette.accent)('Ask')}${hintStyled}`
       const prefix = '> '
       const prefixLen = prefix.length
-      const maxTextLen = Math.max(0, innerWidth - rightLen - prefixLen - 1)
+      const maxTextLen = Math.max(0, innerWidth - prefixLen)
 
       let displayStart = 0
       if (this.promptCursor > maxTextLen - 1) {
@@ -1254,9 +1249,7 @@ export class Spinner {
       const textStyled = chalk.hex(palette.text)(visibleText)
       const leftPart = `${prefixStyled}${textStyled}`
       const leftLen = prefixLen + visibleText.length
-      const padLen = Math.max(1, innerWidth - leftLen - rightLen)
-      const innerContent = `${leftPart}${' '.repeat(padLen)}${rightSide}`
-      const content = this.buildFramedRow(innerContent, leftLen + padLen + rightLen, targetWidth)
+      const content = this.buildFramedRow(leftPart, leftLen, targetWidth)
 
       const styledBar = chalk.bgHex(palette.bg)(content)
       const bgSeq = chalk.bgHex(palette.bg)(' ').replace(' ', '').replace('\x1b[49m', '')
@@ -1265,7 +1258,7 @@ export class Spinner {
       const finalContent = bgSeq ? `${coloredBar}${bgSeq}\x1b[K\x1b[0m` : `${coloredBar}\x1b[K`
 
       const cursorCol = 3 + prefixLen + relativeCursor
-      this.renderBottomBar(finalContent, cursorCol)
+      this.renderBottomBar(finalContent, leftSide, cursorCol)
       return
     }
 
@@ -1299,15 +1292,14 @@ export class Spinner {
         hint = `<${this.shortcutHint}> to chat`
       }
     }
-    const hintStyled = hint ? `${chalk.hex(palette.muted)(hint)} ${chalk.hex(palette.rule)('•')} ` : ''
-    const rightSide = `${hintStyled}${statusText} ${eye}`
-    const rightLen = stripAnsi(rightSide).length
+    const hintStyled = hint ? ` ${chalk.hex(palette.rule)('•')} ${chalk.hex(palette.muted)(hint)}` : ''
+    const leftSide = `${eye} ${statusText}${hintStyled}`
 
     let innerContent = ''
-    let innerVisibleLen = rightLen
+    let innerVisibleLen = 0
 
     if (activeMsg) {
-      const maxLeftLen = Math.max(0, innerWidth - rightLen - 1)
+      const maxLeftLen = Math.max(0, innerWidth)
       const rawLeft = activeMsg.trim()
       const rawLeftLen = stripAnsi(rawLeft).length
       const displayLeft = rawLeftLen > maxLeftLen
@@ -1326,19 +1318,8 @@ export class Spinner {
         }
       }
 
-      if (leftLen > 0 && innerWidth > rightLen) {
-        const padLen = Math.max(1, innerWidth - leftLen - rightLen)
-        innerContent = `${leftStyled}${' '.repeat(padLen)}${rightSide}`
-        innerVisibleLen = leftLen + padLen + rightLen
-      } else {
-        const padLen = Math.max(0, innerWidth - rightLen)
-        innerContent = `${' '.repeat(padLen)}${rightSide}`
-        innerVisibleLen = padLen + rightLen
-      }
-    } else {
-      const padLen = Math.max(0, innerWidth - rightLen)
-      innerContent = `${' '.repeat(padLen)}${rightSide}`
-      innerVisibleLen = padLen + rightLen
+      innerContent = leftStyled
+      innerVisibleLen = leftLen
     }
 
     const content = this.buildFramedRow(innerContent, innerVisibleLen, targetWidth)
@@ -1350,17 +1331,17 @@ export class Spinner {
     const coloredBar = bgSeq ? styledBar.replace(/\x1b\[0m/g, `\x1b[0m${bgSeq}`).replace(/\x1b\[49m$/, '') : styledBar
     const finalContent = bgSeq ? `${coloredBar}${bgSeq}\x1b[K\x1b[0m` : `${coloredBar}\x1b[K`
 
-    this.renderBottomBar(finalContent)
+    this.renderBottomBar(finalContent, leftSide)
   }
 
-  private renderBottomBar(content: string, cursorCol?: number) {
+  private renderBottomBar(content: string, leftSide?: string, cursorCol?: number) {
     const palette = this.palette()
     const cols = process.stdout.columns || 80
     const rows = process.stdout.rows || 24
     const targetWidth = Math.max(0, cols - 1)
     const save = '\x1b7'
     const restore = '\x1b8'
-    const topBorderRaw = this.buildTopBorderRow(targetWidth)
+    const topBorderRaw = this.buildHeaderBorderRow(targetWidth, leftSide)
     const bgSeq = chalk.bgHex(palette.bg)(' ').replace(' ', '').replace('\x1b[49m', '')
     const styledTop = chalk.bgHex(palette.bg)(topBorderRaw)
     // eslint-disable-next-line no-control-regex

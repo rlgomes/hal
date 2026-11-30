@@ -1589,6 +1589,8 @@ export class ShellSession implements InteractionHandler {
       process.stdout.write('\x1b[?2004l')
     }
     this.spinner.minimizeChat(this.activeQuery || 'Thinking')
+    const cursor = getTerminalCursorPosition(this.terminal)
+    process.stdout.write(`\x1b[${cursor.row};${cursor.col}H\x1b[?25h`)
     if (this.savedInput) {
       this.inputBuffer = this.savedInput
       this.ptyProcess.write(this.savedInput)
@@ -1632,8 +1634,9 @@ export class ShellSession implements InteractionHandler {
     }
     this.spinner.collapseResponse()
     this.spinner.endPrompt()
-    if (wasActive && !wasOverlay) {
-      this.spinner.restoreCursor()
+    if (wasActive) {
+      const cursor = getTerminalCursorPosition(this.terminal)
+      process.stdout.write(`\x1b[${cursor.row};${cursor.col}H\x1b[?25h`)
     }
     this.spinner.idle(true)
     if (this.savedInput) {
