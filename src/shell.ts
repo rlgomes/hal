@@ -63,7 +63,9 @@ import {
   addBlockedCommand,
   VoiceConfig,
   ResolvedVoiceConfig,
-  getVoiceConfig
+  getVoiceConfig,
+  getHiddenApps,
+  matchesHiddenApp
 } from './config'
 import { VoiceClient } from './voice/client'
 import {
@@ -175,6 +177,8 @@ export class ShellSession implements InteractionHandler {
   private pendingSecurityContinuation?: () => Promise<void> | void
   private inAlternateScreen = false
   private ptyBracketedPasteEnabled = false
+  private hiddenApps: string[] = []
+  private isHiddenForApp = false
   private isPromptMode = false
   private isPersistentPromptMode = false
   private promptBuffer = ''
@@ -221,6 +225,7 @@ export class ShellSession implements InteractionHandler {
     this.diagnosticsRawShortcut = this.diagnosticsConfig.shortcut
     this.diagnosticsShortcutSequence = parseShortcutToSequence(this.diagnosticsRawShortcut)
     this.voiceConfig = getVoiceConfig(options.voice ?? config.voice)
+    this.hiddenApps = getHiddenApps(config)
 
     this.sessionId = generateSessionId()
     this.sessionToken = generateSessionToken()
@@ -297,10 +302,10 @@ export class ShellSession implements InteractionHandler {
     process.stdout.on('resize', () => {
       const cols = process.stdout.columns || 80
       const totalRows = process.stdout.rows || 24
-      const rows = Math.max(1, totalRows - 2)
+      const rows = this.isHiddenForApp ? totalRows : Math.max(1, totalRows - 2)
       this.ptyProcess.resize(cols, rows)
       this.terminal.resize(cols, rows)
-      if (process.stdout.isTTY) {
+      if (process.stdout.isTTY && !this.isHiddenForApp) {
         this.spinner.applyScrollRegion()
         if (this.isPromptMode) {
           this.spinner.prompt(this.promptBuffer, this.promptCursor)
@@ -412,7 +417,7 @@ export class ShellSession implements InteractionHandler {
           .join('\r\n')
       }
 
-      if (!this.inAlternateScreen && CLEAR_BELOW_REGEX.test(processData)) {
+      if (!this.inAlternateScreen && !this.isHiddenForApp && CLEAR_BELOW_REGEX.test(processData)) {
         processData = processData.replace(CLEAR_BELOW_REGEX, '')
       }
 
@@ -434,6 +439,12 @@ export class ShellSession implements InteractionHandler {
 
         if (enteringAltScreen) {
           this.inAlternateScreen = true
+          if (!this.isHiddenForApp) {
+            const fgApp = this.getForegroundProcessName()
+            if (fgApp && matchesHiddenApp(fgApp, this.hiddenApps)) {
+              this.hideForForegroundApp()
+            }
+          }
         } else if (exitingAltScreen) {
           this.inAlternateScreen = false
         }
@@ -441,22 +452,26 @@ export class ShellSession implements InteractionHandler {
         this.outputBuffer += processData
         this.terminal.write(processData)
 
-        const isOverlayOpen = this.spinner.isChatMode() || this.spinner.isAlertMode()
-        if (isOverlayOpen) {
-          if (enteringAltScreen || exitingAltScreen) {
-            process.stdout.write(enteringAltScreen ? '\x1b[?1049h' : '\x1b[?1049l')
-            this.spinner.applyScrollRegion()
-            this.spinner.refresh()
-          }
-          this.ptyOutputWhileOverlayOpen = true
-          this.scheduleOverlayBackgroundRepaint()
-        } else {
+        if (this.isHiddenForApp) {
           process.stdout.write(processData)
-          if (enteringAltScreen || exitingAltScreen || SCROLL_REGION_RESET_REGEX.test(processData)) {
-            this.spinner.applyScrollRegion()
-            this.spinner.refresh()
-          } else if (CLEAR_SCREEN_REGEX.test(processData) || CLEAR_BELOW_REGEX.test(processData)) {
-            this.spinner.refresh()
+        } else {
+          const isOverlayOpen = this.spinner.isChatMode() || this.spinner.isAlertMode()
+          if (isOverlayOpen) {
+            if (enteringAltScreen || exitingAltScreen) {
+              process.stdout.write(enteringAltScreen ? '\x1b[?1049h' : '\x1b[?1049l')
+              this.spinner.applyScrollRegion()
+              this.spinner.refresh()
+            }
+            this.ptyOutputWhileOverlayOpen = true
+            this.scheduleOverlayBackgroundRepaint()
+          } else {
+            process.stdout.write(processData)
+            if (enteringAltScreen || exitingAltScreen || SCROLL_REGION_RESET_REGEX.test(processData)) {
+              this.spinner.applyScrollRegion()
+              this.spinner.refresh()
+            } else if (CLEAR_SCREEN_REGEX.test(processData) || CLEAR_BELOW_REGEX.test(processData)) {
+              this.spinner.refresh()
+            }
           }
         }
       }
@@ -474,6 +489,12 @@ export class ShellSession implements InteractionHandler {
 
       if (idleTimer) clearTimeout(idleTimer)
       idleTimer = setTimeout(() => {
+        if (this.isHiddenForApp) {
+          if (!isMockLLM() && !this.isCommandRunning() && !this.inAlternateScreen) {
+            this.restoreFromHiddenApp()
+          }
+          return
+        }
         if (!this.isCommandRunning() && !this.isProcessing && !this.waitingForCommandConfirm && !this.waitingForSecurityConfirm && !this.activeInteractionPrompt && !this.spinner.isShowingResponse() && !this.isPromptMode) {
           if (!this.pendingFixCommand) {
             this.spinner.idle(true)
@@ -592,6 +613,9 @@ export class ShellSession implements InteractionHandler {
   }
 
   private handleExitCode(exitCode: number) {
+    if (this.isHiddenForApp) {
+      this.restoreFromHiddenApp()
+    }
     this.lastExitCode = exitCode
     const input = stripAnsi(this.pendingInput).trim()
 
@@ -954,6 +978,11 @@ export class ShellSession implements InteractionHandler {
 
     this.lastKeypressTime = Date.now()
 
+    if (this.isHiddenForApp) {
+      this.ptyProcess.write(chunk)
+      return
+    }
+
     if (this.voiceClient && chunk.includes('\u0003')) {
       this.voiceClient.stop().catch(() => {})
     }
@@ -1305,8 +1334,10 @@ export class ShellSession implements InteractionHandler {
       this.pendingInput = input || this.inputBuffer
       this.pendingStartTime = this.commandStartTime
 
-      // Show the command running in the status bar
-      if (input) {
+      // Show the command running in the status bar, or hide Hal if it is a configured hidden app
+      if (input && matchesHiddenApp(input, this.hiddenApps)) {
+        this.hideForForegroundApp()
+      } else if (input) {
         this.spinner.running(input, true)
       } else if (!this.isCommandRunning() && !this.isProcessing && !this.waitingForCommandConfirm && !this.waitingForSecurityConfirm && !this.activeInteractionPrompt) {
         this.spinner.idle(true)
@@ -1912,6 +1943,65 @@ export class ShellSession implements InteractionHandler {
       this.promptBuffer = this.promptBuffer.slice(0, this.promptCursor) + clean + this.promptBuffer.slice(this.promptCursor)
       this.promptCursor += clean.length
       this.spinner.prompt(this.promptBuffer, this.promptCursor)
+    }
+  }
+
+  private getForegroundProcessName(): string | undefined {
+    if (isMockLLM() || !this.ptyProcess || !this.ptyProcess.pid) return undefined
+    if (process.platform === 'linux') {
+      try {
+        const statStr = readFileSync(`/proc/${this.ptyProcess.pid}/stat`, 'utf8')
+        const closeParen = statStr.lastIndexOf(')')
+        const rest = statStr.slice(closeParen + 2).split(' ')
+        const pgrp = rest[2]
+        const tpgid = rest[5]
+        if (!tpgid || pgrp === tpgid) return undefined
+        return readFileSync(`/proc/${tpgid}/comm`, 'utf8').trim()
+      } catch {
+        return undefined
+      }
+    }
+    if (process.platform === 'darwin') {
+      try {
+        const childPids = execSync(`pgrep -P ${this.ptyProcess.pid}`, { stdio: ['pipe', 'pipe', 'ignore'] })
+          .toString()
+          .trim()
+          .split(/\s+/)
+          .filter(Boolean)
+        if (childPids.length === 0) return undefined
+        return execSync(`ps -o comm= -p ${childPids[childPids.length - 1]}`, { stdio: ['pipe', 'pipe', 'ignore'] })
+          .toString()
+          .trim()
+      } catch {
+        return undefined
+      }
+    }
+    return undefined
+  }
+
+  private hideForForegroundApp() {
+    if (this.isHiddenForApp) return
+    this.isHiddenForApp = true
+    this.clearOverlayBackgroundRepaintTimer()
+    this.spinner.hide()
+    this.spinner.pause()
+    const cols = process.stdout.columns || 80
+    const totalRows = process.stdout.rows || 24
+    this.ptyProcess.resize(cols, totalRows)
+    this.terminal.resize(cols, totalRows)
+  }
+
+  private restoreFromHiddenApp() {
+    if (!this.isHiddenForApp) return
+    this.isHiddenForApp = false
+    const cols = process.stdout.columns || 80
+    const totalRows = process.stdout.rows || 24
+    const rows = Math.max(1, totalRows - 2)
+    this.ptyProcess.resize(cols, rows)
+    this.terminal.resize(cols, rows)
+    this.spinner.resume()
+    if (!this.isProcessing && !this.waitingForCommandConfirm && !this.waitingForSecurityConfirm && !this.activeInteractionPrompt && !this.spinner.isShowingResponse() && !this.isPromptMode) {
+      this.spinner.idle(true)
     }
   }
 

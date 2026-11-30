@@ -6,6 +6,10 @@ import {
   afterEach
 } from 'vitest'
 import { hal } from './util'
+import {
+  getHiddenApps,
+  matchesHiddenApp
+} from '../src/config'
 import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'
@@ -606,5 +610,21 @@ describe('config', () => {
       env: { ...process.env, HAL_CONFIG_FILE: settingsFile }
     })
     expect(removeBlock.output).toContain('Removed "rm -rf /" from the blocked commands list.')
+  })
+
+  it('resolves hide_for_apps defaults, overrides, and matches foreground commands', () => {
+    expect(getHiddenApps()).toEqual(['agy'])
+    expect(getHiddenApps({})).toEqual(['agy'])
+    expect(getHiddenApps({ hide_for_apps: [] })).toEqual([])
+    expect(getHiddenApps({ hide_for_apps: ['Agy', 'claude', ' agy '] })).toEqual(['agy', 'claude'])
+    expect(getHiddenApps({ hideForApps: ['codex'] })).toEqual(['codex'])
+
+    expect(matchesHiddenApp('agy', ['agy'])).toBe(true)
+    expect(matchesHiddenApp('/usr/local/bin/agy --help', ['agy'])).toBe(true)
+    expect(matchesHiddenApp('FOO=1 env agy .', ['agy'])).toBe(true)
+    expect(matchesHiddenApp('sudo vim /etc/hosts', ['vim'])).toBe(true)
+    expect(matchesHiddenApp('vim index.ts', ['agy'])).toBe(false)
+    expect(matchesHiddenApp('echo agy', ['agy'])).toBe(false)
+    expect(matchesHiddenApp('', ['agy'])).toBe(false)
   })
 })

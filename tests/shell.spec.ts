@@ -1853,3 +1853,95 @@ test('hal keeps running a prompt after Escape and reopens the dialog when the re
     })
   })
 }, TEST_TIMEOUT)
+
+test('hal hides status bar and passes shortcut through for configured hide_for_apps and restores on exit', async () => {
+  const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-hide-app-'))
+  const binDir = path.join(tmpConfigDir, 'bin')
+  const fakeAgyPath = path.join(binDir, 'fake-agy')
+
+  fs.mkdirSync(binDir, { recursive: true })
+  fs.writeFileSync(
+    path.join(tmpConfigDir, 'config.yaml'),
+    'shortcut: ctrl+space\nhide_for_apps:\n  - fake-agy\n'
+  )
+  fs.writeFileSync(
+    fakeAgyPath,
+    [
+      '#!/usr/bin/env node',
+      "process.stdout.write('\\x1b[?1049h\\x1b[2J\\x1b[HFAKE_AGY_ACTIVE\\r\\n')",
+      'process.stdin.setRawMode?.(true)',
+      'process.stdin.resume()',
+      "process.stdin.on('data', (d) => {",
+      '  const s = d.toString()',
+      "  if (s.includes('\\x00')) process.stdout.write('FAKE_AGY_GOT_CTRL_SPACE\\r\\n')",
+      "  if (s.includes('q')) {",
+      "    process.stdout.write('\\x1b[?1049l')",
+      '    process.exit(0)',
+      '  }',
+      '})'
+    ].join('\n'),
+    { mode: 0o755 }
+  )
+
+  return new Promise<void>((resolve, reject) => {
+    let output = ''
+    let launched = false
+    let sentShortcut = false
+    let sentQuit = false
+    let completed = false
+
+    const timeout = setTimeout(() => {
+      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+      reject(new Error('Test timed out. Output:\n' + stripAnsi(output)))
+    }, Math.max(1000, TEST_TIMEOUT - 1000))
+
+    const proc = spawnHal(['--config', tmpConfigDir], {
+      rows: 24,
+      cols: 80,
+      env: {
+        SHELL: 'bash',
+        MODEL: 'mock/default',
+        MOCK_LLM: 'true',
+        PATH: `${binDir}:${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`
+      }
+    })
+
+    proc.onData(data => {
+      output += data
+      const cleanOutput = stripAnsi(output)
+
+      if (!launched && cleanOutput.includes('Watching')) {
+        launched = true
+        setTimeout(() => {
+          proc.write('fake-agy\r')
+        }, 50)
+      }
+
+      if (launched && !sentShortcut && cleanOutput.includes('FAKE_AGY_ACTIVE')) {
+        sentShortcut = true
+        output = ''
+        setTimeout(() => {
+          proc.write('\x00')
+        }, 50)
+      }
+
+      if (sentShortcut && !sentQuit && stripAnsi(output).includes('FAKE_AGY_GOT_CTRL_SPACE')) {
+        sentQuit = true
+        expect(stripAnsi(output)).not.toContain('─── hal ───')
+        output = ''
+        setTimeout(() => {
+          proc.write('q')
+        }, 50)
+      }
+
+      if (sentQuit && !completed && stripAnsi(output).includes('Watching')) {
+        completed = true
+        clearTimeout(timeout)
+        exitShellGracefully(proc, () => {
+          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+          resolve()
+        })
+      }
+    })
+  })
+}, TEST_TIMEOUT)

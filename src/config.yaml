@@ -9,6 +9,10 @@
 # Quick activation shortcut (default: ctrl+space)
 shortcut: ctrl+space
 
+# Foreground apps where Hal hides its status bar and disables its shortcut
+hide_for_apps:
+  - agy
+
 # Permissions configuration
 permissions:
   # Commands that can be automatically executed without user confirmation

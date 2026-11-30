@@ -184,12 +184,45 @@ export interface Config {
   model?: string
   showThinking?: boolean
   shortcut?: string
+  hide_for_apps?: string[]
+  hideForApps?: string[]
   permissions?: PermissionsConfig
   security?: SecurityConfig
   diagnostics?: DiagnosticsConfig
   routines?: RoutinesConfig
   voice?: VoiceConfig
   personality?: PersonalityConfig
+}
+
+export const DEFAULT_HIDDEN_APPS = ['agy']
+
+export function getHiddenApps(config?: Config): string[] {
+  if (!config) return [...DEFAULT_HIDDEN_APPS]
+  const hasSnake = Array.isArray(config.hide_for_apps)
+  const hasCamel = Array.isArray(config.hideForApps)
+  if (!hasSnake && !hasCamel) return [...DEFAULT_HIDDEN_APPS]
+  const combined: string[] = [
+    ...(hasSnake ? config.hide_for_apps! : []),
+    ...(hasCamel ? config.hideForApps! : [])
+  ]
+  return [...new Set(combined.map(app => app.trim().toLowerCase()).filter(Boolean))]
+}
+
+export function matchesHiddenApp(commandOrProcess: string, hiddenApps: string[]): boolean {
+  if (!commandOrProcess || hiddenApps.length === 0) return false
+  const tokens = commandOrProcess.trim().split(/\s+/).filter(Boolean)
+  const wrappers = new Set(['env', 'sudo', 'command', 'exec', 'nohup', 'time'])
+  let cmdToken = ''
+  for (const token of tokens) {
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(token)) continue
+    if (wrappers.has(path.basename(token).toLowerCase())) continue
+    if (token.startsWith('-')) continue
+    cmdToken = token
+    break
+  }
+  if (!cmdToken) return false
+  const baseName = path.basename(cmdToken).toLowerCase()
+  return hiddenApps.includes(baseName)
 }
 
 export const HAL_DIR_ENV = 'HAL_CONFIG'
