@@ -1,0 +1,19 @@
+src/spinner.ts
+  s_3c6625a2e51a49::t_55d7dddd6128ca 413-416,419,971
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3fc1a43d394e4afbf38b9da3738b357f05116385",
+  "prompts": {},
+  "sessions": {
+    "s_3c6625a2e51a49": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ad1db1a6-2d5a-4143-ac15-54769b0e1e22",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
