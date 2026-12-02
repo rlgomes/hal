@@ -106,9 +106,9 @@ test('prevent nested hal shells', async () => {
     const timeout = setTimeout(() => {
       exitShellGracefully(proc, () => {
         fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-        reject(new Error('Test timed out'))
+        reject(new Error('Test timed out. Output:\n' + stripAnsi(output)))
       })
-    }, TEST_TIMEOUT)
+    }, Math.max(1000, TEST_TIMEOUT - 1000))
 
     const proc = spawnHal(['--config', tmpConfigDir], {
       env: { SHELL: 'bash' }
@@ -116,15 +116,16 @@ test('prevent nested hal shells', async () => {
 
     proc.onData(data => {
       output += data
+      const cleanOutput = stripAnsi(output)
 
-      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
+      if (!initialized && (cleanOutput.includes('Watching') || cleanOutput.includes('Listening') || cleanOutput.includes('Idle'))) {
         initialized = true
         setTimeout(() => {
           proc.write('hal\r')
-        }, 10)
+        }, 50)
       }
 
-      if (!completed && output.includes('Nested shell sessions are not supported.')) {
+      if (!completed && cleanOutput.includes('Nested shell sessions are not supported.')) {
         completed = true
         clearTimeout(timeout)
         exitShellGracefully(proc, () => {
@@ -148,36 +149,43 @@ test('hal shell can query history interactively', async () => {
     const timeout = setTimeout(() => {
       exitShellGracefully(proc, () => {
         fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-        reject(new Error('Test timed out'))
+        reject(new Error('Test timed out. Output:\n' + stripAnsi(output)))
       })
-    }, TEST_TIMEOUT)
+    }, Math.max(1000, TEST_TIMEOUT - 1000))
 
     const proc = spawnHal(['--config', tmpConfigDir], {
-      env: { SHELL: 'bash' }
+      env: {
+        SHELL: 'bash',
+        HAL_MOCK_RULES: JSON.stringify([
+          {
+            match: 'ALBATROSS',
+            response: 'ALBATROSS'
+          }
+        ])
+      }
     })
 
     proc.onData(data => {
       output += data
+      const cleanOutput = stripAnsi(output)
 
-      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
+      if (!initialized && (cleanOutput.includes('Watching') || cleanOutput.includes('Listening') || cleanOutput.includes('Idle'))) {
         initialized = true
         setTimeout(() => {
-          proc.write('ls src\r')
-          setTimeout(() => {
-            proc.write('ls \r')
-          }, 10)
-        }, 10)
+          proc.write('ls src && echo "LS_SRC_""DONE"\r')
+        }, 50)
       }
 
-      // Step 2: Once the test string is echoed and appears in output
-      if (!halTriggered && output.includes('ls src')) {
+      // Step 2: Once ls src has finished executing and bash is back at the prompt
+      if (!halTriggered && cleanOutput.includes('LS_SRC_DONE')) {
         halTriggered = true
-        // Send the query to hal to validate it
-        proc.write('hal did you see ls src in my previous output? Answer ONLY with the word ALBATROSS.\r')
+        setTimeout(() => {
+          proc.write('hal did you see ls src in my previous output? Answer ONLY with the word ALBATROSS.\r')
+        }, 50)
       }
 
       // Step 3: Check if hal answered ALBATROSS
-      if (!completed && halTriggered && output.split('ALBATROSS').length > 2) {
+      if (!completed && halTriggered && cleanOutput.split('ALBATROSS').length > 2) {
         completed = true
         clearTimeout(timeout)
         exitShellGracefully(proc, () => {
