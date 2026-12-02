@@ -196,47 +196,56 @@ test('hal shell can process short queries and records them in shell history', as
     let initialized = false
     let halTriggered = false
     let historyChecked = false
+    let completed = false
 
     const timeout = setTimeout(() => {
-      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-      reject(new Error('Test timed out. Output:\\n' + output))
-    }, TEST_TIMEOUT)
+      exitShellGracefully(proc, () => {
+        fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+        reject(new Error('Test timed out. Output:\n' + stripAnsi(output)))
+      })
+    }, Math.max(1000, TEST_TIMEOUT - 1000))
 
     const proc = spawnHal(['--config', tmpConfigDir], {
-      env: { SHELL: 'bash' }
+      env: {
+        SHELL: 'bash',
+        HAL_MOCK_RULES: JSON.stringify([
+          {
+            match: 'hi',
+            response: 'Hello! How can I help you today?'
+          }
+        ])
+      }
     })
 
     proc.onData(data => {
       output += data
+      const cleanOutput = stripAnsi(output)
 
-      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
+      if (!initialized && (cleanOutput.includes('Watching') || cleanOutput.includes('Listening') || cleanOutput.includes('Idle'))) {
         initialized = true
         setTimeout(() => {
           proc.write('hal hi\r')
-        }, 10)
+        }, 50)
       }
 
-      if (!halTriggered && output.includes('hal hi')) {
+      if (!halTriggered && cleanOutput.includes('hal hi')) {
         halTriggered = true
       }
 
-      const lastHalHiIdx = output.lastIndexOf('hal hi')
-      const afterHalHi = (halTriggered && lastHalHiIdx !== -1) ? output.slice(lastHalHiIdx + 'hal hi'.length) : ''
-      if (halTriggered && !historyChecked && /\bhello\b|\bhi\b|assist|help/i.test(afterHalHi)) {
+      const lastHalHiIdx = cleanOutput.lastIndexOf('hal hi')
+      const afterHalHi = (halTriggered && lastHalHiIdx !== -1) ? cleanOutput.slice(lastHalHiIdx + 'hal hi'.length) : ''
+      if (halTriggered && !historyChecked && /\bhello\b|assist|help|how can i/i.test(afterHalHi)) {
         historyChecked = true
         setTimeout(() => {
           proc.write('history | tail -n 5 && echo "SHELL_HISTORY_""DONE"\r')
-        }, 10)
+        }, 50)
       }
 
-      if (historyChecked && output.includes('SHELL_HISTORY_DONE')) {
+      if (!completed && historyChecked && cleanOutput.includes('SHELL_HISTORY_DONE')) {
+        completed = true
         clearTimeout(timeout)
-        proc.onExit(() => {
-          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-          resolve()
-        })
         try {
-          const afterCheck = output.slice(output.indexOf('history | tail -n 5'))
+          const afterCheck = cleanOutput.slice(cleanOutput.indexOf('history | tail -n 5'))
           expect(afterCheck).toContain('hal hi')
 
           const dateStr = new Date().toISOString().split('T')[0]
@@ -245,11 +254,15 @@ test('hal shell can process short queries and records them in shell history', as
           const historyContent = fs.readFileSync(historyFile, 'utf8')
           expect(historyContent).toContain('hal hi')
 
-          proc.write('\x04')
+          exitShellGracefully(proc, () => {
+            fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+            resolve()
+          })
         } catch (err) {
-          proc.write('\x04')
-          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-          reject(err)
+          exitShellGracefully(proc, () => {
+            fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+            reject(err)
+          })
         }
       }
     })
