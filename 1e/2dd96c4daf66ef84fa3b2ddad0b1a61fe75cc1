@@ -1,0 +1,18 @@
+.github/workflows/ci.yml
+  h_f290e669d7cd1b 11
+package-lock.json
+  h_f290e669d7cd1b 3625-3627,7052-7054
+package.json
+  h_f290e669d7cd1b 70
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1e2dd96c4daf66ef84fa3b2ddad0b1a61fe75cc1",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
