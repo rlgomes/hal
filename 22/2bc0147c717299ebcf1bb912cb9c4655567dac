@@ -1,0 +1,19 @@
+tests/shell.spec.ts
+  s_3c6625a2e51a49::t_8b9d88c48eabf8 109,111,119,121,125,128,152,154,157-165,170,172,175-176,179-180,182-184,188
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "222bc0147c717299ebcf1bb912cb9c4655567dac",
+  "prompts": {},
+  "sessions": {
+    "s_3c6625a2e51a49": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ad1db1a6-2d5a-4143-ac15-54769b0e1e22",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
