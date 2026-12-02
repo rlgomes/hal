@@ -8,6 +8,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     env:
       GOOGLE_API_KEY: 'dummy-key'
+      ONNXRUNTIME_NODE_INSTALL_CUDA: 'skip'
 
     steps:
       - name: Checkout repository
