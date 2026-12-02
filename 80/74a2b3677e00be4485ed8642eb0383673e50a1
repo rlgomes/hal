@@ -1,0 +1,16 @@
+package.json
+  h_f290e669d7cd1b 11
+scripts/build.mjs
+  h_f290e669d7cd1b 1-25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8074a2b3677e00be4485ed8642eb0383673e50a1",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
