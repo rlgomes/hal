@@ -26,7 +26,8 @@ interface ThemePalette {
 }
 
 const HAL_EYE = '⦿'
-const BASE_BAR_HEIGHT = 2
+const BASE_BAR_HEIGHT = 1
+const BASE_DIALOG_HEIGHT = 2
 const USER_PREFIX = 'you › '
 
 const THEMES: Record<TerminalTheme, ThemePalette> = {
@@ -158,7 +159,7 @@ export class Spinner {
     const restore = '\x1b8'
 
     if (rows <= BASE_BAR_HEIGHT) return
-    process.stdout.write(`\n\n\x1b[2A${save}\x1b[1;${rows - BASE_BAR_HEIGHT}r${restore}`)
+    process.stdout.write(`\n\x1b[1A${save}\x1b[1;${rows - BASE_BAR_HEIGHT}r${restore}`)
   }
 
   applyScrollRegion() {
@@ -411,8 +412,8 @@ export class Spinner {
 
   private getChatHeight(): number {
     const totalRows = process.stdout.rows || 24
-    const maxHeight = Math.max(BASE_BAR_HEIGHT, totalRows)
-    const neededHeight = this.chatHistory.length + BASE_BAR_HEIGHT
+    const maxHeight = Math.max(BASE_DIALOG_HEIGHT, totalRows)
+    const neededHeight = this.chatHistory.length + BASE_DIALOG_HEIGHT
     return Math.min(maxHeight, neededHeight)
   }
 
@@ -1184,12 +1185,12 @@ export class Spinner {
       this.renderChat()
       return
     }
-    this.clearExtraRows(BASE_BAR_HEIGHT)
     this.responseMode = false
     this.responseLines = []
     this.promptMode = true
     this.promptText = text
     this.promptCursor = cursorOffset !== undefined ? Math.max(0, Math.min(text.length, cursorOffset)) : text.length
+    this.setOverlayHeight(BASE_DIALOG_HEIGHT)
     this.refresh()
   }
 
@@ -1286,52 +1287,55 @@ export class Spinner {
       statusText = chalk.bold.hex(palette.danger)(activeStatus)
     }
 
-    let hint = ''
-    if (!activeMsg) {
-      if (targetWidth >= 35) {
-        hint = `<${this.shortcutHint}> to chat`
-      }
-    }
-    const hintStyled = hint ? ` ${chalk.hex(palette.rule)('•')} ${chalk.hex(palette.muted)(hint)}` : ''
-    const leftSide = `${eye} ${statusText}${hintStyled}`
-
-    let innerContent = ''
-    let innerVisibleLen = 0
+    const leftPrefix = `${eye} ${statusText}`
+    const leftPrefixLen = stripAnsi(leftPrefix).length
+    let leftSide = leftPrefix
 
     if (activeMsg) {
-      const maxLeftLen = Math.max(0, innerWidth)
-      const rawLeft = activeMsg.trim()
-      const rawLeftLen = stripAnsi(rawLeft).length
-      const displayLeft = rawLeftLen > maxLeftLen
-        ? (maxLeftLen > 3 ? `${rawLeft.slice(0, maxLeftLen - 3)}...` : rawLeft.slice(0, maxLeftLen))
-        : rawLeft
-      const leftLen = stripAnsi(displayLeft).length
+      const maxMsgLen = Math.max(0, targetWidth - 4 - leftPrefixLen - 3)
+      if (maxMsgLen > 0) {
+        const rawLeft = activeMsg.trim()
+        const rawLeftLen = stripAnsi(rawLeft).length
+        const displayLeft = rawLeftLen > maxMsgLen
+          ? (maxMsgLen > 3 ? `${rawLeft.slice(0, maxMsgLen - 3)}...` : rawLeft.slice(0, maxMsgLen))
+          : rawLeft
 
-      let leftStyled = displayLeft
-      if (!displayLeft.includes('\x1b[')) {
-        if (displayLeft.startsWith('Fix:')) {
-          leftStyled = `${chalk.bold.hex(palette.success)('Fix:')}${chalk.hex(palette.text)(displayLeft.slice(4))}`
-        } else if (displayLeft.startsWith('Diagnosing failure')) {
-          leftStyled = chalk.bold.hex(palette.warn)(displayLeft)
-        } else {
-          leftStyled = chalk.hex(palette.text)(displayLeft)
+        let leftStyled = displayLeft
+        if (!displayLeft.includes('\x1b[')) {
+          if (displayLeft.startsWith('Fix:')) {
+            leftStyled = `${chalk.bold.hex(palette.success)('Fix:')}${chalk.hex(palette.text)(displayLeft.slice(4))}`
+          } else if (displayLeft.startsWith('Diagnosing failure')) {
+            leftStyled = chalk.bold.hex(palette.warn)(displayLeft)
+          } else {
+            leftStyled = chalk.hex(palette.text)(displayLeft)
+          }
         }
-      }
 
-      innerContent = leftStyled
-      innerVisibleLen = leftLen
+        leftSide = `${leftPrefix} ${chalk.hex(palette.rule)('•')} ${leftStyled}`
+      }
+    } else if (targetWidth >= 35) {
+      const hint = `<${this.shortcutHint}> to chat`
+      leftSide = `${leftPrefix} ${chalk.hex(palette.rule)('•')} ${chalk.hex(palette.muted)(hint)}`
     }
 
-    const content = this.buildFramedRow(innerContent, innerVisibleLen, targetWidth)
+    this.renderSingleLineBar(leftSide)
+  }
 
-    // Apply themed background to the entire status bar
-    const styledBar = chalk.bgHex(palette.bg)(content)
+  private renderSingleLineBar(leftSide: string) {
+    const palette = this.palette()
+    const cols = process.stdout.columns || 80
+    const rows = process.stdout.rows || 24
+    const targetWidth = Math.max(0, cols - 1)
+    const save = '\x1b7'
+    const restore = '\x1b8'
+    const lineRaw = this.buildHeaderBorderRow(targetWidth, leftSide)
     const bgSeq = chalk.bgHex(palette.bg)(' ').replace(' ', '').replace('\x1b[49m', '')
+    const styledLine = chalk.bgHex(palette.bg)(lineRaw)
     // eslint-disable-next-line no-control-regex
-    const coloredBar = bgSeq ? styledBar.replace(/\x1b\[0m/g, `\x1b[0m${bgSeq}`).replace(/\x1b\[49m$/, '') : styledBar
-    const finalContent = bgSeq ? `${coloredBar}${bgSeq}\x1b[K\x1b[0m` : `${coloredBar}\x1b[K`
+    const coloredLine = bgSeq ? styledLine.replace(/\x1b\[0m/g, `\x1b[0m${bgSeq}`).replace(/\x1b\[49m$/, '') : styledLine
+    const finalLine = bgSeq ? `${coloredLine}${bgSeq}\x1b[K\x1b[0m` : `${coloredLine}\x1b[K`
 
-    this.renderBottomBar(finalContent, leftSide)
+    process.stdout.write(`\x1b[?25l${save}\x1b[${rows};1H${finalLine}${restore}\x1b[?25h`)
   }
 
   private renderBottomBar(content: string, leftSide?: string, cursorCol?: number) {

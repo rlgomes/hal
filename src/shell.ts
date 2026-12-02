@@ -209,7 +209,7 @@ export class ShellSession implements InteractionHandler {
     const cleanEnv: Record<string, string> = {}
     const cols = process.stdout.columns || 80
     const totalRows = process.stdout.rows || 24
-    const rows = Math.max(1, totalRows - 2)
+    const rows = Math.max(1, totalRows - 1)
     const config = loadConfig()
     const shortcut = options.shortcut !== undefined ? options.shortcut : (config.shortcut || 'ctrl+space')
 
@@ -302,7 +302,7 @@ export class ShellSession implements InteractionHandler {
     process.stdout.on('resize', () => {
       const cols = process.stdout.columns || 80
       const totalRows = process.stdout.rows || 24
-      const rows = this.isHiddenForApp ? totalRows : Math.max(1, totalRows - 2)
+      const rows = this.isHiddenForApp ? totalRows : Math.max(1, totalRows - 1)
       this.ptyProcess.resize(cols, rows)
       this.terminal.resize(cols, rows)
       if (process.stdout.isTTY && !this.isHiddenForApp) {
@@ -455,7 +455,7 @@ export class ShellSession implements InteractionHandler {
         if (this.isHiddenForApp) {
           process.stdout.write(processData)
         } else {
-          const isOverlayOpen = this.spinner.isChatMode() || this.spinner.isAlertMode()
+          const isOverlayOpen = this.spinner.isChatMode() || this.spinner.isAlertMode() || this.spinner.isPrompting()
           if (isOverlayOpen) {
             if (enteringAltScreen || exitingAltScreen) {
               process.stdout.write(enteringAltScreen ? '\x1b[?1049h' : '\x1b[?1049l')
@@ -1561,7 +1561,7 @@ export class ShellSession implements InteractionHandler {
     const delayMs = isMockLLM() ? 10 : 30
     this.overlayBackgroundRepaintTimer = setTimeout(() => {
       this.overlayBackgroundRepaintTimer = null
-      if (!this.spinner.isChatMode() && !this.spinner.isAlertMode()) return
+      if (!this.spinner.isChatMode() && !this.spinner.isAlertMode() && !this.spinner.isPrompting()) return
       const totalRows = process.stdout.rows || 24
       const topRows = Math.max(0, totalRows - this.spinner.getBarHeight())
       if (topRows <= 0) return
@@ -1999,7 +1999,7 @@ export class ShellSession implements InteractionHandler {
     this.isHiddenForApp = false
     const cols = process.stdout.columns || 80
     const totalRows = process.stdout.rows || 24
-    const rows = Math.max(1, totalRows - 2)
+    const rows = Math.max(1, totalRows - 1)
     this.ptyProcess.resize(cols, rows)
     this.terminal.resize(cols, rows)
     this.spinner.resume()
