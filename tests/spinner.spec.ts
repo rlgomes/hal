@@ -655,7 +655,7 @@ describe('spinner', () => {
     }
   })
 
-  it('renders chat window, expands up to screen height for longer output, and scrolls back with cursor keys', () => {
+  it('renders chat window, expands up to 2/3 of screen height for longer output, and scrolls back with cursor keys', () => {
     const origColumns = process.stdout.columns
     const origRows = process.stdout.rows
     const spinner = new Spinner()
@@ -710,11 +710,11 @@ describe('spinner', () => {
       expect(spinner.getBarHeight()).toBe(12)
       expect(spinner.isChatScrollable()).toBe(false)
 
-      // Long response expands dialog up to full screen height (24 rows) and enables scrolling once > 22 lines
+      // Long response caps dialog at 2/3 of screen height (16 rows on 24-row terminal) and enables scrolling
       const longResponse = Array.from({ length: 16 }, (_, i) => `Detail ${i + 1}`).join('\n')
       spinner.addChatPrompt('fourth question')
       spinner.addChatResponse(longResponse)
-      expect(spinner.getBarHeight()).toBe(24)
+      expect(spinner.getBarHeight()).toBe(16)
       expect(spinner.isChatScrollable()).toBe(true)
       expect(spinner.canScrollUp()).toBe(true)
       expect(spinner.canScrollDown()).toBe(false)
@@ -910,25 +910,25 @@ describe('spinner', () => {
       expect(openOutput).toContain('\x1b[24;1H')
       expect(openOutput).toContain('│ > ')
 
-      // Once there is content, chat dialog fits only the text within it and caps at screen height on resize
+      // Once there is content, chat dialog fits only the text within it and caps at 2/3 of screen height on resize
       spinner.addChatPrompt('hello')
       expect(spinner.getBarHeight()).toBe(3)
 
       const manyLines = Array.from({ length: 28 }, (_, i) => `Line ${i + 1}`).join('\n')
       spinner.addChatResponse(manyLines)
-      expect(spinner.getBarHeight()).toBe(24)
+      expect(spinner.getBarHeight()).toBe(16)
 
       Object.defineProperty(process.stdout, 'rows', { value: 45, configurable: true })
       spinner.prompt('', 0)
-      expect(spinner.getBarHeight()).toBe(31)
+      expect(spinner.getBarHeight()).toBe(30)
 
       Object.defineProperty(process.stdout, 'rows', { value: 24, configurable: true })
       spinner.prompt('', 0)
-      expect(spinner.getBarHeight()).toBe(24)
+      expect(spinner.getBarHeight()).toBe(16)
 
       spinner.collapseChat()
       expect(spinner.getBarHeight()).toBe(1)
-      expect(clearedRanges[clearedRanges.length - 1]).toEqual({ startRow: 1, endRow: 23 })
+      expect(clearedRanges[clearedRanges.length - 1]).toEqual({ startRow: 9, endRow: 23 })
     } finally {
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
       Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
@@ -1031,10 +1031,10 @@ describe('spinner', () => {
       expect(lastChunk).toContain('Hal detected potentially harmful')
       expect(lastChunk).toContain('Do you want to proceed with executing this command? (y/N) ')
 
-      // On a shorter terminal, caps at totalRows - 3 and enables scrolling
+      // On a shorter terminal, caps at 2/3 of screen height (6 rows on 10-row terminal) and enables scrolling
       Object.defineProperty(process.stdout, 'rows', { value: 10, configurable: true })
       spinner.showAlert(alertBody, 'Do you want to proceed with executing this command? (y/N) ', 'Warning', 'red')
-      expect(spinner.getBarHeight()).toBe(7)
+      expect(spinner.getBarHeight()).toBe(6)
       expect(spinner.canScrollUp()).toBe(false)
       expect(spinner.canScrollDown()).toBe(true)
 

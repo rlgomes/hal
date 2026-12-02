@@ -410,9 +410,13 @@ export class Spinner {
     return [...this.allResponseLines]
   }
 
+  private getMaxDialogHeight(totalRows: number): number {
+    return Math.max(BASE_DIALOG_HEIGHT, Math.floor((totalRows * 2) / 3))
+  }
+
   private getChatHeight(): number {
     const totalRows = process.stdout.rows || 24
-    const maxHeight = Math.max(BASE_DIALOG_HEIGHT, totalRows)
+    const maxHeight = this.getMaxDialogHeight(totalRows)
     const neededHeight = this.chatHistory.length + BASE_DIALOG_HEIGHT
     return Math.min(maxHeight, neededHeight)
   }
@@ -964,7 +968,7 @@ export class Spinner {
     const totalRows = process.stdout.rows || 24
     const targetWidth = Math.max(0, cols - 1)
     const maxWidth = Math.max(10, targetWidth - 4)
-    const maxHeight = Math.max(3, totalRows - 3)
+    const maxHeight = Math.max(3, this.getMaxDialogHeight(totalRows))
 
     this.alertMode = true
     this.chatMode = false
