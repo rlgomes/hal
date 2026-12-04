@@ -10,6 +10,7 @@ import {
 } from './config'
 import { registerVoiceCommands } from './voice/cli'
 import { registerHooksCommands } from './hooks/cli'
+import { registerRecipesCommands } from './recipes/cli'
 
 import * as fs from 'fs'
 import * as net from 'net'
@@ -198,6 +199,7 @@ program
 
 registerVoiceCommands(program)
 registerHooksCommands(program)
+registerRecipesCommands(program)
 
 program
   .argument('[prompt...]', 'The prompt to send to the LLM')

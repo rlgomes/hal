@@ -16,6 +16,7 @@ import {
 import { ROUTINE_CREATOR_SYSTEM_PROMPT } from './prompts'
 import { RoutineDefinition } from './types'
 import { getRoutineTools } from '../tools/routines'
+import { RecipeManager } from '../recipes'
 import {
   InteractionHandler,
   ConsoleInteractionHandler
@@ -306,13 +307,18 @@ export async function runRoutineCreatorInteractive(
   const interaction = options.interaction || new ConsoleInteractionHandler()
   try {
     const tools = getRoutineTools({ interaction }).filter((t) => t.name === 'save_routine' || t.name === 'cancel_routine')
+    const savedRecipes = new RecipeManager().getAll()
+    const recipesContext = savedRecipes.length > 0
+      ? `\n\n# AVAILABLE SAVED RECIPES:\n${savedRecipes.map(r => `- ${r.name}: ${r.description} -> ${r.command}`).join('\n')}`
+      : ''
+    const systemPrompt = `${ROUTINE_CREATOR_SYSTEM_PROMPT}${recipesContext}`
     const llm = new LLM({
       agentName: 'core',
       model: options.model,
-      systemPromptSuffix: ROUTINE_CREATOR_SYSTEM_PROMPT
+      systemPromptSuffix: systemPrompt
     })
     const baseMessages: BaseMessage[] = [
-      new SystemMessage(ROUTINE_CREATOR_SYSTEM_PROMPT)
+      new SystemMessage(systemPrompt)
     ]
 
     let lastDraftContent = ''

@@ -2,6 +2,10 @@ import { MemoryManager } from '../memory'
 import { SkillManager } from '../skills'
 import { ShellHistory } from '../history'
 import { InteractionHandler } from '../interaction'
+import {
+  RecipeManager,
+  RecipeRunResult
+} from '../recipes'
 import { getExecutionTools } from './execution'
 import { getMemoryTools } from './memory'
 import { getSkillTools } from './skills'
@@ -11,6 +15,7 @@ import { getSecurityTools } from './security'
 import { getPermissionTools } from './permissions'
 import { getVoiceTools } from './voice'
 import { getPersonalityTools } from './personality'
+import { getRecipeTools } from './recipes'
 import {
   getScreenTools,
   ScreenReader
@@ -29,11 +34,14 @@ export interface ToolContext {
   memoryManager: MemoryManager
   skillManager: SkillManager
   shellHistory: ShellHistory
+  recipeManager?: RecipeManager
   interaction?: InteractionHandler
   autonomous?: boolean
   sessionId?: string
   configPath?: string
   getScreenText?: ScreenReader
+  getCwd?: () => string
+  onRecipeComplete?: (result: RecipeRunResult) => void
 }
 
 export function getTools(context: ToolContext) {
@@ -47,7 +55,8 @@ export function getTools(context: ToolContext) {
     ...getSecurityTools(),
     ...getPermissionTools(context),
     ...getVoiceTools(),
-    ...getPersonalityTools(context)
+    ...getPersonalityTools(context),
+    ...getRecipeTools(context)
   ]
 }
 

@@ -1,6 +1,10 @@
 import { MemoryManager } from './memory'
 import { SkillManager } from './skills'
 import {
+  RecipeManager,
+  RecipeRunResult
+} from './recipes'
+import {
   LLM,
   isMockLLM
 } from './llm'
@@ -55,6 +59,9 @@ export interface BrainOptions {
   sessionId?: string
   getScreenText?: ScreenReader
   configPath?: string
+  recipeManager?: RecipeManager
+  getCwd?: () => string
+  onRecipeComplete?: (result: RecipeRunResult) => void
 }
 
 export type BrainResponse =
@@ -190,7 +197,11 @@ export function extractRegexToolCall(content: string, autonomous = false): ToolC
     check_command_security: 'command',
     read_console_screen: null,
     speak: 'text',
-    stop_speaking: null
+    stop_speaking: null,
+    save_recipe: 'name',
+    list_recipes: null,
+    delete_recipe: 'name',
+    run_recipe: 'name'
   }
   let matchedToolName = ''
   let matchedArgs = ''
@@ -252,6 +263,7 @@ export function extractFallbackToolCall(content: string, autonomous = false): To
 export class Brain {
   private memoryManager: MemoryManager
   private skillManager: SkillManager
+  private recipeManager: RecipeManager
   private history: ShellHistory
   private showThinking: boolean
   private interaction: InteractionHandler
@@ -259,17 +271,22 @@ export class Brain {
   private sessionId?: string
   private getScreenText?: ScreenReader
   private configPath?: string
+  private getCwd?: () => string
+  private onRecipeComplete?: (result: RecipeRunResult) => void
   public llm: LLM
 
   constructor(options: BrainOptions = {}) {
     this.memoryManager = new MemoryManager()
     this.skillManager = new SkillManager()
+    this.recipeManager = options.recipeManager || new RecipeManager()
     this.showThinking = process.env.SHOW_THINKING === 'true' || Boolean(options.showThinking)
     this.history = new ShellHistory()
     this.autonomous = Boolean(options.autonomous)
     this.sessionId = options.sessionId
     this.getScreenText = options.getScreenText
     this.configPath = options.configPath
+    this.getCwd = options.getCwd
+    this.onRecipeComplete = options.onRecipeComplete
     this.interaction = options.interaction || (this.autonomous ? new NoopInteractionHandler() : new ConsoleInteractionHandler())
   }
 
@@ -314,6 +331,8 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
       if (!this.autonomous) {
         promptSections.push('Voice Output:\nWhen the user asks you to say something, speak, talk, announce, or read text aloud, ALWAYS call the speak tool instead of only replying in text. To stop audio playback, call stop_speaking.')
       }
+
+      promptSections.push('Recipes:\nWhen the user teaches you a command to run for a phrase or task (e.g. "when I ask you X, run Y" or "this is how I upgrade my brew packages: brew update && brew upgrade -y"), ALWAYS call save_recipe (do NOT use store_memory or execute_command). When the user asks to run a task matching a Saved Recipe, call run_recipe (passing any <param> values if needed) instead of execute_command.')
 
       promptSections.push(directive)
 
@@ -373,6 +392,15 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
         inputSections.push(`Relevant Context from Memory:\n${uniqueFacts.map(fact => `- ${fact}`).join('\n')}`)
       }
 
+      const savedRecipes = this.recipeManager.getAll()
+      if (savedRecipes.length > 0) {
+        const recipesSummary = savedRecipes.map(r => {
+          const paramsPart = r.params && r.params.length > 0 ? ` (params: ${r.params.map(p => `<${p}>`).join(', ')})` : ''
+          return `- ${r.name}: ${r.description} -> ${r.command}${paramsPart}`
+        }).join('\n')
+        inputSections.push(`Saved Recipes:\n${recipesSummary}`)
+      }
+
       inputSections.push(`User Input: ${input}`)
       const finalInput = inputSections.join('\n\n')
 
@@ -380,16 +408,20 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
         memoryManager: this.memoryManager,
         shellHistory: this.history,
         skillManager: this.skillManager,
+        recipeManager: this.recipeManager,
         interaction: this.interaction,
         autonomous: this.autonomous,
         sessionId: this.sessionId,
         getScreenText: this.getScreenText,
-        configPath: this.configPath
+        configPath: this.configPath,
+        getCwd: this.getCwd,
+        onRecipeComplete: this.onRecipeComplete
       })
       const boundTools = selectToolsForInput(tools, {
         input,
         hasInstalledSkills: this.skillManager.getSkills().length > 0,
-        hasActivePeers: listActiveSessions(this.sessionId).length > 0
+        hasActivePeers: listActiveSessions(this.sessionId).length > 0,
+        hasRecipes: savedRecipes.length > 0
       })
 
       const baseMessages: BaseMessage[] = []

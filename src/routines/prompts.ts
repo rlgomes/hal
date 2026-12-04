@@ -69,12 +69,15 @@ CRITICAL INSTRUCTIONS:
 - id must be a kebab-case identifier (lowercase letters, numbers, and hyphens).
 - cadence must be quoted if it contains asterisks or special characters, e.g. "0 */4 * * *".
 - If the user asks to run a command (such as echo "hello world"), include that exact command in the steps.
+- If the user asks to schedule a saved recipe (e.g. "run my upgrade-brew recipe every Sunday"), include a step instructing Hal to call run_recipe with that recipe name (and any required parameters).
 `
 
 export function isRoutineCreationIntent(input: string): boolean {
   const normalized = input.trim().toLowerCase().replace(/^(hal|hel)\s+/, '')
   const patterns = [
     /^(let'?s|can\s+we|please\s+|help\s+me\s+|i\s+want\s+to\s+|i\s+need\s+to\s+|i\s+would\s+like\s+to\s+)?\s*(create|add|new|setup|make|schedule)\s+(a\s+|an\s+)?(scheduled\s+|recurring\s+)?(task|job|routine)\b/i,
+    /^(let'?s|can\s+we|please\s+|help\s+me\s+)?\s*schedule\s+(my\s+|the\s+)?.*recipe\b/i,
+    /^(run|execute)\s+(my\s+|the\s+)?.*recipe\b.*\b(every|daily|hourly|weekly|monthly)\b/i,
     /^(task|job|routine)\s+(create|new|add|schedule)\b/i,
     /^prompt\s+it\s+to\s+create\s+(a\s+)?(task|job|routine)\b/i,
     /^(task|job|routine):\s+/i

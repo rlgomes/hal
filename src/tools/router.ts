@@ -4,6 +4,7 @@ export interface ToolSelectionOptions {
   input: string
   hasInstalledSkills?: boolean
   hasActivePeers?: boolean
+  hasRecipes?: boolean
 }
 
 const VOICE_TOOLS = new Set([
@@ -66,6 +67,14 @@ const PERSONALITY_TOOLS = new Set([
   'get_personality'
 ])
 
+const RECIPE_MANAGEMENT_TOOLS = new Set([
+  'save_recipe',
+  'list_recipes',
+  'delete_recipe'
+])
+
+const RECIPE_RUN_TOOL = 'run_recipe'
+
 const OPTIONAL_TOOLS = new Set([
   ...VOICE_TOOLS,
   ...HISTORY_TOOLS,
@@ -76,7 +85,9 @@ const OPTIONAL_TOOLS = new Set([
   ...SKILL_MANAGEMENT_TOOLS,
   SKILL_READ_TOOL,
   ...SECURITY_TOOLS,
-  ...PERSONALITY_TOOLS
+  ...PERSONALITY_TOOLS,
+  ...RECIPE_MANAGEMENT_TOOLS,
+  RECIPE_RUN_TOOL
 ])
 
 const VOICE_INTENT_PATTERN = /\b(say|saying|said|speak|speaking|spoke|voice|talk|talking|aloud|out\s+loud|announce|announcement|verbalize|pronounce|mute|quiet|silence|shut\s+up|hush|shush|tts|audio|read\s+.*\bto\s+me)\b/i
@@ -88,6 +99,7 @@ const PEER_CONTEXTUAL_INTENT_PATTERN = /\b(shell|shells|terminal|terminals|tab|t
 const SKILL_INTENT_PATTERN = /\b(skill|skills|plugin|plugins|extension|extensions)\b/i
 const SECURITY_INTENT_PATTERN = /\b(safe|safety|unsafe|security|secure|harmful|dangerous|malicious|suspicious|homoglyph|unicode|invisible|bidi|trojan|pastejack|check\s+(this\s+)?command|inspect\s+command)\b/i
 const PERSONALITY_INTENT_PATTERN = /\b(personality|humor|sarcasm|sarcastic|honesty|candor|verbosity|verbose|warmth|tone|tone\s+down|dial\s+(up|down)|tars|hal9000|mentor|unix_purist)\b/i
+const RECIPE_INTENT_PATTERN = /\b(recipe|recipes|trick|tricks|macro|macros|shortcut|shortcuts|this\s+is\s+how\s+i|here'?s?\s+how\s+i|remember\s+how\s+(i|to)|teach\s+you|save\s+(this|a)\s+(command|recipe)|when(ever)?\s+i\s+(ask|say|tell|type|prompt)|if\s+i\s+(ask|say|tell|type|prompt)\s+(you\s+)?(to\s+)?.*(run|execute|do)|you\s+should\s+(simply\s+|just\s+)?(run|execute))\b/i
 
 export function selectToolsForInput<T extends { name: string }>(
   tools: T[],
@@ -104,6 +116,8 @@ export function selectToolsForInput<T extends { name: string }>(
   const includeSkillRead = includeSkillManagement || Boolean(options.hasInstalledSkills)
   const includeSecurity = SECURITY_INTENT_PATTERN.test(input)
   const includePersonality = PERSONALITY_INTENT_PATTERN.test(input)
+  const includeRecipeManagement = RECIPE_INTENT_PATTERN.test(input)
+  const includeRecipeRun = includeRecipeManagement || Boolean(options.hasRecipes)
 
   return tools.filter((tool) => {
     const name = tool.name
@@ -118,6 +132,8 @@ export function selectToolsForInput<T extends { name: string }>(
     if (name === SKILL_READ_TOOL) return includeSkillRead
     if (SECURITY_TOOLS.has(name)) return includeSecurity
     if (PERSONALITY_TOOLS.has(name)) return includePersonality
+    if (RECIPE_MANAGEMENT_TOOLS.has(name)) return includeRecipeManagement
+    if (name === RECIPE_RUN_TOOL) return includeRecipeRun
     return false
   })
 }
