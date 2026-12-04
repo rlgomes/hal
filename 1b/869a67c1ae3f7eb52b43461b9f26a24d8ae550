@@ -1,0 +1,28 @@
+src/brain.ts
+  h_f290e669d7cd1b 5-6,20,337,403-408,498-500,703-716
+src/recipes/cli.ts
+  h_f290e669d7cd1b 33
+src/recipes/index.ts
+  h_f290e669d7cd1b 43-81
+src/routines/prompts.ts
+  h_f290e669d7cd1b 72
+src/tools/index.ts
+  h_f290e669d7cd1b 24-27
+src/tools/recipes.ts
+  h_f290e669d7cd1b 49,51,54,68,79,96
+src/tools/router.ts
+  h_f290e669d7cd1b 102,105-108,124-126,130
+tests/recipes.spec.ts
+  h_f290e669d7cd1b 19,256,260-261,264,268-269,281-289,402,405-408,410-460
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1b869a67c1ae3f7eb52b43461b9f26a24d8ae550",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
