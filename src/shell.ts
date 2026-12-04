@@ -702,9 +702,7 @@ export class ShellSession implements InteractionHandler {
   private isFixAcceptShortcut(chunk: string): boolean {
     return chunk === '\n' ||
       chunk === '\x1b[13;5u' ||
-      chunk === '\x1b[27;5;13~' ||
-      chunk === '\x1b\r' ||
-      chunk === '\x1b\n'
+      chunk === '\x1b[27;5;13~'
   }
 
   private isEscapeKey(chunk: string): boolean {
@@ -747,7 +745,7 @@ export class ShellSession implements InteractionHandler {
       }
       this.pendingFixCommand = analysis.suggestedCommand
       const label = analysis.suggestedLabel || analysis.suggestedCommand
-      this.spinner.fix(`Fix: ${label} • Tab to accept • Alt+Enter to run`)
+      this.spinner.fix(`Fix: ${label} • Tab to accept • Ctrl+Enter to run`)
 
       if (!ambient) {
         if (analysis.category === 'bad_execution') {
@@ -827,7 +825,7 @@ export class ShellSession implements InteractionHandler {
 
         this.pendingFixCommand = commandToRun
         const label = cleanSolution ? cleanSolution : commandToRun
-        this.spinner.fix(`Fix: ${label} • Tab to accept • Alt+Enter to run`)
+        this.spinner.fix(`Fix: ${label} • Tab to accept • Ctrl+Enter to run`)
 
         if (!ambient) {
           if (!securityCheck.isSafe) {
@@ -2367,7 +2365,7 @@ export class ShellSession implements InteractionHandler {
         this.pendingFixCommand = commandToRun
         this.pendingCommand = ''
         const label = commandToRun.length > 25 ? `${commandToRun.slice(0, 22)}...` : commandToRun
-        const actionMsg = `Run: ${label} • Tab to accept • Alt+Enter to run`
+        const actionMsg = `Run: ${label} • Tab to accept • Ctrl+Enter to run`
         this.conversationLogger.logResponse(responseText || '', actionMsg)
         if (this.spinner.isChatMode() || wasBackgroundProcessing) {
           if (wasBackgroundProcessing) {

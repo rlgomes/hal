@@ -58,7 +58,7 @@ describe('ConversationLogger', () => {
   test('logs hal response with action message and handles multi-line content', () => {
     const testDate = new Date('2026-11-27T10:15:35.000Z')
     const response = 'You can use df -h to view free space.\nLine 2 detail.'
-    const action = 'Run: df -h • Tab to accept • Alt+Enter to run'
+    const action = 'Run: df -h • Tab to accept • Ctrl+Enter to run'
 
     logger.logResponse(response, action, testDate)
 
@@ -67,7 +67,7 @@ describe('ConversationLogger', () => {
 
     expect(content).toContain('[2026-11-27T10:15:35.000Z] [Hal]')
     expect(content).toContain('You can use df -h to view free space.\nLine 2 detail.')
-    expect(content).toContain('Action: Run: df -h • Tab to accept • Alt+Enter to run')
+    expect(content).toContain('Action: Run: df -h • Tab to accept • Ctrl+Enter to run')
   })
 
   test('daily rotating log writes to different files across days and appends within the same day', () => {

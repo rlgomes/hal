@@ -432,7 +432,7 @@ describe('spinner', () => {
       expect(lastChunk).toContain('\x1b[24;1H')
 
       // Multi-line response with action command
-      spinner.showResponse('Command explanation', 'Run: git status • Tab to accept • Alt+Enter to run')
+      spinner.showResponse('Command explanation', 'Run: git status • Tab to accept • Ctrl+Enter to run')
       expect(spinner.isShowingResponse()).toBe(true)
       expect(spinner.getBarHeight()).toBe(2)
       lastChunk = writtenChunks[writtenChunks.length - 1]

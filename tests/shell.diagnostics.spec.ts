@@ -104,7 +104,7 @@ test('hal shell automatically indicates fix in status bar on failure and accepts
       }
 
       // Hal should update status bar with Fix and accept prompt
-      if (step === 1 && output.includes('Fix:') && (output.includes('Alt+Enter') || output.includes('Tab to accept'))) {
+      if (step === 1 && output.includes('Fix:') && (output.includes('Ctrl+Enter') || output.includes('Tab to accept'))) {
         step = 2
         setTimeout(() => {
           // Send Ctrl+Enter (\n) to accept fix
@@ -154,8 +154,8 @@ test('hal shell automatically diagnoses misspelled command and executes fix via 
         }, 100)
       }
 
-      // Step 1: Status bar indicates Fix: git --version • Tab to accept • Alt+Enter to run
-      if (step === 1 && (output.includes('Fix: git --version') || output.includes('Alt+Enter to run') || output.includes('Tab to accept'))) {
+      // Step 1: Status bar indicates Fix: git --version • Tab to accept • Ctrl+Enter to run
+      if (step === 1 && (output.includes('Fix: git --version') || output.includes('Ctrl+Enter to run') || output.includes('Tab to accept'))) {
         step = 2
         setTimeout(() => {
           // Press Ctrl+Enter (\n) to accept and execute the corrected command
