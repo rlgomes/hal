@@ -26,6 +26,10 @@ import {
   isMockLLM
 } from './llm'
 import { Brain } from './brain'
+import {
+  RecipeRunResult,
+  formatRecipeCompletionMessage
+} from './recipes'
 import { ShellHistory } from './history'
 import {
   OSC_11_QUERY,
@@ -233,7 +237,9 @@ export class ShellSession implements InteractionHandler {
     this.brain = new Brain({
       interaction: this,
       sessionId: this.sessionId,
-      getScreenText: (screenOptions) => this.getScreenText(screenOptions)
+      getScreenText: (screenOptions) => this.getScreenText(screenOptions),
+      getCwd: () => this.getShellCwd(),
+      onRecipeComplete: (result) => this.handleRecipeComplete(result)
     })
     this.history = new ShellHistory(this.brain.llm)
     this.conversationLogger = new ConversationLogger({ dir: options.conversationsDir })
@@ -890,17 +896,51 @@ export class ShellSession implements InteractionHandler {
   }
 
   async ask(promptText: string): Promise<string | null> {
-    this.spinner.waiting(promptText.trim())
-    process.stdout.write(promptText)
+    const inChatOverlay = this.spinner.isChatMode()
+    if (inChatOverlay) {
+      this.spinner.addChatResponse(promptText.trim())
+    } else {
+      this.spinner.waiting(promptText.trim())
+      process.stdout.write(promptText)
+    }
 
     return new Promise<string | null>((resolve) => {
       this.interactionBuffer = ''
       this.activeInteractionPrompt = (answer) => {
         this.activeInteractionPrompt = null
-        this.spinner.idle(true)
+        if (!inChatOverlay) {
+          this.spinner.idle(true)
+        }
         resolve(answer)
       }
     })
+  }
+
+  private handleRecipeComplete(result: RecipeRunResult): void {
+    const message = formatRecipeCompletionMessage(result)
+    this.conversationLogger.logResponse(message)
+
+    if (this.isHiddenForApp) {
+      return
+    }
+
+    if (this.spinner.isChatMode()) {
+      this.spinner.addChatResponse(message)
+      return
+    }
+
+    if (!this.isProcessing && !this.waitingForSecurityConfirm && !this.activeInteractionPrompt) {
+      this.ptyOutputWhileOverlayOpen = false
+      this.spinner.saveCursor()
+      if (process.stdout.isTTY) {
+        process.stdout.write('\x1b[?2004h')
+      }
+      this.spinner.addChatResponse(message)
+      this.isPromptMode = true
+      this.isPersistentPromptMode = true
+    } else {
+      this.spinner.showResponse(message)
+    }
   }
 
   async confirm(promptText: string, defaultYes = true): Promise<boolean> {
@@ -985,6 +1025,51 @@ export class ShellSession implements InteractionHandler {
 
     if (this.voiceClient && chunk.includes('\u0003')) {
       this.voiceClient.stop().catch(() => {})
+    }
+
+    if (this.activeInteractionPrompt) {
+      const inChatOverlay = this.spinner.isChatMode()
+      if (chunk === '\r' || chunk === '\n') {
+        const answer = this.interactionBuffer
+        const callback = this.activeInteractionPrompt
+        if (!inChatOverlay) {
+          process.stdout.write('\n')
+        }
+        this.interactionBuffer = ''
+        this.activeInteractionPrompt = null
+        callback(answer)
+        return
+      }
+      if (chunk === '\u0003' || this.isEscapeKey(chunk)) { // Ctrl+C or Escape
+        const callback = this.activeInteractionPrompt
+        if (!inChatOverlay) {
+          process.stdout.write('^C\n')
+        }
+        this.interactionBuffer = ''
+        this.activeInteractionPrompt = null
+        callback(null)
+        return
+      }
+      if (chunk === '\x7f' || chunk === '\b') {
+        if (this.interactionBuffer.length > 0) {
+          this.interactionBuffer = this.interactionBuffer.slice(0, -1)
+          if (inChatOverlay) {
+            this.spinner.prompt(this.interactionBuffer, this.interactionBuffer.length)
+          } else {
+            process.stdout.write('\b \b')
+          }
+        }
+        return
+      }
+      if (!chunk.startsWith('\x1b')) {
+        this.interactionBuffer += chunk
+        if (inChatOverlay) {
+          this.spinner.prompt(this.interactionBuffer, this.interactionBuffer.length)
+        } else {
+          process.stdout.write(chunk)
+        }
+      }
+      return
     }
 
     if (this.isProcessing) {
@@ -1107,38 +1192,6 @@ export class ShellSession implements InteractionHandler {
         }
       }
       await this.processPastedChunk(chunk)
-      return
-    }
-
-    if (this.activeInteractionPrompt) {
-      if (chunk === '\r' || chunk === '\n') {
-        const answer = this.interactionBuffer
-        const callback = this.activeInteractionPrompt
-        process.stdout.write('\n')
-        this.interactionBuffer = ''
-        this.activeInteractionPrompt = null
-        callback(answer)
-        return
-      }
-      if (chunk === '\u0003') { // Ctrl+C
-        const callback = this.activeInteractionPrompt
-        process.stdout.write('^C\n')
-        this.interactionBuffer = ''
-        this.activeInteractionPrompt = null
-        callback(null)
-        return
-      }
-      if (chunk === '\x7f' || chunk === '\b') {
-        if (this.interactionBuffer.length > 0) {
-          this.interactionBuffer = this.interactionBuffer.slice(0, -1)
-          process.stdout.write('\b \b')
-        }
-        return
-      }
-      if (!chunk.startsWith('\x1b')) {
-        this.interactionBuffer += chunk
-        process.stdout.write(chunk)
-      }
       return
     }
 
