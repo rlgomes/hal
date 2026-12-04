@@ -46,13 +46,12 @@ export function getRecipeTools(context: RecipeToolContext = {}) {
     {
       name: 'save_recipe',
       description:
-        'Save or update a named shell command recipe (mini-skill / trick) so the user can invoke it later by name or description. ' +
+        'Save or update a named shell command recipe so the user can invoke it later by name or description. ' +
         'ALWAYS use this (NOT store_memory or execute_command) when the user teaches Hal what command to run for a phrase or task ' +
-        '(e.g. "when I ask you \'upgrade brew packages\' you should simply run \'brew update && brew upgrade -y\'" or ' +
-        '"this is how I upgrade my brew packages: brew update && brew upgrade -y"). ' +
+        '(e.g. "when I ask you \'<task>\', run \'<command>\'", "this is how I <task>: <command>", or "save a recipe for <task>"). ' +
         'Supports optional parameter placeholders like <env> or <service> inside the command.',
       schema: z.object({
-        name: z.string().describe('Short kebab-case name for the recipe (e.g. "upgrade-brew", "deploy-service")'),
+        name: z.string().describe('Short kebab-case name for the recipe (e.g. "clean-logs", "deploy-service")'),
         description: z.string().describe('Short description of what the recipe does'),
         command: z.string().describe('The shell command template to run (may contain <param> placeholders)'),
         autoRun: z.boolean().optional().describe('If true, run without asking for confirmation (default: false)')
@@ -66,7 +65,7 @@ export function getRecipeTools(context: RecipeToolContext = {}) {
       const manager = getManager()
       const recipes = manager.getAll()
       if (recipes.length === 0) {
-        return 'No recipes saved yet. Teach me one like: "this is how I upgrade brew: brew update && brew upgrade -y".'
+        return 'No recipes saved yet. Teach me one like: "when I ask you to <task>, run <command>".'
       }
       const lines = recipes.map(r => {
         const paramsStr = r.params && r.params.length > 0 ? ` [params: ${r.params.join(', ')}]` : ''
@@ -77,7 +76,7 @@ export function getRecipeTools(context: RecipeToolContext = {}) {
     },
     {
       name: 'list_recipes',
-      description: 'List all saved shell command recipes.',
+      description: 'List all saved shell command recipes, including their descriptions, commands, parameters, and auto-run settings.',
       schema: z.object({}),
       metadata: interactiveMetadata
     }
@@ -94,7 +93,7 @@ export function getRecipeTools(context: RecipeToolContext = {}) {
     },
     {
       name: 'delete_recipe',
-      description: 'Delete a saved recipe by name.',
+      description: 'Delete or forget a saved recipe by name (e.g. when the user asks to remove, delete, or forget a recipe).',
       schema: z.object({
         name: z.string().describe('Name of the recipe to delete')
       }),

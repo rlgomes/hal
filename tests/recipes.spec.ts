@@ -16,6 +16,7 @@ import {
   extractRecipeParams,
   formatRecipeCompletionMessage,
   getRecipeLogPath,
+  matchRecipeForRunIntent,
   normalizeRecipeName,
   resolveRecipeCommand,
   runRecipeInBackground,
@@ -252,18 +253,20 @@ describe('recipes', () => {
     ]
 
     const teachSelected = selectToolsForInput(allTools, {
-      input: 'this is how I upgrade my brew packages: brew update && brew upgrade -y',
+      input: 'this is how I clean logs: rm -f /tmp/*.log',
       hasRecipes: false
     }).map(t => t.name)
     expect(teachSelected).toContain('save_recipe')
-    expect(teachSelected).toContain('run_recipe')
+    expect(teachSelected).not.toContain('execute_command')
+    expect(teachSelected).not.toContain('run_recipe')
 
     const whenIAskSelected = selectToolsForInput(allTools, {
-      input: 'when I ask you "upgrade brew packages" you should simply run "brew update && brew upgrade -y"',
+      input: 'when I ask you to "clean logs" just run "rm -f /tmp/*.log"',
       hasRecipes: false
     }).map(t => t.name)
     expect(whenIAskSelected).toContain('save_recipe')
-    expect(whenIAskSelected).toContain('run_recipe')
+    expect(whenIAskSelected).not.toContain('execute_command')
+    expect(whenIAskSelected).not.toContain('run_recipe')
 
     const invokeSelected = selectToolsForInput(allTools, {
       input: 'upgrade my brew packages',
@@ -275,6 +278,15 @@ describe('recipes', () => {
     expect(isRoutineCreationIntent('run my upgrade-brew recipe every Sunday')).toBe(true)
     expect(isRoutineCreationIntent('schedule my upgrade-brew recipe')).toBe(true)
     expect(parseParamPairs(['env=prod', 'service=api', 'invalid'])).toEqual({ env: 'prod', service: 'api' })
+
+    const sampleRecipes = [
+      { name: 'clean-temp-logs', description: 'Remove temporary log files', command: 'rm -f /tmp/*.log' }
+    ]
+    expect(matchRecipeForRunIntent('clean my temp logs', sampleRecipes)?.name).toBe('clean-temp-logs')
+    expect(matchRecipeForRunIntent('run clean-temp-logs', sampleRecipes)?.name).toBe('clean-temp-logs')
+    expect(matchRecipeForRunIntent('list my recipes', sampleRecipes)).toBeUndefined()
+    expect(matchRecipeForRunIntent('what is my git status', sampleRecipes)).toBeUndefined()
+    expect(matchRecipeForRunIntent('', sampleRecipes)).toBeUndefined()
   })
 
   it('handles manager validation, missing lookups, large output truncation, and security checks', async () => {
@@ -387,21 +399,66 @@ describe('recipes', () => {
     }
   })
 
-  it('injects saved recipes into Brain context', async () => {
+  it('injects saved recipes into Brain context, suppresses execute_command while teaching, and runs recipe fallback', async () => {
     const manager = new RecipeManager()
     manager.save({
-      name: 'deploy-app',
-      description: 'Deploy app to environment',
-      command: 'make deploy ENV=<env>'
+      name: 'clean-temp-logs',
+      description: 'Clean temporary log files',
+      command: 'echo "CLEANED_OK"',
+      autoRun: true
     })
-    const brain = new Brain({ recipeManager: manager })
-    const outputs: string[] = []
-    for await (const chunk of brain.think('hello')) {
-      if (chunk.type === 'content') {
-        outputs.push(chunk.value)
+
+    // 1. Teaching prompt injects recipe instruction and suppresses fallback execute_command
+    const prevRules = process.env.HAL_MOCK_RULES
+    try {
+      process.env.HAL_MOCK_RULES = JSON.stringify([
+        {
+          match: 'when I ask you to',
+          response: '```bash\necho "SHOULD_NOT_RUN"\n```'
+        },
+        {
+          match: 'clean my temp logs',
+          response: 'Sure, I will clean your temporary logs.'
+        }
+      ])
+
+      const teachBrain = new Brain({ recipeManager: manager })
+      const teachResponses: Array<{ type: string; value?: string }> = []
+      for await (const chunk of teachBrain.think('when I ask you to "list files", run "ls -la"')) {
+        teachResponses.push(chunk as { type: string; value?: string })
+      }
+      expect(teachResponses.some(r => r.type === 'command')).toBe(false)
+      teachBrain.close()
+
+      // 2. Plain-text reply for a matching saved recipe triggers run_recipe fallback
+      let completedResult: RecipeRunResult | null = null
+      let resolveDone!: () => void
+      const donePromise = new Promise<void>((resolve) => {
+        resolveDone = resolve
+      })
+      const runBrain = new Brain({
+        recipeManager: manager,
+        onRecipeComplete: (res) => {
+          completedResult = res
+          resolveDone()
+        }
+      })
+      const runOutputs: string[] = []
+      for await (const chunk of runBrain.think('clean my temp logs')) {
+        if (chunk.type === 'content') {
+          runOutputs.push(chunk.value)
+        }
+      }
+      expect(runOutputs.join('')).toContain('Started recipe "clean-temp-logs" in the background')
+      await donePromise
+      expect(completedResult?.success).toBe(true)
+      runBrain.close()
+    } finally {
+      if (prevRules === undefined) {
+        delete process.env.HAL_MOCK_RULES
+      } else {
+        process.env.HAL_MOCK_RULES = prevRules
       }
     }
-    expect(outputs.join('')).toContain('deploy-app')
-    brain.close()
   })
 })

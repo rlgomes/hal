@@ -69,7 +69,7 @@ CRITICAL INSTRUCTIONS:
 - id must be a kebab-case identifier (lowercase letters, numbers, and hyphens).
 - cadence must be quoted if it contains asterisks or special characters, e.g. "0 */4 * * *".
 - If the user asks to run a command (such as echo "hello world"), include that exact command in the steps.
-- If the user asks to schedule a saved recipe (e.g. "run my upgrade-brew recipe every Sunday"), include a step instructing Hal to call run_recipe with that recipe name (and any required parameters).
+- If the user asks to schedule a saved recipe (e.g. "run my <recipe-name> recipe every Sunday"), include a step instructing Hal to call run_recipe with that recipe name (and any required parameters).
 `
 
 export function isRoutineCreationIntent(input: string): boolean {

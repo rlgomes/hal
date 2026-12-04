@@ -2,7 +2,8 @@ import { MemoryManager } from './memory'
 import { SkillManager } from './skills'
 import {
   RecipeManager,
-  RecipeRunResult
+  RecipeRunResult,
+  matchRecipeForRunIntent
 } from './recipes'
 import {
   LLM,
@@ -16,6 +17,7 @@ import {
 import {
   getTools,
   selectToolsForInput,
+  isRecipeTeachingIntent,
   ScreenReader
 } from './tools/index'
 import { listActiveSessions } from './mcp/registry'
@@ -332,7 +334,7 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
         promptSections.push('Voice Output:\nWhen the user asks you to say something, speak, talk, announce, or read text aloud, ALWAYS call the speak tool instead of only replying in text. To stop audio playback, call stop_speaking.')
       }
 
-      promptSections.push('Recipes:\nWhen the user teaches you a command to run for a phrase or task (e.g. "when I ask you X, run Y" or "this is how I upgrade my brew packages: brew update && brew upgrade -y"), ALWAYS call save_recipe (do NOT use store_memory or execute_command). When the user asks to run a task matching a Saved Recipe, call run_recipe (passing any <param> values if needed) instead of execute_command.')
+      promptSections.push('Recipes:\nWhen the user teaches you a command to run for a phrase or task (e.g. "when I ask you <task>, run <command>" or "this is how I <task>: <command>"), ALWAYS call save_recipe (do NOT use store_memory or execute_command). Use list_recipes to show saved recipes, delete_recipe to remove or forget a recipe, and run_recipe (passing any <param> values if needed) when the user asks to run a task matching a Saved Recipe.')
 
       promptSections.push(directive)
 
@@ -398,7 +400,12 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
           const paramsPart = r.params && r.params.length > 0 ? ` (params: ${r.params.map(p => `<${p}>`).join(', ')})` : ''
           return `- ${r.name}: ${r.description} -> ${r.command}${paramsPart}`
         }).join('\n')
-        inputSections.push(`Saved Recipes:\n${recipesSummary}`)
+        inputSections.push(`Saved Recipes (ALWAYS call run_recipe with the matching recipe name when the user asks to perform one of these tasks — do NOT just reply in text):\n${recipesSummary}`)
+      }
+
+      const teachingRecipe = !this.autonomous && isRecipeTeachingIntent(input)
+      if (teachingRecipe) {
+        inputSections.push('Instruction: The user is teaching you a recipe to save for future use, NOT asking you to run the command right now. Call save_recipe with a short kebab-case name, a concise description, and the exact command.')
       }
 
       inputSections.push(`User Input: ${input}`)
@@ -488,6 +495,9 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
 
         for await (const response of parsedStream) {
           if (response.type === 'tool_call') {
+            if (teachingRecipe && response.name === 'execute_command') {
+              continue
+            }
             toolCallsToExecute.push({ ...response, id: response.id || uuidv4() })
           } else if (response.type === 'stats') {
             totalTokensIn += response.tokensIn
@@ -688,6 +698,20 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
                   text: streamChunkResponse.trim(),
                   voice: voiceConfig.defaultVoice
                 })
+              } catch (e: unknown) {
+                const errorMessage = e instanceof Error ? e.message : String(e)
+                yield { type: 'error', value: errorMessage }
+              }
+            }
+          } else if (!this.autonomous && !teachingRecipe && savedRecipes.length > 0 && toolsByName['run_recipe']) {
+            const matchedRecipe = matchRecipeForRunIntent(input, savedRecipes)
+            if (matchedRecipe) {
+              const runRecipeTool = toolsByName['run_recipe']
+              try {
+                const result = await runRecipeTool.invoke({ name: matchedRecipe.name })
+                if (runRecipeTool?.metadata?.directUIOutput) {
+                  yield { type: 'content', value: `\n> ${result}\n` }
+                }
               } catch (e: unknown) {
                 const errorMessage = e instanceof Error ? e.message : String(e)
                 yield { type: 'error', value: errorMessage }

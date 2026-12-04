@@ -99,7 +99,12 @@ const PEER_CONTEXTUAL_INTENT_PATTERN = /\b(shell|shells|terminal|terminals|tab|t
 const SKILL_INTENT_PATTERN = /\b(skill|skills|plugin|plugins|extension|extensions)\b/i
 const SECURITY_INTENT_PATTERN = /\b(safe|safety|unsafe|security|secure|harmful|dangerous|malicious|suspicious|homoglyph|unicode|invisible|bidi|trojan|pastejack|check\s+(this\s+)?command|inspect\s+command)\b/i
 const PERSONALITY_INTENT_PATTERN = /\b(personality|humor|sarcasm|sarcastic|honesty|candor|verbosity|verbose|warmth|tone|tone\s+down|dial\s+(up|down)|tars|hal9000|mentor|unix_purist)\b/i
+const RECIPE_TEACHING_PATTERN = /\b((?:when(?:ever)?|if)\s+i\s+(?:ask|say|tell|type|prompt)\b|this\s+is\s+how\s+i\b|here'?s?\s+how\s+i\b|remember\s+how\s+(?:i|to)\b|teach\s+you\b|(?:save|add|create|define|register)\s+(?:a\s+|this\s+|the\s+|new\s+)?(?:recipe|trick|macro|shortcut)\b|save\s+(?:this|a)\s+command\b)/i
 const RECIPE_INTENT_PATTERN = /\b(recipe|recipes|trick|tricks|macro|macros|shortcut|shortcuts|this\s+is\s+how\s+i|here'?s?\s+how\s+i|remember\s+how\s+(i|to)|teach\s+you|save\s+(this|a)\s+(command|recipe)|when(ever)?\s+i\s+(ask|say|tell|type|prompt)|if\s+i\s+(ask|say|tell|type|prompt)\s+(you\s+)?(to\s+)?.*(run|execute|do)|you\s+should\s+(simply\s+|just\s+)?(run|execute))\b/i
+
+export function isRecipeTeachingIntent(input: string): boolean {
+  return RECIPE_TEACHING_PATTERN.test(input || '')
+}
 
 export function selectToolsForInput<T extends { name: string }>(
   tools: T[],
@@ -116,11 +121,13 @@ export function selectToolsForInput<T extends { name: string }>(
   const includeSkillRead = includeSkillManagement || Boolean(options.hasInstalledSkills)
   const includeSecurity = SECURITY_INTENT_PATTERN.test(input)
   const includePersonality = PERSONALITY_INTENT_PATTERN.test(input)
-  const includeRecipeManagement = RECIPE_INTENT_PATTERN.test(input)
-  const includeRecipeRun = includeRecipeManagement || Boolean(options.hasRecipes)
+  const isTeachingRecipe = isRecipeTeachingIntent(input)
+  const includeRecipeManagement = isTeachingRecipe || RECIPE_INTENT_PATTERN.test(input)
+  const includeRecipeRun = !isTeachingRecipe && (includeRecipeManagement || Boolean(options.hasRecipes))
 
   return tools.filter((tool) => {
     const name = tool.name
+    if (isTeachingRecipe && name === 'execute_command') return false
     if (!OPTIONAL_TOOLS.has(name)) return true
     if (INTERNAL_ROUTINE_TOOLS.has(name)) return false
     if (VOICE_TOOLS.has(name)) return includeVoice

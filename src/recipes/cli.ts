@@ -30,7 +30,7 @@ function printRecipesList(): void {
   const recipes = manager.getAll()
   if (recipes.length === 0) {
     console.log(chalk.yellow('No recipes saved yet.'))
-    console.log(chalk.gray('Add one with: hal recipes add upgrade-brew "brew update && brew upgrade -y"'))
+    console.log(chalk.gray('Add one with: hal recipes add <name> "<command>"'))
     return
   }
 

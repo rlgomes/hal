@@ -21,7 +21,10 @@ import {
   ScreenReader
 } from './screen'
 
-export { selectToolsForInput } from './router'
+export {
+  selectToolsForInput,
+  isRecipeTeachingIntent
+} from './router'
 export type { ToolSelectionOptions } from './router'
 export { readTerminalScreen } from './screen'
 export type {

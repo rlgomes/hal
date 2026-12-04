@@ -40,6 +40,45 @@ export interface RunRecipeOptions {
 }
 
 const PARAM_PLACEHOLDER_REGEX = /<([a-zA-Z_][a-zA-Z0-9_-]*)>/g
+const RECIPE_META_QUERY_PATTERN = /\b(list|show|delete|remove|forget|edit|what\s+recipes|which\s+recipes)\b|^(?:what|why|how|where|when|which|who|did\s+you|do\s+you|can\s+you\s+explain)\b/i
+const RECIPE_STOP_WORDS = new Set(['a', 'an', 'the', 'my', 'your', 'our', 'to', 'for', 'of', 'in', 'on', 'at', 'with', 'and', 'or', 'please', 'hal', 'hey', 'just', 'run', 'execute', 'do', 'me'])
+
+export function matchRecipeForRunIntent(input: string, recipes: Recipe[]): Recipe | undefined {
+  const trimmed = (input || '').trim()
+  if (!trimmed || recipes.length === 0 || RECIPE_META_QUERY_PATTERN.test(trimmed)) {
+    return undefined
+  }
+
+  const lowerInput = trimmed.toLowerCase()
+  const inputWords = new Set(
+    lowerInput.split(/[^a-z0-9]+/).filter(w => w.length > 1 && !RECIPE_STOP_WORDS.has(w))
+  )
+  if (inputWords.size === 0) return undefined
+
+  let bestRecipe: Recipe | undefined
+  let bestScore = 0
+
+  for (const recipe of recipes) {
+    const spacedName = recipe.name.replace(/-/g, ' ')
+    if (lowerInput.includes(recipe.name) || lowerInput.includes(spacedName)) {
+      return recipe
+    }
+
+    const nameWords = recipe.name.split('-').filter(w => w.length > 1 && !RECIPE_STOP_WORDS.has(w))
+    const descWords = recipe.description.toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length > 1 && !RECIPE_STOP_WORDS.has(w))
+    const recipeWords = Array.from(new Set([...nameWords, ...descWords]))
+    const nameMatches = nameWords.filter(w => inputWords.has(w)).length
+    const totalMatches = recipeWords.filter(w => inputWords.has(w)).length
+    const nameCoverage = nameWords.length > 0 ? nameMatches / nameWords.length : 0
+
+    if (totalMatches >= 2 && nameCoverage >= 0.6 && totalMatches > bestScore) {
+      bestScore = totalMatches
+      bestRecipe = recipe
+    }
+  }
+
+  return bestRecipe
+}
 
 export function normalizeRecipeName(name: string): string {
   return name
