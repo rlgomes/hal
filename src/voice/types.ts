@@ -11,6 +11,11 @@ export interface VoiceConfig {
   defaultVoice?: string
   speed?: number
   dtype?: VoiceDtype
+  listenEnabled?: boolean
+  wakeWord?: string
+  sttModel?: string
+  silenceMs?: number
+  speechThreshold?: number
 }
 
 export type VoiceAction =
@@ -19,6 +24,7 @@ export type VoiceAction =
   | 'status'
   | 'listen'
   | 'stop_listening'
+  | 'subscribe'
   | 'shutdown'
 
 export interface SpeakPayload {
@@ -30,7 +36,18 @@ export interface SpeakPayload {
 
 export interface ListenPayload {
   duration?: number
+  wakeWord?: string
+  sttModel?: string
+  silenceMs?: number
+  speechThreshold?: number
+  once?: boolean
 }
+
+export type VoiceEvent =
+  | { type: 'voice_command', command: string, transcript: string, wakeWord: string }
+  | { type: 'wake_word_detected', wakeWord: string }
+  | { type: 'listening_state', isListening: boolean, wakeWord?: string }
+  | { type: 'listen_error', error: string }
 
 export interface VoiceRequest {
   id: string
@@ -92,8 +109,10 @@ export interface VoiceDaemonStatus {
   running: boolean
   pid: number
   modelLoaded: boolean
+  sttModelLoaded?: boolean
   isSpeaking: boolean
   isListening: boolean
+  wakeWord?: string
   queueLength: number
   defaultVoice: string
   dtype?: VoiceDtype

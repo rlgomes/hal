@@ -72,6 +72,7 @@ import {
   matchesHiddenApp
 } from './config'
 import { VoiceClient } from './voice/client'
+import { VoiceEvent } from './voice/types'
 import {
   SecurityAgent,
   SecurityCheckResult,
@@ -122,6 +123,9 @@ export class ShellSession implements InteractionHandler {
   private conversationLogger: ConversationLogger
   private voiceConfig: ResolvedVoiceConfig
   private voiceClient: VoiceClient | null = null
+  private voiceUnsubscribe: (() => void) | null = null
+  private isVoiceListening = false
+  private wakeListeningResetTimer: NodeJS.Timeout | null = null
   private inputBuffer: string = '' // Tracks current user input line
   private inputBufferDirty = false
   private promptStartRow: number | null = null
@@ -551,6 +555,11 @@ export class ShellSession implements InteractionHandler {
 
     // Start routine background scheduler
     this.routineScheduler.start()
+
+    // Start always-on wake-word voice listening if enabled in config or via --listen
+    if (this.voiceConfig.enabled && this.voiceConfig.listenEnabled && !isMockLLM()) {
+      this.startVoiceListening(false).catch(() => {})
+    }
 
     // Clean up terminal settings on process exit/signals
     process.on('exit', this.exitHandler)
@@ -1586,9 +1595,18 @@ export class ShellSession implements InteractionHandler {
       this.reloadSelf()
       return true
     }
+    if (cmd === '/listen') {
+      this.spinner.addChatPrompt('/listen')
+      if (this.isVoiceListening) {
+        this.stopVoiceListening(true).catch(() => {})
+      } else {
+        this.startVoiceListening(true).catch(() => {})
+      }
+      return true
+    }
     if (cmd === '/help') {
       this.spinner.addChatPrompt('/help')
-      this.spinner.addChatResponse('Slash commands:\n/clear - Clear the chat window\n/reload - Restart Hal in place\n/help - Show available slash commands')
+      this.spinner.addChatResponse('Slash commands:\n/clear - Clear the chat window\n/listen - Toggle always-on wake-word voice listening\n/reload - Restart Hal in place\n/help - Show available slash commands')
       return true
     }
     return false
@@ -2469,7 +2487,139 @@ export class ShellSession implements InteractionHandler {
     return this.voiceClient
   }
 
+  private async startVoiceListening(announceInDialog: boolean): Promise<void> {
+    const client = this.getVoiceClient()
+    try {
+      const res = await client.startListening({
+        wakeWord: this.voiceConfig.wakeWord,
+        sttModel: this.voiceConfig.sttModel,
+        silenceMs: this.voiceConfig.silenceMs,
+        speechThreshold: this.voiceConfig.speechThreshold
+      })
+      if (!res.success) {
+        if (announceInDialog) {
+          this.spinner.addChatResponse(`Could not start voice listening: ${res.error || 'Unknown error'}`)
+        }
+        return
+      }
+
+      this.isVoiceListening = true
+      this.spinner.setVoiceListening(true)
+      if (!this.voiceUnsubscribe) {
+        this.voiceUnsubscribe = client.subscribe((event) => this.handleVoiceEvent(event))
+      }
+
+      if (announceInDialog) {
+        this.spinner.addChatResponse(`Listening for "${this.voiceConfig.wakeWord}" in the background. Say "${this.voiceConfig.wakeWord} <prompt>" anytime.`)
+      }
+    } catch (err) {
+      if (announceInDialog) {
+        const msg = err instanceof Error ? err.message : String(err)
+        this.spinner.addChatResponse(`Could not start voice listening: ${msg}`)
+      }
+    }
+  }
+
+  private async stopVoiceListening(announceInDialog: boolean): Promise<void> {
+    if (this.voiceUnsubscribe) {
+      this.voiceUnsubscribe()
+      this.voiceUnsubscribe = null
+    }
+    if (this.wakeListeningResetTimer) {
+      clearTimeout(this.wakeListeningResetTimer)
+      this.wakeListeningResetTimer = null
+    }
+    this.isVoiceListening = false
+    this.spinner.setVoiceListening(false)
+    try {
+      await this.getVoiceClient().stopListening()
+    } catch {
+      // ignore if daemon already stopped
+    }
+    if (announceInDialog) {
+      this.spinner.addChatResponse('Stopped wake-word voice listening.')
+    }
+  }
+
+  private handleVoiceEvent(event: VoiceEvent): void {
+    if (event.type === 'listening_state') {
+      this.isVoiceListening = event.isListening
+      this.spinner.setVoiceListening(event.isListening)
+      return
+    }
+    if (!this.isFocused || this.isHiddenForApp) {
+      return
+    }
+    if (event.type === 'wake_word_detected') {
+      if (!this.isProcessing && !this.spinner.isChatMode()) {
+        this.spinner.wakeListening('Speak now...')
+        if (this.wakeListeningResetTimer) {
+          clearTimeout(this.wakeListeningResetTimer)
+        }
+        this.wakeListeningResetTimer = setTimeout(() => {
+          this.wakeListeningResetTimer = null
+          if (!this.isProcessing && !this.spinner.isChatMode()) {
+            this.spinner.idle(true)
+          }
+        }, 8000)
+      }
+      return
+    }
+    if (event.type === 'listen_error') {
+      if (this.spinner.isChatMode()) {
+        this.spinner.addChatResponse(`Voice listening error: ${event.error}`)
+      }
+      return
+    }
+    if (event.type === 'voice_command') {
+      if (this.wakeListeningResetTimer) {
+        clearTimeout(this.wakeListeningResetTimer)
+        this.wakeListeningResetTimer = null
+      }
+      const query = event.command.trim()
+      if (!query) return
+
+      if (!this.spinner.isChatMode()) {
+        this.ptyOutputWhileOverlayOpen = false
+        this.spinner.saveCursor()
+        if (process.stdout.isTTY) {
+          process.stdout.write('\x1b[?2004h')
+        }
+        this.spinner.openChatView('', 0)
+      }
+      this.isPromptMode = false
+      this.isPersistentPromptMode = true
+      this.promptBuffer = ''
+      this.promptCursor = 0
+
+      if (this.isProcessing) {
+        this.queryQueue.push(query)
+      } else {
+        this.flushHistory()
+        this.pendingInput = `hal ${query}`
+        this.pendingStartTime = new Date()
+        this.outputBuffer = ''
+        this.isProcessing = true
+        this.isBackgroundProcessing = false
+        this.activeQuery = query
+        this.pendingResponse = ''
+        this.pendingCommand = ''
+        this.spinner.addChatPrompt(query)
+        this.conversationLogger.logPrompt(query)
+        this.processQuery(query)
+      }
+    }
+  }
+
   private cleanup() {
+    if (this.wakeListeningResetTimer) {
+      clearTimeout(this.wakeListeningResetTimer)
+      this.wakeListeningResetTimer = null
+    }
+    if (this.voiceUnsubscribe) {
+      this.voiceUnsubscribe()
+      this.voiceUnsubscribe = null
+    }
     if (this.isPromptMode) {
       this.cancelPromptMode()
     }

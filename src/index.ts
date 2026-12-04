@@ -207,10 +207,15 @@ program
   .option('--show-thinking', 'Show reasoning think tags from the LLM')
   .option('-m, --model <provider/model>', 'Override model to use (e.g. gemini/gemini-2.5-pro)')
   .option('--voice', 'Voice Hal responses aloud')
+  .option('--listen', 'Enable always-on wake-word voice listening ("hey hal")')
   .action(async (promptParts) => {
     const config = loadConfig()
     const options = program.optsWithGlobals()
-    const effectiveVoice = options.voice ? { ...config.voice, speakResponses: true } : config.voice
+    const effectiveVoice = {
+      ...config.voice,
+      ...(options.voice ? { speakResponses: true } : {}),
+      ...(options.listen ? { listenEnabled: true } : {})
+    }
 
     if (options.debug) {
       console.log(chalk.gray('Loaded config:'), config)

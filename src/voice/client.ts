@@ -9,7 +9,9 @@ import {
   VoiceResponse,
   VoiceDaemonStatus,
   VoiceClientTimings,
-  SpeakPayload
+  VoiceEvent,
+  SpeakPayload,
+  ListenPayload
 } from './types'
 import {
   getVoiceSocketPath,
@@ -433,6 +435,78 @@ export class VoiceClient {
       id: uuidv4(),
       action: 'stop'
     })
+  }
+
+  public async startListening(options: ListenPayload = {}): Promise<VoiceResponse<VoiceDaemonStatus>> {
+    await this.ensureDaemonRunning()
+    return this.sendRequest<VoiceDaemonStatus>({
+      id: uuidv4(),
+      action: 'listen',
+      payload: options
+    })
+  }
+
+  public async stopListening(): Promise<VoiceResponse> {
+    if (!await this.isDaemonRunning()) {
+      return { id: uuidv4(), success: true }
+    }
+    return this.sendRequest({
+      id: uuidv4(),
+      action: 'stop_listening'
+    })
+  }
+
+  public subscribe(
+    onEvent: (event: VoiceEvent) => void,
+    onError?: (err: Error) => void
+  ): () => void {
+    const socket = net.createConnection(this.socketPath)
+    let buffer = ''
+    let closed = false
+
+    socket.once('connect', () => {
+      if (closed) return
+      const req: VoiceRequest = {
+        id: uuidv4(),
+        action: 'subscribe'
+      }
+      socket.write(JSON.stringify(req) + '\n')
+    })
+
+    socket.on('data', (chunk) => {
+      if (closed) return
+      buffer += chunk.toString()
+      const lines = buffer.split('\n')
+      buffer = lines.pop() || ''
+
+      for (const line of lines) {
+        const trimmed = line.trim()
+        if (!trimmed) continue
+        try {
+          const parsed = JSON.parse(trimmed) as VoiceEvent | VoiceResponse
+          if ('type' in parsed && typeof parsed.type === 'string') {
+            onEvent(parsed)
+          }
+        } catch {
+          // ignore malformed line
+        }
+      }
+    })
+
+    socket.on('error', (err) => {
+      if (!closed && onError) {
+        onError(err)
+      }
+    })
+
+    return () => {
+      closed = true
+      try {
+        socket.destroy()
+      } catch {
+        // ignore
+      }
+    }
   }
 
   public async getStatus(): Promise<VoiceDaemonStatus> {

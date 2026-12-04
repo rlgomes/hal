@@ -150,6 +150,16 @@ export interface VoiceConfig {
   defaultVoice?: string
   speed?: number
   dtype?: VoiceDtype
+  listen_enabled?: boolean
+  listenEnabled?: boolean
+  wake_word?: string
+  wakeWord?: string
+  stt_model?: string
+  sttModel?: string
+  silence_ms?: number
+  silenceMs?: number
+  speech_threshold?: number
+  speechThreshold?: number
   [key: string]: unknown
 }
 
@@ -159,6 +169,11 @@ export interface ResolvedVoiceConfig {
   defaultVoice: string
   speed: number
   dtype: VoiceDtype
+  listenEnabled: boolean
+  wakeWord: string
+  sttModel: string
+  silenceMs: number
+  speechThreshold: number
 }
 
 export function getVoiceConfig(config?: Config | VoiceConfig): ResolvedVoiceConfig {
@@ -171,13 +186,25 @@ export function getVoiceConfig(config?: Config | VoiceConfig): ResolvedVoiceConf
   const dtype: VoiceDtype = isVoiceDtype(envDtype)
     ? envDtype
     : (isVoiceDtype(voice.dtype) ? voice.dtype : 'fp32')
+  const listenEnabled = Boolean(voice.listenEnabled ?? voice.listen_enabled)
+  const wakeWord = (voice.wakeWord || voice.wake_word || 'hey hal').trim() || 'hey hal'
+  const sttModel = (voice.sttModel || voice.stt_model || 'onnx-community/whisper-tiny.en').trim() || 'onnx-community/whisper-tiny.en'
+  const rawSilence = voice.silenceMs ?? voice.silence_ms
+  const silenceMs = typeof rawSilence === 'number' && !isNaN(rawSilence) && rawSilence > 0 ? rawSilence : 900
+  const rawThreshold = voice.speechThreshold ?? voice.speech_threshold
+  const speechThreshold = typeof rawThreshold === 'number' && !isNaN(rawThreshold) && rawThreshold > 0 ? rawThreshold : 0.015
 
   return {
     enabled,
     speakResponses,
     defaultVoice,
     speed,
-    dtype
+    dtype,
+    listenEnabled,
+    wakeWord,
+    sttModel,
+    silenceMs,
+    speechThreshold
   }
 }
 

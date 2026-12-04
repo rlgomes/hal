@@ -81,11 +81,17 @@ export async function handleVoiceStatus(
   console.log(`  - Status: ${chalk.cyan(status.running ? 'Running' : 'Stopped')}`)
   console.log(`  - PID: ${chalk.cyan(status.pid)}`)
   console.log(`  - Model Loaded: ${chalk.cyan(status.modelLoaded ? 'Yes' : 'No')}`)
+  if (status.sttModelLoaded !== undefined) {
+    console.log(`  - STT Model Loaded: ${chalk.cyan(status.sttModelLoaded ? 'Yes' : 'No')}`)
+  }
   if (status.dtype) {
     console.log(`  - Model Dtype: ${chalk.cyan(status.dtype)}`)
   }
   console.log(`  - Speaking: ${chalk.cyan(status.isSpeaking ? 'Yes' : 'No')}`)
   console.log(`  - Listening: ${chalk.cyan(status.isListening ? 'Yes' : 'No')}`)
+  if (status.wakeWord) {
+    console.log(`  - Wake Word: ${chalk.cyan(status.wakeWord)}`)
+  }
   console.log(`  - Default Voice: ${chalk.cyan(status.defaultVoice)}`)
   console.log(`  - Queue Length: ${chalk.cyan(status.queueLength)}`)
   if (debugEnabled && status.lastSpeakTimings) {
@@ -117,6 +123,32 @@ export async function handleVoiceSpeak(
   if (!response.success) {
     throw new Error(response.error || 'Failed to speak')
   }
+}
+
+export async function handleVoiceListen(
+  options: { stop?: boolean, wakeWord?: string, model?: string } = {},
+  client?: VoiceClient
+): Promise<void> {
+  const voiceClient = client || new VoiceClient()
+
+  if (options.stop) {
+    const res = await voiceClient.stopListening()
+    if (!res.success) {
+      throw new Error(res.error || 'Failed to stop voice listening')
+    }
+    console.log(chalk.green('Stopped Hal voice listening.'))
+    return
+  }
+
+  const res = await voiceClient.startListening({
+    wakeWord: options.wakeWord,
+    sttModel: options.model
+  })
+  if (!res.success) {
+    throw new Error(res.error || 'Failed to start voice listening')
+  }
+  const wakeWord = res.data?.wakeWord || options.wakeWord || 'hey hal'
+  console.log(chalk.green(`Hal is now listening for "${wakeWord}" in the background.`))
 }
 
 export async function handleVoiceDaemon(
@@ -168,6 +200,21 @@ export function registerVoiceCommands(program: Command): Command {
     .action(async (textParts, options) => {
       try {
         await handleVoiceSpeak(textParts, options)
+      } catch (err) {
+        console.error(chalk.red(`Error: ${err instanceof Error ? err.message : String(err)}`))
+        process.exitCode = 1
+      }
+    })
+
+  voiceCmd
+    .command('listen')
+    .description('Start or stop always-on wake-word voice listening')
+    .option('--stop', 'Stop listening')
+    .option('-w, --wake-word <phrase>', 'Wake word phrase (default: "hey hal")')
+    .option('-m, --model <model>', 'Local Whisper ONNX model ID')
+    .action(async (options) => {
+      try {
+        await handleVoiceListen(options)
       } catch (err) {
         console.error(chalk.red(`Error: ${err instanceof Error ? err.message : String(err)}`))
         process.exitCode = 1

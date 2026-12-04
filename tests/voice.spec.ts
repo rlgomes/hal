@@ -381,16 +381,25 @@ describe('Voice Service & Tools', () => {
       expect(res.error).toBe('Model failure')
     })
 
-    it('handles unsupported actions in daemon', async () => {
+    it('handles listen errors and unsupported actions in daemon', async () => {
       if (!daemon) throw new Error('Daemon not initialized')
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const res = await (daemon as any).handleRequest({
-        id: '123',
-        action: 'listen'
-      })
-      expect(res.success).toBe(false)
-      expect(res.error).toContain('not yet supported')
+      const d = daemon as any
+      const origRecorderFactory = d.recorderFactory
+      d.recorderFactory = () => {
+        throw new Error('No microphone available')
+      }
+      try {
+        const res = await d.handleRequest({
+          id: '123',
+          action: 'listen'
+        })
+        expect(res.success).toBe(false)
+        expect(res.error).toContain('No microphone available')
+      } finally {
+        d.recorderFactory = origRecorderFactory
+      }
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const stopListenRes = await (daemon as any).handleRequest({

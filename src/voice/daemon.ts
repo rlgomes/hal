@@ -10,9 +10,19 @@ import {
   VoiceDaemonStatus,
   VoiceDaemonTimings,
   VoiceDtype,
+  VoiceEvent,
   SpeakPayload,
+  ListenPayload,
   isVoiceDtype
 } from './types'
+import {
+  AudioRecorderHandle,
+  startAudioRecorder
+} from './recorder'
+import {
+  WhisperTranscriber,
+  extractWakeWordCommand
+} from './transcriber'
 import {
   getVoiceConfig,
   loadConfig
@@ -43,6 +53,8 @@ export interface VoiceDaemonOptions {
   foreground?: boolean
   logFilePath?: string
   dtype?: VoiceDtype
+  transcriber?: WhisperTranscriber
+  recorderFactory?: typeof startAudioRecorder
 }
 
 interface ModelLoadDetails {
@@ -127,6 +139,16 @@ export class VoiceDaemon {
   private defaultVoice = 'bm_george'
   private dtype: VoiceDtype
   private isListening = false
+  private wakeWord = 'hey hal'
+  private sttModel = 'onnx-community/whisper-tiny.en'
+  private silenceMs = 900
+  private speechThreshold = 0.015
+  private transcriber: WhisperTranscriber
+  private recorderFactory: typeof startAudioRecorder
+  private recorder: AudioRecorderHandle | null = null
+  private wakeWordArmedUntil = 0
+  private transcriptionChain: Promise<void> = Promise.resolve()
+  private subscribers: Set<net.Socket> = new Set()
   private isShuttingDown = false
   private spawnFn?: typeof spawn
   private debugOptions: VoiceDaemonDebugOptions
@@ -144,6 +166,12 @@ export class VoiceDaemon {
     this.spawnFn = spawnFn
     this.defaultVoice = voiceConfig.defaultVoice
     this.dtype = isVoiceDtype(options.dtype) ? options.dtype : voiceConfig.dtype
+    this.wakeWord = voiceConfig.wakeWord
+    this.sttModel = voiceConfig.sttModel
+    this.silenceMs = voiceConfig.silenceMs
+    this.speechThreshold = voiceConfig.speechThreshold
+    this.transcriber = options.transcriber || new WhisperTranscriber(this.sttModel)
+    this.recorderFactory = options.recorderFactory || startAudioRecorder
     this.debugOptions = {
       enabled: Boolean(options.foreground || options.debug),
       writeToStdout: Boolean(options.foreground),
@@ -221,12 +249,129 @@ export class VoiceDaemon {
       running: Boolean(this.server),
       pid: process.pid,
       modelLoaded: Boolean(this.ttsInstance),
+      sttModelLoaded: this.transcriber.isLoaded(),
       isSpeaking: Boolean(this.currentPlayback) || this.queue.length > 0,
       isListening: this.isListening,
+      wakeWord: this.wakeWord,
       queueLength: this.queue.length,
       defaultVoice: this.defaultVoice,
       dtype: this.dtype,
       ...(this.lastSpeakTimings ? { lastSpeakTimings: this.lastSpeakTimings } : {})
+    }
+  }
+
+  private broadcastEvent(event: VoiceEvent): void {
+    const serialized = JSON.stringify(event) + '\n'
+    for (const sub of this.subscribers) {
+      if (sub.destroyed) {
+        this.subscribers.delete(sub)
+        continue
+      }
+      try {
+        sub.write(serialized)
+      } catch {
+        this.subscribers.delete(sub)
+      }
+    }
+  }
+
+  private enqueueUtterance(samples: Float32Array): void {
+    this.transcriptionChain = this.transcriptionChain.then(async () => {
+      if (!this.isListening || this.isShuttingDown) return
+      try {
+        const transcript = await this.transcriber.transcribe(samples)
+        if (!transcript) return
+        this.debugLog('Transcribed utterance', { transcript, wakeWord: this.wakeWord })
+
+        const wakeMatch = extractWakeWordCommand(transcript, this.wakeWord)
+        if (wakeMatch.matched && wakeMatch.command) {
+          this.wakeWordArmedUntil = 0
+          this.broadcastEvent({
+            type: 'voice_command',
+            command: wakeMatch.command,
+            transcript,
+            wakeWord: this.wakeWord
+          })
+        } else if (wakeMatch.matched) {
+          this.wakeWordArmedUntil = Date.now() + 8000
+          this.broadcastEvent({
+            type: 'wake_word_detected',
+            wakeWord: this.wakeWord
+          })
+        } else if (Date.now() < this.wakeWordArmedUntil) {
+          this.wakeWordArmedUntil = 0
+          this.broadcastEvent({
+            type: 'voice_command',
+            command: transcript,
+            transcript,
+            wakeWord: this.wakeWord
+          })
+        }
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : String(err)
+        this.debugLog('Transcription error', { error: errMsg })
+        this.broadcastEvent({ type: 'listen_error', error: errMsg })
+      }
+    })
+  }
+
+  public startListening(payload: ListenPayload = {}): void {
+    if (payload.wakeWord && payload.wakeWord.trim()) {
+      this.wakeWord = payload.wakeWord.trim()
+    }
+    if (typeof payload.silenceMs === 'number' && payload.silenceMs > 0) {
+      this.silenceMs = payload.silenceMs
+    }
+    if (typeof payload.speechThreshold === 'number' && payload.speechThreshold > 0) {
+      this.speechThreshold = payload.speechThreshold
+    }
+    if (payload.sttModel && payload.sttModel.trim() && payload.sttModel.trim() !== this.sttModel) {
+      this.sttModel = payload.sttModel.trim()
+      this.transcriber = new WhisperTranscriber(this.sttModel)
+    }
+
+    if (this.recorder) {
+      this.isListening = true
+      this.broadcastEvent({ type: 'listening_state', isListening: true, wakeWord: this.wakeWord })
+      return
+    }
+
+    this.recorder = this.recorderFactory({
+      silenceMs: this.silenceMs,
+      speechThreshold: this.speechThreshold,
+      onUtterance: (samples) => this.enqueueUtterance(samples),
+      onError: (err) => {
+        this.debugLog('Recorder error', { error: err.message })
+        this.broadcastEvent({ type: 'listen_error', error: err.message })
+      }
+    })
+    this.isListening = true
+    if (this.currentPlayback) {
+      this.recorder.setMuted(true)
+    }
+    this.debugLog('Started wake-word listening', {
+      wakeWord: this.wakeWord,
+      recorderCommand: this.recorder.command,
+      sttModel: this.sttModel
+    })
+    this.broadcastEvent({ type: 'listening_state', isListening: true, wakeWord: this.wakeWord })
+
+    // Warm up the STT model in the background so the first utterance transcribes quickly
+    this.transcriber.ensureLoaded().catch((err) => {
+      const errMsg = err instanceof Error ? err.message : String(err)
+      this.debugLog('STT model preload failed', { error: errMsg })
+    })
+  }
+
+  public stopListening(): void {
+    this.wakeWordArmedUntil = 0
+    if (this.recorder) {
+      this.recorder.stop()
+      this.recorder = null
+    }
+    if (this.isListening) {
+      this.isListening = false
+      this.broadcastEvent({ type: 'listening_state', isListening: false })
     }
   }
 
@@ -243,6 +388,7 @@ export class VoiceDaemon {
       this.debugLog('Stopping active playback')
       this.currentPlayback.stop()
       this.currentPlayback = null
+      this.recorder?.setMuted(false)
     }
 
     while (this.queue.length > 0) {
@@ -541,6 +687,7 @@ export class VoiceDaemon {
 
           const handle = playAudioFile(ready.tempFilePath, this.spawnFn)
           this.currentPlayback = handle
+          this.recorder?.setMuted(true)
           timings.playerCommand = handle.timings.command
           timings.playbackResolveCmdMs += handle.timings.resolveCommandMs
           timings.playbackSpawnMs += handle.timings.spawnMs
@@ -568,6 +715,7 @@ export class VoiceDaemon {
 
           await handle.promise
           this.currentPlayback = null
+          this.recorder?.setMuted(false)
           timings.playbackMs += handle.timings.playbackMs
 
           if (runGeneration !== this.playbackGeneration) {
@@ -625,6 +773,7 @@ export class VoiceDaemon {
           timings.playbackMs = (timings.playbackMs ?? 0) + this.currentPlayback.timings.playbackMs
         }
         this.currentPlayback = null
+        this.recorder?.setMuted(false)
         timings.daemonTotalMs = performance.now() - receivedAt
         this.lastSpeakTimings = timings
         const errMsg = error instanceof Error ? error.message : String(error)
@@ -700,17 +849,27 @@ export class VoiceDaemon {
         }
 
         case 'listen': {
-          // Future placeholder for speech-to-text
-          resolve({
-            id: req.id,
-            success: false,
-            error: 'Voice listening (speech-to-text) is not yet supported in this version.'
-          })
+          const payload = (req.payload as ListenPayload) || {}
+          try {
+            this.startListening(payload)
+            resolve({
+              id: req.id,
+              success: true,
+              data: this.getStatus()
+            })
+          } catch (err) {
+            const errMsg = err instanceof Error ? err.message : String(err)
+            resolve({
+              id: req.id,
+              success: false,
+              error: errMsg
+            })
+          }
           break
         }
 
         case 'stop_listening': {
-          this.isListening = false
+          this.stopListening()
           resolve({
             id: req.id,
             success: true
@@ -752,6 +911,18 @@ export class VoiceDaemon {
 
         try {
           const request = JSON.parse(trimmed) as VoiceRequest
+          if (request.action === 'subscribe') {
+            this.subscribers.add(client)
+            const removeSub = () => {
+              this.subscribers.delete(client)
+            }
+            client.once('close', removeSub)
+            client.once('error', removeSub)
+            if (!client.destroyed) {
+              client.write(JSON.stringify({ id: request.id, success: true, data: this.getStatus() }) + '\n')
+            }
+            continue
+          }
           const response = await this.handleRequest(request)
           if (!client.destroyed) {
             client.write(JSON.stringify(response) + '\n')
@@ -805,7 +976,17 @@ export class VoiceDaemon {
     this.isShuttingDown = true
 
     this.debugLog('Shutting down voice daemon', { pid: process.pid })
+    this.stopListening()
     this.stopSpeaking()
+
+    for (const sub of this.subscribers) {
+      try {
+        sub.destroy()
+      } catch {
+        // ignore
+      }
+    }
+    this.subscribers.clear()
 
     if (this.server) {
       this.server.close()
