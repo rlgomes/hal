@@ -385,3 +385,10 @@ export async function runRecipeSync(options: RunRecipeOptions): Promise<RecipeRu
   const handle = runRecipeInBackground(options)
   return handle.completion
 }
+
+export {
+  detectLinuxPackageManager,
+  ensureDefaultRecipes,
+  getDefaultRecipes
+} from './defaults'
+export type { LinuxPackageManager } from './defaults'

@@ -15,6 +15,7 @@ import {
   isPersonalityPreset,
   clampTrait
 } from './personality'
+import { ensureDefaultRecipes } from './recipes/defaults'
 
 export interface PermissionsConfig {
   auto_run?: string[]
@@ -355,6 +356,7 @@ export function initHal(dir?: string): boolean {
   }
 
   ensureSettingsFile(halDir)
+  ensureDefaultRecipes(halDir)
   console.log(chalk.green(`Initialized default skills and configuration in ${halDir}`))
   return initialized
 }

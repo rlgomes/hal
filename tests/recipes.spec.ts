@@ -13,8 +13,11 @@ import { Command } from 'commander'
 import {
   RecipeManager,
   RecipeRunResult,
+  detectLinuxPackageManager,
+  ensureDefaultRecipes,
   extractRecipeParams,
   formatRecipeCompletionMessage,
+  getDefaultRecipes,
   getRecipeLogPath,
   matchRecipeForRunIntent,
   normalizeRecipeName,
@@ -36,6 +39,7 @@ import {
 } from '../src/interaction'
 import {
   getHalDir,
+  initHal,
   setHalDir
 } from '../src/config'
 
@@ -460,5 +464,65 @@ describe('recipes', () => {
         process.env.HAL_MOCK_RULES = prevRules
       }
     }
+  })
+
+  it('seeds platform-aware default recipes on first init without overwriting existing edits', () => {
+    const macDefaults = getDefaultRecipes('darwin')
+    expect(macDefaults.map(r => r.name)).toEqual([
+      'update-system-packages',
+      'install-system-package',
+      'update-brew-packages',
+      'install-brew-package',
+      'cleanup-brew',
+      'check-listening-ports'
+    ])
+    expect(macDefaults.find(r => r.name === 'update-system-packages')?.command).toBe('softwareupdate -i -a')
+    expect(macDefaults.find(r => r.name === 'install-brew-package')?.command).toBe('brew install <package>')
+
+    const aptDefaults = getDefaultRecipes('linux', 'apt')
+    expect(aptDefaults.find(r => r.name === 'update-system-packages')?.command).toContain('apt-get')
+    expect(aptDefaults.find(r => r.name === 'install-system-package')?.command).toBe('sudo apt-get install -y <package>')
+
+    const dnfDefaults = getDefaultRecipes('linux', 'dnf')
+    expect(dnfDefaults.find(r => r.name === 'update-system-packages')?.command).toBe('sudo dnf upgrade -y')
+    expect(dnfDefaults.find(r => r.name === 'install-system-package')?.command).toBe('sudo dnf install -y <package>')
+
+    const pacmanDefaults = getDefaultRecipes('linux', 'pacman')
+    expect(pacmanDefaults.find(r => r.name === 'update-system-packages')?.command).toBe('sudo pacman -Syu --noconfirm')
+    expect(pacmanDefaults.find(r => r.name === 'install-system-package')?.command).toBe('sudo pacman -S --noconfirm <package>')
+    expect(['apt', 'dnf', 'pacman']).toContain(detectLinuxPackageManager())
+
+    // initHal seeds recipes.yaml on first initialization
+    const freshDir = path.join(tmpDir, 'fresh-hal-init')
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    try {
+      initHal(freshDir)
+    } finally {
+      logSpy.mockRestore()
+    }
+
+    const seededPath = path.join(freshDir, 'recipes.yaml')
+    expect(fs.existsSync(seededPath)).toBe(true)
+    const raw = fs.readFileSync(seededPath, 'utf8')
+    expect(raw).toContain('# Hal Recipes')
+
+    const manager = new RecipeManager(seededPath)
+    expect(manager.getAll().length).toBeGreaterThanOrEqual(6)
+    expect(manager.get('update-brew-packages')?.command).toBe('brew update && brew upgrade')
+
+    // User edits are preserved on subsequent ensureDefaultRecipes / initHal calls
+    manager.save({
+      name: 'update-brew-packages',
+      description: 'My custom brew update',
+      command: 'brew update && brew upgrade --greedy',
+      autoRun: true
+    })
+    expect(ensureDefaultRecipes(freshDir)).toBe(false)
+    expect(new RecipeManager(seededPath).get('update-brew-packages')?.command).toBe('brew update && brew upgrade --greedy')
+
+    // ensureDefaultRecipes also creates the directory if missing
+    const anotherDir = path.join(tmpDir, 'nested', 'dir')
+    expect(ensureDefaultRecipes(anotherDir, 'linux')).toBe(true)
+    expect(fs.existsSync(path.join(anotherDir, 'recipes.yaml'))).toBe(true)
   })
 })
