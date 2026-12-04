@@ -1,0 +1,19 @@
+src/tools/router.ts
+  s_5d4e8ffd38dbe5::t_1ef21f99bb804c 7,70-77,88-90,102,119-120,135-136
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0121c0bf91ced8e8b80b50f25145c5e4081dcb6c",
+  "prompts": {},
+  "sessions": {
+    "s_5d4e8ffd38dbe5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "49ca34b5-48a1-4ece-91e8-a52e49a78456",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
