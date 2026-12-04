@@ -15,6 +15,7 @@ import {
 } from './util'
 import { setHalDir } from '../src/config'
 import { getPeerTools } from '../src/tools/peers'
+import { isPasswordPromptText } from '../src/security'
 
 function exitShellGracefully(
   proc: ReturnType<typeof spawnHal>,
@@ -1971,6 +1972,81 @@ test('hal hides status bar and passes shortcut through for configured hide_for_a
           fs.rmSync(tmpConfigDir, { recursive: true, force: true })
           resolve()
         })
+      }
+    })
+  })
+}, TEST_TIMEOUT)
+
+test('isPasswordPromptText detects common password prompts without false positives', () => {
+  expect(isPasswordPromptText('Password:')).toBe(true)
+  expect(isPasswordPromptText('[sudo] password for rodney: ')).toBe(true)
+  expect(isPasswordPromptText('Password:🔑')).toBe(true)
+  expect(isPasswordPromptText("Enter passphrase for key '/Users/test/.ssh/id_ed25519': ")).toBe(true)
+  expect(isPasswordPromptText("Password for 'https://github.com':")).toBe(true)
+  expect(isPasswordPromptText('bash-5.3$ ')).toBe(false)
+  expect(isPasswordPromptText('echo password')).toBe(false)
+  expect(isPasswordPromptText('')).toBe(false)
+})
+
+test('hal shell forwards password prompt input without displaying or logging the password', async () => {
+  return new Promise<void>((resolve, reject) => {
+    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-password-'))
+    const secret = 's3cr3t!P@ss'
+    let output = ''
+    let initialized = false
+    let passwordSent = false
+    let completed = false
+
+    const timeout = setTimeout(() => {
+      exitShellGracefully(proc, () => {
+        fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+        reject(new Error('Test timed out. Output:\n' + stripAnsi(output)))
+      })
+    }, Math.max(1000, TEST_TIMEOUT - 1000))
+
+    const proc = spawnHal(['--config', tmpConfigDir], {
+      env: { SHELL: 'bash' }
+    })
+
+    proc.onData(data => {
+      output += data
+      const cleanOutput = stripAnsi(output)
+
+      if (!initialized && (cleanOutput.includes('Watching') || cleanOutput.includes('Listening') || cleanOutput.includes('Idle'))) {
+        initialized = true
+        setTimeout(() => {
+          proc.write('read -s -p "Password: " pw && echo "" && echo "PW_LEN=${#pw}"\r')
+        }, 50)
+      }
+
+      if (initialized && !passwordSent && cleanOutput.includes('Password:')) {
+        passwordSent = true
+        setTimeout(() => {
+          proc.write(`${secret}\r`)
+        }, 50)
+      }
+
+      if (passwordSent && !completed && cleanOutput.includes(`PW_LEN=${secret.length}`)) {
+        completed = true
+        clearTimeout(timeout)
+        try {
+          expect(cleanOutput).not.toContain(secret)
+          const dateStr = new Date().toISOString().split('T')[0]
+          const historyFile = path.join(tmpConfigDir, 'history', dateStr, 'history.json')
+          if (fs.existsSync(historyFile)) {
+            const historyContent = fs.readFileSync(historyFile, 'utf8')
+            expect(historyContent).not.toContain(secret)
+          }
+          exitShellGracefully(proc, () => {
+            fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+            resolve()
+          })
+        } catch (err) {
+          exitShellGracefully(proc, () => {
+            fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+            reject(err)
+          })
+        }
       }
     })
   })

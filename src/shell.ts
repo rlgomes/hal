@@ -74,7 +74,8 @@ import {
 import { VoiceClient } from './voice/client'
 import {
   SecurityAgent,
-  SecurityCheckResult
+  SecurityCheckResult,
+  isPasswordPromptText
 } from './security'
 import { analyzeCommandFailure } from './diagnostics'
 import {
@@ -1165,6 +1166,29 @@ export class ShellSession implements InteractionHandler {
       return
     }
 
+    if (
+      !this.waitingForCommandConfirm &&
+      !this.waitingForSecurityConfirm &&
+      !this.activeInteractionPrompt &&
+      !this.isPromptMode &&
+      !this.isPersistentPromptMode &&
+      !this.spinner.isShowingResponse() &&
+      !(this.shortcutSequence && chunk === this.shortcutSequence)
+    ) {
+      const isPasswordPrompt = this.isPasswordPromptActive()
+      if (isPasswordPrompt || this.isForegroundProcessRunning()) {
+        this.inputBuffer = ''
+        this.inputBufferDirty = false
+        this.promptStartRow = null
+        this.promptStartCol = null
+        if (isPasswordPrompt && (chunk.includes('\r') || chunk.includes('\n'))) {
+          this.outputBuffer = ''
+        }
+        this.ptyProcess.write(chunk)
+        return
+      }
+    }
+
     if (!this.waitingForCommandConfirm && !this.waitingForSecurityConfirm && chunk.length > 1 && (chunk.includes('\r') || chunk.includes('\n')) && !chunk.startsWith('\x1b')) {
       if (this.securityConfig.enabled) {
         const pasteCheck = this.securityAgent.checkPaste(chunk)
@@ -2059,12 +2083,11 @@ export class ShellSession implements InteractionHandler {
     }
   }
 
-  private isCommandRunning(): boolean {
-    if (this.isPromptMode) return false
-    if (this.waitingForCommandConfirm) return false
-    if (this.waitingForSecurityConfirm) return false
-    if (this.activeInteractionPrompt) return false
-    if (this.isProcessing) return true
+  private isPasswordPromptActive(): boolean {
+    return isPasswordPromptText(this.outputBuffer)
+  }
+
+  private isForegroundProcessRunning(): boolean {
     if (isMockLLM()) return false
 
     if (process.platform === 'darwin') {
@@ -2087,6 +2110,15 @@ export class ShellSession implements InteractionHandler {
     } catch {
       return false
     }
+  }
+
+  private isCommandRunning(): boolean {
+    if (this.isPromptMode) return false
+    if (this.waitingForCommandConfirm) return false
+    if (this.waitingForSecurityConfirm) return false
+    if (this.activeInteractionPrompt) return false
+    if (this.isProcessing) return true
+    return this.isForegroundProcessRunning()
   }
 
   private getSessionStatus(): SessionState {

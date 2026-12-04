@@ -1,4 +1,5 @@
 import chalk from 'chalk'
+import stripAnsi from 'strip-ansi'
 import {
   Config,
   SecurityConfig,
@@ -629,4 +630,15 @@ State whether this command is safe, harmful, or destructive. If harmful, explain
 
     return staticCheck
   }
+}
+
+const PASSWORD_PROMPT_PATTERN = /(?:^|[\s[\]()'"])(?:password|passphrase|passcode|pin|secret|token)(?:\s+for\s+[^\n]{1,120})?\s*[:?]\s*[^\w\r\n]*$/i
+const ENTER_PASSWORD_PATTERN = /\b(?:enter|type|input)\b[^\n]{0,40}\b(?:password|passphrase|passcode|pin)\b[^\n]*[:?]\s*[^\w\r\n]*$/i
+
+export function isPasswordPromptText(text: string): boolean {
+  const clean = stripAnsi(text)
+  const lines = clean.split(/[\r\n]+/).map(l => l.trim()).filter(Boolean)
+  if (lines.length === 0) return false
+  const lastLine = lines[lines.length - 1]
+  return PASSWORD_PROMPT_PATTERN.test(lastLine) || ENTER_PASSWORD_PATTERN.test(lastLine)
 }
