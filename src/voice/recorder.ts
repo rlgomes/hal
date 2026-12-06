@@ -27,6 +27,7 @@ export interface AudioRecorderOptions extends UtteranceDetectorOptions {
 
 export interface AudioRecorderHandle {
   stop: () => void
+  flush?: () => Float32Array | null
   setMuted: (muted: boolean) => void
   command: string
 }
@@ -48,6 +49,40 @@ export function computeRms(samples: Float32Array): number {
     sumSquares += val * val
   }
   return Math.sqrt(sumSquares / samples.length)
+}
+
+export class DcBlocker {
+  private prevIn = 0
+  private prevOut = 0
+  private readonly r: number
+
+  constructor(r = 0.995) {
+    this.r = r
+  }
+
+  public reset(): void {
+    this.prevIn = 0
+    this.prevOut = 0
+  }
+
+  public process(samples: Float32Array): Float32Array {
+    const out = new Float32Array(samples.length)
+    let prevIn = this.prevIn
+    let prevOut = this.prevOut
+    const r = this.r
+
+    for (let i = 0; i < samples.length; i++) {
+      const x = samples[i]
+      const y = x - prevIn + r * prevOut
+      out[i] = y
+      prevIn = x
+      prevOut = y
+    }
+
+    this.prevIn = prevIn
+    this.prevOut = prevOut
+    return out
+  }
 }
 
 function concatFloat32Arrays(chunks: Float32Array[]): Float32Array {
@@ -83,7 +118,7 @@ export class UtteranceDetector {
   constructor(options: UtteranceDetectorOptions = {}) {
     this.sampleRate = options.sampleRate ?? STT_SAMPLE_RATE
     this.speechThreshold = options.speechThreshold ?? 0.015
-    const silenceMs = options.silenceMs ?? 900
+    const silenceMs = options.silenceMs ?? 550
     const minSpeechMs = options.minSpeechMs ?? 250
     const maxDurationMs = options.maxDurationMs ?? 15000
     const preRollMs = options.preRollMs ?? 300
@@ -218,12 +253,21 @@ export function startAudioRecorder(options: AudioRecorderOptions): AudioRecorder
   const spawnSyncFn = options.spawnSyncFn || spawnSync
   const { command, args } = resolveRecorderCommand(options.platform, spawnSyncFn)
   const detector = new UtteranceDetector(options)
+  const dcBlocker = new DcBlocker()
   const child: ChildProcess = spawnFn(command, args, {
     stdio: ['ignore', 'pipe', 'pipe']
   })
 
   let leftoverByte: Buffer | null = null
   let stopped = false
+  let stderrOutput = ''
+
+  child.stderr?.on('data', (chunk: Buffer) => {
+    stderrOutput += chunk.toString()
+    if (stderrOutput.length > 2000) {
+      stderrOutput = stderrOutput.slice(-2000)
+    }
+  })
 
   child.stdout?.on('data', (rawChunk: Buffer) => {
     if (stopped) return
@@ -236,7 +280,7 @@ export function startAudioRecorder(options: AudioRecorderOptions): AudioRecorder
     const usable = chunk.length % 2 === 1 ? chunk.subarray(0, chunk.length - 1) : chunk
     if (usable.length === 0) return
 
-    const samples = pcm16ToFloat32(usable)
+    const samples = dcBlocker.process(pcm16ToFloat32(usable))
     const utterance = detector.push(samples)
     if (utterance) {
       options.onUtterance(utterance)
@@ -249,8 +293,17 @@ export function startAudioRecorder(options: AudioRecorderOptions): AudioRecorder
     }
   })
 
+  child.on('exit', (code, signal) => {
+    if (!stopped && options.onError) {
+      const detail = stderrOutput.trim()
+      const reason = detail || (signal ? `signal ${signal}` : `exit code ${code ?? 'unknown'}`)
+      options.onError(new Error(`Audio recorder "${command}" exited unexpectedly (${reason})`))
+    }
+  })
+
   return {
     command,
+    flush: () => detector.flush(),
     setMuted: (muted: boolean) => {
       detector.setMuted(muted)
     },

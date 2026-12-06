@@ -113,6 +113,9 @@ export interface VoiceDaemonStatus {
   isSpeaking: boolean
   isListening: boolean
   wakeWord?: string
+  utteranceCount?: number
+  lastTranscript?: string
+  lastListenError?: string
   queueLength: number
   defaultVoice: string
   dtype?: VoiceDtype

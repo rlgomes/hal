@@ -1,8 +1,15 @@
 import { Command } from 'commander'
 import chalk from 'chalk'
+import { performance } from 'perf_hooks'
 import { VoiceClient } from './client'
 import { runVoiceDaemon } from './daemon'
 import { getVoiceLogPath } from './paths'
+import { getVoiceConfig, loadConfig } from '../config'
+import {
+  STT_SAMPLE_RATE,
+  startAudioRecorder
+} from './recorder'
+import { WhisperTranscriber } from './transcriber'
 import {
   VALID_VOICE_DTYPES,
   VoiceDtype,
@@ -92,6 +99,15 @@ export async function handleVoiceStatus(
   if (status.wakeWord) {
     console.log(`  - Wake Word: ${chalk.cyan(status.wakeWord)}`)
   }
+  if (typeof status.utteranceCount === 'number' && status.utteranceCount > 0) {
+    console.log(`  - Utterances Heard: ${chalk.cyan(status.utteranceCount)}`)
+  }
+  if (status.lastTranscript) {
+    console.log(`  - Last Transcript: ${chalk.cyan(status.lastTranscript)}`)
+  }
+  if (status.lastListenError) {
+    console.log(`  - Last Listen Error: ${chalk.red(status.lastListenError)}`)
+  }
   console.log(`  - Default Voice: ${chalk.cyan(status.defaultVoice)}`)
   console.log(`  - Queue Length: ${chalk.cyan(status.queueLength)}`)
   if (debugEnabled && status.lastSpeakTimings) {
@@ -147,8 +163,85 @@ export async function handleVoiceListen(
   if (!res.success) {
     throw new Error(res.error || 'Failed to start voice listening')
   }
-  const wakeWord = res.data?.wakeWord || options.wakeWord || 'hey hal'
+  const wakeWord = res.data?.wakeWord || options.wakeWord || 'hal'
   console.log(chalk.green(`Hal is now listening for "${wakeWord}" in the background.`))
+}
+
+export interface VoiceTranscribeOptions {
+  model?: string
+  silenceMs?: number | string
+  threshold?: number | string
+  transcriber?: WhisperTranscriber
+  recorderFactory?: typeof startAudioRecorder
+  waitForStop?: (onStop: () => void) => Promise<void>
+}
+
+export async function handleVoiceTranscribe(options: VoiceTranscribeOptions = {}): Promise<void> {
+  const voiceConfig = getVoiceConfig(loadConfig())
+  const model = options.model?.trim() || voiceConfig.sttModel
+  const parsedSilence = options.silenceMs !== undefined ? Number(options.silenceMs) : voiceConfig.silenceMs
+  const silenceMs = Number.isFinite(parsedSilence) && parsedSilence > 0 ? parsedSilence : voiceConfig.silenceMs
+  const parsedThreshold = options.threshold !== undefined ? Number(options.threshold) : voiceConfig.speechThreshold
+  const speechThreshold = Number.isFinite(parsedThreshold) && parsedThreshold > 0 ? parsedThreshold : voiceConfig.speechThreshold
+  const transcriber = options.transcriber || new WhisperTranscriber(model)
+  const recorderFactory = options.recorderFactory || startAudioRecorder
+  let chain: Promise<void> = Promise.resolve()
+
+  console.log(chalk.gray(`Loading Whisper STT model (${model})...`))
+  const loadStart = performance.now()
+  await transcriber.ensureLoaded()
+  const loadMs = Math.round(performance.now() - loadStart)
+  console.log(chalk.green(`STT model ready in ${loadMs}ms.`))
+
+  const recorder = recorderFactory({
+    silenceMs,
+    speechThreshold,
+    onUtterance: (samples) => {
+      const audioSec = (samples.length / STT_SAMPLE_RATE).toFixed(1)
+      chain = chain.then(async () => {
+        const start = performance.now()
+        const text = await transcriber.transcribe(samples)
+        const sttMs = Math.round(performance.now() - start)
+        const time = new Date().toLocaleTimeString('en-US', { hour12: false })
+        const meta = chalk.gray(`[${time}] (audio ${audioSec}s | stt ${sttMs}ms)`)
+        if (text) {
+          console.log(`${meta} ${chalk.white(text)}`)
+        } else {
+          console.log(`${meta} ${chalk.dim('<no speech>')}`)
+        }
+      }).catch((err) => {
+        console.error(chalk.red(`Transcription error: ${err instanceof Error ? err.message : String(err)}`))
+      })
+    },
+    onError: (err) => {
+      console.error(chalk.red(`Recorder error: ${err.message}`))
+    }
+  })
+
+  console.log(chalk.cyan(`Listening via ${recorder.command} (silence=${silenceMs}ms, threshold=${speechThreshold}). Speak anytime, press Ctrl+C to stop.`))
+
+  const stop = () => {
+    recorder.stop()
+  }
+
+  if (options.waitForStop) {
+    await options.waitForStop(stop)
+    await chain
+    return
+  }
+
+  await new Promise<void>((resolve) => {
+    const onSignal = () => {
+      process.off('SIGINT', onSignal)
+      process.off('SIGTERM', onSignal)
+      stop()
+      console.log(chalk.gray('\nStopped listening.'))
+      resolve()
+    }
+    process.once('SIGINT', onSignal)
+    process.once('SIGTERM', onSignal)
+  })
+  await chain
 }
 
 export async function handleVoiceDaemon(
@@ -165,7 +258,33 @@ export async function handleVoiceDaemon(
 export function registerVoiceCommands(program: Command): Command {
   const voiceCmd = program
     .command('voice')
-    .description('Manage Hal background voice service')
+    .description('Live voice transcription & background voice service')
+    .option('-m, --model <model>', 'Local Whisper ONNX model ID')
+    .option('--silence-ms <ms>', 'End-of-speech silence duration in ms')
+    .option('--threshold <n>', 'VAD RMS speech threshold (default: 0.015)')
+    .action(async (options) => {
+      try {
+        await handleVoiceTranscribe(options)
+      } catch (err) {
+        console.error(chalk.red(`Error: ${err instanceof Error ? err.message : String(err)}`))
+        process.exitCode = 1
+      }
+    })
+
+  voiceCmd
+    .command('transcribe')
+    .description('Listen to your microphone and print live transcriptions with latency')
+    .option('-m, --model <model>', 'Local Whisper ONNX model ID')
+    .option('--silence-ms <ms>', 'End-of-speech silence duration in ms')
+    .option('--threshold <n>', 'VAD RMS speech threshold (default: 0.015)')
+    .action(async (options) => {
+      try {
+        await handleVoiceTranscribe(options)
+      } catch (err) {
+        console.error(chalk.red(`Error: ${err instanceof Error ? err.message : String(err)}`))
+        process.exitCode = 1
+      }
+    })
 
   voiceCmd
     .command('start')
@@ -210,7 +329,7 @@ export function registerVoiceCommands(program: Command): Command {
     .command('listen')
     .description('Start or stop always-on wake-word voice listening')
     .option('--stop', 'Stop listening')
-    .option('-w, --wake-word <phrase>', 'Wake word phrase (default: "hey hal")')
+    .option('-w, --wake-word <phrase>', 'Wake word phrase (default: "hal")')
     .option('-m, --model <model>', 'Local Whisper ONNX model ID')
     .action(async (options) => {
       try {

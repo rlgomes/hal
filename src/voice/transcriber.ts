@@ -30,6 +30,9 @@ export function cleanTranscript(raw: string): string {
 
 function buildWakeWordPattern(wakeWord: string): RegExp {
   const normalized = wakeWord.trim().toLowerCase().replace(/\s+/g, ' ')
+  if (normalized === 'hal') {
+    return /\b(?:hey[\s,]+)?(?:hal|hall|howl)\b[\s,.:;!?-]*/i
+  }
   if (normalized === 'hey hal') {
     return /\bhey[\s,]+(?:hal|hall|howl|al)\b[\s,.:;!?-]*/i
   }
@@ -39,7 +42,7 @@ function buildWakeWordPattern(wakeWord: string): RegExp {
 
 export function extractWakeWordCommand(
   transcript: string,
-  wakeWord = 'hey hal'
+  wakeWord = 'hal'
 ): WakeWordMatch {
   const cleaned = cleanTranscript(transcript)
   if (!cleaned) {

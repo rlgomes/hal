@@ -10,6 +10,7 @@ await build({
   entry: ['src/index.ts'],
   format: ['esm'],
   target: 'node22',
+  external: ['@huggingface/transformers'],
   clean: true,
   sourcemap: true,
   silent: true,

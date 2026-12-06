@@ -139,15 +139,19 @@ export class VoiceDaemon {
   private defaultVoice = 'bm_george'
   private dtype: VoiceDtype
   private isListening = false
-  private wakeWord = 'hey hal'
+  private wakeWord = 'hal'
   private sttModel = 'onnx-community/whisper-tiny.en'
-  private silenceMs = 900
+  private silenceMs = 550
   private speechThreshold = 0.015
   private transcriber: WhisperTranscriber
   private recorderFactory: typeof startAudioRecorder
   private recorder: AudioRecorderHandle | null = null
+  private listenOnce = false
   private wakeWordArmedUntil = 0
   private transcriptionChain: Promise<void> = Promise.resolve()
+  private utteranceCount = 0
+  private lastTranscript?: string
+  private lastListenError?: string
   private subscribers: Set<net.Socket> = new Set()
   private isShuttingDown = false
   private spawnFn?: typeof spawn
@@ -253,6 +257,9 @@ export class VoiceDaemon {
       isSpeaking: Boolean(this.currentPlayback) || this.queue.length > 0,
       isListening: this.isListening,
       wakeWord: this.wakeWord,
+      utteranceCount: this.utteranceCount,
+      ...(this.lastTranscript ? { lastTranscript: this.lastTranscript } : {}),
+      ...(this.lastListenError ? { lastListenError: this.lastListenError } : {}),
       queueLength: this.queue.length,
       defaultVoice: this.defaultVoice,
       dtype: this.dtype,
@@ -275,16 +282,34 @@ export class VoiceDaemon {
     }
   }
 
-  private enqueueUtterance(samples: Float32Array): void {
+  private enqueueUtterance(samples: Float32Array, forceOnce = false): void {
     this.transcriptionChain = this.transcriptionChain.then(async () => {
-      if (!this.isListening || this.isShuttingDown) return
+      if ((!this.isListening && !forceOnce) || this.isShuttingDown) return
+      this.utteranceCount++
       try {
         const transcript = await this.transcriber.transcribe(samples)
+        this.lastListenError = undefined
         if (!transcript) return
+        this.lastTranscript = transcript
         this.debugLog('Transcribed utterance', { transcript, wakeWord: this.wakeWord })
 
         const wakeMatch = extractWakeWordCommand(transcript, this.wakeWord)
-        if (wakeMatch.matched && wakeMatch.command) {
+        if (this.listenOnce || forceOnce) {
+          const command = wakeMatch.matched
+            ? (wakeMatch.command || transcript)
+            : transcript
+          this.listenOnce = false
+          this.wakeWordArmedUntil = 0
+          this.broadcastEvent({
+            type: 'voice_command',
+            command,
+            transcript,
+            wakeWord: this.wakeWord
+          })
+          if (this.isListening) {
+            this.stopListening()
+          }
+        } else if (wakeMatch.matched && wakeMatch.command) {
           this.wakeWordArmedUntil = 0
           this.broadcastEvent({
             type: 'voice_command',
@@ -309,6 +334,7 @@ export class VoiceDaemon {
         }
       } catch (err) {
         const errMsg = err instanceof Error ? err.message : String(err)
+        this.lastListenError = errMsg
         this.debugLog('Transcription error', { error: errMsg })
         this.broadcastEvent({ type: 'listen_error', error: errMsg })
       }
@@ -330,17 +356,21 @@ export class VoiceDaemon {
       this.transcriber = new WhisperTranscriber(this.sttModel)
     }
 
+    this.listenOnce = Boolean(payload.once)
+
     if (this.recorder) {
       this.isListening = true
       this.broadcastEvent({ type: 'listening_state', isListening: true, wakeWord: this.wakeWord })
       return
     }
 
+    this.lastListenError = undefined
     this.recorder = this.recorderFactory({
       silenceMs: this.silenceMs,
       speechThreshold: this.speechThreshold,
       onUtterance: (samples) => this.enqueueUtterance(samples),
       onError: (err) => {
+        this.lastListenError = err.message
         this.debugLog('Recorder error', { error: err.message })
         this.broadcastEvent({ type: 'listen_error', error: err.message })
       }
@@ -359,15 +389,23 @@ export class VoiceDaemon {
     // Warm up the STT model in the background so the first utterance transcribes quickly
     this.transcriber.ensureLoaded().catch((err) => {
       const errMsg = err instanceof Error ? err.message : String(err)
+      this.lastListenError = errMsg
       this.debugLog('STT model preload failed', { error: errMsg })
+      this.broadcastEvent({ type: 'listen_error', error: errMsg })
     })
   }
 
   public stopListening(): void {
+    const wasOnce = this.listenOnce
+    const pendingUtterance = wasOnce && this.recorder?.flush ? this.recorder.flush() : null
+    this.listenOnce = false
     this.wakeWordArmedUntil = 0
     if (this.recorder) {
       this.recorder.stop()
       this.recorder = null
+    }
+    if (pendingUtterance && !this.isShuttingDown) {
+      this.enqueueUtterance(pendingUtterance, true)
     }
     if (this.isListening) {
       this.isListening = false

@@ -187,10 +187,10 @@ export function getVoiceConfig(config?: Config | VoiceConfig): ResolvedVoiceConf
     ? envDtype
     : (isVoiceDtype(voice.dtype) ? voice.dtype : 'fp32')
   const listenEnabled = Boolean(voice.listenEnabled ?? voice.listen_enabled)
-  const wakeWord = (voice.wakeWord || voice.wake_word || 'hey hal').trim() || 'hey hal'
+  const wakeWord = (voice.wakeWord || voice.wake_word || 'hal').trim() || 'hal'
   const sttModel = (voice.sttModel || voice.stt_model || 'onnx-community/whisper-tiny.en').trim() || 'onnx-community/whisper-tiny.en'
   const rawSilence = voice.silenceMs ?? voice.silence_ms
-  const silenceMs = typeof rawSilence === 'number' && !isNaN(rawSilence) && rawSilence > 0 ? rawSilence : 900
+  const silenceMs = typeof rawSilence === 'number' && !isNaN(rawSilence) && rawSilence > 0 ? rawSilence : 550
   const rawThreshold = voice.speechThreshold ?? voice.speech_threshold
   const speechThreshold = typeof rawThreshold === 'number' && !isNaN(rawThreshold) && rawThreshold > 0 ? rawThreshold : 0.015
 

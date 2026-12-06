@@ -14,6 +14,7 @@ import { PassThrough } from 'stream'
 import type { spawn, spawnSync } from 'child_process'
 import {
   STT_SAMPLE_RATE,
+  DcBlocker,
   UtteranceDetector,
   computeRms,
   pcm16ToFloat32,
@@ -31,6 +32,7 @@ import { Command } from 'commander'
 import {
   handleVoiceListen,
   handleVoiceStatus,
+  handleVoiceTranscribe,
   registerVoiceCommands
 } from '../src/voice/cli'
 import { VoiceEvent } from '../src/voice/types'
@@ -40,6 +42,16 @@ function makePcmBuffer(amplitude: number, sampleCount: number): Buffer {
   const buf = Buffer.alloc(sampleCount * 2)
   const intVal = Math.max(-32768, Math.min(32767, Math.round(amplitude * 32767)))
   for (let i = 0; i < sampleCount; i++) {
+    buf.writeInt16LE(intVal, i * 2)
+  }
+  return buf
+}
+
+function makeSinePcmBuffer(amplitude: number, sampleCount: number, freqHz = 440, dcOffset = 0): Buffer {
+  const buf = Buffer.alloc(sampleCount * 2)
+  for (let i = 0; i < sampleCount; i++) {
+    const sample = dcOffset + amplitude * Math.sin((2 * Math.PI * freqHz * i) / STT_SAMPLE_RATE)
+    const intVal = Math.max(-32768, Math.min(32767, Math.round(sample * 32767)))
     buf.writeInt16LE(intVal, i * 2)
   }
   return buf
@@ -59,9 +71,9 @@ describe('voice listening (STT & wake word)', () => {
   it('resolves voice listening config defaults and snake_case overrides', () => {
     const defaults = getVoiceConfig({})
     expect(defaults.listenEnabled).toBe(false)
-    expect(defaults.wakeWord).toBe('hey hal')
+    expect(defaults.wakeWord).toBe('hal')
     expect(defaults.sttModel).toBe('onnx-community/whisper-tiny.en')
-    expect(defaults.silenceMs).toBe(900)
+    expect(defaults.silenceMs).toBe(550)
     expect(defaults.speechThreshold).toBe(0.015)
 
     const custom = getVoiceConfig({
@@ -167,12 +179,23 @@ describe('voice listening (STT & wake word)', () => {
       onError: (e) => errors.push(e)
     })
 
-    // Feed odd-length chunk to exercise leftoverByte handling
-    const speech = makePcmBuffer(0.4, 2400)
+    // Feed odd-length chunk to exercise leftoverByte handling (with DC offset on silence & speech)
+    const speech = makeSinePcmBuffer(0.4, 2400, 440, -0.25)
+    const dcSilence = makePcmBuffer(-0.25, 2400)
+    fakeStdout.write(dcSilence) // settle DC blocker
     fakeStdout.write(speech.subarray(0, 1001))
     fakeStdout.write(speech.subarray(1001))
-    fakeStdout.write(Buffer.alloc(3200)) // 100ms silence
+    fakeStdout.write(dcSilence) // silence with -0.25 DC bias still flushes utterance
     expect(utterances).toHaveLength(1)
+
+    // Verify DcBlocker strips constant DC bias while preserving AC voice signal
+    const blocker = new DcBlocker()
+    blocker.process(pcm16ToFloat32(makePcmBuffer(-0.25, 4000)))
+    const settled = blocker.process(pcm16ToFloat32(makePcmBuffer(-0.25, 2000)))
+    expect(computeRms(settled)).toBeLessThan(0.001)
+    const tone = blocker.process(pcm16ToFloat32(makeSinePcmBuffer(0.3, 2000, 440, -0.25)))
+    expect(computeRms(tone)).toBeGreaterThan(0.18)
+    blocker.reset()
 
     handle.setMuted(true)
     fakeChild.emit('error', new Error('mic unplugged'))
@@ -193,15 +216,19 @@ describe('voice listening (STT & wake word)', () => {
       command: ''
     })
 
+    expect(extractWakeWordCommand('Hal, update my packages')).toEqual({
+      matched: true,
+      command: 'update my packages'
+    })
     expect(extractWakeWordCommand('Hey Hal, update my packages')).toEqual({
       matched: true,
       command: 'update my packages'
     })
-    expect(extractWakeWordCommand('Hey hall check disk space')).toEqual({
+    expect(extractWakeWordCommand('Hall check disk space')).toEqual({
       matched: true,
       command: 'check disk space'
     })
-    expect(extractWakeWordCommand('Hey Hal.')).toEqual({
+    expect(extractWakeWordCommand('Hal.')).toEqual({
       matched: true,
       command: ''
     })
@@ -287,9 +314,10 @@ describe('voice listening (STT & wake word)', () => {
       emitUtterance!(new Float32Array(1600))
       emitUtterance!(new Float32Array(1600))
       emitUtterance!(new Float32Array(1600))
-      emitRecorderError!(new Error('temporary audio glitch'))
 
       await new Promise((r) => setTimeout(r, 120))
+      emitRecorderError!(new Error('temporary audio glitch'))
+      await new Promise((r) => setTimeout(r, 40))
 
       const commands = receivedEvents.filter(e => e.type === 'voice_command')
       const wakes = receivedEvents.filter(e => e.type === 'wake_word_detected')
@@ -301,6 +329,11 @@ describe('voice listening (STT & wake word)', () => {
       expect(wakes).toHaveLength(1)
       expect(errs).toHaveLength(1)
 
+      const status = await client.getStatus()
+      expect(status.utteranceCount).toBe(4)
+      expect(status.lastTranscript).toBe('list running containers')
+      expect(status.lastListenError).toBe('temporary audio glitch')
+
       // CLI status & listen handlers
       const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
       try {
@@ -310,6 +343,9 @@ describe('voice listening (STT & wake word)', () => {
         const logs = logSpy.mock.calls.flat().join('\n')
         expect(logs).toContain('STT Model Loaded')
         expect(logs).toContain('Wake Word')
+        expect(logs).toContain('Utterances Heard')
+        expect(logs).toContain('Last Transcript')
+        expect(logs).toContain('Last Listen Error')
         expect(logs).toContain('Stopped Hal voice listening')
         expect(logs).toContain('Hal is now listening for "hey hal"')
       } finally {
@@ -346,5 +382,137 @@ describe('voice listening (STT & wake word)', () => {
     const program = new Command()
     const voiceCmd = registerVoiceCommands(program)
     expect(voiceCmd.commands.map(c => c.name())).toContain('listen')
+  })
+
+  it('reports unexpected audio recorder exit with stderr details via onError', () => {
+    const child = new EventEmitter() as unknown as ReturnType<typeof spawn>
+    const stdout = new PassThrough()
+    const stderr = new PassThrough()
+    const errors: Error[] = []
+
+    Object.assign(child, { stdout, stderr, kill: vi.fn() })
+
+    const handle = startAudioRecorder({
+      platform: 'linux',
+      spawnSyncFn: ((_cmd: string, args: string[]) => ({
+        status: args[0] === 'arecord' ? 0 : 1
+      })) as unknown as typeof spawnSync,
+      spawnFn: (() => child) as unknown as typeof spawn,
+      onUtterance: () => {},
+      onError: (err) => errors.push(err)
+    })
+
+    stderr.write('arecord: audio open error: Device or resource busy\n')
+    child.emit('exit', 1, null)
+
+    expect(errors).toHaveLength(1)
+    expect(errors[0].message).toContain('arecord')
+    expect(errors[0].message).toContain('Device or resource busy')
+
+    handle.stop()
+  })
+
+  it('captures a single command without requiring a wake word when once is true', async () => {
+    const socketPath = path.join(tmpDir, 'voice-once.sock')
+    const pidPath = path.join(tmpDir, 'voice-once.pid')
+    let emitUtterance: ((samples: Float32Array) => void) | null = null
+    let pendingFlush: Float32Array | null = null
+    const stopSpy = vi.fn()
+    const mockTranscriber = new WhisperTranscriber('mock-whisper', async () => async () => ({
+      text: 'what is the weather today'
+    }))
+
+    const daemon = new VoiceDaemon(socketPath, pidPath, undefined, {
+      transcriber: mockTranscriber,
+      recorderFactory: (opts) => {
+        emitUtterance = opts.onUtterance
+        return {
+          command: 'mock-rec',
+          flush: () => {
+            const out = pendingFlush
+            pendingFlush = null
+            return out
+          },
+          setMuted: vi.fn(),
+          stop: stopSpy
+        }
+      }
+    })
+
+    await daemon.start()
+    const client = new VoiceClient(socketPath, pidPath)
+    const receivedEvents: VoiceEvent[] = []
+    const unsubscribe = client.subscribe((evt) => receivedEvents.push(evt))
+
+    try {
+      await new Promise((r) => setTimeout(r, 40))
+      const res = await client.startListening({ once: true })
+      expect(res.success).toBe(true)
+
+      emitUtterance!(new Float32Array(1600))
+      await new Promise((r) => setTimeout(r, 80))
+
+      const commands = receivedEvents.filter(e => e.type === 'voice_command')
+      expect(commands).toHaveLength(1)
+      expect(commands[0]).toMatchObject({ type: 'voice_command', command: 'what is the weather today' })
+      expect(stopSpy).toHaveBeenCalled()
+      expect((await client.getStatus()).isListening).toBe(false)
+
+      // Also verify clicking stop mid-utterance flushes buffered speech and delivers voice_command
+      const res2 = await client.startListening({ once: true })
+      expect(res2.success).toBe(true)
+      pendingFlush = new Float32Array(1600)
+      await client.stopListening()
+      await new Promise((r) => setTimeout(r, 80))
+      const commandsAfterFlush = receivedEvents.filter(e => e.type === 'voice_command')
+      expect(commandsAfterFlush).toHaveLength(2)
+    } finally {
+      unsubscribe()
+      daemon.shutdown()
+    }
+  })
+
+  it('streams live transcriptions with audio duration and STT latency in handleVoiceTranscribe', async () => {
+    let emitUtterance: ((samples: Float32Array) => void) | null = null
+    const stopSpy = vi.fn()
+    const outputs = ['testing one two three', '[BLANK_AUDIO]']
+    let idx = 0
+    const mockTranscriber = new WhisperTranscriber('mock-whisper', async () => async () => ({
+      text: outputs[idx++] || ''
+    }))
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+
+    try {
+      await handleVoiceTranscribe({
+        model: 'mock-whisper',
+        silenceMs: 400,
+        threshold: 0.02,
+        transcriber: mockTranscriber,
+        recorderFactory: (opts) => {
+          emitUtterance = opts.onUtterance
+          return {
+            command: 'mock-arecord',
+            setMuted: vi.fn(),
+            stop: stopSpy
+          }
+        },
+        waitForStop: async (stop) => {
+          emitUtterance!(new Float32Array(16000))
+          emitUtterance!(new Float32Array(8000))
+          await new Promise((r) => setTimeout(r, 40))
+          stop()
+        }
+      })
+
+      const logs = logSpy.mock.calls.flat().join('\n')
+      expect(logs).toContain('STT model ready in')
+      expect(logs).toContain('Listening via mock-arecord')
+      expect(logs).toContain('audio 1.0s')
+      expect(logs).toContain('testing one two three')
+      expect(logs).toContain('<no speech>')
+      expect(stopSpy).toHaveBeenCalledTimes(1)
+    } finally {
+      logSpy.mockRestore()
+    }
   })
 })

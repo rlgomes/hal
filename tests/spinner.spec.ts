@@ -291,16 +291,15 @@ describe('spinner', () => {
 
     spinner.setVoiceListening(true)
     header = getLastRenderedHeader()
-    expect(header.startsWith('╭─ ⦿ Listening')).toBe(true)
+    expect(header.startsWith('╭─ ⦿ Watching')).toBe(true)
 
     spinner.wakeListening('Speak now...')
     header = getLastRenderedHeader()
-    expect(header).toContain('Listening')
-    expect(header).toContain('Speak now...')
+    expect(header.startsWith('╭─ ⦿ Listening • Speak now...')).toBe(true)
 
     spinner.idle(true)
     header = getLastRenderedHeader()
-    expect(header.startsWith('╭─ ⦿ Listening')).toBe(true)
+    expect(header.startsWith('╭─ ⦿ Watching')).toBe(true)
 
     spinner.setVoiceListening(false)
     header = getLastRenderedHeader()
@@ -641,11 +640,13 @@ describe('spinner', () => {
       Object.defineProperty(process.stdout, 'columns', { value: 80, configurable: true })
       Object.defineProperty(process.stdout, 'rows', { value: 24, configurable: true })
 
-      // Idle normal mode hint (single-line status bar with icon + state + shortcut to chat; no 'hal' name or '>')
+      // Idle normal mode hint (single-line status bar with icon + state + mic button + shortcut to chat; no 'hal' name or '>')
       spinner.idle(true)
       let header = getLastRenderedHeader()
       expect(header).not.toContain('hal')
-      expect(header.startsWith('╭─ ⦿ Watching • <Ctrl + Space> to chat')).toBe(true)
+      expect(header.startsWith('╭─ ⦿ Watching • 🎤 (click to speak) • <Ctrl + Space> to chat')).toBe(true)
+      const micBounds = spinner.getMicButtonBounds()
+      expect(micBounds).toEqual({ row: 24, startCol: 17, endCol: 35 })
       expect(header).not.toContain('Esc')
       expect(stripAnsi(writtenChunks[writtenChunks.length - 1])).not.toContain('│')
       expect(stripAnsi(writtenChunks[writtenChunks.length - 1])).not.toContain('│ >')
@@ -653,6 +654,7 @@ describe('spinner', () => {
       spinner.prompt('my question')
       header = getLastRenderedHeader()
       expect(header.startsWith('╭─ ⦿ Ask • <Escape> to exit')).toBe(true)
+      expect(spinner.getMicButtonBounds()).toBeNull()
       expect(header).not.toContain('Ctrl+Space')
       expect(getLastRenderedBar()).toContain('> my question')
 
@@ -665,7 +667,7 @@ describe('spinner', () => {
       expect(spinner.getShortcutHint()).toBe('Alt + H')
       spinner.idle(true)
       header = getLastRenderedHeader()
-      expect(header.startsWith('╭─ ⦿ Watching • <Alt + H> to chat')).toBe(true)
+      expect(header.startsWith('╭─ ⦿ Watching • 🎤 (click to speak) • <Alt + H> to chat')).toBe(true)
     } finally {
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
       Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
@@ -1178,6 +1180,40 @@ describe('spinner', () => {
         'you › are there other sessions running?',
         'Yes, 2 other sessions are active.'
       ])
+    } finally {
+      Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
+    }
+  })
+
+  it('renders click-to-speak mic button and listening state in expanded chat dialog header', () => {
+    const origColumns = process.stdout.columns
+    const origRows = process.stdout.rows
+    const spinner = new Spinner()
+
+    try {
+      Object.defineProperty(process.stdout, 'columns', { value: 90, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: 24, configurable: true })
+
+      spinner.openChatView('', 0)
+      let header = getLastRenderedHeader()
+      expect(header.startsWith('╭─ ⦿ Ask • 🎤 (click to speak) • <Escape> to exit')).toBe(true)
+      const askMicBounds = spinner.getMicButtonBounds()
+      expect(askMicBounds).not.toBeNull()
+      expect(askMicBounds!.row).toBe(24 - spinner.getBarHeight() + 1)
+      expect(askMicBounds!.startCol).toBe(12)
+
+      spinner.setChatListening(true)
+      header = getLastRenderedHeader()
+      expect(header.startsWith('╭─ ⦿ Listening • 🎤 Speak now... (click to stop)')).toBe(true)
+      expect(spinner.getMicButtonBounds()).not.toBeNull()
+
+      spinner.setChatListening(false)
+      header = getLastRenderedHeader()
+      expect(header.startsWith('╭─ ⦿ Ask • 🎤 (click to speak)')).toBe(true)
+
+      spinner.addChatPrompt('hello')
+      expect(spinner.getMicButtonBounds()).toBeNull()
     } finally {
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
       Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })

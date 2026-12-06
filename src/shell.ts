@@ -125,6 +125,9 @@ export class ShellSession implements InteractionHandler {
   private voiceClient: VoiceClient | null = null
   private voiceUnsubscribe: (() => void) | null = null
   private isVoiceListening = false
+  private isClickToSpeakActive = false
+  private ptyMouseEnabled = false
+  private halMouseEnabled = false
   private wakeListeningResetTimer: NodeJS.Timeout | null = null
   private inputBuffer: string = '' // Tracks current user input line
   private inputBufferDirty = false
@@ -392,6 +395,7 @@ export class ShellSession implements InteractionHandler {
     // Enable terminal focus reporting and ensure Kitty keyboard protocol & modifyOtherKeys are reset
     if (process.stdout.isTTY) {
       process.stdout.write('\x1b[?1004h\x1b[=0u\x1b[<u\x1b[<2u\x1b[>4;0m')
+      this.enableHalMouseTracking()
       this.spinner.setupScrollRegion()
     }
 
@@ -448,8 +452,25 @@ export class ShellSession implements InteractionHandler {
           this.ptyBracketedPasteEnabled = false
         }
 
+        const mouseEnterIdx = Math.max(
+          processData.lastIndexOf('\x1b[?1000h'),
+          processData.lastIndexOf('\x1b[?1002h'),
+          processData.lastIndexOf('\x1b[?1003h')
+        )
+        const mouseExitIdx = Math.max(
+          processData.lastIndexOf('\x1b[?1000l'),
+          processData.lastIndexOf('\x1b[?1002l'),
+          processData.lastIndexOf('\x1b[?1003l')
+        )
+        if (mouseEnterIdx > mouseExitIdx) {
+          this.ptyMouseEnabled = true
+        } else if (mouseExitIdx > mouseEnterIdx) {
+          this.ptyMouseEnabled = false
+        }
+
         if (enteringAltScreen) {
           this.inAlternateScreen = true
+          this.disableHalMouseTracking()
           if (!this.isHiddenForApp) {
             const fgApp = this.getForegroundProcessName()
             if (fgApp && matchesHiddenApp(fgApp, this.hiddenApps)) {
@@ -458,6 +479,7 @@ export class ShellSession implements InteractionHandler {
           }
         } else if (exitingAltScreen) {
           this.inAlternateScreen = false
+          this.enableHalMouseTracking()
         }
 
         this.outputBuffer += processData
@@ -1003,6 +1025,26 @@ export class ShellSession implements InteractionHandler {
         this.spinner.setTheme(theme)
       }
       chunk = cleaned
+      if (!chunk) {
+        return
+      }
+    }
+
+    if (chunk.includes('\x1b[<')) {
+      // eslint-disable-next-line no-control-regex
+      chunk = chunk.replace(/\x1b\[<(\d+);(\d+);(\d+)([Mm])/g, (full, btnStr, colStr, rowStr, kind) => {
+        const button = parseInt(btnStr, 10)
+        const col = parseInt(colStr, 10)
+        const row = parseInt(rowStr, 10)
+        if (!this.isHiddenForApp && kind === 'M' && button === 0) {
+          const bounds = this.spinner.getMicButtonBounds()
+          if (bounds && row === bounds.row && col >= bounds.startCol && col <= bounds.endCol) {
+            this.toggleClickToSpeak()
+            return ''
+          }
+        }
+        return (this.ptyMouseEnabled || this.isHiddenForApp) ? full : ''
+      })
       if (!chunk) {
         return
       }
@@ -2078,6 +2120,7 @@ export class ShellSession implements InteractionHandler {
   private hideForForegroundApp() {
     if (this.isHiddenForApp) return
     this.isHiddenForApp = true
+    this.disableHalMouseTracking()
     this.clearOverlayBackgroundRepaintTimer()
     this.spinner.hide()
     this.spinner.pause()
@@ -2095,6 +2138,7 @@ export class ShellSession implements InteractionHandler {
     const rows = Math.max(1, totalRows - 1)
     this.ptyProcess.resize(cols, rows)
     this.terminal.resize(cols, rows)
+    this.enableHalMouseTracking()
     this.spinner.resume()
     if (!this.isProcessing && !this.waitingForCommandConfirm && !this.waitingForSecurityConfirm && !this.activeInteractionPrompt && !this.spinner.isShowingResponse() && !this.isPromptMode) {
       this.spinner.idle(true)
@@ -2487,16 +2531,94 @@ export class ShellSession implements InteractionHandler {
     return this.voiceClient
   }
 
-  private async startVoiceListening(announceInDialog: boolean): Promise<void> {
+  private enableHalMouseTracking(): void {
+    if (!process.stdout.isTTY || !this.voiceConfig.enabled || this.isHiddenForApp || this.inAlternateScreen || this.halMouseEnabled) {
+      return
+    }
+    process.stdout.write('\x1b[?1000h\x1b[?1006h')
+    this.halMouseEnabled = true
+  }
+
+  private disableHalMouseTracking(): void {
+    if (!process.stdout.isTTY || !this.halMouseEnabled) {
+      return
+    }
+    if (!this.ptyMouseEnabled) {
+      process.stdout.write('\x1b[?1006l\x1b[?1000l')
+    }
+    this.halMouseEnabled = false
+  }
+
+  private toggleClickToSpeak(): void {
+    if (this.isClickToSpeakActive) {
+      this.isClickToSpeakActive = false
+      if (this.wakeListeningResetTimer) {
+        clearTimeout(this.wakeListeningResetTimer)
+        this.wakeListeningResetTimer = null
+      }
+      this.spinner.setChatListening(false)
+      // Keep voiceUnsubscribe connected so any flushed final utterance still delivers voice_command
+      this.getVoiceClient().stopListening().catch(() => {})
+      if (!this.isProcessing && !this.spinner.isChatMode()) {
+        this.spinner.idle(true)
+      }
+      return
+    }
+
+    if (this.isProcessing || this.spinner.isAlertMode() || (this.spinner.isPrompting() && !this.spinner.isChatMode())) {
+      return
+    }
+
+    this.isClickToSpeakActive = true
+    if (this.spinner.isChatMode()) {
+      this.spinner.setChatListening(true)
+    } else {
+      this.spinner.wakeListening('🎤 Speak now... (click to stop)')
+    }
+    if (this.wakeListeningResetTimer) {
+      clearTimeout(this.wakeListeningResetTimer)
+    }
+    this.wakeListeningResetTimer = setTimeout(() => {
+      this.wakeListeningResetTimer = null
+      if (this.isClickToSpeakActive) {
+        this.isClickToSpeakActive = false
+        this.spinner.setChatListening(false)
+        this.stopVoiceListening(false).catch(() => {})
+        if (!this.isProcessing && !this.spinner.isChatMode()) {
+          this.spinner.idle(true)
+        }
+      }
+    }, 15000)
+
+    this.startVoiceListening(false, true).catch(() => {})
+  }
+
+  private async startVoiceListening(announceInDialog: boolean, once = false): Promise<void> {
     const client = this.getVoiceClient()
     try {
+      await client.ensureDaemonRunning()
+      if (!this.voiceUnsubscribe) {
+        this.voiceUnsubscribe = client.subscribe((event) => this.handleVoiceEvent(event))
+      }
       const res = await client.startListening({
         wakeWord: this.voiceConfig.wakeWord,
         sttModel: this.voiceConfig.sttModel,
         silenceMs: this.voiceConfig.silenceMs,
-        speechThreshold: this.voiceConfig.speechThreshold
+        speechThreshold: this.voiceConfig.speechThreshold,
+        ...(once ? { once: true } : {})
       })
       if (!res.success) {
+        if (once && this.isClickToSpeakActive) {
+          this.isClickToSpeakActive = false
+          this.spinner.setChatListening(false)
+          if (this.wakeListeningResetTimer) {
+            clearTimeout(this.wakeListeningResetTimer)
+            this.wakeListeningResetTimer = null
+          }
+          if (!this.isProcessing && !this.spinner.isChatMode()) {
+            this.spinner.idle(true)
+          }
+        }
         if (announceInDialog) {
           this.spinner.addChatResponse(`Could not start voice listening: ${res.error || 'Unknown error'}`)
         }
@@ -2505,14 +2627,22 @@ export class ShellSession implements InteractionHandler {
 
       this.isVoiceListening = true
       this.spinner.setVoiceListening(true)
-      if (!this.voiceUnsubscribe) {
-        this.voiceUnsubscribe = client.subscribe((event) => this.handleVoiceEvent(event))
-      }
 
       if (announceInDialog) {
         this.spinner.addChatResponse(`Listening for "${this.voiceConfig.wakeWord}" in the background. Say "${this.voiceConfig.wakeWord} <prompt>" anytime.`)
       }
     } catch (err) {
+      if (once && this.isClickToSpeakActive) {
+        this.isClickToSpeakActive = false
+        this.spinner.setChatListening(false)
+        if (this.wakeListeningResetTimer) {
+          clearTimeout(this.wakeListeningResetTimer)
+          this.wakeListeningResetTimer = null
+        }
+        if (!this.isProcessing && !this.spinner.isChatMode()) {
+          this.spinner.idle(true)
+        }
+      }
       if (announceInDialog) {
         const msg = err instanceof Error ? err.message : String(err)
         this.spinner.addChatResponse(`Could not start voice listening: ${msg}`)
@@ -2529,6 +2659,7 @@ export class ShellSession implements InteractionHandler {
       clearTimeout(this.wakeListeningResetTimer)
       this.wakeListeningResetTimer = null
     }
+    this.isClickToSpeakActive = false
     this.isVoiceListening = false
     this.spinner.setVoiceListening(false)
     try {
@@ -2545,19 +2676,35 @@ export class ShellSession implements InteractionHandler {
     if (event.type === 'listening_state') {
       this.isVoiceListening = event.isListening
       this.spinner.setVoiceListening(event.isListening)
+      if (!event.isListening && this.isClickToSpeakActive) {
+        this.isClickToSpeakActive = false
+        this.spinner.setChatListening(false)
+        if (this.wakeListeningResetTimer) {
+          clearTimeout(this.wakeListeningResetTimer)
+          this.wakeListeningResetTimer = null
+        }
+        if (!this.isProcessing && !this.spinner.isChatMode()) {
+          this.spinner.idle(true)
+        }
+      }
       return
     }
     if (!this.isFocused || this.isHiddenForApp) {
       return
     }
     if (event.type === 'wake_word_detected') {
-      if (!this.isProcessing && !this.spinner.isChatMode()) {
-        this.spinner.wakeListening('Speak now...')
+      if (!this.isProcessing) {
+        if (this.spinner.isChatMode()) {
+          this.spinner.setChatListening(true)
+        } else {
+          this.spinner.wakeListening('🎤 Speak now... (click to stop)')
+        }
         if (this.wakeListeningResetTimer) {
           clearTimeout(this.wakeListeningResetTimer)
         }
         this.wakeListeningResetTimer = setTimeout(() => {
           this.wakeListeningResetTimer = null
+          this.spinner.setChatListening(false)
           if (!this.isProcessing && !this.spinner.isChatMode()) {
             this.spinner.idle(true)
           }
@@ -2566,12 +2713,25 @@ export class ShellSession implements InteractionHandler {
       return
     }
     if (event.type === 'listen_error') {
+      if (this.isClickToSpeakActive) {
+        this.isClickToSpeakActive = false
+        this.spinner.setChatListening(false)
+        if (this.wakeListeningResetTimer) {
+          clearTimeout(this.wakeListeningResetTimer)
+          this.wakeListeningResetTimer = null
+        }
+        if (!this.isProcessing && !this.spinner.isChatMode()) {
+          this.spinner.idle(true)
+        }
+      }
       if (this.spinner.isChatMode()) {
         this.spinner.addChatResponse(`Voice listening error: ${event.error}`)
       }
       return
     }
     if (event.type === 'voice_command') {
+      this.isClickToSpeakActive = false
+      this.spinner.setChatListening(false)
       if (this.wakeListeningResetTimer) {
         clearTimeout(this.wakeListeningResetTimer)
         this.wakeListeningResetTimer = null
@@ -2632,7 +2792,8 @@ export class ShellSession implements InteractionHandler {
 
     try {
       if (process.stdout.isTTY) {
-        process.stdout.write('\x1b[?2004l\x1b[?1004l\x1b[=0u\x1b[<u\x1b[<2u\x1b[>4;0m')
+        process.stdout.write('\x1b[?1006l\x1b[?1000l\x1b[?2004l\x1b[?1004l\x1b[=0u\x1b[<u\x1b[<2u\x1b[>4;0m')
+        this.halMouseEnabled = false
       }
       if (process.stdin.isTTY) {
         process.stdin.setRawMode(this.wasRaw)
