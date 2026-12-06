@@ -1,0 +1,20 @@
+tests/conversation.spec.ts
+  h_f290e669d7cd1b 150-170
+tests/personality.spec.ts
+  h_f290e669d7cd1b 137-147
+tests/security.spec.ts
+  h_f290e669d7cd1b 17,290-320
+tests/voice.listen.spec.ts
+  h_f290e669d7cd1b 518-627
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "264428f3a2cd2a01e28f30bc4fe0b2f78dfb458f",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
