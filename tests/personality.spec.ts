@@ -134,6 +134,17 @@ describe('Personality System', () => {
       expect(promptWarm).toContain('straightforward, candid')
       expect(promptWarm).toContain('thorough and descriptive')
       expect(promptWarm).toContain('Very warm, encouraging')
+
+      const promptBalanced = buildPersonalityPrompt({
+        humor: 60,
+        sarcasm: 55,
+        honesty: 70,
+        verbosity: 65,
+        warmth: 65
+      })
+      expect(promptBalanced).toContain('dry, understated programmer wit')
+      expect(promptBalanced).toContain('well-rounded explanations')
+      expect(promptBalanced).toContain('Friendly, supportive, and approachable')
     })
   })
 

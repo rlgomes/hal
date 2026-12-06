@@ -515,4 +515,114 @@ describe('voice listening (STT & wake word)', () => {
       logSpy.mockRestore()
     }
   })
+
+  it('handles SIGINT stop, recorder errors, transcription errors, and daemon STT failures', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const stopSpy = vi.fn()
+    let emitUtterance: ((samples: Float32Array) => void) | null = null
+    let emitRecErr: ((err: Error) => void) | null = null
+    const failingTranscriber = new WhisperTranscriber('mock-err', async () => async () => {
+      throw new Error('decode failed')
+    })
+
+    try {
+      const runPromise = handleVoiceTranscribe({
+        transcriber: failingTranscriber,
+        recorderFactory: (opts) => {
+          emitUtterance = opts.onUtterance
+          emitRecErr = opts.onError || null
+          return {
+            command: 'mock-rec',
+            setMuted: vi.fn(),
+            stop: stopSpy
+          }
+        }
+      })
+
+      await new Promise((r) => setTimeout(r, 40))
+      emitUtterance!(new Float32Array(8000))
+      emitRecErr!(new Error('mic disconnected'))
+      await new Promise((r) => setTimeout(r, 40))
+      process.emit('SIGINT', 'SIGINT')
+      await runPromise
+
+      const errLogs = errSpy.mock.calls.flat().join('\n')
+      expect(errLogs).toContain('Transcription error: decode failed')
+      expect(errLogs).toContain('Recorder error: mic disconnected')
+      expect(stopSpy).toHaveBeenCalledTimes(1)
+    } finally {
+      errSpy.mockRestore()
+      logSpy.mockRestore()
+    }
+
+    // Exercise VoiceDaemon STT preload failure & transcription error reporting + recorder flush & stderr cap
+    const socketPath = path.join(tmpDir, 'voice-err.sock')
+    const pidPath = path.join(tmpDir, 'voice-err.pid')
+    let daemonEmitUtterance: ((samples: Float32Array) => void) | null = null
+    const preloadFailTranscriber = new WhisperTranscriber('mock-preload-fail', async () => {
+      throw new Error('onnx preload failed')
+    })
+
+    const daemon = new VoiceDaemon(socketPath, pidPath, undefined, {
+      transcriber: preloadFailTranscriber,
+      recorderFactory: (opts) => {
+        daemonEmitUtterance = opts.onUtterance
+        return {
+          command: 'mock-rec',
+          setMuted: vi.fn(),
+          stop: vi.fn()
+        }
+      }
+    })
+
+    await daemon.start()
+    const client = new VoiceClient(socketPath, pidPath)
+    const receivedEvents: VoiceEvent[] = []
+    const unsubscribe = client.subscribe((evt) => receivedEvents.push(evt))
+
+    try {
+      await new Promise((r) => setTimeout(r, 40))
+      await client.startListening({ wakeWord: 'hal' })
+      daemonEmitUtterance!(new Float32Array(1600))
+      await new Promise((r) => setTimeout(r, 80))
+
+      const listenErrors = receivedEvents.filter(e => e.type === 'listen_error')
+      expect(listenErrors.length).toBeGreaterThanOrEqual(1)
+      expect((await client.getStatus()).lastListenError).toContain('onnx preload failed')
+    } finally {
+      unsubscribe()
+      daemon.shutdown()
+    }
+
+    // Exercise startAudioRecorder flush() and stderr truncation (> 2000 chars)
+    const fakeStdout = new PassThrough()
+    const fakeStderr = new PassThrough()
+    const fakeChild = Object.assign(new EventEmitter(), {
+      stdout: fakeStdout,
+      stderr: fakeStderr,
+      kill: vi.fn()
+    })
+    const recErrors: Error[] = []
+    const recHandle = startAudioRecorder({
+      platform: 'linux',
+      minSpeechMs: 50,
+      silenceMs: 500,
+      speechThreshold: 0.05,
+      spawnSyncFn: ((_cmd: string, args: string[]) => ({
+        status: args[0] === 'arecord' ? 0 : 1
+      })) as unknown as typeof spawnSync,
+      spawnFn: (() => fakeChild) as unknown as typeof spawn,
+      onUtterance: () => {},
+      onError: (e) => recErrors.push(e)
+    })
+
+    fakeStdout.write(makeSinePcmBuffer(0.4, 2400))
+    const flushed = recHandle.flush?.()
+    expect(flushed).not.toBeNull()
+    fakeStderr.write('x'.repeat(2500))
+    fakeChild.emit('exit', 1, null)
+    expect(recErrors).toHaveLength(1)
+    recHandle.stop()
+  })
 })

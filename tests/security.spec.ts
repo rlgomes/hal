@@ -14,6 +14,7 @@ import {
   checkCommandSecurity,
   checkPasteSecurity,
   formatSecurityAlert,
+  isPasswordPromptText,
   SecurityAgent
 } from '../src/security'
 import { getSecurityConfig } from '../src/config'
@@ -285,6 +286,37 @@ describe('security module', () => {
       expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('[Message 1 - HumanMessage]:'))
       logSpy.mockRestore()
       delete process.env.DEBUG
+    })
+
+    it('covers SecurityAgent helpers, invalid regex fallback, disabled paste check, LLM flagging, and password prompts', async () => {
+      const agent = new SecurityAgent({ dangerousPatterns: ['[invalid-regex'] })
+      expect(agent.getConfig().dangerousPatterns).toContain('[invalid-regex')
+
+      const fallbackRes = agent.checkCommand('echo [invalid-regex')
+      expect(fallbackRes.isSafe).toBe(false)
+      expect(fallbackRes.issues.some(i => i.type === 'custom_pattern')).toBe(true)
+
+      const disabledPaste = checkPasteSecurity('rm -rf /\n', { enabled: false })
+      expect(disabledPaste.isSafe).toBe(true)
+
+      const homoglyphPaste = agent.checkPaste('c\u0430t /etc/passwd\n')
+      expect(homoglyphPaste.isSafe).toBe(false)
+      expect(homoglyphPaste.normalizedCommand).toBe('cat /etc/passwd')
+
+      const fakeLlm = {
+        getDelegate: () => ({
+          invoke: vi.fn().mockResolvedValue({ content: 'This command is harmful and destructive.' })
+        })
+      } as unknown as LLM
+      const llmFlagged = await agent.analyzeWithLlm('ls -la', fakeLlm)
+      expect(llmFlagged.isSafe).toBe(false)
+      expect(llmFlagged.riskLevel).toBe('high')
+      expect(llmFlagged.issues.some(i => i.type === 'llm_flagged')).toBe(true)
+
+      expect(isPasswordPromptText('')).toBe(false)
+      expect(isPasswordPromptText('user@host:~$ ')).toBe(false)
+      expect(isPasswordPromptText('[sudo] password for alice: ')).toBe(true)
+      expect(isPasswordPromptText('Enter passphrase for key \'/home/alice/.ssh/id_ed25519\': ')).toBe(true)
     })
   })
 

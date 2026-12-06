@@ -147,4 +147,25 @@ describe('ConversationLogger', () => {
     expect(lastTwo[0].text).toBe('Q2')
     expect(lastTwo[1].text).toBe('Q3')
   })
+
+  test('handles missing directory, missing date logs, and action-only entries', () => {
+    const nestedDir = path.join(tmpDir, 'nested', 'conversations')
+    const freshLogger = new ConversationLogger({ dir: nestedDir })
+
+    expect(freshLogger.getDates()).toEqual([])
+    expect(freshLogger.getEntries('2026-01-01')).toEqual([])
+
+    const day = new Date('2026-11-28T09:00:00.000Z')
+    freshLogger.logResponse('', 'Run: pwd', day)
+    expect(fs.existsSync(nestedDir)).toBe(true)
+
+    const entries = freshLogger.getEntries(day)
+    expect(entries).toHaveLength(1)
+    expect(entries[0]).toEqual({
+      timestamp: '2026-11-28T09:00:00.000Z',
+      role: 'hal',
+      text: '',
+      action: 'Run: pwd'
+    })
+  })
 })
