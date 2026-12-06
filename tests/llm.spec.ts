@@ -66,6 +66,7 @@ describe('LLM instantiation', () => {
 
     const llm = new LLM({ agentName: 'core' })
     expect(llm.getSystemPrompt()).toBe('You are a helpful assistant.')
+    expect((llm as unknown as { modelName: string }).modelName).toMatch(/^hal:[a-f0-9]{8}$/)
   })
 
   it('appends systemPromptSuffix to existing system prompt', () => {
@@ -176,7 +177,10 @@ describe('LLM preload', () => {
     expect(mockFetch).toHaveBeenCalledTimes(3)
     expect(mockFetch).toHaveBeenNthCalledWith(1, 'http://127.0.0.1:11434/api/tags')
     expect(mockFetch).toHaveBeenNthCalledWith(2, 'http://127.0.0.1:11434/api/pull', expect.any(Object))
-    expect(mockFetch).toHaveBeenNthCalledWith(3, 'http://127.0.0.1:11434/api/generate', expect.any(Object))
+    expect(mockFetch).toHaveBeenNthCalledWith(3, 'http://127.0.0.1:11434/api/chat', expect.objectContaining({
+      method: 'POST',
+      body: expect.stringContaining('"num_predict":1')
+    }))
   })
 
   it('builds an agent model from a Modelfile if agentName is provided', async () => {
@@ -235,6 +239,30 @@ describe('LLM preload', () => {
     const llm = new LLM()
     await llm.preload()
     expect(mockFetch).not.toHaveBeenCalled()
+  })
+
+  it('deduplicates concurrent/repeated preload calls and retries after a transient failure', async () => {
+    const mockFetch = vi.fn()
+      .mockRejectedValueOnce(new Error('ollama starting'))
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ models: [{ name: 'qwen2.5:latest' }] })
+      })
+      .mockResolvedValueOnce({ ok: true })
+    global.fetch = mockFetch
+
+    const llm = new LLM({ model: 'ollama/qwen2.5' })
+
+    // First call fails and clears cached promise so a retry works
+    await expect(llm.preload()).rejects.toThrow('ollama starting')
+
+    // Concurrent and repeated calls share a single preload execution
+    await Promise.all([llm.preload(), llm.preload()])
+    await llm.preload()
+
+    expect(mockFetch).toHaveBeenCalledTimes(3)
+    expect(mockFetch).toHaveBeenNthCalledWith(2, 'http://127.0.0.1:11434/api/tags')
+    expect(mockFetch).toHaveBeenNthCalledWith(3, 'http://127.0.0.1:11434/api/chat', expect.any(Object))
   })
 })
 

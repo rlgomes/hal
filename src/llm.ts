@@ -37,6 +37,7 @@ export class LLM {
   private systemPrompt?: string
   private isOverride: boolean
   private numCtx: number
+  private preloadPromise: Promise<void> | null = null
 
   private getModelfilePath(agentName: string): string {
     return agentName === 'core'
@@ -114,13 +115,14 @@ export class LLM {
     } else if (options.agentName) {
       provider = 'ollama'
       const modelfilePath = this.getModelfilePath(options.agentName)
+      const baseName = options.agentName === 'core' ? 'hal' : `hal-${options.agentName}`
       if (fs.existsSync(modelfilePath)) {
         // Compute hash including systemPromptSuffix
         const contentToHash = modelfileContent + (options.systemPromptSuffix || '')
         const hash = crypto.createHash('md5').update(contentToHash).digest('hex').substring(0, 8)
-        modelName = `hal-${options.agentName}:${hash}`
+        modelName = `${baseName}:${hash}`
       } else {
-        modelName = `hal-${options.agentName}`
+        modelName = baseName
       }
     } else {
       provider = 'ollama'
@@ -158,6 +160,18 @@ export class LLM {
     if (this.provider === 'mock') {
       return
     }
+    if (this.preloadPromise) {
+      return this.preloadPromise
+    }
+
+    this.preloadPromise = this.runPreload().catch((err) => {
+      this.preloadPromise = null
+      throw err
+    })
+    return this.preloadPromise
+  }
+
+  private async runPreload(): Promise<void> {
     if (this.provider === 'ollama') {
       const response = await fetch('http://127.0.0.1:11434/api/tags')
       if (response.ok) {
@@ -276,14 +290,25 @@ export class LLM {
         }
       }
 
-      fetch('http://127.0.0.1:11434/api/generate', {
+      const warmupMessages = [
+        ...(this.systemPrompt ? [{ role: 'system', content: this.systemPrompt }] : []),
+        { role: 'user', content: 'hi' }
+      ]
+      Promise.resolve(fetch('http://127.0.0.1:11434/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           model: this.modelName,
-          keep_alive: '-1' // Keeps the model loaded for 5 minutes. Use "-1" to keep it loaded indefinitely.
+          messages: warmupMessages,
+          stream: false,
+          keep_alive: '1h',
+          options: {
+            num_ctx: this.numCtx,
+            num_predict: 1,
+            temperature: 0
+          }
         }),
-      })
+      })).catch(() => {})
     }
   }
 }

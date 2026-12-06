@@ -3,12 +3,6 @@ import stripAnsi from 'strip-ansi'
 
 export type SpinnerColor = 'green' | 'orange' | 'yellow' | 'red'
 export type SpinnerStatus = 'Watching' | 'Working' | 'Thinking' | 'Waiting' | 'Ask' | 'Response' | 'Failed' | 'Listening' | 'Running' | 'Error' | 'Warning'
-
-export interface MicButtonBounds {
-  row: number
-  startCol: number
-  endCol: number
-}
 export type ChatHistoryRole = 'user' | 'hal' | 'action'
 export type TerminalTheme = 'light' | 'dark'
 
@@ -98,7 +92,6 @@ export class Spinner {
   private color: SpinnerColor = 'green'
   private paused = false
   private voiceListening = false
-  private micButtonBounds: MicButtonBounds | null = null
   private promptMode = false
   private promptText = ''
   private promptCursor = 0
@@ -111,7 +104,6 @@ export class Spinner {
   private chatMode = false
   private chatHistory: ChatHistoryLine[] = []
   private chatThinking = false
-  private chatListening = false
   private chatThinkingMsg = 'Thinking'
   private chatScrollOffset = 0
   private alertMode = false
@@ -203,7 +195,6 @@ export class Spinner {
     this.chatMode = false
     this.chatHistory = []
     this.chatThinking = false
-    this.chatListening = false
     this.chatScrollOffset = 0
     this.alertMode = false
     this.alertLines = []
@@ -224,17 +215,6 @@ export class Spinner {
       this.status = 'Watching'
       this.color = 'green'
       this.message = ''
-      this.refresh()
-    }
-  }
-
-  getMicButtonBounds(): MicButtonBounds | null {
-    return this.micButtonBounds
-  }
-
-  setChatListening(listening: boolean) {
-    this.chatListening = listening
-    if (this.chatMode) {
       this.refresh()
     }
   }
@@ -582,7 +562,6 @@ export class Spinner {
     this.chatMode = false
     this.chatHistory = []
     this.chatThinking = false
-    this.chatListening = false
     this.chatScrollOffset = 0
     this.promptMode = false
     this.promptText = ''
@@ -728,7 +707,6 @@ export class Spinner {
     this.color = 'orange'
     this.status = 'Thinking'
     this.chatThinking = true
-    this.chatListening = false
     this.chatThinkingMsg = 'Thinking'
 
     this.pushUserChatLines(query, maxWidth)
@@ -761,7 +739,6 @@ export class Spinner {
     this.promptMode = true
     this.responseMode = false
     this.chatThinking = false
-    this.chatListening = false
     this.state = 'done'
     this.color = 'green'
     this.status = 'Watching'
@@ -811,7 +788,6 @@ export class Spinner {
     this.promptMode = true
     this.responseMode = false
     this.chatThinking = false
-    this.chatListening = false
     this.promptText = promptText
     this.promptCursor = promptCursor !== undefined ? Math.max(0, Math.min(promptText.length, promptCursor)) : promptText.length
 
@@ -1137,72 +1113,17 @@ export class Spinner {
 
       if (i === 0) {
         const eyeGlyph = HAL_EYE
-        const sep = ` ${chalk.hex(palette.rule)('•')} `
-        this.micButtonBounds = null
-
-        if (this.chatThinking) {
-          const eye = chalk.bold.hex(palette.warn)(eyeGlyph)
-          const statusText = chalk.bold.hex(palette.warn)('Thinking')
-          let hint = ''
-          if (targetWidth >= 50 && this.isChatScrollable()) {
-            hint = '↑↓ to scroll • <Escape> to exit'
-          } else if (targetWidth >= 35) {
-            hint = '<Escape> to exit'
-          }
-          const hintStyled = hint ? `${sep}${chalk.hex(palette.muted)(hint)}` : ''
-          const leftSide = `${eye} ${statusText}${hintStyled}`
-          content = this.buildHeaderBorderRow(targetWidth, leftSide)
-        } else if (this.chatListening) {
-          const eye = chalk.bold.hex(palette.warn)(eyeGlyph)
-          const statusText = chalk.bold.hex(palette.warn)('Listening')
-          const listenHint = '🎤 Speak now... (click to stop)'
-          const listenShort = '🎤 Speak now...'
-          const leftPrefix = `${eye} ${statusText}`
-          const leftPrefixLen = stripAnsi(leftPrefix).length
-          let leftSide = leftPrefix
-          if (targetWidth >= leftPrefixLen + 3 + listenHint.length + 5) {
-            leftSide = `${leftPrefix}${sep}${chalk.hex(palette.text)(listenHint)}`
-          } else if (targetWidth >= leftPrefixLen + 3 + listenShort.length + 5) {
-            leftSide = `${leftPrefix}${sep}${chalk.hex(palette.text)(listenShort)}`
-          }
-          this.micButtonBounds = {
-            row: r,
-            startCol: 4,
-            endCol: 3 + stripAnsi(leftSide).length
-          }
-          content = this.buildHeaderBorderRow(targetWidth, leftSide)
-        } else {
-          const eye = chalk.bold.hex(palette.accent)(eyeGlyph)
-          const statusText = chalk.bold.hex(palette.accent)('Ask')
-          const leftPrefix = `${eye} ${statusText}`
-          const leftPrefixLen = stripAnsi(leftPrefix).length
-          const micFull = '🎤 (click to speak)'
-          const micShort = '🎤'
-          const scrollHint = this.isChatScrollable() ? '↑↓ to scroll • <Escape> to exit' : '<Escape> to exit'
-          const escHint = '<Escape> to exit'
-          let leftSide = leftPrefix
-
-          if (targetWidth >= leftPrefixLen + 3 + micFull.length + 3 + scrollHint.length + 5) {
-            const startCol = 4 + leftPrefixLen + 3
-            this.micButtonBounds = { row: r, startCol, endCol: startCol + micFull.length - 1 }
-            leftSide = `${leftPrefix}${sep}${chalk.hex(palette.muted)(micFull)}${sep}${chalk.hex(palette.muted)(scrollHint)}`
-          } else if (targetWidth >= leftPrefixLen + 3 + micFull.length + 3 + escHint.length + 5) {
-            const startCol = 4 + leftPrefixLen + 3
-            this.micButtonBounds = { row: r, startCol, endCol: startCol + micFull.length - 1 }
-            leftSide = `${leftPrefix}${sep}${chalk.hex(palette.muted)(micFull)}${sep}${chalk.hex(palette.muted)(escHint)}`
-          } else if (targetWidth >= leftPrefixLen + 3 + micFull.length + 5) {
-            const startCol = 4 + leftPrefixLen + 3
-            this.micButtonBounds = { row: r, startCol, endCol: startCol + micFull.length - 1 }
-            leftSide = `${leftPrefix}${sep}${chalk.hex(palette.muted)(micFull)}`
-          } else if (targetWidth >= leftPrefixLen + 3 + micShort.length + 5) {
-            const startCol = 4 + leftPrefixLen + 3
-            this.micButtonBounds = { row: r, startCol, endCol: startCol + micShort.length - 1 }
-            leftSide = `${leftPrefix}${sep}${chalk.hex(palette.muted)(micShort)}`
-          } else if (targetWidth >= 35) {
-            leftSide = `${leftPrefix}${sep}${chalk.hex(palette.muted)(escHint)}`
-          }
-          content = this.buildHeaderBorderRow(targetWidth, leftSide)
+        const eye = this.chatThinking ? chalk.bold.hex(palette.warn)(eyeGlyph) : chalk.bold.hex(palette.accent)(eyeGlyph)
+        const statusText = this.chatThinking ? chalk.bold.hex(palette.warn)('Thinking') : chalk.bold.hex(palette.accent)('Ask')
+        let hint = ''
+        if (targetWidth >= 50 && this.isChatScrollable()) {
+          hint = '↑↓ to scroll • <Escape> to exit'
+        } else if (targetWidth >= 35) {
+          hint = '<Escape> to exit'
         }
+        const hintStyled = hint ? ` ${chalk.hex(palette.rule)('•')} ${chalk.hex(palette.muted)(hint)}` : ''
+        const leftSide = `${eye} ${statusText}${hintStyled}`
+        content = this.buildHeaderBorderRow(targetWidth, leftSide)
       } else if (i === K - 1) {
         if (this.chatThinking) {
           const leftText = `... ${this.chatThinkingMsg || 'Thinking'}`
@@ -1311,7 +1232,6 @@ export class Spinner {
     if (this.paused) return
 
     if (this.alertMode) {
-      this.micButtonBounds = null
       this.renderAlert()
       return
     }
@@ -1325,7 +1245,6 @@ export class Spinner {
     }
 
     if (this.responseMode) {
-      this.micButtonBounds = null
       this.renderResponse()
       return
     }
@@ -1336,7 +1255,6 @@ export class Spinner {
     const innerWidth = Math.max(0, targetWidth - 4)
 
     if (this.promptMode) {
-      this.micButtonBounds = null
       const eyeGlyph = char || HAL_EYE
       let hint = ''
       if (targetWidth >= 35) {
@@ -1399,9 +1317,7 @@ export class Spinner {
 
     const leftPrefix = `${eye} ${statusText}`
     const leftPrefixLen = stripAnsi(leftPrefix).length
-    const rows = process.stdout.rows || 24
     let leftSide = leftPrefix
-    this.micButtonBounds = null
 
     if (activeMsg) {
       const maxMsgLen = Math.max(0, targetWidth - 4 - leftPrefixLen - 3)
@@ -1424,35 +1340,6 @@ export class Spinner {
         }
 
         leftSide = `${leftPrefix} ${chalk.hex(palette.rule)('•')} ${leftStyled}`
-      }
-      if (activeStatus === 'Listening') {
-        this.micButtonBounds = {
-          row: rows,
-          startCol: 4,
-          endCol: 3 + stripAnsi(leftSide).length
-        }
-      }
-    } else if (activeStatus === 'Watching') {
-      const hint = `<${this.shortcutHint}> to chat`
-      const micFull = '🎤 (click to speak)'
-      const micShort = '🎤'
-      const sep = ` ${chalk.hex(palette.rule)('•')} `
-      const fullCombinedLen = leftPrefixLen + 3 + micFull.length + 3 + hint.length
-      const micOnlyLen = leftPrefixLen + 3 + micFull.length
-      const micShortLen = leftPrefixLen + 3 + micShort.length
-
-      if (targetWidth >= fullCombinedLen + 5) {
-        const startCol = 4 + leftPrefixLen + 3
-        this.micButtonBounds = { row: rows, startCol, endCol: startCol + micFull.length - 1 }
-        leftSide = `${leftPrefix}${sep}${chalk.hex(palette.muted)(micFull)}${sep}${chalk.hex(palette.muted)(hint)}`
-      } else if (targetWidth >= micOnlyLen + 5) {
-        const startCol = 4 + leftPrefixLen + 3
-        this.micButtonBounds = { row: rows, startCol, endCol: startCol + micFull.length - 1 }
-        leftSide = `${leftPrefix}${sep}${chalk.hex(palette.muted)(micFull)}`
-      } else if (targetWidth >= micShortLen + 5) {
-        const startCol = 4 + leftPrefixLen + 3
-        this.micButtonBounds = { row: rows, startCol, endCol: startCol + micShort.length - 1 }
-        leftSide = `${leftPrefix}${sep}${chalk.hex(palette.muted)(micShort)}`
       }
     } else if (targetWidth >= 35) {
       const hint = `<${this.shortcutHint}> to chat`
