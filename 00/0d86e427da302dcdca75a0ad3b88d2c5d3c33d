@@ -1,0 +1,14 @@
+tests/typos.spec.ts
+  h_f290e669d7cd1b 11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "000d86e427da302dcdca75a0ad3b88d2c5d3c33d",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
