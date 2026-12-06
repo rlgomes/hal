@@ -1,0 +1,36 @@
+scripts/build.mjs
+  h_f290e669d7cd1b 13
+src/config.ts
+  h_f290e669d7cd1b 190,193
+src/index.ts
+  h_f290e669d7cd1b 210-211,218
+src/shell.ts
+  h_f290e669d7cd1b 128-130,398,455-470,473,482,1033-1052,2123,2141,2534-2596,2599-2602,2607-2608,2611-2621,2635-2645,2662,2679-2689,2696-2701,2707,2716-2726,2733-2734,2795-2796
+src/spinner.ts
+  h_f290e669d7cd1b 6-11,101,114,206,216,224,231-241,585,731,764,814,1140-1204,1314,1328,1339,1402,1404,1428-1456
+src/voice/cli.ts
+  h_f290e669d7cd1b 3,7-12,102-110,166,170-246,261-287,332
+src/voice/daemon.ts
+  h_f290e669d7cd1b 142,144,149,152-154,260-262,285,287-288,291,293,297-312,337,359-360,367,373,392,394,399-401,407-409
+src/voice/recorder.ts
+  h_f290e669d7cd1b 30,54-87,121,256,263-270,283,296-303,306
+src/voice/transcriber.ts
+  h_f290e669d7cd1b 33-35,45
+src/voice/types.ts
+  h_f290e669d7cd1b 116-118
+tests/spinner.spec.ts
+  h_f290e669d7cd1b 294,298,302,643,647-649,657,670,1188-1221
+tests/voice.listen.spec.ts
+  h_f290e669d7cd1b 17,35,50-59,74,76,182-185,188,191-199,219-222,227,231,319-320,332-336,346-348,386-517
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "aab6e5b1d662661989068fb1fc89138d7182b67e",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
