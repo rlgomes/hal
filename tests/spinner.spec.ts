@@ -1182,4 +1182,26 @@ describe('spinner', () => {
       Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
     }
   })
+
+  it('uses explicit cursor coordinates instead of DECSC/DECRC when cursorPositionProvider is configured', () => {
+    const spinner = new Spinner()
+    let cursorPos = { row: 4, col: 12 }
+
+    spinner.setCursorPositionProvider(() => cursorPos)
+    writtenChunks.length = 0
+
+    spinner.setupScrollRegion()
+    spinner.applyScrollRegion()
+    spinner.idle(true)
+    spinner.saveCursor()
+    cursorPos = { row: 9, col: 3 }
+    spinner.restoreCursor()
+    spinner.hide()
+
+    const combined = writtenChunks.join('')
+    expect(combined).not.toContain('\x1b7')
+    expect(combined).not.toContain('\x1b8')
+    expect(combined).toContain('\x1b[4;12H')
+    expect(combined).toContain('\x1b[9;3H')
+  })
 })

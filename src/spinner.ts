@@ -115,6 +115,8 @@ export class Spinner {
   private shortcutHint = 'Ctrl + Space'
   private theme: TerminalTheme = 'light'
   private overlayClearHandler?: (startRow: number, endRow: number) => void
+  private cursorPositionProvider?: () => { row: number, col: number } | null
+  private savedCursorPos: { row: number, col: number } | null = null
 
   private palette(): ThemePalette {
     return THEMES[this.theme]
@@ -139,6 +141,24 @@ export class Spinner {
     this.overlayClearHandler = handler
   }
 
+  setCursorPositionProvider(provider?: () => { row: number, col: number } | null) {
+    this.cursorPositionProvider = provider
+  }
+
+  private getCursorSaveRestore(): { save: string, restore: string } {
+    const pos = this.cursorPositionProvider?.()
+    if (pos && pos.row >= 1 && pos.col >= 1) {
+      return {
+        save: '',
+        restore: `\x1b[${pos.row};${pos.col}H`
+      }
+    }
+    return {
+      save: '\x1b7',
+      restore: '\x1b8'
+    }
+  }
+
   setShortcutHint(shortcut?: string) {
     if (!shortcut || shortcut === 'none') {
       this.shortcutHint = 'Ctrl + Space'
@@ -156,8 +176,7 @@ export class Spinner {
 
   setupScrollRegion() {
     const rows = process.stdout.rows || 24
-    const save = '\x1b7'
-    const restore = '\x1b8'
+    const { save, restore } = this.getCursorSaveRestore()
 
     if (rows <= BASE_BAR_HEIGHT) return
     process.stdout.write(`\n\x1b[1A${save}\x1b[1;${rows - BASE_BAR_HEIGHT}r${restore}`)
@@ -165,8 +184,7 @@ export class Spinner {
 
   applyScrollRegion() {
     const rows = process.stdout.rows || 24
-    const save = '\x1b7'
-    const restore = '\x1b8'
+    const { save, restore } = this.getCursorSaveRestore()
 
     if (rows <= BASE_BAR_HEIGHT) return
     const bottom = Math.max(1, rows - this.barHeight)
@@ -333,8 +351,7 @@ export class Spinner {
 
   hide() {
     const rows = process.stdout.rows || 24
-    const save = '\x1b7'
-    const restore = '\x1b8'
+    const { save, restore } = this.getCursorSaveRestore()
 
     this.clearExtraRows(BASE_BAR_HEIGHT)
     this.responseMode = false
@@ -1195,10 +1212,27 @@ export class Spinner {
   }
 
   saveCursor() {
+    const pos = this.cursorPositionProvider?.()
+    if (pos && pos.row >= 1 && pos.col >= 1) {
+      this.savedCursorPos = { row: pos.row, col: pos.col }
+      return
+    }
+    this.savedCursorPos = null
     process.stdout.write('\x1b7')
   }
 
   restoreCursor() {
+    if (this.savedCursorPos) {
+      const { row, col } = this.savedCursorPos
+      this.savedCursorPos = null
+      process.stdout.write(`\x1b[${row};${col}H`)
+      return
+    }
+    const pos = this.cursorPositionProvider?.()
+    if (pos && pos.row >= 1 && pos.col >= 1) {
+      process.stdout.write(`\x1b[${pos.row};${pos.col}H`)
+      return
+    }
     process.stdout.write('\x1b8')
   }
 
@@ -1354,8 +1388,7 @@ export class Spinner {
     const cols = process.stdout.columns || 80
     const rows = process.stdout.rows || 24
     const targetWidth = Math.max(0, cols - 1)
-    const save = '\x1b7'
-    const restore = '\x1b8'
+    const { save, restore } = this.getCursorSaveRestore()
     const lineRaw = this.buildHeaderBorderRow(targetWidth, leftSide)
     const bgSeq = chalk.bgHex(palette.bg)(' ').replace(' ', '').replace('\x1b[49m', '')
     const styledLine = chalk.bgHex(palette.bg)(lineRaw)
@@ -1371,8 +1404,7 @@ export class Spinner {
     const cols = process.stdout.columns || 80
     const rows = process.stdout.rows || 24
     const targetWidth = Math.max(0, cols - 1)
-    const save = '\x1b7'
-    const restore = '\x1b8'
+    const { save, restore } = this.getCursorSaveRestore()
     const topBorderRaw = this.buildHeaderBorderRow(targetWidth, leftSide)
     const bgSeq = chalk.bgHex(palette.bg)(' ').replace(' ', '').replace('\x1b[49m', '')
     const styledTop = chalk.bgHex(palette.bg)(topBorderRaw)

@@ -249,6 +249,10 @@ export class ShellSession implements InteractionHandler {
     this.conversationLogger = new ConversationLogger({ dir: options.conversationsDir })
     this.spinner = new Spinner()
     this.spinner.setShortcutHint(this.rawShortcut)
+    this.spinner.setCursorPositionProvider(() => {
+      if (this.inAlternateScreen) return null
+      return getTerminalCursorPosition(this.terminal)
+    })
     this.spinner.setOverlayClearHandler((startRow, endRow) => {
       const repaintStart = this.ptyOutputWhileOverlayOpen ? 1 : startRow
       const repaintEnd = this.ptyOutputWhileOverlayOpen ? this.terminal.rows : endRow
@@ -388,9 +392,10 @@ export class ShellSession implements InteractionHandler {
       startedAt: this.startedAt
     })
 
-    // Enable terminal focus reporting and ensure Kitty keyboard protocol & modifyOtherKeys are reset
+    // Enable terminal focus reporting, reset Kitty keyboard protocol & modifyOtherKeys,
+    // and wipe the screen so both the real and headless terminals start cleanly at (1, 1)
     if (process.stdout.isTTY) {
-      process.stdout.write('\x1b[?1004h\x1b[=0u\x1b[<u\x1b[<2u\x1b[>4;0m')
+      process.stdout.write('\x1b[?1004h\x1b[=0u\x1b[<u\x1b[<2u\x1b[>4;0m\x1b[2J\x1b[H')
       this.spinner.setupScrollRegion()
     }
 
@@ -400,7 +405,10 @@ export class ShellSession implements InteractionHandler {
     }
     const startupLine = `Starting Hal Shell [${this.sessionId}]... (${shortcutMsg.charAt(0).toUpperCase() + shortcutMsg.slice(1)} to ask AI)`
     console.log(chalk.green(startupLine))
-    this.terminal.write(startupLine + '\r\n')
+    await new Promise<void>((resolve) => {
+      this.terminal.write(startupLine + '\r\n', resolve)
+    })
+    this.spinner.idle()
 
     // Pipe PTY output to stdout and headless terminal
     let debounceRefresh: NodeJS.Timeout | null = null
@@ -477,10 +485,14 @@ export class ShellSession implements InteractionHandler {
           } else {
             process.stdout.write(processData)
             if (enteringAltScreen || exitingAltScreen || SCROLL_REGION_RESET_REGEX.test(processData)) {
-              this.spinner.applyScrollRegion()
-              this.spinner.refresh()
+              this.terminal.write('', () => {
+                this.spinner.applyScrollRegion()
+                this.spinner.refresh()
+              })
             } else if (CLEAR_SCREEN_REGEX.test(processData) || CLEAR_BELOW_REGEX.test(processData)) {
-              this.spinner.refresh()
+              this.terminal.write('', () => {
+                this.spinner.refresh()
+              })
             }
           }
         }
@@ -494,7 +506,9 @@ export class ShellSession implements InteractionHandler {
       
       if (debounceRefresh) clearTimeout(debounceRefresh)
       debounceRefresh = setTimeout(() => {
-        this.spinner.refresh()
+        this.terminal.write('', () => {
+          this.spinner.refresh()
+        })
       }, 50)
 
       if (idleTimer) clearTimeout(idleTimer)
@@ -507,7 +521,9 @@ export class ShellSession implements InteractionHandler {
         }
         if (!this.isCommandRunning() && !this.isProcessing && !this.waitingForCommandConfirm && !this.waitingForSecurityConfirm && !this.activeInteractionPrompt && !this.spinner.isShowingResponse() && !this.isPromptMode) {
           if (!this.pendingFixCommand) {
-            this.spinner.idle(true)
+            this.terminal.write('', () => {
+              this.spinner.idle(true)
+            })
           }
         }
       }, process.platform === 'linux' || isMockLLM() ? 50 : this.idleTimeoutMs)
@@ -548,9 +564,6 @@ export class ShellSession implements InteractionHandler {
     if (process.stdout.isTTY && process.stdin.isTTY) {
       process.stdout.write(OSC_11_QUERY)
     }
-
-    // Show watching status after shell prompt appears
-    setTimeout(() => this.spinner.idle(), 0)
 
     // Start routine background scheduler
     this.routineScheduler.start()
@@ -1004,7 +1017,9 @@ export class ShellSession implements InteractionHandler {
     if (chunk.includes('\x1b]11;')) {
       const { theme, cleaned } = parseOsc11Theme(chunk)
       if (theme) {
-        this.spinner.setTheme(theme)
+        this.terminal.write('', () => {
+          this.spinner.setTheme(theme)
+        })
       }
       chunk = cleaned
       if (!chunk) {
