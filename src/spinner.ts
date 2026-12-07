@@ -807,7 +807,7 @@ export class Spinner {
     const cols = process.stdout.columns || 80
     const totalRows = process.stdout.rows || 24
     const targetWidth = Math.max(0, cols - 1)
-    const rightSideSample = `Response ${HAL_EYE}`
+    const rightSideSample = `Response  ${HAL_EYE}`
     const rightLen = stripAnsi(rightSideSample).length
     const maxTextWidth = Math.max(10, targetWidth - rightLen - 2)
 
@@ -889,7 +889,7 @@ export class Spinner {
           hint = '<Escape> to exit'
         }
         const hintStyled = hint ? `${chalk.hex(palette.muted)(hint)} ${chalk.hex(palette.rule)('•')} ` : ''
-        const rightSide = `${hintStyled}${statusText} ${eye}`
+        const rightSide = `${hintStyled}${statusText}  ${eye}`
         const rightLen = stripAnsi(rightSide).length
         const leftStyled = chalk.hex(palette.text)(lineText)
         const leftLen = stripAnsi(lineText).length
@@ -1040,7 +1040,7 @@ export class Spinner {
         const statusText = this.alertColor === 'red' ? chalk.bold.hex(palette.danger)(this.alertStatus) : chalk.bold.hex(palette.warn)(this.alertStatus)
         const hint = (targetWidth >= 50 && isScrollable) ? '↑↓ to scroll' : ''
         const hintStyled = hint ? ` ${chalk.hex(palette.rule)('•')} ${chalk.hex(palette.muted)(hint)}` : ''
-        const leftSide = `${eye} ${statusText}${hintStyled}`
+        const leftSide = `${eye}  ${statusText}${hintStyled}`
         content = this.buildHeaderBorderRow(targetWidth, leftSide)
       } else if (i === K - 1) {
         promptRow = r
@@ -1122,7 +1122,7 @@ export class Spinner {
           hint = '<Escape> to exit'
         }
         const hintStyled = hint ? ` ${chalk.hex(palette.rule)('•')} ${chalk.hex(palette.muted)(hint)}` : ''
-        const leftSide = `${eye} ${statusText}${hintStyled}`
+        const leftSide = `${eye}  ${statusText}${hintStyled}`
         content = this.buildHeaderBorderRow(targetWidth, leftSide)
       } else if (i === K - 1) {
         if (this.chatThinking) {
@@ -1261,7 +1261,7 @@ export class Spinner {
         hint = '<Escape> to exit'
       }
       const hintStyled = hint ? ` ${chalk.hex(palette.rule)('•')} ${chalk.hex(palette.muted)(hint)}` : ''
-      const leftSide = `${chalk.bold.hex(palette.accent)(eyeGlyph)} ${chalk.bold.hex(palette.accent)('Ask')}${hintStyled}`
+      const leftSide = `${chalk.bold.hex(palette.accent)(eyeGlyph)}  ${chalk.bold.hex(palette.accent)('Ask')}${hintStyled}`
       const prefix = '> '
       const prefixLen = prefix.length
       const maxTextLen = Math.max(0, innerWidth - prefixLen)
@@ -1315,7 +1315,7 @@ export class Spinner {
       statusText = chalk.bold.hex(palette.danger)(activeStatus)
     }
 
-    const leftPrefix = `${eye} ${statusText}`
+    const leftPrefix = `${eye}  ${statusText}`
     const leftPrefixLen = stripAnsi(leftPrefix).length
     let leftSide = leftPrefix
 
