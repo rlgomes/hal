@@ -199,7 +199,6 @@ export class ShellSession implements InteractionHandler {
   private bracketedPasteBuffer = ''
   private ptyOutputWhileOverlayOpen = false
   private overlayBackgroundRepaintTimer: NodeJS.Timeout | null = null
-  private chatClearedAt: string | null = null
   private isReloading = false
 
   private exitHandler = () => {
@@ -1562,9 +1561,7 @@ export class ShellSession implements InteractionHandler {
       process.stdout.write('\x1b[?2004h')
     }
     if (this.spinner.getChatHistory().length === 0) {
-      const entries = this.conversationLogger
-        .getAllEntries(50)
-        .filter(e => !this.chatClearedAt || e.timestamp > this.chatClearedAt)
+      const entries = this.conversationLogger.getAllEntries(50)
       if (entries.length > 0) {
         this.spinner.loadChatHistory(entries)
       }
@@ -1575,9 +1572,7 @@ export class ShellSession implements InteractionHandler {
   private openPreviousChatHistory(): boolean {
     if (this.spinner.isChatMode()) return true
     if (this.spinner.getChatHistory().length === 0) {
-      const entries = this.conversationLogger
-        .getAllEntries(50)
-        .filter(e => !this.chatClearedAt || e.timestamp > this.chatClearedAt)
+      const entries = this.conversationLogger.getAllEntries(50)
       if (entries.length > 0) {
         this.spinner.loadChatHistory(entries)
       }
@@ -1592,7 +1587,7 @@ export class ShellSession implements InteractionHandler {
   private handleSlashCommand(query: string): boolean {
     const cmd = query.trim().toLowerCase()
     if (cmd === '/clear') {
-      this.chatClearedAt = new Date().toISOString()
+      this.conversationLogger.rotate()
       this.spinner.clearChatHistory()
       return true
     }

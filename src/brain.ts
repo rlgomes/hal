@@ -80,6 +80,10 @@ export interface ParseOptions {
 export type ToolCall = { type: 'tool_call', name: string, args: string, id?: string }
 export type ParsedResponse = BrainResponse | ToolCall
 
+export function mentionsScreen(input: string): boolean {
+  return /\b(screen|console|terminal\s+(?:output|display|buffer)|what(?:'s|s|\s+is)\s+(?:showing|displayed)|what\s+am\s+i\s+looking\s+at)\b/i.test(input)
+}
+
 export function formatToolOutputForLLM(
   text: string,
   maxChars = 3000,
@@ -406,6 +410,17 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
       const teachingRecipe = !this.autonomous && isRecipeTeachingIntent(input)
       if (teachingRecipe) {
         inputSections.push('Instruction: The user is teaching you a recipe to save for future use, NOT asking you to run the command right now. Call save_recipe with a short kebab-case name, a concise description, and the exact command.')
+      }
+
+      if (!this.autonomous && this.getScreenText && mentionsScreen(input)) {
+        const snapshot = await this.getScreenText()
+        const screenContent = snapshot.content.trim()
+        const formattedScreen = screenContent
+          ? formatToolOutputForLLM(screenContent, 4000, 80)
+          : '(screen is currently empty)'
+        inputSections.push(
+          `Current Terminal Screen (${snapshot.cols}x${snapshot.rows}, buffer: ${snapshot.bufferType}):\n<screen>\n${formattedScreen}\n</screen>`
+        )
       }
 
       inputSections.push(`User Input: ${input}`)

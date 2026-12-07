@@ -168,4 +168,44 @@ describe('ConversationLogger', () => {
       action: 'Run: pwd'
     })
   })
+
+  test('rotate archives active daily logs and starts fresh for subsequent entries', () => {
+    const day1 = new Date('2026-11-26T10:00:00.000Z')
+    const day2 = new Date('2026-11-27T10:00:00.000Z')
+    const day2Later = new Date('2026-11-27T11:00:00.000Z')
+
+    logger.logPrompt('Before clear day 1', day1)
+    logger.logPrompt('Before clear day 2', day2)
+
+    const rotatedFirst = logger.rotate()
+    expect(rotatedFirst).toEqual([
+      path.join(tmpDir, '2026-11-26.1.log'),
+      path.join(tmpDir, '2026-11-27.1.log')
+    ])
+    expect(fs.existsSync(path.join(tmpDir, '2026-11-26.1.log'))).toBe(true)
+    expect(fs.existsSync(path.join(tmpDir, '2026-11-27.1.log'))).toBe(true)
+    expect(fs.readFileSync(path.join(tmpDir, '2026-11-27.1.log'), 'utf-8')).toContain('Before clear day 2')
+    expect(logger.getDates()).toEqual([])
+    expect(logger.getAllEntries()).toEqual([])
+
+    // Calling rotate when nothing is active is a no-op
+    expect(logger.rotate()).toEqual([])
+
+    // New entries logged after clear go into a fresh active daily log
+    logger.logPrompt('After first clear', day2Later)
+    expect(logger.getAllEntries()).toEqual([
+      {
+        timestamp: '2026-11-27T11:00:00.000Z',
+        role: 'user',
+        text: 'After first clear'
+      }
+    ])
+
+    // Rotating again increments the archive suffix without overwriting .1.log
+    const rotatedSecond = logger.rotate()
+    expect(rotatedSecond).toEqual([path.join(tmpDir, '2026-11-27.2.log')])
+    expect(fs.readFileSync(path.join(tmpDir, '2026-11-27.1.log'), 'utf-8')).toContain('Before clear day 2')
+    expect(fs.readFileSync(path.join(tmpDir, '2026-11-27.2.log'), 'utf-8')).toContain('After first clear')
+    expect(logger.getAllEntries()).toEqual([])
+  })
 })

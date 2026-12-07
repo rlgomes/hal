@@ -2,16 +2,34 @@ import {
   describe,
   it,
   expect,
-  vi
+  vi,
+  beforeEach
 } from 'vitest'
 import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'
+
+const { mockSpawnSync } = vi.hoisted(() => ({
+  mockSpawnSync: vi.fn()
+}))
+
+vi.mock('child_process', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('child_process')>()
+  return {
+    ...mod,
+    spawnSync: mockSpawnSync
+  }
+})
+
 import { getExecutionTools } from '../src/tools/execution'
 import { executeBrainStream } from '../src/executor'
 import { BrainResponse } from '../src/brain'
 
 describe('Execution Tools', () => {
+  beforeEach(() => {
+    mockSpawnSync.mockClear()
+  })
+
   it('returns execute_command tool which echoes the command to be executed', async () => {
     const tools = getExecutionTools()
     expect(tools.length).toBe(1)
@@ -24,6 +42,8 @@ describe('Execution Tools', () => {
 
   it('automatically executes allowed commands without prompting for confirmation', async () => {
     const originalIsTTY = process.stdin.isTTY
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const stdoutSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
     Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true })
 
     try {
@@ -31,7 +51,6 @@ describe('Execution Tools', () => {
         yield { type: 'command', value: 'whoami' }
       }
 
-      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
       const success = await executeBrainStream(mockStream(), {
         interactive: true,
         permissions: { auto_run: ['whoami'] }
@@ -39,14 +58,18 @@ describe('Execution Tools', () => {
 
       expect(success).toBe(true)
       expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('> Auto-executing:'))
-      logSpy.mockRestore()
+      expect(mockSpawnSync).toHaveBeenCalledWith('whoami', { shell: true, stdio: 'inherit' })
     } finally {
+      logSpy.mockRestore()
+      stdoutSpy.mockRestore()
       Object.defineProperty(process.stdin, 'isTTY', { value: originalIsTTY, configurable: true })
     }
   })
 
   it('automatically executes safe read-only pipelines like "ls /tmp | wc -l" without prompt', async () => {
     const originalIsTTY = process.stdin.isTTY
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const stdoutSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
     Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true })
 
     try {
@@ -54,15 +77,16 @@ describe('Execution Tools', () => {
         yield { type: 'command', value: 'ls /tmp | wc -l' }
       }
 
-      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
       const success = await executeBrainStream(mockStream(), {
         interactive: true
       })
 
       expect(success).toBe(true)
       expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('> Auto-executing:'))
-      logSpy.mockRestore()
+      expect(mockSpawnSync).toHaveBeenCalledWith('ls /tmp | wc -l', { shell: true, stdio: 'inherit' })
     } finally {
+      logSpy.mockRestore()
+      stdoutSpy.mockRestore()
       Object.defineProperty(process.stdin, 'isTTY', { value: originalIsTTY, configurable: true })
     }
   })

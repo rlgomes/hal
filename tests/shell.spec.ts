@@ -1569,11 +1569,22 @@ test('hal shell supports /clear and /help slash commands in chat overlay', async
         if (afterHelp.includes('╭─ ⦿ Ask') && afterHelp.includes('│ > ') && !afterHelp.includes('old cleared answer')) {
           completed = true
           clearTimeout(timeout)
+          const rotatedFile = path.join(tmpConversationsDir, `${today}.1.log`)
+          const activeExists = fs.existsSync(logFile)
+          const rotatedExists = fs.existsSync(rotatedFile)
+          const rotatedContent = rotatedExists ? fs.readFileSync(rotatedFile, 'utf-8') : ''
           proc.write('\x1b')
           exitShellGracefully(proc, () => {
             fs.rmSync(tmpConfigDir, { recursive: true, force: true })
             fs.rmSync(tmpConversationsDir, { recursive: true, force: true })
-            resolve()
+            try {
+              expect(activeExists).toBe(false)
+              expect(rotatedExists).toBe(true)
+              expect(rotatedContent).toContain('old cleared answer')
+              resolve()
+            } catch (err) {
+              reject(err)
+            }
           })
         }
       }

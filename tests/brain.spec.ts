@@ -16,7 +16,8 @@ import {
   extractJsonToolCall,
   extractRegexToolCall,
   extractFallbackToolCall,
-  formatToolOutputForLLM
+  formatToolOutputForLLM,
+  mentionsScreen
 } from '../src/brain'
 import { LLM } from '../src/llm'
 import { MockChatModel } from '../src/mock-llm'
@@ -906,5 +907,50 @@ describe('think execution', () => {
       if (origMock !== undefined) process.env.MOCK_LLM = origMock
       if (origCi !== undefined) process.env.CI = origCi
     }
+  })
+
+  it('injects current terminal screen output into prompt context when user mentions their screen', async () => {
+    expect(mentionsScreen('what is on my screen?')).toBe(true)
+    expect(mentionsScreen('fix the error on the console')).toBe(true)
+    expect(mentionsScreen('summarize the terminal output')).toBe(true)
+    expect(mentionsScreen('what am I looking at?')).toBe(true)
+    expect(mentionsScreen('list files in /tmp')).toBe(false)
+
+    const getScreenText = vi.fn().mockResolvedValue({
+      content: 'npm ERR! Missing script: "buildx"\nuser@host:~$',
+      bufferType: 'normal',
+      rows: 24,
+      cols: 80,
+      cursorX: 12,
+      cursorY: 1,
+      totalLines: 2
+    })
+    const streamSpy = vi.fn().mockImplementation(async function* () {
+      yield { content: 'Looks like you ran buildx instead of build.' }
+    })
+
+    const brain = new Brain({ getScreenText })
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    vi.spyOn((brain as any).skillManager, 'getSkills').mockReturnValue([])
+    brain.llm = {
+      preload: vi.fn().mockResolvedValue(undefined),
+      getSystemPrompt: vi.fn().mockReturnValue(undefined),
+      getDelegate: vi.fn().mockReturnValue({
+        bindTools: vi.fn().mockReturnValue({ stream: streamSpy })
+      })
+    } as unknown as LLM
+
+    // Non-screen prompt should not read screen automatically
+    await collectResponses(brain.think('list files in /tmp'))
+    expect(getScreenText).not.toHaveBeenCalled()
+
+    // Screen-mentioning prompt injects <screen> context directly into HumanMessage
+    await collectResponses(brain.think('what is the error on my screen and how do I fix it?'))
+    expect(getScreenText).toHaveBeenCalledTimes(1)
+    const sentMessages = streamSpy.mock.calls[1][0]
+    const humanMsg = sentMessages[sentMessages.length - 1].content as string
+    expect(humanMsg).toContain('Current Terminal Screen (80x24, buffer: normal):')
+    expect(humanMsg).toContain('<screen>')
+    expect(humanMsg).toContain('npm ERR! Missing script: "buildx"')
   })
 })

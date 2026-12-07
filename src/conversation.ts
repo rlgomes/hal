@@ -134,6 +134,21 @@ export class ConversationLogger {
     return all
   }
 
+  rotate(): string[] {
+    const dates = this.getDates()
+    return dates.map(date => {
+      const sourcePath = this.getLogFilePath(date)
+      let index = 1
+      let targetPath = path.join(this.dir, `${date}.${index}.log`)
+      while (fs.existsSync(targetPath)) {
+        index += 1
+        targetPath = path.join(this.dir, `${date}.${index}.log`)
+      }
+      fs.renameSync(sourcePath, targetPath)
+      return targetPath
+    })
+  }
+
   private appendEntry(entry: ConversationEntry, date: Date = new Date()): void {
     if (!fs.existsSync(this.dir)) {
       fs.mkdirSync(this.dir, { recursive: true })
