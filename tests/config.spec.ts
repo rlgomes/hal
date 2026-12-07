@@ -616,6 +616,7 @@ describe('config', () => {
     expect(getHiddenApps()).toEqual(['agy'])
     expect(getHiddenApps({})).toEqual(['agy'])
     expect(getHiddenApps({ hide_for_apps: [] })).toEqual([])
+    expect(getHiddenApps({ hide_for_apps: null as unknown as string[] })).toEqual([])
     expect(getHiddenApps({ hide_for_apps: ['Agy', 'claude', ' agy '] })).toEqual(['agy', 'claude'])
     expect(getHiddenApps({ hideForApps: ['codex'] })).toEqual(['codex'])
 

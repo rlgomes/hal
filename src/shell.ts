@@ -85,9 +85,9 @@ import { ConversationLogger } from './conversation'
 
 const { Terminal } = headless
 // eslint-disable-next-line no-control-regex
-const ALT_SCREEN_ENTER_REGEX = /\x1b\[\?(?:1049|1047|47)h/g
+const ALT_SCREEN_ENTER_REGEX = /\x1b\[\?(?:\d+;)*(?:1049|1047|47)(?:;\d+)*h/g
 // eslint-disable-next-line no-control-regex
-const ALT_SCREEN_EXIT_REGEX = /\x1b\[\?(?:1049|1047|47)l/g
+const ALT_SCREEN_EXIT_REGEX = /\x1b\[\?(?:\d+;)*(?:1049|1047|47)(?:;\d+)*l/g
 // eslint-disable-next-line no-control-regex
 const SCROLL_REGION_RESET_REGEX = /\x1b\[(?:0;0)?r|\x1bc/
 // eslint-disable-next-line no-control-regex
@@ -477,7 +477,7 @@ export class ShellSession implements InteractionHandler {
                 this.spinner.applyScrollRegion()
                 this.spinner.refresh()
               })
-            } else if (CLEAR_SCREEN_REGEX.test(processData) || CLEAR_BELOW_REGEX.test(processData)) {
+            } else if (CLEAR_SCREEN_REGEX.test(processData) || CLEAR_BELOW_REGEX.test(processData) || processData.includes('\x1b[?2026l')) {
               this.terminal.write('', () => {
                 this.spinner.refresh()
               })
@@ -492,12 +492,14 @@ export class ShellSession implements InteractionHandler {
 
       if (!processData && exitCodesToHandle.length === 0) return
       
-      if (debounceRefresh) clearTimeout(debounceRefresh)
-      debounceRefresh = setTimeout(() => {
-        this.terminal.write('', () => {
-          this.spinner.refresh()
-        })
-      }, 50)
+      if (!debounceRefresh) {
+        debounceRefresh = setTimeout(() => {
+          debounceRefresh = null
+          this.terminal.write('', () => {
+            this.spinner.refresh()
+          })
+        }, 50)
+      }
 
       if (idleTimer) clearTimeout(idleTimer)
       idleTimer = setTimeout(() => {

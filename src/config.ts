@@ -155,9 +155,11 @@ export const DEFAULT_HIDDEN_APPS = ['agy']
 
 export function getHiddenApps(config?: Config): string[] {
   if (!config) return [...DEFAULT_HIDDEN_APPS]
+  const hasSnakeKey = Object.prototype.hasOwnProperty.call(config, 'hide_for_apps')
+  const hasCamelKey = Object.prototype.hasOwnProperty.call(config, 'hideForApps')
+  if (!hasSnakeKey && !hasCamelKey) return [...DEFAULT_HIDDEN_APPS]
   const hasSnake = Array.isArray(config.hide_for_apps)
   const hasCamel = Array.isArray(config.hideForApps)
-  if (!hasSnake && !hasCamel) return [...DEFAULT_HIDDEN_APPS]
   const combined: string[] = [
     ...(hasSnake ? config.hide_for_apps! : []),
     ...(hasCamel ? config.hideForApps! : [])
