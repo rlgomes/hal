@@ -5,10 +5,6 @@ import { fileURLToPath } from 'url'
 import * as YAML from 'yaml'
 import chalk from 'chalk'
 import {
-  VoiceDtype,
-  isVoiceDtype
-} from './voice/types'
-import {
   PersonalityConfig,
   ResolvedPersonality,
   resolvePersonality,
@@ -142,72 +138,6 @@ export function getRoutinesConfig(config?: Config | RoutinesConfig): ResolvedRou
   }
 }
 
-export interface VoiceConfig {
-  enabled?: boolean
-  speak_responses?: boolean
-  speakResponses?: boolean
-  default_voice?: string
-  defaultVoice?: string
-  speed?: number
-  dtype?: VoiceDtype
-  listen_enabled?: boolean
-  listenEnabled?: boolean
-  wake_word?: string
-  wakeWord?: string
-  stt_model?: string
-  sttModel?: string
-  silence_ms?: number
-  silenceMs?: number
-  speech_threshold?: number
-  speechThreshold?: number
-  [key: string]: unknown
-}
-
-export interface ResolvedVoiceConfig {
-  enabled: boolean
-  speakResponses: boolean
-  defaultVoice: string
-  speed: number
-  dtype: VoiceDtype
-  listenEnabled: boolean
-  wakeWord: string
-  sttModel: string
-  silenceMs: number
-  speechThreshold: number
-}
-
-export function getVoiceConfig(config?: Config | VoiceConfig): ResolvedVoiceConfig {
-  const voice: VoiceConfig = (config && 'voice' in config ? ((config as Config).voice || {}) : (config as VoiceConfig || {}))
-  const enabled = voice.enabled !== false
-  const speakResponses = Boolean(voice.speakResponses ?? voice.speak_responses)
-  const defaultVoice = voice.defaultVoice || voice.default_voice || 'bm_george'
-  const speed = typeof voice.speed === 'number' && !isNaN(voice.speed) && voice.speed > 0 ? voice.speed : 1.0
-  const envDtype = process.env.HAL_VOICE_DTYPE
-  const dtype: VoiceDtype = isVoiceDtype(envDtype)
-    ? envDtype
-    : (isVoiceDtype(voice.dtype) ? voice.dtype : 'fp32')
-  const listenEnabled = Boolean(voice.listenEnabled ?? voice.listen_enabled)
-  const wakeWord = (voice.wakeWord || voice.wake_word || 'hal').trim() || 'hal'
-  const sttModel = (voice.sttModel || voice.stt_model || 'onnx-community/whisper-tiny.en').trim() || 'onnx-community/whisper-tiny.en'
-  const rawSilence = voice.silenceMs ?? voice.silence_ms
-  const silenceMs = typeof rawSilence === 'number' && !isNaN(rawSilence) && rawSilence > 0 ? rawSilence : 550
-  const rawThreshold = voice.speechThreshold ?? voice.speech_threshold
-  const speechThreshold = typeof rawThreshold === 'number' && !isNaN(rawThreshold) && rawThreshold > 0 ? rawThreshold : 0.015
-
-  return {
-    enabled,
-    speakResponses,
-    defaultVoice,
-    speed,
-    dtype,
-    listenEnabled,
-    wakeWord,
-    sttModel,
-    silenceMs,
-    speechThreshold
-  }
-}
-
 export interface Config {
   model?: string
   showThinking?: boolean
@@ -218,7 +148,6 @@ export interface Config {
   security?: SecurityConfig
   diagnostics?: DiagnosticsConfig
   routines?: RoutinesConfig
-  voice?: VoiceConfig
   personality?: PersonalityConfig
 }
 

@@ -6,8 +6,6 @@ import {
   isCommandAllowed,
   PermissionsConfig,
   SecurityConfig,
-  VoiceConfig,
-  getVoiceConfig,
   addAllowedCommand,
   addBlockedCommand
 } from './config'
@@ -15,14 +13,12 @@ import {
   checkCommandSecurity,
   formatSecurityAlert
 } from './security'
-import { SpeechChunkBuffer } from './voice/chunker'
 
 export interface ExecutorOptions {
   interactive?: boolean
   socketPath?: string
   permissions?: PermissionsConfig
   security?: SecurityConfig
-  voice?: VoiceConfig
 }
 
 export async function executeBrainStream(
@@ -32,38 +28,7 @@ export async function executeBrainStream(
   const config = loadConfig()
   const permissions = options.permissions ?? config.permissions
   const security = options.security ?? config.security
-  const voiceConfig = getVoiceConfig(options.voice ?? config.voice)
-  const shouldSpeak = Boolean(options.interactive && voiceConfig.enabled && voiceConfig.speakResponses)
-  const speechChunkBuffer = shouldSpeak ? new SpeechChunkBuffer() : null
-  const pendingSpeaks: Promise<void>[] = []
-  let voiceClientPromise: Promise<InstanceType<typeof import('./voice/client').VoiceClient>> | null = null
-  let dispatchChain: Promise<void> = Promise.resolve()
-  let firstSpeakError: unknown = null
   let failure = false
-
-  const enqueueSpeechChunk = (chunk: string) => {
-    const trimmed = chunk.trim()
-    if (!trimmed) return
-
-    dispatchChain = dispatchChain.then(async () => {
-      if (!voiceClientPromise) {
-        voiceClientPromise = import('./voice/client').then(({ VoiceClient }) => new VoiceClient())
-      }
-      const voiceClient = await voiceClientPromise
-      const trackedSpeak = voiceClient.speak(trimmed, {
-        voice: voiceConfig.defaultVoice,
-        speed: voiceConfig.speed
-      }).then(
-        () => undefined,
-        (err: unknown) => {
-          if (firstSpeakError === null) {
-            firstSpeakError = err
-          }
-        }
-      )
-      pendingSpeaks.push(trackedSpeak)
-    })
-  }
 
   for await (const response of stream) {
     switch (response.type) {
@@ -71,12 +36,6 @@ export async function executeBrainStream(
       case 'output':
         if (options.interactive) {
           process.stdout.write(response.value)
-        }
-        if (speechChunkBuffer) {
-          const readyChunks = speechChunkBuffer.push(response.value)
-          for (const chunk of readyChunks) {
-            enqueueSpeechChunk(chunk)
-          }
         }
         break
 
@@ -209,20 +168,6 @@ export async function executeBrainStream(
 
   if (options.interactive) {
     process.stdout.write('\n')
-  }
-
-  if (speechChunkBuffer) {
-    const remainingChunks = speechChunkBuffer.flush()
-    for (const chunk of remainingChunks) {
-      enqueueSpeechChunk(chunk)
-    }
-    await dispatchChain
-    if (pendingSpeaks.length > 0) {
-      await Promise.all(pendingSpeaks)
-    }
-    if (firstSpeakError !== null) {
-      throw firstSpeakError
-    }
   }
 
   return !failure

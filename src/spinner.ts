@@ -91,7 +91,6 @@ export class Spinner {
   private status: SpinnerStatus = 'Watching'
   private color: SpinnerColor = 'green'
   private paused = false
-  private voiceListening = false
   private promptMode = false
   private promptText = ''
   private promptCursor = 0
@@ -224,29 +223,6 @@ export class Spinner {
     this.message = ''
     this.status = 'Watching'
     this.color = 'green'
-    this.refresh()
-  }
-
-  setVoiceListening(enabled: boolean) {
-    this.voiceListening = enabled
-    if (this.state === 'idle' && !this.promptMode && !this.chatMode && !this.alertMode) {
-      this.status = 'Watching'
-      this.color = 'green'
-      this.message = ''
-      this.refresh()
-    }
-  }
-
-  wakeListening(message = 'Speak now...') {
-    if (this.promptMode || this.chatMode || this.alertMode) return
-    this.clearExtraRows(BASE_BAR_HEIGHT)
-    this.responseMode = false
-    this.responseLines = []
-    this.state = 'busy'
-    this.runningCmd = ''
-    this.status = 'Listening'
-    this.color = 'orange'
-    this.message = message
     this.refresh()
   }
 

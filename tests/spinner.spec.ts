@@ -288,22 +288,6 @@ describe('spinner', () => {
     spinner.listening(true)
     header = getLastRenderedHeader()
     expect(header.startsWith('╭─ ⦿  Watching')).toBe(true)
-
-    spinner.setVoiceListening(true)
-    header = getLastRenderedHeader()
-    expect(header.startsWith('╭─ ⦿  Watching')).toBe(true)
-
-    spinner.wakeListening('Speak now...')
-    header = getLastRenderedHeader()
-    expect(header.startsWith('╭─ ⦿  Listening • Speak now...')).toBe(true)
-
-    spinner.idle(true)
-    header = getLastRenderedHeader()
-    expect(header.startsWith('╭─ ⦿  Watching')).toBe(true)
-
-    spinner.setVoiceListening(false)
-    header = getLastRenderedHeader()
-    expect(header.startsWith('╭─ ⦿  Watching')).toBe(true)
   })
 
   it('handles refresh with custom characters, colors, and columns fallback', () => {

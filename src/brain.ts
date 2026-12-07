@@ -5,10 +5,7 @@ import {
   RecipeRunResult,
   matchRecipeForRunIntent
 } from './recipes'
-import {
-  LLM,
-  isMockLLM
-} from './llm'
+import { LLM } from './llm'
 import chalk from 'chalk'
 import {
   Measure,
@@ -45,14 +42,9 @@ import {
 } from './diagnostics'
 import {
   getPersonalityConfig,
-  getVoiceConfig,
   loadConfig
 } from './config'
 import { buildPersonalityPrompt } from './personality'
-import {
-  isSpeakAloudIntent,
-  isStopSpeakingIntent
-} from './tools/voice'
 
 export interface BrainOptions {
   showThinking?: boolean
@@ -202,8 +194,6 @@ export function extractRegexToolCall(content: string, autonomous = false): ToolC
     execute_peer_command: 'command',
     check_command_security: 'command',
     read_console_screen: null,
-    speak: 'text',
-    stop_speaking: null,
     save_recipe: 'name',
     list_recipes: null,
     delete_recipe: 'name',
@@ -332,10 +322,6 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
 
       if (!this.autonomous && this.getScreenText) {
         promptSections.push('Screen Access:\nTo see what is currently on the user\'s screen or terminal, ALWAYS call the read_console_screen tool. NEVER use execute_command to read the screen or terminal.')
-      }
-
-      if (!this.autonomous) {
-        promptSections.push('Voice Output:\nWhen the user asks you to say something, speak, talk, announce, or read text aloud, ALWAYS call the speak tool instead of only replying in text. To stop audio playback, call stop_speaking.')
       }
 
       promptSections.push('Recipes:\nWhen the user teaches you a command to run for a phrase or task (e.g. "when I ask you <task>, run <command>" or "this is how I <task>: <command>"), ALWAYS call save_recipe (do NOT use store_memory or execute_command). Use list_recipes to show saved recipes, delete_recipe to remove or forget a recipe, and run_recipe (passing any <param> values if needed) when the user asks to run a task matching a Saved Recipe.')
@@ -684,7 +670,7 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
           messages = [...baseMessages, ...latestTurnMessages]
 
         } else {
-          // No tool calls made by LLM: check fallback intents (routine creation, voice output)
+          // No tool calls made by LLM: check fallback intents (routine creation, recipes)
           if (!this.autonomous && isRoutineCreationIntent(input) && toolsByName['create_routine']) {
             const createTool = toolsByName['create_routine']
             try {
@@ -695,28 +681,6 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
             } catch (e: unknown) {
               const errorMessage = e instanceof Error ? e.message : String(e)
               yield { type: 'error', value: errorMessage }
-            }
-          } else if (!this.autonomous && !isMockLLM() && isStopSpeakingIntent(input) && toolsByName['stop_speaking']) {
-            const stopTool = toolsByName['stop_speaking']
-            try {
-              await stopTool.invoke({})
-            } catch (e: unknown) {
-              const errorMessage = e instanceof Error ? e.message : String(e)
-              yield { type: 'error', value: errorMessage }
-            }
-          } else if (!this.autonomous && !isMockLLM() && isSpeakAloudIntent(input) && toolsByName['speak'] && streamChunkResponse.trim()) {
-            const voiceConfig = getVoiceConfig(loadConfig(this.configPath))
-            if (voiceConfig.enabled && !voiceConfig.speakResponses) {
-              const speakTool = toolsByName['speak']
-              try {
-                await speakTool.invoke({
-                  text: streamChunkResponse.trim(),
-                  voice: voiceConfig.defaultVoice
-                })
-              } catch (e: unknown) {
-                const errorMessage = e instanceof Error ? e.message : String(e)
-                yield { type: 'error', value: errorMessage }
-              }
             }
           } else if (!this.autonomous && !teachingRecipe && savedRecipes.length > 0 && toolsByName['run_recipe']) {
             const matchedRecipe = matchRecipeForRunIntent(input, savedRecipes)

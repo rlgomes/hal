@@ -41,19 +41,6 @@ routines:
   # Days to retain daily execution logs for routines (default: 7)
   log_retention_days: 7
 
-# Voice configuration (Text-to-speech)
-# voice:
-#   # Enable or disable voice subsystem
-#   enabled: true
-#   # Speak text responses out loud alongside printing them
-#   speak_responses: true
-#   # Default voice to use (e.g. bm_george, am_michael, af_heart)
-#   default_voice: bm_george
-#   # Playback speed (default: 1.0)
-#   speed: 1.0
-#   # Model quantization dtype (fp32, fp16, q8, q4, q4f16; default: fp32)
-#   dtype: fp32
-
 # Personality configuration (Adjustable tone & humor, inspired by TARS)
 # personality:
 #   preset: default # default, tars, hal9000, unix_purist, mentor

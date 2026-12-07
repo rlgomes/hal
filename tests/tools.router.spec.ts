@@ -37,9 +37,7 @@ const ALL_MOCK_TOOLS = [
   'list_allowed_commands',
   'add_blocked_command',
   'remove_blocked_command',
-  'list_blocked_commands',
-  'speak',
-  'stop_speaking'
+  'list_blocked_commands'
 ].map((name) => ({ name }))
 
 function selectedNames(
@@ -58,24 +56,6 @@ describe('selectToolsForInput', () => {
   it('always binds read_console_screen for ambiguous prompts like "what is going on here"', () => {
     const names = selectedNames('what is going on here')
     expect(names).toContain('read_console_screen')
-  })
-
-  it('adds voice tools for speech prompts like "say hi"', () => {
-    const names = selectedNames('say hi')
-    expect(names).toEqual([
-      'execute_command',
-      'read_console_screen',
-      'store_memory',
-      'search_memory',
-      'speak',
-      'stop_speaking'
-    ])
-  })
-
-  it('adds voice tools for stop/quiet and read-aloud prompts', () => {
-    expect(selectedNames('shut up')).toContain('stop_speaking')
-    expect(selectedNames('read this output aloud')).toContain('speak')
-    expect(selectedNames('read the summary to me')).toContain('speak')
   })
 
   it('adds history tools only when prompt references command history', () => {

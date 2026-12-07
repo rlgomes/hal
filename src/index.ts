@@ -8,7 +8,6 @@ import {
   loadConfig,
   setHalDir
 } from './config'
-import { registerVoiceCommands } from './voice/cli'
 import { registerHooksCommands } from './hooks/cli'
 import { registerRecipesCommands } from './recipes/cli'
 
@@ -197,7 +196,6 @@ program
     console.log(chalk.green(result.message))
   })
 
-registerVoiceCommands(program)
 registerHooksCommands(program)
 registerRecipesCommands(program)
 
@@ -206,17 +204,9 @@ program
   .option('-d, --debug', 'Show debug info')
   .option('--show-thinking', 'Show reasoning think tags from the LLM')
   .option('-m, --model <provider/model>', 'Override model to use (e.g. gemini/gemini-2.5-pro)')
-  .option('--voice', 'Voice Hal responses aloud')
-  .option('--listen', 'Enable always-on wake-word voice listening ("hal")')
-  .option('--no-listen', 'Disable always-on wake-word voice listening')
   .action(async (promptParts) => {
     const config = loadConfig()
     const options = program.optsWithGlobals()
-    const effectiveVoice = {
-      ...config.voice,
-      ...(options.voice ? { speakResponses: true } : {}),
-      ...(options.listen !== undefined ? { listenEnabled: options.listen } : {})
-    }
 
     if (options.debug) {
       console.log(chalk.gray('Loaded config:'), config)
@@ -248,8 +238,7 @@ program
       const shellSession = new ShellSession({
         shortcut: config.shortcut,
         permissions: config.permissions,
-        security: config.security,
-        voice: effectiveVoice
+        security: config.security
       })
       await shellSession.start()
       return
@@ -281,8 +270,7 @@ program
       const success = await executeBrainStream(stream, {
         interactive: true,
         permissions: config.permissions,
-        security: config.security,
-        voice: effectiveVoice
+        security: config.security
       })
 
       if (!success) {

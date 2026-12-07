@@ -7,11 +7,6 @@ export interface ToolSelectionOptions {
   hasRecipes?: boolean
 }
 
-const VOICE_TOOLS = new Set([
-  'speak',
-  'stop_speaking'
-])
-
 const HISTORY_TOOLS = new Set([
   'search_command_history',
   'clear_command_history'
@@ -76,7 +71,6 @@ const RECIPE_MANAGEMENT_TOOLS = new Set([
 const RECIPE_RUN_TOOL = 'run_recipe'
 
 const OPTIONAL_TOOLS = new Set([
-  ...VOICE_TOOLS,
   ...HISTORY_TOOLS,
   ...PERMISSION_TOOLS,
   ...ROUTINE_TOOLS,
@@ -90,7 +84,6 @@ const OPTIONAL_TOOLS = new Set([
   RECIPE_RUN_TOOL
 ])
 
-const VOICE_INTENT_PATTERN = /\b(say|saying|said|speak|speaking|spoke|voice|talk|talking|aloud|out\s+loud|announce|announcement|verbalize|pronounce|mute|quiet|silence|shut\s+up|hush|shush|tts|audio|read\s+.*\bto\s+me)\b/i
 const HISTORY_INTENT_PATTERN = /\b(history|earlier|previous|yesterday|last\s+week|last\s+month|older\s+than|days?\s+ago|before\s+\d{4}|what\s+did\s+i\s+(run|execute|type|do)|commands?\s+(i\s+)?ran|recent\s+commands?|past\s+commands?)\b/i
 const PERMISSION_INTENT_PATTERN = /\b(allow|allowed|allowing|unallow|permit|permitted|whitelist|auto[\s-]?run|block|blocked|blocking|unblock|disallow|disallowed|forbid|forbidden|blacklist|permission|permissions|prevent\s+running|stop\s+running|never\s+run|always\s+run|safe\s+to\s+run)\b/i
 const ROUTINE_INTENT_PATTERN = /\b(routine|routines|schedule|scheduled|scheduling|cron|crontab|recurring|periodic|cadence|background\s+task|daily|hourly|weekly|monthly|every\s+\d+|every\s+(minute|hour|day|week|month|morning|night|evening)|clean\s+.*logs?)\b/i
@@ -111,7 +104,6 @@ export function selectToolsForInput<T extends { name: string }>(
   options: ToolSelectionOptions
 ): T[] {
   const input = options.input || ''
-  const includeVoice = VOICE_INTENT_PATTERN.test(input)
   const includeHistory = HISTORY_INTENT_PATTERN.test(input)
   const includePermissions = PERMISSION_INTENT_PATTERN.test(input)
   const includeRoutines = ROUTINE_INTENT_PATTERN.test(input) || isRoutineCreationIntent(input)
@@ -130,7 +122,6 @@ export function selectToolsForInput<T extends { name: string }>(
     if (isTeachingRecipe && name === 'execute_command') return false
     if (!OPTIONAL_TOOLS.has(name)) return true
     if (INTERNAL_ROUTINE_TOOLS.has(name)) return false
-    if (VOICE_TOOLS.has(name)) return includeVoice
     if (HISTORY_TOOLS.has(name)) return includeHistory
     if (PERMISSION_TOOLS.has(name)) return includePermissions
     if (ROUTINE_TOOLS.has(name)) return includeRoutines

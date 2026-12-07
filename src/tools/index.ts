@@ -13,7 +13,6 @@ import { getRoutineTools } from './routines'
 import { getPeerTools } from './peers'
 import { getSecurityTools } from './security'
 import { getPermissionTools } from './permissions'
-import { getVoiceTools } from './voice'
 import { getPersonalityTools } from './personality'
 import { getRecipeTools } from './recipes'
 import {
@@ -57,7 +56,6 @@ export function getTools(context: ToolContext) {
     ...getPeerTools(context),
     ...getSecurityTools(),
     ...getPermissionTools(context),
-    ...getVoiceTools(),
     ...getPersonalityTools(context),
     ...getRecipeTools(context)
   ]
