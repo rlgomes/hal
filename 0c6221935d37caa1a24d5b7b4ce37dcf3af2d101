@@ -1,0 +1,25 @@
+Routine Daily Log Retention & Cleanup (Nov 2026)
+==================================================
+Context:
+- User request: Add a feature controlled by a configuration option that simply deletes log files from a given routine older than 7 days (default).
+
+Changes Implemented:
+1. src/config.ts:
+   - Added RoutinesConfig interface and getRoutinesConfig resolver.
+   - Added routines.log_retention_days (default: 7) to DEFAULT_SETTINGS_TEMPLATE.
+   - Added routines?: RoutinesConfig to Config interface.
+
+2. src/routines/scheduler.ts:
+   - cleanRoutineDailyLogs: Purges routine log files older than configured retention days.
+   - cleanAllRoutineDailyLogs: Iterates all routine log directories for cleanup.
+   - appendRoutineDailyLog: Automatically invokes cleanRoutineDailyLogs after writing routine run logs.
+   - RoutineScheduler: Added logRetentionDays property, cleanRoutineLogs(), cleanAllRoutineLogs(), and getLogRetentionDays().
+
+3. src/tools/routines.ts:
+   - Added clean_routine_logs tool in both normal and autonomous routine toolsets.
+
+Verification & Test Suite:
+- tests/config.spec.ts: getRoutinesConfig unit tests.
+- tests/scheduler.spec.ts: cleanRoutineDailyLogs, cleanAllRoutineDailyLogs, scheduler methods, and executeRoutine cleanup tests.
+- tests/tools.routines.spec.ts: clean_routine_logs tool tests in interactive and autonomous modes.
+- Full test suite: 32 files, 369 tests passing with 98.13% line coverage.
