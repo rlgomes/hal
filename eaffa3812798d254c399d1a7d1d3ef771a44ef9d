@@ -1,0 +1,21 @@
+Ideas for Improving "hey hal" Wake-Word Detection (Dec 2026)
+============================================================
+Problem:
+- Testing with `hal voice` often transcribes "hey hal" as "hey hell" or "hey how", causing missed wake-word detections.
+
+Ideas / Next Steps:
+1. Bias Whisper with an initial prompt (`prompt_ids`):
+   - In `src/voice/transcriber.ts`, `pipe(samples, { sampling_rate: 16000 })` passes no vocabulary hint, so Whisper favors common English words ("hell", "how") over the proper noun "Hal".
+   - Pass `prompt_ids` derived from a short prompt like `"Hey Hal."` to bias the decoder toward "Hal".
+
+2. Step up from `whisper-tiny.en` to `whisper-base.en` (or `whisper-small.en`):
+   - Default in `src/config.ts` is `onnx-community/whisper-tiny.en` (`q8`), which struggles with short 1-syllable proper nouns.
+   - Test via `hal voice -m onnx-community/whisper-base.en`; if accuracy/latency are good, set `stt_model: onnx-community/whisper-base.en` in config.
+
+3. Broaden phonetic matching in `buildWakeWordPattern` (`src/voice/transcriber.ts`):
+   - Currently `hey hal` only matches `hal|hall|howl|al`.
+   - Expand `"hey ..."` variants to include common mishearings (`hell`, `pal`, `how` — excluding natural phrases like "hey how are/do/did/is/much").
+   - Optionally support configurable `wake_word_aliases` in config.
+
+4. Longer-term: dedicated acoustic wake-word model (e.g., openWakeWord ONNX):
+   - Detect the acoustic pattern of "hey hal" directly before invoking Whisper, reducing CPU usage and eliminating English word-prior bias.
