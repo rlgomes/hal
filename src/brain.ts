@@ -15,7 +15,9 @@ import {
   getTools,
   selectToolsForInput,
   isRecipeTeachingIntent,
-  ScreenReader
+  executeDirectTabIntent,
+  ScreenReader,
+  TabController
 } from './tools/index'
 import { listActiveSessions } from './mcp/registry'
 import { ShellHistory } from './history'
@@ -56,6 +58,7 @@ export interface BrainOptions {
   recipeManager?: RecipeManager
   getCwd?: () => string
   onRecipeComplete?: (result: RecipeRunResult) => void
+  tabController?: TabController
 }
 
 export type BrainResponse =
@@ -269,6 +272,7 @@ export class Brain {
   private configPath?: string
   private getCwd?: () => string
   private onRecipeComplete?: (result: RecipeRunResult) => void
+  private tabController?: TabController
   public llm: LLM
 
   constructor(options: BrainOptions = {}) {
@@ -283,6 +287,7 @@ export class Brain {
     this.configPath = options.configPath
     this.getCwd = options.getCwd
     this.onRecipeComplete = options.onRecipeComplete
+    this.tabController = options.tabController
     this.interaction = options.interaction || (this.autonomous ? new NoopInteractionHandler() : new ConsoleInteractionHandler())
   }
 
@@ -322,6 +327,10 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
 
       if (!this.autonomous && this.getScreenText) {
         promptSections.push('Screen Access:\nTo see what is currently on the user\'s screen or terminal, ALWAYS call the read_console_screen tool. NEVER use execute_command to read the screen or terminal.')
+      }
+
+      if (!this.autonomous && this.tabController) {
+        promptSections.push('Tabs:\nWhen the user asks to add, open, create, switch, list, close, or remove Hal session tabs (e.g. "add another tab and switch to it", "switch to tab 2", "close this tab", "remove all tabs but this one"), IMMEDIATELY call the matching tab tool (list_tabs, open_tab, switch_tab, close_tabs) without asking for confirmation. NEVER use execute_command for Hal tab management.')
       }
 
       promptSections.push('Recipes:\nWhen the user teaches you a command to run for a phrase or task (e.g. "when I ask you <task>, run <command>" or "this is how I <task>: <command>"), ALWAYS call save_recipe (do NOT use store_memory or execute_command). Use list_recipes to show saved recipes, delete_recipe to remove or forget a recipe, and run_recipe (passing any <param> values if needed) when the user asks to run a task matching a Saved Recipe.')
@@ -370,6 +379,14 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
   @Measure()
   async *think(input: string): AsyncGenerator<BrainResponse> {
     try {
+      if (!this.autonomous && this.tabController && !isRecipeTeachingIntent(input)) {
+        const directTabResult = await executeDirectTabIntent(input, this.tabController)
+        if (directTabResult !== null) {
+          yield { type: 'content', value: directTabResult }
+          return
+        }
+      }
+
       await this.init()
 
       // 3. Construct Context
@@ -423,7 +440,8 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
         getScreenText: this.getScreenText,
         configPath: this.configPath,
         getCwd: this.getCwd,
-        onRecipeComplete: this.onRecipeComplete
+        onRecipeComplete: this.onRecipeComplete,
+        tabController: this.tabController
       })
       const boundTools = selectToolsForInput(tools, {
         input,

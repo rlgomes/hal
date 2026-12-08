@@ -35,6 +35,13 @@ vi.mock('node-pty', () => ({
 
 import { TabManager } from '../src/tabs'
 import { ShellSession } from '../src/shell'
+import {
+  executeDirectTabIntent,
+  getTabTools,
+  matchDirectTabIntent
+} from '../src/tools/tabs'
+import { selectToolsForInput } from '../src/tools/router'
+import { ToolContext } from '../src/tools/index'
 
 describe('TabManager unit tests', () => {
   const origColorFgBg = process.env.COLORFGBG
@@ -203,62 +210,6 @@ describe('TabManager unit tests', () => {
     rawManager.exitHandler()
   })
 
-  it('supports double-tap Ctrl+Space Tab Mode for creating, cycling, jumping, and closing tabs', async () => {
-    const manager = new TabManager()
-    const rawManager = manager as unknown as {
-      handleInput: (chunk: string) => Promise<void>
-      exitHandler: () => void
-    }
-
-    await manager.start()
-    expect(manager.getSessions()).toHaveLength(1)
-    expect(manager.isTabMode()).toBe(false)
-
-    // Enter Tab Mode via onEnterTabMode (triggered by second Ctrl+Space in ShellSession)
-    manager.enterTabMode()
-    expect(manager.isTabMode()).toBe(true)
-
-    // Key-release event does not exit Tab Mode
-    await rawManager.handleInput('\x1b[32;5:3u')
-    expect(manager.isTabMode()).toBe(true)
-
-    // Press 't' -> creates tab 2 and exits Tab Mode
-    inputSpy.mockClear()
-    await rawManager.handleInput('t')
-    expect(manager.getSessions()).toHaveLength(2)
-    expect(manager.getActiveIndex()).toBe(1)
-    expect(manager.isTabMode()).toBe(false)
-    expect(inputSpy).not.toHaveBeenCalled()
-
-    // Enter Tab Mode again and cycle with arrows (stays in Tab Mode)
-    manager.enterTabMode()
-    await rawManager.handleInput('\x1b[D')
-    expect(manager.getActiveIndex()).toBe(0)
-    expect(manager.isTabMode()).toBe(true)
-
-    await rawManager.handleInput('\x1b[C')
-    expect(manager.getActiveIndex()).toBe(1)
-    expect(manager.isTabMode()).toBe(true)
-
-    // Escape exits Tab Mode
-    await rawManager.handleInput('\x1b')
-    expect(manager.isTabMode()).toBe(false)
-
-    // Jump directly to tab 1 with '1' (exits Tab Mode)
-    manager.enterTabMode()
-    await rawManager.handleInput('1')
-    expect(manager.getActiveIndex()).toBe(0)
-    expect(manager.isTabMode()).toBe(false)
-
-    // Close active tab with 'w' (exits Tab Mode)
-    manager.enterTabMode()
-    await rawManager.handleInput('w')
-    expect(manager.getSessions()).toHaveLength(1)
-    expect(manager.isTabMode()).toBe(false)
-
-    rawManager.exitHandler()
-  })
-
   it('maintains independent Hal status and conversation logs per tab', async () => {
     const manager = new TabManager()
     const rawManager = manager as unknown as {
@@ -277,14 +228,12 @@ describe('TabManager unit tests', () => {
       isForegroundProcessRunning: () => boolean
     }
 
-    // Tab 1 is running a command (orange), user opens prompt + enters Tab Mode + switches to new Tab 2
+    // Tab 1 is running a command (orange), user opens/cancels prompt and switches to new Tab 2
     vi.spyOn(tab1Raw, 'isForegroundProcessRunning').mockReturnValue(true)
     tab1Raw.spinner.running('sleep 30', true)
     tab1Raw.startPromptMode(true)
     tab1Raw.cancelPromptMode()
-    manager.enterTabMode()
 
-    // While in Tab Mode, Tab 1's own status dot stays orange
     expect(manager.getTabBarItems()[0].color).toBe('orange')
 
     await manager.createTab()
@@ -308,6 +257,93 @@ describe('TabManager unit tests', () => {
     tab2.getConversationLogger().logPrompt('tab 2 prompt')
     expect(tab1.getConversationLogger().getAllEntries(10).map(e => e.text)).toEqual(['tab 1 prompt'])
     expect(tab2.getConversationLogger().getAllEntries(10).map(e => e.text)).toEqual(['tab 2 prompt'])
+
+    rawManager.exitHandler()
+  })
+
+  it('exposes LLM tab tools for listing, opening, switching, and closing tabs', async () => {
+    const manager = new TabManager()
+    const rawManager = manager as unknown as {
+      exitHandler: () => void
+    }
+
+    await manager.start()
+    const tools = getTabTools({ tabController: manager.getTabController() } as unknown as ToolContext)
+    expect(tools.map(t => t.name)).toEqual(['list_tabs', 'open_tab', 'switch_tab', 'close_tabs'])
+
+    // Router selects tab tools only when input mentions tab/tabs
+    expect(selectToolsForInput(tools, { input: 'add another tab and switch to it' }).map(t => t.name)).toEqual(['list_tabs', 'open_tab', 'switch_tab', 'close_tabs'])
+    expect(selectToolsForInput(tools, { input: 'list files in this directory' })).toEqual([])
+
+    const listTool = tools.find(t => t.name === 'list_tabs')!
+    const openTool = tools.find(t => t.name === 'open_tab')!
+    const switchTool = tools.find(t => t.name === 'switch_tab')!
+    const closeTool = tools.find(t => t.name === 'close_tabs')!
+
+    // Open a new tab and switch to it
+    const openRes = await openTool.invoke({ count: 1, switchTo: true })
+    expect(openRes).toContain('Opened tab 2')
+    expect(openRes).toContain('switched to it')
+    expect(manager.getSessions()).toHaveLength(2)
+    expect(manager.getActiveIndex()).toBe(1)
+
+    // Open a background tab without switching
+    const bgRes = await openTool.invoke({ count: 1, switchTo: false })
+    expect(bgRes).toContain('Opened tab 3')
+    expect(bgRes).toContain('in the background')
+    expect(manager.getSessions()).toHaveLength(3)
+    expect(manager.getActiveIndex()).toBe(1)
+
+    // List tabs
+    const listRes = await listTool.invoke({})
+    expect(listRes).toContain('1:')
+    expect(listRes).toContain('2:')
+    expect(listRes).toContain('(active)')
+    expect(listRes).toContain('3:')
+
+    // Switch by index and direction
+    const switchRes = await switchTool.invoke({ index: 1 })
+    expect(switchRes).toContain('Switched to tab 1')
+    expect(manager.getActiveIndex()).toBe(0)
+
+    await switchTool.invoke({ direction: 'next' })
+    expect(manager.getActiveIndex()).toBe(1)
+
+    // Close all other tabs except the active one
+    const closeOthersRes = await closeTool.invoke({ mode: 'others' })
+    expect(closeOthersRes).toContain('Closed tab 1')
+    expect(closeOthersRes).toContain('tab 3')
+    expect(manager.getSessions()).toHaveLength(1)
+    expect(manager.getActiveIndex()).toBe(0)
+
+    // Open one more tab then close it by index
+    await openTool.invoke({ count: 1, switchTo: true })
+    expect(manager.getSessions()).toHaveLength(2)
+    const closeCurrentRes = await closeTool.invoke({ mode: 'current' })
+    expect(closeCurrentRes).toContain('Closed tab 2')
+    expect(manager.getSessions()).toHaveLength(1)
+
+    // Direct tab intents execute immediately without LLM confirmation
+    expect(matchDirectTabIntent('add another tab')).toEqual({ type: 'open', count: 1, switchTo: true })
+    expect(matchDirectTabIntent('add another tab and switch to it')).toEqual({ type: 'open', count: 1, switchTo: true })
+    expect(matchDirectTabIntent('open 2 tabs in the background')).toEqual({ type: 'open', count: 2, switchTo: false })
+    expect(matchDirectTabIntent('swith to tab 2')).toEqual({ type: 'switch_index', index: 2 })
+    expect(matchDirectTabIntent('remove all tabs but this one')).toEqual({ type: 'close_others' })
+    expect(matchDirectTabIntent('close this tab')).toEqual({ type: 'close_current' })
+    expect(matchDirectTabIntent('open a tab and run npm test')).toBeNull()
+
+    const directAdd = await executeDirectTabIntent('add another tab', manager.getTabController())
+    expect(directAdd).toContain('Opened tab 2')
+    expect(manager.getSessions()).toHaveLength(2)
+    expect(manager.getActiveIndex()).toBe(1)
+
+    const directSwitch = await executeDirectTabIntent('swith to tab 1', manager.getTabController())
+    expect(directSwitch).toContain('Switched to tab 1')
+    expect(manager.getActiveIndex()).toBe(0)
+
+    const directCloseOthers = await executeDirectTabIntent('remove all tabs but this one', manager.getTabController())
+    expect(directCloseOthers).toContain('Closed tab 2')
+    expect(manager.getSessions()).toHaveLength(1)
 
     rawManager.exitHandler()
   })

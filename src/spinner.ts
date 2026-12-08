@@ -3,7 +3,7 @@ import stripAnsi from 'strip-ansi'
 import { StatusBarPosition } from './config'
 
 export type SpinnerColor = 'green' | 'orange' | 'yellow' | 'red'
-export type SpinnerStatus = 'Watching' | 'Working' | 'Thinking' | 'Waiting' | 'Ask' | 'Response' | 'Failed' | 'Listening' | 'Running' | 'Error' | 'Warning' | 'Tabs'
+export type SpinnerStatus = 'Watching' | 'Working' | 'Thinking' | 'Waiting' | 'Ask' | 'Response' | 'Failed' | 'Listening' | 'Running' | 'Error' | 'Warning'
 export type ChatHistoryRole = 'user' | 'hal' | 'action'
 export type TerminalTheme = 'light' | 'dark'
 
@@ -137,8 +137,6 @@ export class Spinner {
   private tabBarProvider?: () => TabBarItem[]
   private stateChangeHandler?: () => void
   private savedCursorPos: { row: number, col: number } | null = null
-  private tabModeActive = false
-  private tabModeMessage = 't new • w close • ←/→ switch • Esc'
 
   constructor(position: StatusBarPosition = 'bottom') {
     this.position = position
@@ -301,7 +299,6 @@ export class Spinner {
 
   isIdleWatching(): boolean {
     return this.state === 'idle' &&
-      !this.tabModeActive &&
       !this.promptMode &&
       !this.chatMode &&
       !this.alertMode &&
@@ -446,18 +443,6 @@ export class Spinner {
 
   fix(message = 'Fix available') {
     this.waiting(message, true)
-  }
-
-  setTabMode(active: boolean, message = 't new • w close • ←/→ switch • Esc') {
-    this.tabModeActive = active
-    if (active) {
-      this.tabModeMessage = message
-    }
-    this.refresh()
-  }
-
-  tabMode(message = 't new • w close • ←/→ switch • Esc') {
-    this.setTabMode(true, message)
   }
 
   stop(finalChar?: string, color: SpinnerColor = 'green', message?: string, status?: SpinnerStatus) {
@@ -1666,9 +1651,9 @@ export class Spinner {
       this.updateRunningMessage()
     }
 
-    const activeColor = this.tabModeActive ? 'orange' : (color || this.color)
-    const activeStatus = (this.tabModeActive ? 'Tabs' : (status || (message && ['Watching', 'Working', 'Thinking', 'Waiting', 'Ask', 'Response', 'Failed', 'Listening', 'Running', 'Error'].includes(message) ? message : undefined) || (color ? (color === 'green' ? 'Watching' : (color === 'red' ? 'Failed' : 'Thinking')) : this.status))) as SpinnerStatus
-    const rawMsg = this.tabModeActive ? this.tabModeMessage : (message !== undefined ? message : this.message)
+    const activeColor = color || this.color
+    const activeStatus = (status || (message && ['Watching', 'Working', 'Thinking', 'Waiting', 'Ask', 'Response', 'Failed', 'Listening', 'Running', 'Error'].includes(message) ? message : undefined) || (color ? (color === 'green' ? 'Watching' : (color === 'red' ? 'Failed' : 'Thinking')) : this.status)) as SpinnerStatus
+    const rawMsg = message !== undefined ? message : this.message
     const activeMsg = (rawMsg && ['Watching', 'Working', 'Thinking', 'Waiting', 'Ask', 'Response', 'Failed', 'Listening', 'Running', 'Error'].includes(rawMsg)) ? '' : rawMsg
     const eyeGlyph = char || HAL_EYE
 

@@ -15,7 +15,6 @@ import headless from '@xterm/headless'
 import {
   extractProgramName,
   formatTabLabel,
-  parseTabModeInput,
   parseTabShortcut
 } from '../src/tabs'
 import {
@@ -85,24 +84,6 @@ describe('tabs helpers', () => {
     expect(parseTabCommand('/tab 0')).toBeNull()
     expect(parseTabCommand('/tab bogus')).toBeNull()
     expect(parseTabCommand('/help')).toBeNull()
-  })
-
-  it('parses Tab Mode keys including arrows and Kitty CSI u sequences', () => {
-    expect(parseTabModeInput('t')).toEqual({ type: 'action', action: { type: 'new' }, stayInTabMode: false })
-    expect(parseTabModeInput('+')).toEqual({ type: 'action', action: { type: 'new' }, stayInTabMode: false })
-    expect(parseTabModeInput('w')).toEqual({ type: 'action', action: { type: 'close' }, stayInTabMode: false })
-    expect(parseTabModeInput('x')).toEqual({ type: 'action', action: { type: 'close' }, stayInTabMode: false })
-    expect(parseTabModeInput('\x1b[C')).toEqual({ type: 'action', action: { type: 'next' }, stayInTabMode: true })
-    expect(parseTabModeInput('n')).toEqual({ type: 'action', action: { type: 'next' }, stayInTabMode: true })
-    expect(parseTabModeInput('\x1b[D')).toEqual({ type: 'action', action: { type: 'prev' }, stayInTabMode: true })
-    expect(parseTabModeInput('p')).toEqual({ type: 'action', action: { type: 'prev' }, stayInTabMode: true })
-    expect(parseTabModeInput('2')).toEqual({ type: 'action', action: { type: 'switch', index: 1 }, stayInTabMode: false })
-    expect(parseTabModeInput('\x1b[116;1:1u')).toEqual({ type: 'action', action: { type: 'new' }, stayInTabMode: false })
-    expect(parseTabModeInput('\x1b[32;5:3u')).toEqual({ type: 'ignore' })
-    expect(parseTabModeInput('\x1b[57442;1:3u')).toEqual({ type: 'ignore' })
-    expect(parseTabModeInput('\x1b')).toEqual({ type: 'exit' })
-    expect(parseTabModeInput('\r')).toEqual({ type: 'exit' })
-    expect(parseTabModeInput('\x00')).toEqual({ type: 'exit' })
   })
 
   it('formats tab labels as directory basename or foreground program name', () => {

@@ -94,6 +94,7 @@ import {
   ScreenSnapshot
 } from './tools/screen'
 import { ConversationLogger } from './conversation'
+import { TabController } from './tools/tabs'
 
 const { Terminal } = headless
 // eslint-disable-next-line no-control-regex
@@ -220,7 +221,7 @@ export interface ShellOptions extends LLMOptions {
   onExit?: (session: ShellSession) => void
   onReload?: (cwd: string) => void
   onTabAction?: (action: TabAction) => Promise<void> | void
-  onEnterTabMode?: () => void
+  tabController?: TabController
 }
 
 export class ShellSession implements InteractionHandler {
@@ -264,7 +265,6 @@ export class ShellSession implements InteractionHandler {
   private onExitCallback?: (session: ShellSession) => void
   private onReloadCallback?: (cwd: string) => void
   private onTabActionCallback?: (action: TabAction) => Promise<void> | void
-  private onEnterTabModeCallback?: () => void
   private resizeListener?: () => void
   private isCleanedUp = false
   private startedAt = new Date().toISOString()
@@ -377,14 +377,14 @@ export class ShellSession implements InteractionHandler {
     this.onExitCallback = options.onExit
     this.onReloadCallback = options.onReload
     this.onTabActionCallback = options.onTabAction
-    this.onEnterTabModeCallback = options.onEnterTabMode
 
     this.brain = new Brain({
       interaction: this,
       sessionId: this.sessionId,
       getScreenText: (screenOptions) => this.getScreenText(screenOptions),
       getCwd: () => this.getShellCwd(),
-      onRecipeComplete: (result) => this.handleRecipeComplete(result)
+      onRecipeComplete: (result) => this.handleRecipeComplete(result),
+      tabController: options.tabController
     })
     this.history = new ShellHistory(this.brain.llm)
     this.conversationLogger = new ConversationLogger({
@@ -739,9 +739,10 @@ export class ShellSession implements InteractionHandler {
     return { color, hasActivity }
   }
 
-  setTabModeIndicator(active: boolean) {
-    if (!this.isActive || this.isHiddenForApp) return
-    this.spinner.setTabMode(active)
+  dismissPromptOverlay() {
+    if (this.isPromptMode || this.spinner.isChatMode() || this.spinner.isShowingResponse()) {
+      this.cancelPromptMode()
+    }
   }
 
   refreshStatusBar() {
@@ -762,7 +763,6 @@ export class ShellSession implements InteractionHandler {
     this.clearOverlayBackgroundRepaintTimer()
     this.clearNativeScrollbackFlush()
     this.spinner.pause()
-    this.spinner.setTabMode(false)
   }
 
   private getViewportRowOffset(): number {
@@ -1798,7 +1798,7 @@ export class ShellSession implements InteractionHandler {
       !this.isPromptMode &&
       !this.isPersistentPromptMode &&
       !this.spinner.isShowingResponse() &&
-      !(this.shortcutSequence && (chunk === this.shortcutSequence || chunk === `${this.shortcutSequence}${this.shortcutSequence}`))
+      !(this.shortcutSequence && chunk === this.shortcutSequence)
     ) {
       const isPasswordPrompt = this.isPasswordPromptActive()
       if (isPasswordPrompt || this.isForegroundProcessRunning()) {
@@ -1966,11 +1966,6 @@ export class ShellSession implements InteractionHandler {
       setTimeout(() => {
         this.ptyProcess.write('\r')
       }, isMockLLM() ? 5 : 30)
-      return
-    }
-
-    if (this.shortcutSequence && chunk === `${this.shortcutSequence}${this.shortcutSequence}` && this.onEnterTabModeCallback) {
-      this.onEnterTabModeCallback()
       return
     }
 
@@ -2569,11 +2564,7 @@ export class ShellSession implements InteractionHandler {
     }
 
     if (this.shortcutSequence && chunk === this.shortcutSequence) {
-      const shouldEnterTabMode = !this.promptBuffer && Boolean(this.onEnterTabModeCallback)
       this.cancelPromptMode()
-      if (shouldEnterTabMode) {
-        this.onEnterTabModeCallback?.()
-      }
       return
     }
 

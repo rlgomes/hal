@@ -70,6 +70,13 @@ const RECIPE_MANAGEMENT_TOOLS = new Set([
 
 const RECIPE_RUN_TOOL = 'run_recipe'
 
+const TAB_TOOLS = new Set([
+  'list_tabs',
+  'open_tab',
+  'switch_tab',
+  'close_tabs'
+])
+
 const OPTIONAL_TOOLS = new Set([
   ...HISTORY_TOOLS,
   ...PERMISSION_TOOLS,
@@ -81,7 +88,8 @@ const OPTIONAL_TOOLS = new Set([
   ...SECURITY_TOOLS,
   ...PERSONALITY_TOOLS,
   ...RECIPE_MANAGEMENT_TOOLS,
-  RECIPE_RUN_TOOL
+  RECIPE_RUN_TOOL,
+  ...TAB_TOOLS
 ])
 
 const HISTORY_INTENT_PATTERN = /\b(history|earlier|previous|yesterday|last\s+week|last\s+month|older\s+than|days?\s+ago|before\s+\d{4}|what\s+did\s+i\s+(run|execute|type|do)|commands?\s+(i\s+)?ran|recent\s+commands?|past\s+commands?)\b/i
@@ -94,6 +102,9 @@ const SECURITY_INTENT_PATTERN = /\b(safe|safety|unsafe|security|secure|harmful|d
 const PERSONALITY_INTENT_PATTERN = /\b(personality|humor|sarcasm|sarcastic|honesty|candor|verbosity|verbose|warmth|tone|tone\s+down|dial\s+(up|down)|tars|hal9000|mentor|unix_purist)\b/i
 const RECIPE_TEACHING_PATTERN = /\b((?:when(?:ever)?|if)\s+i\s+(?:ask|say|tell|type|prompt)\b|this\s+is\s+how\s+i\b|here'?s?\s+how\s+i\b|remember\s+how\s+(?:i|to)\b|teach\s+you\b|(?:save|add|create|define|register)\s+(?:a\s+|this\s+|the\s+|new\s+)?(?:recipe|trick|macro|shortcut)\b|save\s+(?:this|a)\s+command\b)/i
 const RECIPE_INTENT_PATTERN = /\b(recipe|recipes|trick|tricks|macro|macros|shortcut|shortcuts|this\s+is\s+how\s+i|here'?s?\s+how\s+i|remember\s+how\s+(i|to)|teach\s+you|save\s+(this|a)\s+(command|recipe)|when(ever)?\s+i\s+(ask|say|tell|type|prompt)|if\s+i\s+(ask|say|tell|type|prompt)\s+(you\s+)?(to\s+)?.*(run|execute|do)|you\s+should\s+(simply\s+|just\s+)?(run|execute))\b/i
+const TAB_INTENT_PATTERN = /\b(tab|tabs)\b/i
+const PURE_TAB_ACTION_PATTERN = /\b(add|open|create|new|switch|go\s+to|next|prev|previous|close|remove|kill|list|show)\b.*\b(tab|tabs)\b|\b(tab|tabs)\b.*\b(add|open|create|new|switch|next|prev|previous|close|remove|kill|list|show)\b/i
+const COMMAND_IN_TAB_PATTERN = /\b(run|exec|execute|running|start|launch)\b/i
 
 export function isRecipeTeachingIntent(input: string): boolean {
   return RECIPE_TEACHING_PATTERN.test(input || '')
@@ -116,10 +127,13 @@ export function selectToolsForInput<T extends { name: string }>(
   const isTeachingRecipe = isRecipeTeachingIntent(input)
   const includeRecipeManagement = isTeachingRecipe || RECIPE_INTENT_PATTERN.test(input)
   const includeRecipeRun = !isTeachingRecipe && (includeRecipeManagement || Boolean(options.hasRecipes))
+  const includeTabs = TAB_INTENT_PATTERN.test(input)
+  const isPureTabAction = includeTabs && PURE_TAB_ACTION_PATTERN.test(input) && !COMMAND_IN_TAB_PATTERN.test(input)
 
   return tools.filter((tool) => {
     const name = tool.name
-    if (isTeachingRecipe && name === 'execute_command') return false
+    if ((isTeachingRecipe || isPureTabAction) && name === 'execute_command') return false
+    if (isPureTabAction && PEER_TOOLS.has(name)) return false
     if (!OPTIONAL_TOOLS.has(name)) return true
     if (INTERNAL_ROUTINE_TOOLS.has(name)) return false
     if (HISTORY_TOOLS.has(name)) return includeHistory
@@ -132,6 +146,7 @@ export function selectToolsForInput<T extends { name: string }>(
     if (PERSONALITY_TOOLS.has(name)) return includePersonality
     if (RECIPE_MANAGEMENT_TOOLS.has(name)) return includeRecipeManagement
     if (name === RECIPE_RUN_TOOL) return includeRecipeRun
+    if (TAB_TOOLS.has(name)) return includeTabs
     return false
   })
 }

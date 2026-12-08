@@ -19,6 +19,10 @@ import {
   getScreenTools,
   ScreenReader
 } from './screen'
+import {
+  getTabTools,
+  TabController
+} from './tabs'
 
 export {
   selectToolsForInput,
@@ -31,6 +35,16 @@ export type {
   ScreenSnapshot,
   ScreenReader
 } from './screen'
+export {
+  matchDirectTabIntent,
+  executeDirectTabIntent
+} from './tabs'
+export type {
+  DirectTabIntent,
+  TabCloseResult,
+  TabController,
+  TabInfo
+} from './tabs'
 
 export interface ToolContext {
   memoryManager: MemoryManager
@@ -44,11 +58,13 @@ export interface ToolContext {
   getScreenText?: ScreenReader
   getCwd?: () => string
   onRecipeComplete?: (result: RecipeRunResult) => void
+  tabController?: TabController
 }
 
 export function getTools(context: ToolContext) {
   return [
     ...getScreenTools(context),
+    ...getTabTools(context),
     ...getExecutionTools(),
     ...getMemoryTools(context),
     ...getSkillTools(context),
