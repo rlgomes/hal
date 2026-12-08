@@ -118,7 +118,8 @@ function buildCellStyle(cell: IBufferCell): string {
 export function renderTerminalRows(
   terminal: TerminalType,
   startRow: number,
-  endRow: number
+  endRow: number,
+  rowOffset = 0
 ): string {
   const buffer = terminal.buffer.active
   const clampedStart = Math.max(1, startRow)
@@ -127,7 +128,7 @@ export function renderTerminalRows(
 
   for (let row = clampedStart; row <= clampedEnd; row++) {
     const line = buffer.getLine(buffer.baseY + (row - 1))
-    output += `\x1b[${row};1H\x1b[0m`
+    output += `\x1b[${row + rowOffset};1H\x1b[0m`
     if (!line) {
       output += '\x1b[2K'
       continue
@@ -170,6 +171,175 @@ export function getTerminalCursorPosition(terminal: TerminalType): { row: number
     row: Math.max(1, Math.min(terminal.rows, buffer.cursorY + 1)),
     col: Math.max(1, Math.min(terminal.cols, buffer.cursorX + 1))
   }
+}
+
+export class TopBarAnsiTransformer {
+  private pending = ''
+  private originMode = false
+
+  clearPending(): void {
+    this.pending = ''
+  }
+
+  reset(): void {
+    this.pending = ''
+    this.originMode = false
+  }
+
+  transform(chunk: string, totalRows: number): string {
+    const maxRow = Math.max(2, totalRows)
+    const maxLogicalRow = Math.max(1, maxRow - 1)
+    const clampRow = (row: number) => Math.max(2, Math.min(maxRow, row + 1))
+    const combined = this.pending + chunk
+
+    this.pending = ''
+
+    if (!combined.includes('\x1b')) {
+      return combined
+    }
+
+    let input = combined
+    // Buffer an incomplete trailing ESC or CSI sequence across PTY chunk boundaries
+    // eslint-disable-next-line no-control-regex
+    const trailingIncomplete = input.match(/\x1b(?:\[[\x30-\x3f]*[\x20-\x2f]*)?$/)
+    if (trailingIncomplete && trailingIncomplete[0].length <= 64) {
+      this.pending = trailingIncomplete[0]
+      input = input.slice(0, input.length - this.pending.length)
+    }
+
+    if (!input.includes('\x1b')) {
+      return input
+    }
+
+    // eslint-disable-next-line no-control-regex
+    return input.replace(/\x1bc|\x1b\[([\x30-\x3f]*)([\x20-\x2f]*)([\x40-\x7e])/g, (match, params?: string, inter?: string, final?: string) => {
+      if (match === '\x1bc') {
+        this.originMode = false
+        return `\x1bc\x1b[2;${maxRow}r\x1b[2;1H`
+      }
+
+      if (inter) {
+        return match
+      }
+
+      const paramStr = params || ''
+
+      // DEC private modes: track DECOM (?6) and re-apply top-bar scroll region on alt-screen enter/exit
+      if (paramStr.startsWith('?') && (final === 'h' || final === 'l')) {
+        const modes = paramStr.slice(1).split(';').map(part => parseInt(part, 10))
+        if (modes.includes(6)) {
+          this.originMode = final === 'h'
+        }
+        if (modes.some(m => m === 1049 || m === 1047 || m === 47)) {
+          this.originMode = false
+          if (final === 'h') {
+            return `${match}\x1b[2;${maxRow}r\x1b[2;1H`
+          }
+          return `${match}\x1b7\x1b[2;${maxRow}r\x1b8`
+        }
+        return match
+      }
+
+      if (paramStr.startsWith('?') || paramStr.startsWith('>') || paramStr.startsWith('<') || paramStr.startsWith('=')) {
+        return match
+      }
+
+      // CUP / HVP: \x1b[H, \x1b[rH, \x1b[r;cH, \x1b[f, \x1b[r;cf
+      if ((final === 'H' || final === 'f') && /^\d*(?:;\d*)?$/.test(paramStr)) {
+        if (this.originMode) {
+          return match
+        }
+        const [rowStr, colStr] = paramStr.split(';')
+        const row = Math.max(1, rowStr ? parseInt(rowStr, 10) : 1)
+        const col = Math.max(1, colStr ? parseInt(colStr, 10) : 1)
+        return `\x1b[${clampRow(row)};${col}${final}`
+      }
+
+      // VPA: \x1b[rd
+      if (final === 'd' && /^\d*$/.test(paramStr)) {
+        if (this.originMode) {
+          return match
+        }
+        const row = Math.max(1, paramStr ? parseInt(paramStr, 10) : 1)
+        return `\x1b[${clampRow(row)}d`
+      }
+
+      // DECSTBM: \x1b[r, \x1b[0;0r, \x1b[t;br, \x1b[tr, \x1b[;br
+      if (final === 'r' && /^\d*(?:;\d*)?$/.test(paramStr)) {
+        let physTop = 2
+        let physBottom = maxRow
+
+        if (paramStr !== '' && paramStr !== ';' && paramStr !== '0' && paramStr !== '0;0') {
+          const [topStr, bottomStr] = paramStr.split(';')
+          const rawTop = topStr ? parseInt(topStr, 10) : 1
+          const rawBottom = bottomStr ? parseInt(bottomStr, 10) : maxLogicalRow
+          const logicalTop = Math.max(1, rawTop)
+          const logicalBottom = rawBottom === 0 ? maxLogicalRow : Math.max(1, rawBottom)
+          physTop = clampRow(logicalTop)
+          physBottom = clampRow(logicalBottom)
+        }
+
+        const seq = `\x1b[${physTop};${physBottom}r`
+        return this.originMode ? seq : `${seq}\x1b[2;1H`
+      }
+
+      return match
+    })
+  }
+}
+
+export function shiftAnsiRowsForTopBar(data: string, totalRows: number): string {
+  return new TopBarAnsiTransformer().transform(data, totalRows)
+}
+
+export function shiftInputRowsForTopBar(chunk: string, totalRows: number): string {
+  const maxLogicalRow = Math.max(1, totalRows - 1)
+
+  if (!chunk.includes('\x1b[')) {
+    return chunk
+  }
+
+  return chunk
+    // Cursor Position Report (CPR): \x1b[<row>;<col>R
+    // eslint-disable-next-line no-control-regex
+    .replace(/\x1b\[(\d+);(\d+)R/g, (_match, rowStr: string, colStr: string) => {
+      const row = Math.max(1, Math.min(maxLogicalRow, parseInt(rowStr, 10) - 1))
+      return `\x1b[${row};${colStr}R`
+    })
+    // SGR mouse events: \x1b[<btn;col;rowM / \x1b[<btn;col;rowm
+    // eslint-disable-next-line no-control-regex
+    .replace(/\x1b\[<(\d+);(\d+);(\d+)([Mm])/g, (_match, btn: string, col: string, rowStr: string, kind: string) => {
+      const row = Math.max(1, Math.min(maxLogicalRow, parseInt(rowStr, 10) - 1))
+      return `\x1b[<${btn};${col};${row}${kind}`
+    })
+}
+
+export function preserveBareLineFeeds(data: string, prevEndedWithCR = false): { output: string, endedWithCR: boolean } {
+  if (!data) {
+    return { output: data, endedWithCR: prevEndedWithCR }
+  }
+
+  const endedWithCR = data.endsWith('\r')
+  if (!data.includes('\n')) {
+    return { output: data, endedWithCR }
+  }
+
+  let output = ''
+  let lastIdx = 0
+  for (let i = 0; i < data.length; i++) {
+    if (data[i] === '\n') {
+      const precededByCR = i === 0 ? prevEndedWithCR : data[i - 1] === '\r'
+      if (!precededByCR) {
+        output += data.slice(lastIdx, i) + '\x1bD'
+        lastIdx = i + 1
+      }
+    }
+  }
+
+  if (lastIdx === 0) {
+    return { output: data, endedWithCR }
+  }
+  return { output: output + data.slice(lastIdx), endedWithCR }
 }
 
 export function getScreenTools(context: ScreenToolsContext = {}) {

@@ -34,6 +34,9 @@ import { ShellHistory } from './history'
 import {
   OSC_11_QUERY,
   Spinner,
+  SpinnerColor,
+  TabBarItem,
+  TerminalTheme,
   detectThemeFromColorFgBg,
   parseOsc11Theme
 } from './spinner'
@@ -66,7 +69,9 @@ import {
   addAllowedCommand,
   addBlockedCommand,
   getHiddenApps,
-  matchesHiddenApp
+  matchesHiddenApp,
+  StatusBarPosition,
+  getStatusBarPosition
 } from './config'
 import {
   SecurityAgent,
@@ -78,6 +83,9 @@ import {
   readTerminalScreen,
   renderTerminalRows,
   getTerminalCursorPosition,
+  TopBarAnsiTransformer,
+  shiftInputRowsForTopBar,
+  preserveBareLineFeeds,
   ScreenReadOptions,
   ScreenSnapshot
 } from './tools/screen'
@@ -91,9 +99,17 @@ const ALT_SCREEN_EXIT_REGEX = /\x1b\[\?(?:\d+;)*(?:1049|1047|47)(?:;\d+)*l/g
 // eslint-disable-next-line no-control-regex
 const SCROLL_REGION_RESET_REGEX = /\x1b\[(?:0;0)?r|\x1bc/
 // eslint-disable-next-line no-control-regex
-const CLEAR_SCREEN_REGEX = /\x1b\[2J/
+const CLEAR_SCREEN_REGEX = /\x1b\[[123]J/
 // eslint-disable-next-line no-control-regex
 const CLEAR_BELOW_REGEX = /\x1b\[(?:0)?J/g
+// eslint-disable-next-line no-control-regex
+const SYNC_OUTPUT_BEGIN_REGEX = /\x1b\[\?(?:\d+;)*2026(?:;\d+)*h/g
+// eslint-disable-next-line no-control-regex
+const SYNC_OUTPUT_END_REGEX = /\x1b\[\?(?:\d+;)*2026(?:;\d+)*l/g
+// eslint-disable-next-line no-control-regex
+const CURSOR_HIDE_REGEX = /\x1b\[\?(?:\d+;)*25(?:;\d+)*l/g
+// eslint-disable-next-line no-control-regex
+const CURSOR_SHOW_REGEX = /\x1b\[\?(?:\d+;)*25(?:;\d+)*h/g
 
 export interface LastCommandInfo {
   command: string
@@ -103,12 +119,75 @@ export interface LastCommandInfo {
   timestamp: Date
 }
 
+const PROGRAM_INTERPRETERS = new Set([
+  'node',
+  'nodejs',
+  'python',
+  'python2',
+  'python3',
+  'ruby',
+  'perl',
+  'bun',
+  'deno',
+  'tsx'
+])
+
+function normalizeProgramToken(token: string): string {
+  const cleaned = token.trim().replace(/^-+/, '')
+  return cleaned ? path.basename(cleaned) : ''
+}
+
+export function extractProgramName(args: string[], fallbackComm?: string): string | undefined {
+  const tokens = args.map(arg => arg.trim()).filter(Boolean)
+  let index = 0
+  let program = ''
+  let lower = ''
+  let isInterpreter = false
+  let scriptName = ''
+
+  if (tokens.length > 0) {
+    program = normalizeProgramToken(tokens[0])
+
+    if (program === 'env') {
+      index = 1
+      while (index < tokens.length && (tokens[index].startsWith('-') || tokens[index].includes('='))) {
+        index++
+      }
+      if (index < tokens.length) {
+        program = normalizeProgramToken(tokens[index])
+      }
+    }
+
+    lower = program.toLowerCase()
+    isInterpreter = PROGRAM_INTERPRETERS.has(lower) || /^python3?\.\d+$/.test(lower)
+    if (isInterpreter && index + 1 < tokens.length && !tokens[index + 1].startsWith('-')) {
+      scriptName = normalizeProgramToken(tokens[index + 1])
+      if (scriptName) {
+        program = scriptName
+      }
+    }
+  }
+
+  if (!program && fallbackComm) {
+    program = normalizeProgramToken(fallbackComm)
+  }
+
+  return program || undefined
+}
+
 export interface ShellOptions extends LLMOptions {
   shortcut?: string
   permissions?: PermissionsConfig
   security?: SecurityConfig
   diagnostics?: DiagnosticsConfig
   conversationsDir?: string
+  cwd?: string
+  managed?: boolean
+  statusBarPosition?: StatusBarPosition
+  tabBarProvider?: () => TabBarItem[]
+  onStateChange?: () => void
+  onExit?: (session: ShellSession) => void
+  onReload?: (cwd: string) => void
 }
 
 export class ShellSession implements InteractionHandler {
@@ -138,11 +217,21 @@ export class ShellSession implements InteractionHandler {
   private zshIntegrationDir?: string
   private brain: Brain
   private history: ShellHistory
-  private routineScheduler: RoutineScheduler
+  private routineScheduler: RoutineScheduler | null = null
   private spinner: Spinner
   private sessionId: string
   private sessionToken: string
   private shell: string
+  private initialCwd: string
+  private managed: boolean
+  private statusBarPosition: StatusBarPosition
+  private isActive = true
+  private hasUnreadActivity = false
+  private onStateChangeCallback?: () => void
+  private onExitCallback?: (session: ShellSession) => void
+  private onReloadCallback?: (cwd: string) => void
+  private resizeListener?: () => void
+  private isCleanedUp = false
   private startedAt = new Date().toISOString()
   private mcpServer: RunningMcpServer | null = null
   private isFocused = true
@@ -165,6 +254,8 @@ export class ShellSession implements InteractionHandler {
   private stdinListener?: (chunk: string | Buffer) => void
   private queryQueue: string[] = []
   private commandPollTimer: NodeJS.Timeout | null = null
+  private tabTitleTimer: NodeJS.Timeout | null = null
+  private lastTabTitle = ''
   private activeInteractionPrompt: ((answer: string | null) => void) | null = null
   private interactionBuffer = ''
   private securityConfig: ResolvedSecurityConfig
@@ -175,6 +266,11 @@ export class ShellSession implements InteractionHandler {
   private pendingSecurityContinuation?: () => Promise<void> | void
   private inAlternateScreen = false
   private ptyBracketedPasteEnabled = false
+  private ptyCursorHidden = false
+  private inSynchronizedUpdate = false
+  private pendingTerminalWrites = 0
+  private lastStdoutEndedWithCR = false
+  private topBarTransformer = new TopBarAnsiTransformer()
   private hiddenApps: string[] = []
   private isHiddenForApp = false
   private isPromptMode = false
@@ -225,6 +321,12 @@ export class ShellSession implements InteractionHandler {
 
     this.sessionId = generateSessionId()
     this.sessionToken = generateSessionToken()
+    this.initialCwd = options.cwd || process.cwd()
+    this.managed = Boolean(options.managed)
+    this.statusBarPosition = options.statusBarPosition ?? getStatusBarPosition(config)
+    this.onStateChangeCallback = options.onStateChange
+    this.onExitCallback = options.onExit
+    this.onReloadCallback = options.onReload
 
     this.brain = new Brain({
       interaction: this,
@@ -235,21 +337,35 @@ export class ShellSession implements InteractionHandler {
     })
     this.history = new ShellHistory(this.brain.llm)
     this.conversationLogger = new ConversationLogger({ dir: options.conversationsDir })
-    this.spinner = new Spinner()
+    this.spinner = new Spinner(this.statusBarPosition)
     this.spinner.setShortcutHint(this.rawShortcut)
-    this.spinner.setCursorPositionProvider(() => {
-      if (this.inAlternateScreen) return null
-      return getTerminalCursorPosition(this.terminal)
+    if (options.tabBarProvider) {
+      this.spinner.setTabBarProvider(options.tabBarProvider)
+    }
+    this.spinner.setStateChangeHandler(() => {
+      if (!this.isActive) {
+        this.hasUnreadActivity = this.hasUnreadActivity || this.spinner.isShowingResponse() || this.spinner.getStatusColor() !== 'green'
+        this.onStateChangeCallback?.()
+      }
     })
+    this.spinner.setCursorPositionProvider(() => {
+      if (this.inAlternateScreen || this.pendingTerminalWrites > 0 || this.spinner.getStatus() === 'Working') return null
+      return this.getPhysicalCursorPosition()
+    })
+    this.spinner.setCursorHiddenProvider(() => this.ptyCursorHidden)
     this.spinner.setOverlayClearHandler((startRow, endRow) => {
-      const repaintStart = this.ptyOutputWhileOverlayOpen ? 1 : startRow
-      const repaintEnd = this.ptyOutputWhileOverlayOpen ? this.terminal.rows : endRow
+      if (!this.isActive) return
+      const rowOffset = this.getViewportRowOffset()
+      const repaintStart = this.ptyOutputWhileOverlayOpen ? 1 : Math.max(1, startRow - rowOffset)
+      const repaintEnd = this.ptyOutputWhileOverlayOpen ? this.terminal.rows : Math.min(this.terminal.rows, endRow - rowOffset)
       this.ptyOutputWhileOverlayOpen = false
-      const rendered = renderTerminalRows(this.terminal, repaintStart, repaintEnd)
-      const cursor = getTerminalCursorPosition(this.terminal)
+      const rendered = renderTerminalRows(this.terminal, repaintStart, repaintEnd, rowOffset)
+      const cursor = this.getPhysicalCursorPosition()
       process.stdout.write(`\x1b[?25l${rendered}\x1b[${cursor.row};${cursor.col}H\x1b[?25h`)
     })
-    this.routineScheduler = new RoutineScheduler()
+    if (!this.managed) {
+      this.routineScheduler = new RoutineScheduler()
+    }
     this.shell = shell
 
     // Initialize headless terminal for state tracking
@@ -289,7 +405,7 @@ export class ShellSession implements InteractionHandler {
       name: 'xterm-256color',
       cols,
       rows,
-      cwd: process.cwd(),
+      cwd: this.initialCwd,
       env: {
         ...cleanEnv,
         HAL_SHELL: '1',
@@ -300,26 +416,224 @@ export class ShellSession implements InteractionHandler {
 
     this.terminal.resize(cols, rows)
 
-    // Setup resize handling
-    process.stdout.on('resize', () => {
-      const cols = process.stdout.columns || 80
-      const totalRows = process.stdout.rows || 24
-      const rows = this.isHiddenForApp ? totalRows : Math.max(1, totalRows - 1)
+    // Setup resize handling (when not managed by TabManager)
+    if (!this.managed) {
+      this.resizeListener = () => {
+        const nextCols = process.stdout.columns || 80
+        const nextTotalRows = process.stdout.rows || 24
+        this.handleResize(nextCols, nextTotalRows)
+      }
+      process.stdout.on('resize', this.resizeListener)
+    }
+  }
+
+  handleResize(cols: number, totalRows: number) {
+    const rows = this.isHiddenForApp ? totalRows : Math.max(1, totalRows - 1)
+    this.ptyProcess.resize(cols, rows)
+    this.terminal.resize(cols, rows)
+    if (this.isActive && process.stdout.isTTY && !this.isHiddenForApp) {
+      this.spinner.applyScrollRegion()
+      if (this.isPromptMode) {
+        this.spinner.prompt(this.promptBuffer, this.promptCursor)
+      } else {
+        this.spinner.refresh()
+      }
+    }
+  }
+
+  getSessionId(): string {
+    return this.sessionId
+  }
+
+  getCwd(): string {
+    return this.getShellCwd()
+  }
+
+  getForegroundProgram(): string | undefined {
+    let statStr = ''
+    let closeParen = -1
+    let rest: string[] = []
+    let pgrp = ''
+    let tpgid = ''
+    let cmdlineArgs: string[] = []
+    let comm = ''
+    let childPids: string[] = []
+    let lastPid = ''
+    let argsStr = ''
+
+    if (!this.ptyProcess || !this.ptyProcess.pid) return undefined
+
+    if (process.platform === 'linux') {
+      try {
+        statStr = readFileSync(`/proc/${this.ptyProcess.pid}/stat`, 'utf8')
+        closeParen = statStr.lastIndexOf(')')
+        rest = statStr.slice(closeParen + 2).split(' ')
+        pgrp = rest[2]
+        tpgid = rest[5]
+        if (!tpgid || tpgid === '-1' || tpgid === '0' || pgrp === tpgid) return undefined
+        try {
+          cmdlineArgs = readFileSync(`/proc/${tpgid}/cmdline`, 'utf8').split('\0').filter(Boolean)
+        } catch {
+          cmdlineArgs = []
+        }
+        try {
+          comm = readFileSync(`/proc/${tpgid}/comm`, 'utf8').trim()
+        } catch {
+          comm = ''
+        }
+        return extractProgramName(cmdlineArgs, comm)
+      } catch {
+        return undefined
+      }
+    }
+
+    if (process.platform === 'darwin' && !isMockLLM()) {
+      try {
+        childPids = execSync(`pgrep -P ${this.ptyProcess.pid}`, { stdio: ['pipe', 'pipe', 'ignore'] })
+          .toString()
+          .trim()
+          .split(/\s+/)
+          .filter(Boolean)
+        if (childPids.length === 0) return undefined
+        lastPid = childPids[childPids.length - 1]
+        try {
+          argsStr = execSync(`ps -o args= -p ${lastPid}`, { stdio: ['pipe', 'pipe', 'ignore'] }).toString().trim()
+        } catch {
+          argsStr = ''
+        }
+        try {
+          comm = execSync(`ps -o comm= -p ${lastPid}`, { stdio: ['pipe', 'pipe', 'ignore'] }).toString().trim()
+        } catch {
+          comm = ''
+        }
+        cmdlineArgs = argsStr ? argsStr.split(/\s+/).filter(Boolean) : []
+        return extractProgramName(cmdlineArgs, comm)
+      } catch {
+        return undefined
+      }
+    }
+
+    return undefined
+  }
+
+  private syncTabTitle(): void {
+    const cwd = this.getShellCwd()
+    const program = this.getForegroundProgram()
+    const nextTitle = program || cwd
+
+    if (nextTitle === this.lastTabTitle) return
+    this.lastTabTitle = nextTitle
+    if (this.isActive) {
+      if (!this.inSynchronizedUpdate) {
+        this.refreshStatusBar()
+      }
+    } else {
+      this.onStateChangeCallback?.()
+    }
+  }
+
+  setTheme(theme: TerminalTheme) {
+    this.terminal.write('', () => {
+      this.spinner.setTheme(theme)
+    })
+  }
+
+  setFocused(focused: boolean) {
+    this.isFocused = focused
+  }
+
+  getTabStatus(): { color: SpinnerColor, hasActivity: boolean } {
+    const color = this.spinner.getStatusColor()
+    const hasActivity = this.hasUnreadActivity || this.isProcessing || this.waitingForCommandConfirm || this.waitingForSecurityConfirm || Boolean(this.activeInteractionPrompt) || color !== 'green'
+    return { color, hasActivity }
+  }
+
+  refreshStatusBar() {
+    if (!this.isActive || this.isHiddenForApp) return
+    this.terminal.write('', () => {
+      if (!this.isActive || this.isHiddenForApp) return
+      if (this.isPromptMode && !this.spinner.isChatMode()) {
+        this.spinner.prompt(this.promptBuffer, this.promptCursor)
+      } else {
+        this.spinner.refresh()
+      }
+    })
+  }
+
+  detach() {
+    if (!this.isActive) return
+    this.isActive = false
+    this.clearOverlayBackgroundRepaintTimer()
+    this.spinner.pause()
+  }
+
+  private getViewportRowOffset(): number {
+    return (!this.isHiddenForApp && this.statusBarPosition === 'top') ? 1 : 0
+  }
+
+  private getPhysicalCursorPosition(): { row: number, col: number } {
+    const pos = getTerminalCursorPosition(this.terminal)
+    return {
+      row: pos.row + this.getViewportRowOffset(),
+      col: pos.col
+    }
+  }
+
+  attach() {
+    const cols = process.stdout.columns || 80
+    const totalRows = process.stdout.rows || 24
+    const rows = this.isHiddenForApp ? totalRows : Math.max(1, totalRows - 1)
+
+    this.isActive = true
+    this.hasUnreadActivity = false
+    this.topBarTransformer.clearPending()
+
+    if (this.terminal.cols !== cols || this.terminal.rows !== rows) {
       this.ptyProcess.resize(cols, rows)
       this.terminal.resize(cols, rows)
-      if (process.stdout.isTTY && !this.isHiddenForApp) {
-        this.spinner.applyScrollRegion()
-        if (this.isPromptMode) {
-          this.spinner.prompt(this.promptBuffer, this.promptCursor)
-        } else {
-          this.spinner.refresh()
+    }
+
+    this.terminal.write('', () => {
+      if (!this.isActive) return
+      const rowOffset = this.getViewportRowOffset()
+      const rendered = renderTerminalRows(this.terminal, 1, this.terminal.rows, rowOffset)
+      const cursor = this.getPhysicalCursorPosition()
+      const pasteModeSeq = (this.isPromptMode || this.ptyBracketedPasteEnabled) ? '\x1b[?2004h' : '\x1b[?2004l'
+
+      if (process.stdout.isTTY) {
+        process.stdout.write(`\x1b[?25l\x1b[r${pasteModeSeq}${rendered}\x1b[${cursor.row};${cursor.col}H`)
+      }
+
+      if (this.isHiddenForApp) {
+        if (process.stdout.isTTY) {
+          process.stdout.write('\x1b[?25h')
+        }
+        return
+      }
+
+      this.spinner.resume()
+      if (!this.isPromptMode && !this.spinner.isChatMode() && !this.spinner.isAlertMode()) {
+        if (process.stdout.isTTY) {
+          const showCursor = this.ptyCursorHidden ? '' : '\x1b[?25h'
+          process.stdout.write(`\x1b[${cursor.row};${cursor.col}H${showCursor}`)
         }
       }
     })
   }
 
+  terminate() {
+    this.flushHistory()
+    this.cleanup()
+    try {
+      this.ptyProcess.kill()
+    } catch {
+      // ignore if PTY already exited
+    }
+    this.terminal.dispose()
+  }
+
   private setupIpcServer() {
-    this.socketPath = path.join(os.tmpdir(), `hal-shell-${process.pid}.sock`)
+    this.socketPath = path.join(os.tmpdir(), `hal-shell-${this.sessionId}.sock`)
 
     this.ipcServer = net.createServer((client) => {
       let buffer = ''
@@ -376,15 +690,22 @@ export class ShellSession implements InteractionHandler {
       pid: process.pid,
       port: this.mcpServer.port,
       token: this.sessionToken,
-      cwd: process.cwd(),
+      cwd: this.initialCwd,
       startedAt: this.startedAt
     })
 
     // Enable terminal focus reporting, reset Kitty keyboard protocol & modifyOtherKeys,
     // and wipe the screen so both the real and headless terminals start cleanly at (1, 1)
     if (process.stdout.isTTY) {
-      process.stdout.write('\x1b[?1004h\x1b[=0u\x1b[<u\x1b[<2u\x1b[>4;0m\x1b[2J\x1b[H')
-      this.spinner.setupScrollRegion()
+      const startRow = 1 + this.getViewportRowOffset()
+      if (!this.managed) {
+        process.stdout.write(`\x1b[?1004h\x1b[=0u\x1b[<u\x1b[<2u\x1b[>4;0m\x1b[2J\x1b[${startRow};1H`)
+      } else if (this.isActive) {
+        process.stdout.write(`\x1b[r\x1b[2J\x1b[${startRow};1H`)
+      }
+      if (this.isActive) {
+        this.spinner.setupScrollRegion()
+      }
     }
 
     let shortcutMsg = 'type "hal <query>"'
@@ -392,7 +713,9 @@ export class ShellSession implements InteractionHandler {
       shortcutMsg = `press ${this.rawShortcut} or ` + shortcutMsg
     }
     const startupLine = `Starting Hal Shell [${this.sessionId}]... (${shortcutMsg.charAt(0).toUpperCase() + shortcutMsg.slice(1)} to ask AI)`
-    console.log(chalk.green(startupLine))
+    if (this.isActive) {
+      console.log(chalk.green(startupLine))
+    }
     await new Promise<void>((resolve) => {
       this.terminal.write(startupLine + '\r\n', resolve)
     })
@@ -423,7 +746,7 @@ export class ShellSession implements InteractionHandler {
           .join('\r\n')
       }
 
-      if (!this.inAlternateScreen && !this.isHiddenForApp && CLEAR_BELOW_REGEX.test(processData)) {
+      if (this.statusBarPosition === 'bottom' && !this.inAlternateScreen && !this.isHiddenForApp && this.spinner.getStatus() !== 'Working' && CLEAR_BELOW_REGEX.test(processData)) {
         processData = processData.replace(CLEAR_BELOW_REGEX, '')
       }
 
@@ -434,6 +757,27 @@ export class ShellSession implements InteractionHandler {
         const lastAltExit = altExitMatches.length > 0 ? (altExitMatches[altExitMatches.length - 1].index ?? -1) : -1
         const enteringAltScreen = lastAltEnter > lastAltExit
         const exitingAltScreen = lastAltExit > lastAltEnter
+
+        const syncBeginMatches = [...processData.matchAll(SYNC_OUTPUT_BEGIN_REGEX)]
+        const syncEndMatches = [...processData.matchAll(SYNC_OUTPUT_END_REGEX)]
+        const lastSyncBegin = syncBeginMatches.length > 0 ? (syncBeginMatches[syncBeginMatches.length - 1].index ?? -1) : -1
+        const lastSyncEnd = syncEndMatches.length > 0 ? (syncEndMatches[syncEndMatches.length - 1].index ?? -1) : -1
+        const syncOutputEnded = lastSyncEnd > -1 && lastSyncEnd >= lastSyncBegin
+        if (lastSyncBegin > lastSyncEnd) {
+          this.inSynchronizedUpdate = true
+        } else if (lastSyncEnd > lastSyncBegin) {
+          this.inSynchronizedUpdate = false
+        }
+
+        const cursorHideMatches = [...processData.matchAll(CURSOR_HIDE_REGEX)]
+        const cursorShowMatches = [...processData.matchAll(CURSOR_SHOW_REGEX)]
+        const lastCursorHide = cursorHideMatches.length > 0 ? (cursorHideMatches[cursorHideMatches.length - 1].index ?? -1) : -1
+        const lastCursorShow = cursorShowMatches.length > 0 ? (cursorShowMatches[cursorShowMatches.length - 1].index ?? -1) : -1
+        if (lastCursorHide > lastCursorShow) {
+          this.ptyCursorHidden = true
+        } else if (lastCursorShow > lastCursorHide) {
+          this.ptyCursorHidden = false
+        }
 
         const bpEnterIdx = processData.lastIndexOf('\x1b[?2004h')
         const bpExitIdx = processData.lastIndexOf('\x1b[?2004l')
@@ -456,31 +800,52 @@ export class ShellSession implements InteractionHandler {
         }
 
         this.outputBuffer += processData
-        this.terminal.write(processData)
+        this.pendingTerminalWrites++
+        this.terminal.write(processData, () => {
+          this.pendingTerminalWrites = Math.max(0, this.pendingTerminalWrites - 1)
+        })
 
-        if (this.isHiddenForApp) {
-          process.stdout.write(processData)
-        } else {
-          const isOverlayOpen = this.spinner.isChatMode() || this.spinner.isAlertMode() || this.spinner.isPrompting()
-          if (isOverlayOpen) {
-            if (enteringAltScreen || exitingAltScreen) {
-              process.stdout.write(enteringAltScreen ? '\x1b[?1049h' : '\x1b[?1049l')
-              this.spinner.applyScrollRegion()
-              this.spinner.refresh()
-            }
-            this.ptyOutputWhileOverlayOpen = true
-            this.scheduleOverlayBackgroundRepaint()
+        if (this.isActive) {
+          if (this.isHiddenForApp) {
+            const { output, endedWithCR } = preserveBareLineFeeds(processData, this.lastStdoutEndedWithCR)
+            this.lastStdoutEndedWithCR = endedWithCR
+            process.stdout.write(output)
           } else {
-            process.stdout.write(processData)
-            if (enteringAltScreen || exitingAltScreen || SCROLL_REGION_RESET_REGEX.test(processData)) {
-              this.terminal.write('', () => {
+            const isOverlayOpen = this.spinner.isChatMode() || this.spinner.isAlertMode() || this.spinner.isPrompting()
+            if (isOverlayOpen) {
+              if (enteringAltScreen || exitingAltScreen) {
+                process.stdout.write(enteringAltScreen ? '\x1b[?1049h' : '\x1b[?1049l')
                 this.spinner.applyScrollRegion()
                 this.spinner.refresh()
-              })
-            } else if (CLEAR_SCREEN_REGEX.test(processData) || CLEAR_BELOW_REGEX.test(processData) || processData.includes('\x1b[?2026l')) {
-              this.terminal.write('', () => {
-                this.spinner.refresh()
-              })
+              }
+              this.ptyOutputWhileOverlayOpen = true
+              this.scheduleOverlayBackgroundRepaint()
+            } else {
+              const transformed = this.statusBarPosition === 'top'
+                ? this.topBarTransformer.transform(processData, process.stdout.rows || 24)
+                : processData
+              const { output: stdoutData, endedWithCR } = preserveBareLineFeeds(transformed, this.lastStdoutEndedWithCR)
+              this.lastStdoutEndedWithCR = endedWithCR
+              if (stdoutData) {
+                process.stdout.write(stdoutData)
+              }
+              if (enteringAltScreen || exitingAltScreen || SCROLL_REGION_RESET_REGEX.test(processData)) {
+                this.terminal.write('', () => {
+                  if (!this.isActive || this.isHiddenForApp || this.inSynchronizedUpdate || this.pendingTerminalWrites > 0) return
+                  if (this.statusBarPosition === 'bottom') {
+                    this.spinner.applyScrollRegion()
+                  }
+                  this.spinner.refresh()
+                })
+              } else if (
+                CLEAR_SCREEN_REGEX.test(processData) ||
+                (this.statusBarPosition === 'bottom' && (CLEAR_BELOW_REGEX.test(processData) || syncOutputEnded))
+              ) {
+                this.terminal.write('', () => {
+                  if (!this.isActive || this.isHiddenForApp || this.inSynchronizedUpdate || this.pendingTerminalWrites > 0) return
+                  this.spinner.refresh()
+                })
+              }
             }
           }
         }
@@ -491,11 +856,13 @@ export class ShellSession implements InteractionHandler {
       }
 
       if (!processData && exitCodesToHandle.length === 0) return
-      
-      if (!debounceRefresh) {
+
+      if (this.statusBarPosition === 'bottom' && !debounceRefresh) {
         debounceRefresh = setTimeout(() => {
           debounceRefresh = null
+          if (!this.isActive || this.isHiddenForApp || this.inSynchronizedUpdate) return
           this.terminal.write('', () => {
+            if (!this.isActive || this.isHiddenForApp || this.inSynchronizedUpdate || this.pendingTerminalWrites > 0) return
             this.spinner.refresh()
           })
         }, 50)
@@ -511,10 +878,19 @@ export class ShellSession implements InteractionHandler {
         }
         if (!this.isCommandRunning() && !this.isProcessing && !this.waitingForCommandConfirm && !this.waitingForSecurityConfirm && !this.activeInteractionPrompt && !this.spinner.isShowingResponse() && !this.isPromptMode) {
           if (!this.pendingFixCommand) {
-            this.terminal.write('', () => {
-              this.spinner.idle(true)
-            })
+            if (this.isActive) {
+              this.lastTabTitle = this.getForegroundProgram() || this.getShellCwd()
+              this.terminal.write('', () => {
+                this.spinner.idle(true)
+              })
+            } else {
+              this.syncTabTitle()
+            }
+          } else {
+            this.syncTabTitle()
           }
+        } else {
+          this.syncTabTitle()
         }
       }, process.platform === 'linux' || isMockLLM() ? 50 : this.idleTimeoutMs)
     })
@@ -530,45 +906,51 @@ export class ShellSession implements InteractionHandler {
       }
       this.cleanup()
       this.terminal.dispose()
-      setTimeout(() => process.exit(0), isMockLLM() ? 0 : 10)
+      if (this.managed) {
+        this.onExitCallback?.(this)
+      } else {
+        setTimeout(() => process.exit(0), isMockLLM() ? 0 : 10)
+      }
     })
 
-    // Setup input handling
-    this.wasRaw = !!process.stdin.isRaw
-    if (typeof process.stdin.setRawMode === 'function') {
-      process.stdin.setRawMode(true)
-    }
-    process.stdin.resume()
-    process.stdin.setEncoding('utf8')
+    if (!this.managed) {
+      // Setup input handling
+      this.wasRaw = !!process.stdin.isRaw
+      if (typeof process.stdin.setRawMode === 'function') {
+        process.stdin.setRawMode(true)
+      }
+      process.stdin.resume()
+      process.stdin.setEncoding('utf8')
 
-    this.stdinListener = async (chunk: string | Buffer) => {
-      await this.handleInput(chunk.toString())
-    }
-    process.stdin.on('data', this.stdinListener)
+      this.stdinListener = async (chunk: string | Buffer) => {
+        await this.handleInput(chunk.toString())
+      }
+      process.stdin.on('data', this.stdinListener)
 
-    // Detect terminal light/dark theme from COLORFGBG and OSC 11 background color query
-    const envTheme = detectThemeFromColorFgBg(process.env.COLORFGBG)
-    if (envTheme) {
-      this.spinner.setTheme(envTheme)
-    }
-    if (process.stdout.isTTY && process.stdin.isTTY) {
-      process.stdout.write(OSC_11_QUERY)
-    }
+      // Detect terminal light/dark theme from COLORFGBG and OSC 11 background color query
+      const envTheme = detectThemeFromColorFgBg(process.env.COLORFGBG)
+      if (envTheme) {
+        this.spinner.setTheme(envTheme)
+      }
+      if (process.stdout.isTTY && process.stdin.isTTY) {
+        process.stdout.write(OSC_11_QUERY)
+      }
 
-    // Start routine background scheduler
-    this.routineScheduler.start()
+      // Start routine background scheduler
+      this.routineScheduler?.start()
+
+      // Clean up terminal settings on process exit/signals
+      process.on('exit', this.exitHandler)
+      process.on('SIGINT', this.signalHandler)
+      process.on('SIGTERM', this.signalHandler)
+      process.on('SIGHUP', this.signalHandler)
+      process.on('SIGQUIT', this.signalHandler)
+    }
 
     // Warm up the configured LLM (e.g. load Ollama model into memory) asynchronously in the background
     if (!isMockLLM()) {
       this.brain.init().catch(() => {})
     }
-
-    // Clean up terminal settings on process exit/signals
-    process.on('exit', this.exitHandler)
-    process.on('SIGINT', this.signalHandler)
-    process.on('SIGTERM', this.signalHandler)
-    process.on('SIGHUP', this.signalHandler)
-    process.on('SIGQUIT', this.signalHandler)
   }
 
   private setupZshIntegration(cleanEnv: Record<string, string>) {
@@ -668,6 +1050,10 @@ export class ShellSession implements InteractionHandler {
       timestamp: new Date()
     }
     this.lastCommand = commandInfo
+    this.syncTabTitle()
+    if (!this.isActive) {
+      this.onStateChangeCallback?.()
+    }
 
     // Ignore success (0) and user cancellation via Ctrl+C (130) or SIGTERM (143)
     if (exitCode !== 0 && exitCode !== 130 && exitCode !== 143) {
@@ -942,7 +1328,7 @@ export class ShellSession implements InteractionHandler {
     if (!this.isProcessing && !this.waitingForSecurityConfirm && !this.activeInteractionPrompt) {
       this.ptyOutputWhileOverlayOpen = false
       this.spinner.saveCursor()
-      if (process.stdout.isTTY) {
+      if (this.isActive && process.stdout.isTTY) {
         process.stdout.write('\x1b[?2004h')
       }
       this.spinner.addChatResponse(message)
@@ -963,11 +1349,15 @@ export class ShellSession implements InteractionHandler {
   }
 
   write(text: string): void {
-    process.stdout.write(text)
+    if (this.isActive) {
+      process.stdout.write(text)
+    }
   }
 
   writeLine(text: string): void {
-    process.stdout.write(text + '\n')
+    if (this.isActive) {
+      process.stdout.write(text + '\n')
+    }
   }
 
   startProgress(message?: string): void {
@@ -978,7 +1368,7 @@ export class ShellSession implements InteractionHandler {
     this.spinner.stop()
   }
 
-  private async handleInput(rawChunk: string) {
+  async handleInput(rawChunk: string) {
     let chunk = rawChunk
 
     if (chunk.includes('\x1b[I') || chunk.includes('\x1b[O')) {
@@ -1193,7 +1583,7 @@ export class ShellSession implements InteractionHandler {
         if (isPasswordPrompt && (chunk.includes('\r') || chunk.includes('\n'))) {
           this.outputBuffer = ''
         }
-        this.ptyProcess.write(chunk)
+        this.writeInputToPty(chunk)
         return
       }
     }
@@ -1369,7 +1759,7 @@ export class ShellSession implements InteractionHandler {
     }
 
     if (this.inAlternateScreen) {
-      this.ptyProcess.write(chunk)
+      this.writeInputToPty(chunk)
       return
     }
 
@@ -1461,12 +1851,23 @@ export class ShellSession implements InteractionHandler {
       }
     }
 
-    this.ptyProcess.write(chunk)
-    if (chunk === '\r' && !isMockLLM()) {
-      setTimeout(() => {
-        this.getShellCwd()
-      }, 50)
+    this.writeInputToPty(chunk)
+    if (chunk === '\r') {
+      if (this.tabTitleTimer) {
+        clearTimeout(this.tabTitleTimer)
+      }
+      this.tabTitleTimer = setTimeout(() => {
+        this.tabTitleTimer = null
+        this.syncTabTitle()
+      }, 60)
     }
+  }
+
+  private writeInputToPty(chunk: string) {
+    const ptyChunk = (this.statusBarPosition === 'top' && !this.isHiddenForApp)
+      ? shiftInputRowsForTopBar(chunk, process.stdout.rows || 24)
+      : chunk
+    this.ptyProcess.write(ptyChunk)
   }
 
   private async getCommandFromTerminalLine(): Promise<string> {
@@ -1601,6 +2002,10 @@ export class ShellSession implements InteractionHandler {
 
   private reloadSelf() {
     const cwd = this.getShellCwd()
+    if (this.managed && this.onReloadCallback) {
+      this.onReloadCallback(cwd)
+      return
+    }
     const reloadEnv: Record<string, string> = {}
     for (const [key, value] of Object.entries(process.env)) {
       if (value !== undefined && key !== 'HAL_SHELL' && key !== 'HAL_SHELL_SOCKET' && key !== 'HAL_SESSION_ID') {
@@ -1637,15 +2042,19 @@ export class ShellSession implements InteractionHandler {
   }
 
   private scheduleOverlayBackgroundRepaint() {
-    if (this.overlayBackgroundRepaintTimer) return
+    if (!this.isActive || this.overlayBackgroundRepaintTimer) return
     const delayMs = isMockLLM() ? 10 : 30
     this.overlayBackgroundRepaintTimer = setTimeout(() => {
       this.overlayBackgroundRepaintTimer = null
+      if (!this.isActive) return
       if (!this.spinner.isChatMode() && !this.spinner.isAlertMode() && !this.spinner.isPrompting()) return
       const totalRows = process.stdout.rows || 24
-      const topRows = Math.max(0, totalRows - this.spinner.getBarHeight())
-      if (topRows <= 0) return
-      const rendered = renderTerminalRows(this.terminal, 1, topRows)
+      const barHeight = this.spinner.getBarHeight()
+      const rowOffset = this.getViewportRowOffset()
+      const startRow = this.statusBarPosition === 'top' ? barHeight : 1
+      const endRow = this.statusBarPosition === 'top' ? this.terminal.rows : Math.max(0, totalRows - barHeight)
+      if (endRow < startRow) return
+      const rendered = renderTerminalRows(this.terminal, startRow, endRow, rowOffset)
       const cursorShow = this.isProcessing ? '' : '\x1b[?25h'
       process.stdout.write(`\x1b7\x1b[?25l${rendered}\x1b8${cursorShow}`)
     }, delayMs)
@@ -1669,7 +2078,7 @@ export class ShellSession implements InteractionHandler {
       process.stdout.write('\x1b[?2004l')
     }
     this.spinner.minimizeChat(this.activeQuery || 'Thinking')
-    const cursor = getTerminalCursorPosition(this.terminal)
+    const cursor = this.getPhysicalCursorPosition()
     process.stdout.write(`\x1b[${cursor.row};${cursor.col}H\x1b[?25h`)
     if (this.savedInput) {
       this.inputBuffer = this.savedInput
@@ -1715,7 +2124,7 @@ export class ShellSession implements InteractionHandler {
     this.spinner.collapseResponse()
     this.spinner.endPrompt()
     if (wasActive) {
-      const cursor = getTerminalCursorPosition(this.terminal)
+      const cursor = this.getPhysicalCursorPosition()
       process.stdout.write(`\x1b[${cursor.row};${cursor.col}H\x1b[?25h`)
     }
     this.spinner.idle(true)
@@ -2065,6 +2474,7 @@ export class ShellSession implements InteractionHandler {
   private hideForForegroundApp() {
     if (this.isHiddenForApp) return
     this.isHiddenForApp = true
+    this.topBarTransformer.reset()
     this.clearOverlayBackgroundRepaintTimer()
     this.spinner.hide()
     this.spinner.pause()
@@ -2077,12 +2487,15 @@ export class ShellSession implements InteractionHandler {
   private restoreFromHiddenApp() {
     if (!this.isHiddenForApp) return
     this.isHiddenForApp = false
+    this.topBarTransformer.reset()
     const cols = process.stdout.columns || 80
     const totalRows = process.stdout.rows || 24
     const rows = Math.max(1, totalRows - 1)
     this.ptyProcess.resize(cols, rows)
     this.terminal.resize(cols, rows)
-    this.spinner.resume()
+    if (this.isActive) {
+      this.spinner.resume()
+    }
     if (!this.isProcessing && !this.waitingForCommandConfirm && !this.waitingForSecurityConfirm && !this.activeInteractionPrompt && !this.spinner.isShowingResponse() && !this.isPromptMode) {
       this.spinner.idle(true)
     }
@@ -2138,10 +2551,16 @@ export class ShellSession implements InteractionHandler {
   }
 
   private getShellCwd(): string {
-    let currentCwd = process.cwd()
+    let currentCwd = this.initialCwd
 
-    if (!isMockLLM() && this.ptyProcess && this.ptyProcess.pid) {
-      if (process.platform === 'darwin') {
+    if (this.ptyProcess && this.ptyProcess.pid) {
+      if (process.platform === 'linux') {
+        try {
+          currentCwd = readlinkSync(`/proc/${this.ptyProcess.pid}/cwd`)
+        } catch {
+          // fallback to initialCwd
+        }
+      } else if (!isMockLLM() && process.platform === 'darwin') {
         try {
           const output = execSync(`lsof -a -p ${this.ptyProcess.pid} -d cwd -Fn`, {
             stdio: ['pipe', 'pipe', 'ignore'],
@@ -2152,13 +2571,7 @@ export class ShellSession implements InteractionHandler {
             currentCwd = line.slice(1).trim()
           }
         } catch {
-          // fallback to process.cwd()
-        }
-      } else if (process.platform === 'linux') {
-        try {
-          currentCwd = readlinkSync(`/proc/${this.ptyProcess.pid}/cwd`)
-        } catch {
-          // fallback to process.cwd()
+          // fallback to initialCwd
         }
       }
     }
@@ -2395,7 +2808,7 @@ export class ShellSession implements InteractionHandler {
           if (wasBackgroundProcessing) {
             this.ptyOutputWhileOverlayOpen = false
             this.spinner.saveCursor()
-            if (process.stdout.isTTY) {
+            if (this.isActive && process.stdout.isTTY) {
               process.stdout.write('\x1b[?2004h')
             }
           }
@@ -2418,7 +2831,7 @@ export class ShellSession implements InteractionHandler {
         if (wasBackgroundProcessing) {
           this.ptyOutputWhileOverlayOpen = false
           this.spinner.saveCursor()
-          if (process.stdout.isTTY) {
+          if (this.isActive && process.stdout.isTTY) {
             process.stdout.write('\x1b[?2004h')
           }
         }
@@ -2455,33 +2868,47 @@ export class ShellSession implements InteractionHandler {
   }
 
   private cleanup() {
+    if (this.isCleanedUp) return
+    this.isCleanedUp = true
+
     if (this.isPromptMode) {
       this.cancelPromptMode()
     }
-    this.spinner.hide()
+    if (this.isActive) {
+      this.spinner.hide()
+    } else {
+      this.spinner.pause()
+    }
+
+    if (this.resizeListener) {
+      process.stdout.off('resize', this.resizeListener)
+      this.resizeListener = undefined
+    }
 
     if (this.stdinListener) {
       process.stdin.off('data', this.stdinListener)
       this.stdinListener = undefined
     }
 
-    try {
-      if (process.stdout.isTTY) {
-        process.stdout.write('\x1b[?2004l\x1b[?1004l\x1b[=0u\x1b[<u\x1b[<2u\x1b[>4;0m')
+    if (!this.managed) {
+      try {
+        if (process.stdout.isTTY) {
+          process.stdout.write('\x1b[?2004l\x1b[?1004l\x1b[=0u\x1b[<u\x1b[<2u\x1b[>4;0m')
+        }
+        if (process.stdin.isTTY) {
+          process.stdin.setRawMode(this.wasRaw)
+          process.stdin.pause()
+        }
+      } catch {
+        // ignore
       }
-      if (process.stdin.isTTY) {
-        process.stdin.setRawMode(this.wasRaw)
-        process.stdin.pause()
-      }
-    } catch {
-      // ignore
-    }
 
-    process.off('exit', this.exitHandler)
-    process.off('SIGINT', this.signalHandler)
-    process.off('SIGTERM', this.signalHandler)
-    process.off('SIGHUP', this.signalHandler)
-    process.off('SIGQUIT', this.signalHandler)
+      process.off('exit', this.exitHandler)
+      process.off('SIGINT', this.signalHandler)
+      process.off('SIGTERM', this.signalHandler)
+      process.off('SIGHUP', this.signalHandler)
+      process.off('SIGQUIT', this.signalHandler)
+    }
 
     this.clearOverlayBackgroundRepaintTimer()
     if (this.responseDeliveryTimer) {
@@ -2499,6 +2926,10 @@ export class ShellSession implements InteractionHandler {
     }
     if (this.commandPollTimer) {
       clearInterval(this.commandPollTimer)
+    }
+    if (this.tabTitleTimer) {
+      clearTimeout(this.tabTitleTimer)
+      this.tabTitleTimer = null
     }
     if (this.routineScheduler) {
       this.routineScheduler.stop()

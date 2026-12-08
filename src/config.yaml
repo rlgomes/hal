@@ -9,6 +9,9 @@
 # Quick activation shortcut (default: ctrl+space)
 shortcut: ctrl+space
 
+# Status bar placement: top or bottom (default: top)
+status_bar_position: top
+
 # Foreground apps where Hal hides its status bar and disables its shortcut
 hide_for_apps:
   - agy

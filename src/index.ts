@@ -4,6 +4,7 @@ import chalk from 'chalk'
 
 import {
   getHalDir,
+  getStatusBarPosition,
   initHal,
   loadConfig,
   setHalDir
@@ -165,7 +166,7 @@ program
       cmdOptions.warmth !== undefined
 
     if (!hasUpdates) {
-      const personality = getPersonalityConfig()
+      const personality = getPersonalityConfig(loadConfig())
       console.log(chalk.bold('Current Personality Calibration:'))
       if (personality.preset) {
         console.log(`  Preset:    ${chalk.cyan(personality.preset)}`)
@@ -234,13 +235,14 @@ program
         console.error(chalk.red('Nested shell sessions are not supported.'))
         process.exit(1)
       }
-      const { ShellSession } = await import('./shell')
-      const shellSession = new ShellSession({
+      const { TabManager } = await import('./tabs')
+      const tabManager = new TabManager({
         shortcut: config.shortcut,
         permissions: config.permissions,
-        security: config.security
+        security: config.security,
+        statusBarPosition: getStatusBarPosition(config)
       })
-      await shellSession.start()
+      await tabManager.start()
       return
     }
 

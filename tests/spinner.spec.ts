@@ -1188,4 +1188,95 @@ describe('spinner', () => {
     expect(combined).toContain('\x1b[4;12H')
     expect(combined).toContain('\x1b[9;3H')
   })
+
+  it('covers top-bar overflow tabs, paused render paths, position getters/setters, and edge cases', () => {
+    const origColumns = process.stdout.columns
+    const origRows = process.stdout.rows
+    const spinner = new Spinner('top')
+    const stateChanges: number[] = []
+
+    try {
+      Object.defineProperty(process.stdout, 'columns', { value: 40, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: 24, configurable: true })
+
+      // detectThemeFromColorFgBg out-of-range background index
+      expect(detectThemeFromColorFgBg('15;256')).toBeUndefined()
+
+      // getPosition / setPosition / setShortcutHint default
+      expect(spinner.getPosition()).toBe('top')
+      spinner.setPosition('bottom')
+      expect(spinner.getPosition()).toBe('bottom')
+      spinner.setPosition('top')
+      spinner.setShortcutHint('none')
+      spinner.setShortcutHint(undefined)
+
+      // Many tabs in narrow width triggers compact windowing with ‹ and › indicators + truncation
+      const manyTabs = Array.from({ length: 20 }, (_, idx) => ({
+        index: idx + 1,
+        label: `very-long-workspace-name-${idx + 1}`,
+        active: idx === 10,
+        color: 'green' as const,
+        hasActivity: idx === 0
+      }))
+      spinner.setTabBarProvider(() => manyTabs)
+      spinner.setStateChangeHandler(() => stateChanges.push(1))
+      spinner.setCursorHiddenProvider(() => true)
+
+      writtenChunks.length = 0
+      spinner.idle(true)
+      const narrowTop = stripAnsi(writtenChunks.join(''))
+      expect(narrowTop).toContain('‹')
+      expect(narrowTop).toContain('›')
+
+      // Extremely narrow terminal where even single active compact tab cannot fit
+      Object.defineProperty(process.stdout, 'columns', { value: 15, configurable: true })
+      spinner.idle(true)
+
+      // Restore normal width
+      Object.defineProperty(process.stdout, 'columns', { value: 80, configurable: true })
+
+      // Multi-line response in top position (covers setBarHeight top branch and getChatHistory outside chatMode)
+      spinner.showResponse('Line 1\nLine 2\nLine 3')
+      expect(Array.isArray(spinner.getChatHistory())).toBe(true)
+
+      // Paused renderResponse / renderAlert / renderChat notify stateChangeHandler
+      spinner.pause()
+      const beforePaused = stateChanges.length
+      spinner.showResponse('Paused response')
+      expect(stateChanges.length).toBeGreaterThan(beforePaused)
+
+      spinner.showAlert('Paused alert', '', 'Warning', 'red')
+      spinner.refresh()
+      spinner.collapseResponse()
+      spinner.prompt('')
+      spinner.addChatPrompt('First line of a very long prompt that wraps onto a continuation line across the dialog width')
+      spinner.resume()
+
+      // Alert without prompt hides cursor and refresh() in alertMode delegates to renderAlert
+      writtenChunks.length = 0
+      spinner.showAlert('Alert without prompt', '', 'Warning', 'red')
+      expect(writtenChunks.join('')).toContain('\x1b[?25l')
+      writtenChunks.length = 0
+      spinner.refresh()
+      expect(stripAnsi(writtenChunks.join(''))).toContain('Alert without prompt')
+      spinner.collapseResponse()
+
+      // Chat continuation lines and minimizeChat when not in chatMode
+      spinner.prompt('')
+      spinner.addChatPrompt('A'.repeat(120))
+      expect(stripAnsi(writtenChunks.join(''))).toContain('you › ')
+      spinner.collapseResponse()
+      spinner.minimizeChat('background query')
+      expect(spinner.getStatus()).toBe('Thinking')
+
+      // Empty header border row fallback and bottom-row cursorHiddenProvider
+      spinner.setTabBarProvider(() => [])
+      spinner.setPosition('bottom')
+      spinner.idle(true)
+      expect(writtenChunks.join('').endsWith('\x1b[?25h')).toBe(false)
+    } finally {
+      Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
+    }
+  })
 })

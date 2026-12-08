@@ -6,18 +6,12 @@ import * as path from 'path'
 import * as fs from 'fs'
 
 const isCoverage = process.argv.includes('--coverage')
-const coverageDir = path.resolve(process.cwd(), 'coverage/tmp')
 const mockBinDir = path.resolve(import.meta.dirname ?? process.cwd(), 'tests/bin')
 const testTimeout = process.env.TEST_TIMEOUT
   ? parseInt(process.env.TEST_TIMEOUT, 10)
   : (process.env.CI ? 300 * 1000 : 120 * 1000)
 
 if (isCoverage) {
-  if (!fs.existsSync(coverageDir)) {
-    fs.mkdirSync(coverageDir, { recursive: true })
-  }
-  process.env.NODE_V8_COVERAGE = coverageDir
-
   process.on('exit', () => {
     const reportPath = path.resolve(process.cwd(), 'coverage/index.html')
     if (fs.existsSync(reportPath)) {
@@ -42,9 +36,6 @@ export default defineConfig({
   test: {
     globals: false,
     environment: 'node',
-    env: isCoverage ? {
-      NODE_V8_COVERAGE: coverageDir
-    } : {},
     include: ['tests/**/*.test.ts', 'tests/**/*.spec.ts'],
     reporters: ['verbose'],
     silent: true,
@@ -54,6 +45,7 @@ export default defineConfig({
     testTimeout,
     coverage: {
       provider: 'v8',
+      autoAttachSubprocess: true,
       reporter: ['text-summary', 'html'],
       exclude: [
         ...configDefaults.coverage.exclude,

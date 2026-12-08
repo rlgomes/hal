@@ -138,10 +138,20 @@ export function getRoutinesConfig(config?: Config | RoutinesConfig): ResolvedRou
   }
 }
 
+export type StatusBarPosition = 'top' | 'bottom'
+
+export interface StatusBarConfig {
+  position?: StatusBarPosition
+}
+
 export interface Config {
   model?: string
   showThinking?: boolean
   shortcut?: string
+  status_bar_position?: StatusBarPosition
+  statusBarPosition?: StatusBarPosition
+  status_bar?: StatusBarConfig
+  statusBar?: StatusBarConfig
   hide_for_apps?: string[]
   hideForApps?: string[]
   permissions?: PermissionsConfig
@@ -149,6 +159,22 @@ export interface Config {
   diagnostics?: DiagnosticsConfig
   routines?: RoutinesConfig
   personality?: PersonalityConfig
+}
+
+export const DEFAULT_STATUS_BAR_POSITION: StatusBarPosition = 'top'
+
+export function getStatusBarPosition(config?: Config): StatusBarPosition {
+  const raw = config?.statusBarPosition ??
+    config?.status_bar_position ??
+    config?.statusBar?.position ??
+    config?.status_bar?.position
+  if (typeof raw === 'string') {
+    const normalized = raw.trim().toLowerCase()
+    if (normalized === 'top' || normalized === 'bottom') {
+      return normalized
+    }
+  }
+  return DEFAULT_STATUS_BAR_POSITION
 }
 
 export const DEFAULT_HIDDEN_APPS = ['agy']
