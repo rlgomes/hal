@@ -3,7 +3,7 @@ import stripAnsi from 'strip-ansi'
 import { StatusBarPosition } from './config'
 
 export type SpinnerColor = 'green' | 'orange' | 'yellow' | 'red'
-export type SpinnerStatus = 'Watching' | 'Working' | 'Thinking' | 'Waiting' | 'Ask' | 'Response' | 'Failed' | 'Listening' | 'Running' | 'Error' | 'Warning'
+export type SpinnerStatus = 'Watching' | 'Working' | 'Thinking' | 'Waiting' | 'Ask' | 'Response' | 'Failed' | 'Listening' | 'Running' | 'Error' | 'Warning' | 'Tabs'
 export type ChatHistoryRole = 'user' | 'hal' | 'action'
 export type TerminalTheme = 'light' | 'dark'
 
@@ -21,6 +21,14 @@ export interface TabBarItem {
   hasActivity?: boolean
 }
 
+export interface SpinnerStatusSnapshot {
+  state: 'idle' | 'busy' | 'done'
+  status: SpinnerStatus
+  color: SpinnerColor
+  message: string
+  runningCmd: string
+}
+
 interface ThemePalette {
   bg: string
   text: string
@@ -36,7 +44,6 @@ interface ThemePalette {
 
 const HAL_EYE = '⦿'
 const BASE_BAR_HEIGHT = 1
-const TOP_TAB_BAR_ROWS = 2
 const BASE_DIALOG_HEIGHT = 2
 const USER_PREFIX = 'you › '
 
@@ -130,6 +137,8 @@ export class Spinner {
   private tabBarProvider?: () => TabBarItem[]
   private stateChangeHandler?: () => void
   private savedCursorPos: { row: number, col: number } | null = null
+  private tabModeActive = false
+  private tabModeMessage = 't new • w close • ←/→ switch • Esc'
 
   constructor(position: StatusBarPosition = 'bottom') {
     this.position = position
@@ -137,19 +146,15 @@ export class Spinner {
   }
 
   getBaseBarHeight(): number {
-    return this.position === 'top' ? TOP_TAB_BAR_ROWS + BASE_BAR_HEIGHT : BASE_BAR_HEIGHT
-  }
-
-  private getTopTabRows(): number {
-    return this.position === 'top' ? TOP_TAB_BAR_ROWS : 0
+    return BASE_BAR_HEIGHT
   }
 
   private getBaseDialogHeight(): number {
-    return this.getTopTabRows() + BASE_DIALOG_HEIGHT
+    return BASE_DIALOG_HEIGHT
   }
 
   private getResponseVisibleRowCount(): number {
-    return Math.max(1, this.barHeight - this.getTopTabRows())
+    return Math.max(1, this.barHeight)
   }
 
   getPosition(): StatusBarPosition {
@@ -294,6 +299,44 @@ export class Spinner {
     this.refresh()
   }
 
+  isIdleWatching(): boolean {
+    return this.state === 'idle' &&
+      !this.tabModeActive &&
+      !this.promptMode &&
+      !this.chatMode &&
+      !this.alertMode &&
+      !this.responseMode &&
+      this.status === 'Watching' &&
+      this.color === 'green' &&
+      this.message === '' &&
+      this.runningCmd === ''
+  }
+
+  getStatusSnapshot(): SpinnerStatusSnapshot {
+    return {
+      state: this.state,
+      status: this.status,
+      color: this.color,
+      message: this.message,
+      runningCmd: this.runningCmd
+    }
+  }
+
+  restoreStatusSnapshot(snapshot: SpinnerStatusSnapshot) {
+    this.clearExtraRows(this.getBaseBarHeight())
+    this.responseMode = false
+    this.responseLines = []
+    this.chatMode = false
+    this.alertMode = false
+    this.promptMode = false
+    this.state = snapshot.state
+    this.status = snapshot.status
+    this.color = snapshot.color
+    this.message = snapshot.message
+    this.runningCmd = snapshot.runningCmd
+    this.refresh()
+  }
+
   idle(force = false) {
     if (this.state === 'done' && !force) return
     if (this.state === 'busy' && !force) return
@@ -403,6 +446,18 @@ export class Spinner {
 
   fix(message = 'Fix available') {
     this.waiting(message, true)
+  }
+
+  setTabMode(active: boolean, message = 't new • w close • ←/→ switch • Esc') {
+    this.tabModeActive = active
+    if (active) {
+      this.tabModeMessage = message
+    }
+    this.refresh()
+  }
+
+  tabMode(message = 't new • w close • ←/→ switch • Esc') {
+    this.setTabMode(true, message)
   }
 
   stop(finalChar?: string, color: SpinnerColor = 'green', message?: string, status?: SpinnerStatus) {
@@ -936,8 +991,7 @@ export class Spinner {
 
     this.allResponseLines = allLines
     this.responseScrollOffset = 0
-    const topTabRows = this.getTopTabRows()
-    const newHeight = Math.max(this.getBaseBarHeight(), Math.min(maxLines + topTabRows, allLines.length + topTabRows))
+    const newHeight = Math.max(this.getBaseBarHeight(), Math.min(maxLines, allLines.length))
     this.setBarHeight(newHeight)
     this.updateVisibleResponseLines()
 
@@ -978,46 +1032,37 @@ export class Spinner {
     const totalRows = process.stdout.rows || 24
     const targetWidth = Math.max(0, cols - 1)
     const K = this.barHeight
-    const isTop = this.position === 'top'
-    const topTabRows = this.getTopTabRows()
-    const framedTabs = isTop ? this.buildFramedTopTabRows(targetWidth) : null
     const bgSeq = chalk.bgHex(palette.bg)(' ').replace(' ', '').replace('\x1b[49m', '')
 
     let buffer = '\x1b[?25l'
 
     for (let i = 0; i < K; i++) {
       const r = this.getRowForIndex(i, K, totalRows)
+      const lineText = this.responseLines[i] || ''
       let content = ''
 
-      if (framedTabs && i < topTabRows) {
-        content = framedTabs[i]
-      } else {
-        const lineIdx = i - topTabRows
-        const lineText = this.responseLines[lineIdx] || ''
-
-        if (lineIdx === 0) {
-          const eyeGlyph = HAL_EYE
-          const eye = chalk.bold.hex(palette.accent)(eyeGlyph)
-          const statusText = chalk.bold.hex(palette.accent)('Response')
-          let hint = ''
-          if (targetWidth >= 45 && this.isResponseScrollable()) {
-            hint = '↑↓ to scroll • <Escape> to exit'
-          } else if (targetWidth >= 35) {
-            hint = '<Escape> to exit'
-          }
-          const hintStyled = hint ? `${chalk.hex(palette.muted)(hint)} ${chalk.hex(palette.rule)('•')} ` : ''
-          const rightSide = `${hintStyled}${statusText}  ${eye}`
-          const rightLen = stripAnsi(rightSide).length
-          const leftStyled = chalk.hex(palette.text)(lineText)
-          const leftLen = stripAnsi(lineText).length
-          const padLen = Math.max(1, targetWidth - leftLen - rightLen)
-          content = `${leftStyled}${' '.repeat(padLen)}${rightSide}`
-        } else {
-          const leftStyled = chalk.hex(palette.text)(lineText)
-          const leftLen = stripAnsi(lineText).length
-          const padLen = Math.max(0, targetWidth - leftLen)
-          content = `${leftStyled}${' '.repeat(padLen)}`
+      if (i === 0) {
+        const eyeGlyph = HAL_EYE
+        const eye = chalk.bold.hex(palette.accent)(eyeGlyph)
+        const statusText = chalk.bold.hex(palette.accent)('Response')
+        let hint = ''
+        if (targetWidth >= 45 && this.isResponseScrollable()) {
+          hint = '↑↓ to scroll • <Escape> to exit'
+        } else if (targetWidth >= 35) {
+          hint = '<Escape> to exit'
         }
+        const hintStyled = hint ? `${chalk.hex(palette.muted)(hint)} ${chalk.hex(palette.rule)('•')} ` : ''
+        const rightSide = `${hintStyled}${statusText}  ${eye}`
+        const rightLen = stripAnsi(rightSide).length
+        const leftStyled = chalk.hex(palette.text)(lineText)
+        const leftLen = stripAnsi(lineText).length
+        const padLen = Math.max(1, targetWidth - leftLen - rightLen)
+        content = `${leftStyled}${' '.repeat(padLen)}${rightSide}`
+      } else {
+        const leftStyled = chalk.hex(palette.text)(lineText)
+        const leftLen = stripAnsi(lineText).length
+        const padLen = Math.max(0, targetWidth - leftLen)
+        content = `${leftStyled}${' '.repeat(padLen)}`
       }
 
       const styledBar = chalk.bgHex(palette.bg)(content)
@@ -1087,15 +1132,16 @@ export class Spinner {
     if (maxLabelLen === 0) {
       text = `${item.index}`
       if (item.active) {
-        wrapped = `[${text}]`
+        wrapped = `┃${text}┃`
         return {
           styled: chalk.bold.hex(palette.accent)(wrapped),
           len: wrapped.length
         }
       }
+      const thinPipe = chalk.hex(palette.rule)('│')
       return {
-        styled: chalk.hex(palette.muted)(text),
-        len: text.length
+        styled: `${thinPipe}${chalk.hex(palette.muted)(text)}${thinPipe}`,
+        len: text.length + 2
       }
     }
 
@@ -1107,18 +1153,24 @@ export class Spinner {
         rawLabel = trimmed
       }
     }
+    const dotColor = item.color === 'red'
+      ? palette.danger
+      : (item.color === 'orange' || item.color === 'yellow' ? palette.warn : palette.success)
+    const dot = chalk.bold.hex(dotColor)('•')
+
     text = rawLabel ? `${item.index}: ${rawLabel}` : `${item.index}`
-    wrapped = `[ ${text} ]`
     if (item.active) {
+      const thickPipe = chalk.bold.hex(palette.accent)('┃')
       return {
-        styled: chalk.bold.hex(palette.accent)(wrapped),
-        len: wrapped.length
+        styled: `${thickPipe} ${dot} ${chalk.bold.hex(palette.accent)(text)} ${thickPipe}`,
+        len: text.length + 6
       }
     }
 
+    const thinPipe = chalk.hex(palette.rule)('│')
     return {
-      styled: chalk.hex(palette.muted)(wrapped),
-      len: wrapped.length
+      styled: `${thinPipe} ${dot} ${chalk.hex(palette.muted)(text)} ${thinPipe}`,
+      len: text.length + 6
     }
   }
 
@@ -1200,137 +1252,6 @@ export class Spinner {
     return { styled, visibleLen }
   }
 
-  private formatFramedSingleTab(
-    item: TabBarItem,
-    maxLabelLen: number | null
-  ): { top: string, mid: string, len: number } {
-    const palette = this.palette()
-    let rawLabel = item.label
-    let innerText = ''
-
-    if (maxLabelLen === 0) {
-      innerText = ` ${item.index} `
-    } else {
-      if (maxLabelLen !== null) {
-        const trimmed = rawLabel.trimEnd()
-        if (trimmed.length > maxLabelLen) {
-          rawLabel = maxLabelLen > 3 ? `${trimmed.slice(0, maxLabelLen - 3)}...` : trimmed.slice(0, maxLabelLen)
-        } else {
-          rawLabel = trimmed
-        }
-      }
-      innerText = rawLabel ? ` ${item.index}: ${rawLabel} ` : ` ${item.index} `
-    }
-
-    const hasDot = Boolean(!item.active && item.hasActivity)
-    const innerLen = innerText.length + (hasDot ? 2 : 0)
-    const totalLen = innerLen + 2
-    const borderStyle = item.active
-      ? (s: string) => chalk.bold.hex(palette.accent)(s)
-      : (s: string) => chalk.hex(palette.rule)(s)
-
-    const top = borderStyle(`╭${'─'.repeat(innerLen)}╮`)
-    let labelStyled = item.active
-      ? chalk.bold.hex(palette.accent)(innerText)
-      : chalk.hex(palette.muted)(innerText)
-
-    if (hasDot) {
-      const dotColor = item.color === 'red'
-        ? palette.danger
-        : (item.color === 'orange' || item.color === 'yellow' ? palette.warn : palette.accent)
-      labelStyled = `${labelStyled}${chalk.bold.hex(dotColor)('•')} `
-    }
-
-    const mid = `${borderStyle('│')}${labelStyled}${borderStyle('│')}`
-    return { top, mid, len: totalLen }
-  }
-
-  private buildFramedTopTabRows(targetWidth: number): [string, string] {
-    const palette = this.palette()
-    const items = this.tabBarProvider?.() || []
-    const padRow = (row: string, visLen: number) => `${row}${' '.repeat(Math.max(0, targetWidth - visLen))}`
-
-    if (items.length === 0 || targetWidth < 5) {
-      const empty = ' '.repeat(Math.max(0, targetWidth))
-      return [empty, empty]
-    }
-
-    const modes: Array<{ maxLabelLen: number | null, sep: string }> = [
-      { maxLabelLen: null, sep: ' ' },
-      { maxLabelLen: 18, sep: ' ' },
-      { maxLabelLen: 12, sep: ' ' },
-      { maxLabelLen: 8, sep: ' ' },
-      { maxLabelLen: 0, sep: ' ' }
-    ]
-
-    for (const mode of modes) {
-      const parts = items.map(item => this.formatFramedSingleTab(item, mode.maxLabelLen))
-      const totalLen = parts.reduce((sum, part, idx) => sum + part.len + (idx > 0 ? mode.sep.length : 0), 0)
-      if (totalLen <= targetWidth) {
-        const topRow = parts.map(part => part.top).join(mode.sep)
-        const midRow = parts.map(part => part.mid).join(mode.sep)
-        return [padRow(topRow, totalLen), padRow(midRow, totalLen)]
-      }
-    }
-
-    const activeIdx = Math.max(0, items.findIndex(item => item.active))
-    const compactParts = items.map(item => this.formatFramedSingleTab(item, 0))
-    const sep = ' '
-    let start = activeIdx
-    let end = activeIdx
-    let currentLen = compactParts[activeIdx].len
-
-    if (currentLen > targetWidth) {
-      const empty = ' '.repeat(Math.max(0, targetWidth))
-      return [empty, empty]
-    }
-
-    while (start > 0 || end < items.length - 1) {
-      let expanded = false
-      if (end < items.length - 1) {
-        const nextRightInd = end + 1 < items.length - 1 ? 2 : 0
-        const nextLeftInd = start > 0 ? 2 : 0
-        const candidate = currentLen + sep.length + compactParts[end + 1].len
-        if (candidate + nextLeftInd + nextRightInd <= targetWidth) {
-          end++
-          currentLen = candidate
-          expanded = true
-        }
-      }
-      if (start > 0) {
-        const nextLeftInd = start - 1 > 0 ? 2 : 0
-        const nextRightInd = end < items.length - 1 ? 2 : 0
-        const candidate = currentLen + sep.length + compactParts[start - 1].len
-        if (candidate + nextLeftInd + nextRightInd <= targetWidth) {
-          start--
-          currentLen = candidate
-          expanded = true
-        }
-      }
-      if (!expanded) {
-        break
-      }
-    }
-
-    const visibleParts = compactParts.slice(start, end + 1)
-    let topRow = visibleParts.map(part => part.top).join(sep)
-    let midRow = visibleParts.map(part => part.mid).join(sep)
-    let visibleLen = currentLen
-
-    if (start > 0) {
-      topRow = `  ${topRow}`
-      midRow = `${chalk.hex(palette.muted)('‹')} ${midRow}`
-      visibleLen += 2
-    }
-    if (end < items.length - 1) {
-      topRow = `${topRow}  `
-      midRow = `${midRow} ${chalk.hex(palette.muted)('›')}`
-      visibleLen += 2
-    }
-
-    return [padRow(topRow, visibleLen), padRow(midRow, visibleLen)]
-  }
-
   private buildHeaderBorderRow(targetWidth: number, leftSide?: string): string {
     const palette = this.palette()
     const tabs = this.tabBarProvider?.() || []
@@ -1350,6 +1271,18 @@ export class Spinner {
     const statusLen = stripAnsi(leftSide).length
 
     if (isTop) {
+      if (tabs.length > 0) {
+        const maxTabWidth = targetWidth - leftCapLen - statusLen - rightCapLen - 5
+        const tabStrip = this.formatTabStrip(tabs, maxTabWidth)
+        if (tabStrip) {
+          const fillLen = targetWidth - leftCapLen - tabStrip.visibleLen - 1 - 1 - statusLen - 2 - rightCapLen
+          if (fillLen >= 1) {
+            const ruleFill = chalk.hex(palette.rule)('─'.repeat(fillLen))
+            const rightRule = chalk.hex(palette.rule)('─')
+            return `${leftCap}${tabStrip.styled} ${ruleFill} ${leftSide} ${rightRule}${rightCap}`
+          }
+        }
+      }
       const topLeftCap = chalk.hex(palette.rule)(openCorner)
       const topRightTail = chalk.hex(palette.rule)(`─${closeCorner}`)
       const fillLen = targetWidth - 1 - 1 - statusLen - 1 - 2
@@ -1435,8 +1368,6 @@ export class Spinner {
     let promptCol: number | undefined
 
     const isTop = this.position === 'top'
-    const topTabRows = this.getTopTabRows()
-    const framedTabs = isTop ? this.buildFramedTopTabRows(targetWidth) : null
     const headerIdx = isTop ? K - 1 : 0
     const promptIdx = isTop ? K - 2 : K - 1
 
@@ -1444,9 +1375,7 @@ export class Spinner {
       const r = this.getRowForIndex(i, K, totalRows)
       let content = ''
 
-      if (framedTabs && i < topTabRows) {
-        content = framedTabs[i]
-      } else if (i === headerIdx) {
+      if (i === headerIdx) {
         const eyeGlyph = HAL_EYE
         const eye = this.alertColor === 'red' ? chalk.bold.hex(palette.danger)(eyeGlyph) : chalk.bold.hex(palette.warn)(eyeGlyph)
         const statusText = this.alertColor === 'red' ? chalk.bold.hex(palette.danger)(this.alertStatus) : chalk.bold.hex(palette.warn)(this.alertStatus)
@@ -1461,7 +1390,7 @@ export class Spinner {
         content = this.buildFramedRow(leftStyled, promptText.length, targetWidth)
         promptCol = 3 + promptText.length
       } else {
-        const lineText = visibleLines[isTop ? i - topTabRows : i - 1] ?? ''
+        const lineText = visibleLines[isTop ? i : i - 1] ?? ''
         let leftStyled = chalk.hex(palette.text)(lineText)
         if (lineText.startsWith('Hal detected ')) {
           leftStyled = chalk.bold.hex(palette.danger)(lineText)
@@ -1523,8 +1452,6 @@ export class Spinner {
     let activePromptCol: number | undefined
 
     const isTop = this.position === 'top'
-    const topTabRows = this.getTopTabRows()
-    const framedTabs = isTop ? this.buildFramedTopTabRows(targetWidth) : null
     const headerIdx = isTop ? K - 1 : 0
     const promptIdx = isTop ? K - 2 : K - 1
 
@@ -1532,9 +1459,7 @@ export class Spinner {
       const r = this.getRowForIndex(i, K, totalRows)
       let content = ''
 
-      if (framedTabs && i < topTabRows) {
-        content = framedTabs[i]
-      } else if (i === headerIdx) {
+      if (i === headerIdx) {
         const eyeGlyph = HAL_EYE
         const eye = this.chatThinking ? chalk.bold.hex(palette.warn)(eyeGlyph) : chalk.bold.hex(palette.accent)(eyeGlyph)
         const statusText = this.chatThinking ? chalk.bold.hex(palette.warn)('Thinking') : chalk.bold.hex(palette.accent)('Ask')
@@ -1575,7 +1500,7 @@ export class Spinner {
           activePromptCol = 3 + prefixLen + relativeCursor
         }
       } else {
-        const historyIdx = isTop ? i - topTabRows : i - 1
+        const historyIdx = isTop ? i : i - 1
         const entry = visibleHistory[historyIdx]
         if (entry) {
           const displayText = this.formatChatHistoryLine(entry)
@@ -1741,9 +1666,9 @@ export class Spinner {
       this.updateRunningMessage()
     }
 
-    const activeColor = color || this.color
-    const activeStatus = (status || (message && ['Watching', 'Working', 'Thinking', 'Waiting', 'Ask', 'Response', 'Failed', 'Listening', 'Running', 'Error'].includes(message) ? message : undefined) || (color ? (color === 'green' ? 'Watching' : (color === 'red' ? 'Failed' : 'Thinking')) : this.status)) as SpinnerStatus
-    const rawMsg = message !== undefined ? message : this.message
+    const activeColor = this.tabModeActive ? 'orange' : (color || this.color)
+    const activeStatus = (this.tabModeActive ? 'Tabs' : (status || (message && ['Watching', 'Working', 'Thinking', 'Waiting', 'Ask', 'Response', 'Failed', 'Listening', 'Running', 'Error'].includes(message) ? message : undefined) || (color ? (color === 'green' ? 'Watching' : (color === 'red' ? 'Failed' : 'Thinking')) : this.status))) as SpinnerStatus
+    const rawMsg = this.tabModeActive ? this.tabModeMessage : (message !== undefined ? message : this.message)
     const activeMsg = (rawMsg && ['Watching', 'Working', 'Thinking', 'Waiting', 'Ask', 'Response', 'Failed', 'Listening', 'Running', 'Error'].includes(rawMsg)) ? '' : rawMsg
     const eyeGlyph = char || HAL_EYE
 
@@ -1766,8 +1691,8 @@ export class Spinner {
     let leftSide = leftPrefix
 
     const tabs = this.tabBarProvider?.() || []
-    const tabsWidth = tabs.reduce((sum, tab, idx) => sum + tab.label.length + 7 + (idx > 0 ? 1 : 0), 0)
-    const reservedForTabs = (this.position !== 'top' && !activeMsg && tabs.length > 0)
+    const tabsWidth = tabs.reduce((sum, tab, idx) => sum + tab.label.length + 7 + (idx > 0 ? 2 : 0), 0)
+    const reservedForTabs = (!activeMsg && tabs.length > 0)
       ? Math.min(Math.floor(targetWidth * 0.6), tabsWidth)
       : 0
 
@@ -1820,12 +1745,7 @@ export class Spinner {
     const showCursor = this.cursorHiddenProvider?.() ? '' : '\x1b[?25h'
 
     if (this.position === 'top') {
-      const [tabTopRaw, tabMidRaw] = this.buildFramedTopTabRows(targetWidth)
-      const statusRow = Math.min(rows, TOP_TAB_BAR_ROWS + 1)
-      const tabSeq = rows >= 3
-        ? `\x1b[1;1H${styleLine(tabTopRaw)}\x1b[2;1H${styleLine(tabMidRaw)}`
-        : ''
-      process.stdout.write(`\x1b[?25l${save}${tabSeq}\x1b[${statusRow};1H${finalLine}${restore}${showCursor}`)
+      process.stdout.write(`\x1b[?25l${save}\x1b[1;1H${finalLine}${restore}${showCursor}`)
       return
     }
 
@@ -1849,21 +1769,15 @@ export class Spinner {
     const topBorderRaw = this.buildHeaderBorderRow(targetWidth, leftSide)
     const finalTop = styleLine(topBorderRaw)
     const isTop = this.position === 'top'
-    const topTabRows = this.getTopTabRows()
-    const headerRow = isTop ? Math.min(rows, topTabRows + 2) : Math.max(1, rows - 1)
-    const contentRow = isTop ? Math.min(rows, topTabRows + 1) : rows
-    let prefixSeq = ''
-    if (isTop && rows >= 3) {
-      const [tabTopRaw, tabMidRaw] = this.buildFramedTopTabRows(targetWidth)
-      prefixSeq = `\x1b[1;1H${styleLine(tabTopRaw)}\x1b[2;1H${styleLine(tabMidRaw)}`
-    }
+    const headerRow = isTop ? Math.min(rows, 2) : Math.max(1, rows - 1)
+    const contentRow = isTop ? 1 : rows
     const topSeq = rows > 1 ? `\x1b[${headerRow};1H${finalTop}` : ''
 
     if (cursorCol !== undefined) {
-      process.stdout.write(`\x1b[?25l${prefixSeq}${topSeq}\x1b[${contentRow};1H${content}\x1b[${contentRow};${cursorCol}H\x1b[?25h`)
+      process.stdout.write(`\x1b[?25l${topSeq}\x1b[${contentRow};1H${content}\x1b[${contentRow};${cursorCol}H\x1b[?25h`)
     } else {
       const showCursor = this.cursorHiddenProvider?.() ? '' : '\x1b[?25h'
-      process.stdout.write(`\x1b[?25l${save}${prefixSeq}${topSeq}\x1b[${contentRow};1H${content}${restore}${showCursor}`)
+      process.stdout.write(`\x1b[?25l${save}${topSeq}\x1b[${contentRow};1H${content}${restore}${showCursor}`)
     }
   }
 }

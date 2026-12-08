@@ -165,4 +165,150 @@ describe('TabManager unit tests', () => {
     expect(manager.getSessions()).toHaveLength(0)
     expect(manager.getActiveIndex()).toBe(-1)
   })
+
+  it('handles /tab new, next, previous, switch, and close slash commands', async () => {
+    const manager = new TabManager()
+    const rawManager = manager as unknown as {
+      exitHandler: () => void
+    }
+    const runSlash = (cmd: string) => {
+      const active = manager.getActiveSession() as unknown as { handleSlashCommand: (query: string) => boolean }
+      return active.handleSlashCommand(cmd)
+    }
+
+    await manager.start()
+    expect(manager.getSessions()).toHaveLength(1)
+
+    expect(runSlash('/tab new')).toBe(true)
+    await Promise.resolve()
+    expect(manager.getSessions()).toHaveLength(2)
+    expect(manager.getActiveIndex()).toBe(1)
+
+    expect(runSlash('/tab previous')).toBe(true)
+    expect(manager.getActiveIndex()).toBe(0)
+
+    expect(runSlash('/tab next')).toBe(true)
+    expect(manager.getActiveIndex()).toBe(1)
+
+    expect(runSlash('/tab 1')).toBe(true)
+    expect(manager.getActiveIndex()).toBe(0)
+
+    expect(runSlash('/tab close')).toBe(true)
+    expect(manager.getSessions()).toHaveLength(1)
+    expect(manager.getActiveIndex()).toBe(0)
+
+    // Invalid /tab subcommand is handled (shows usage) without throwing
+    expect(runSlash('/tab unknown')).toBe(true)
+
+    rawManager.exitHandler()
+  })
+
+  it('supports double-tap Ctrl+Space Tab Mode for creating, cycling, jumping, and closing tabs', async () => {
+    const manager = new TabManager()
+    const rawManager = manager as unknown as {
+      handleInput: (chunk: string) => Promise<void>
+      exitHandler: () => void
+    }
+
+    await manager.start()
+    expect(manager.getSessions()).toHaveLength(1)
+    expect(manager.isTabMode()).toBe(false)
+
+    // Enter Tab Mode via onEnterTabMode (triggered by second Ctrl+Space in ShellSession)
+    manager.enterTabMode()
+    expect(manager.isTabMode()).toBe(true)
+
+    // Key-release event does not exit Tab Mode
+    await rawManager.handleInput('\x1b[32;5:3u')
+    expect(manager.isTabMode()).toBe(true)
+
+    // Press 't' -> creates tab 2 and exits Tab Mode
+    inputSpy.mockClear()
+    await rawManager.handleInput('t')
+    expect(manager.getSessions()).toHaveLength(2)
+    expect(manager.getActiveIndex()).toBe(1)
+    expect(manager.isTabMode()).toBe(false)
+    expect(inputSpy).not.toHaveBeenCalled()
+
+    // Enter Tab Mode again and cycle with arrows (stays in Tab Mode)
+    manager.enterTabMode()
+    await rawManager.handleInput('\x1b[D')
+    expect(manager.getActiveIndex()).toBe(0)
+    expect(manager.isTabMode()).toBe(true)
+
+    await rawManager.handleInput('\x1b[C')
+    expect(manager.getActiveIndex()).toBe(1)
+    expect(manager.isTabMode()).toBe(true)
+
+    // Escape exits Tab Mode
+    await rawManager.handleInput('\x1b')
+    expect(manager.isTabMode()).toBe(false)
+
+    // Jump directly to tab 1 with '1' (exits Tab Mode)
+    manager.enterTabMode()
+    await rawManager.handleInput('1')
+    expect(manager.getActiveIndex()).toBe(0)
+    expect(manager.isTabMode()).toBe(false)
+
+    // Close active tab with 'w' (exits Tab Mode)
+    manager.enterTabMode()
+    await rawManager.handleInput('w')
+    expect(manager.getSessions()).toHaveLength(1)
+    expect(manager.isTabMode()).toBe(false)
+
+    rawManager.exitHandler()
+  })
+
+  it('maintains independent Hal status and conversation logs per tab', async () => {
+    const manager = new TabManager()
+    const rawManager = manager as unknown as {
+      exitHandler: () => void
+    }
+
+    await manager.start()
+    const tab1 = manager.getSessions()[0]
+    const tab1Raw = tab1 as unknown as {
+      spinner: {
+        running: (cmd: string, force?: boolean) => void
+        error: (msg?: string) => void
+      }
+      startPromptMode: (persistent?: boolean) => void
+      cancelPromptMode: () => void
+      isForegroundProcessRunning: () => boolean
+    }
+
+    // Tab 1 is running a command (orange), user opens prompt + enters Tab Mode + switches to new Tab 2
+    vi.spyOn(tab1Raw, 'isForegroundProcessRunning').mockReturnValue(true)
+    tab1Raw.spinner.running('sleep 30', true)
+    tab1Raw.startPromptMode(true)
+    tab1Raw.cancelPromptMode()
+    manager.enterTabMode()
+
+    // While in Tab Mode, Tab 1's own status dot stays orange
+    expect(manager.getTabBarItems()[0].color).toBe('orange')
+
+    await manager.createTab()
+    const tab2 = manager.getSessions()[1]
+
+    // Tab 1 stays orange while Tab 2 is green
+    const itemsWhileRunning = manager.getTabBarItems()
+    expect(itemsWhileRunning[0].color).toBe('orange')
+    expect(itemsWhileRunning[1].color).toBe('green')
+
+    // Tab 1 fails -> red while Tab 2 stays green
+    vi.spyOn(tab1Raw, 'isForegroundProcessRunning').mockReturnValue(false)
+    tab1Raw.spinner.error('Command failed')
+    const itemsAfterError = manager.getTabBarItems()
+    expect(itemsAfterError[0].color).toBe('red')
+    expect(itemsAfterError[1].color).toBe('green')
+
+    // Per-tab conversation loggers use separate directories
+    expect(tab1.getConversationLogger().getDirectory()).not.toBe(tab2.getConversationLogger().getDirectory())
+    tab1.getConversationLogger().logPrompt('tab 1 prompt')
+    tab2.getConversationLogger().logPrompt('tab 2 prompt')
+    expect(tab1.getConversationLogger().getAllEntries(10).map(e => e.text)).toEqual(['tab 1 prompt'])
+    expect(tab2.getConversationLogger().getAllEntries(10).map(e => e.text)).toEqual(['tab 2 prompt'])
+
+    rawManager.exitHandler()
+  })
 })

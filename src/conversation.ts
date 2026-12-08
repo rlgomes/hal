@@ -5,6 +5,7 @@ import { getHalDir } from './config'
 
 export interface ConversationLoggerOptions {
   dir?: string
+  sessionId?: string
 }
 
 export interface ConversationEntry {
@@ -18,7 +19,13 @@ export class ConversationLogger {
   private readonly dir: string
 
   constructor(options: ConversationLoggerOptions = {}) {
-    this.dir = options.dir || process.env.HAL_CONVERSATIONS_DIR || path.join(getHalDir(), 'conversations')
+    const baseDir = options.dir || process.env.HAL_CONVERSATIONS_DIR || path.join(getHalDir(), 'conversations')
+    if (options.sessionId) {
+      const safeId = options.sessionId.replace(/[^a-zA-Z0-9._-]/g, '_')
+      this.dir = path.join(baseDir, 'sessions', safeId)
+    } else {
+      this.dir = baseDir
+    }
   }
 
   getDirectory(): string {

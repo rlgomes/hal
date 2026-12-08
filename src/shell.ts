@@ -14,6 +14,7 @@ import * as os from 'os'
 import * as path from 'path'
 import stripAnsi from 'strip-ansi'
 import {
+  execFile,
   spawn,
   spawnSync,
   execSync
@@ -35,6 +36,7 @@ import {
   OSC_11_QUERY,
   Spinner,
   SpinnerColor,
+  SpinnerStatusSnapshot,
   TabBarItem,
   TerminalTheme,
   detectThemeFromColorFgBg,
@@ -178,6 +180,32 @@ export function extractProgramName(args: string[], fallbackComm?: string): strin
   return program || undefined
 }
 
+const MAX_OUTPUT_BUFFER_CHARS = 65536
+const PROCESS_CACHE_TTL_MS = 500
+
+export type TabAction =
+  | { type: 'new' }
+  | { type: 'next' }
+  | { type: 'prev' }
+  | { type: 'close' }
+  | { type: 'switch', index: number }
+
+export function parseTabCommand(query: string): TabAction | null {
+  const parts = query.trim().toLowerCase().split(/\s+/)
+  if (parts[0] !== '/tab' || parts.length !== 2) {
+    return null
+  }
+  const sub = parts[1]
+  if (sub === 'new' || sub === 'create' || sub === 'open') return { type: 'new' }
+  if (sub === 'close') return { type: 'close' }
+  if (sub === 'next') return { type: 'next' }
+  if (sub === 'previous' || sub === 'prev') return { type: 'prev' }
+  if (/^[1-9]$/.test(sub)) {
+    return { type: 'switch', index: parseInt(sub, 10) - 1 }
+  }
+  return null
+}
+
 export interface ShellOptions extends LLMOptions {
   shortcut?: string
   permissions?: PermissionsConfig
@@ -191,6 +219,8 @@ export interface ShellOptions extends LLMOptions {
   onStateChange?: () => void
   onExit?: (session: ShellSession) => void
   onReload?: (cwd: string) => void
+  onTabAction?: (action: TabAction) => Promise<void> | void
+  onEnterTabMode?: () => void
 }
 
 export class ShellSession implements InteractionHandler {
@@ -233,6 +263,8 @@ export class ShellSession implements InteractionHandler {
   private onStateChangeCallback?: () => void
   private onExitCallback?: (session: ShellSession) => void
   private onReloadCallback?: (cwd: string) => void
+  private onTabActionCallback?: (action: TabAction) => Promise<void> | void
+  private onEnterTabModeCallback?: () => void
   private resizeListener?: () => void
   private isCleanedUp = false
   private startedAt = new Date().toISOString()
@@ -259,6 +291,15 @@ export class ShellSession implements InteractionHandler {
   private commandPollTimer: NodeJS.Timeout | null = null
   private tabTitleTimer: NodeJS.Timeout | null = null
   private lastTabTitle = ''
+  private cachedCwd = ''
+  private cachedCwdAt = 0
+  private cwdRefreshInFlight = false
+  private cachedForegroundRunning = false
+  private cachedForegroundRunningAt = 0
+  private foregroundRunningRefreshInFlight = false
+  private cachedForegroundProgram: string | undefined = undefined
+  private cachedForegroundProgramAt = 0
+  private foregroundProgramRefreshInFlight = false
   private activeInteractionPrompt: ((answer: string | null) => void) | null = null
   private interactionBuffer = ''
   private securityConfig: ResolvedSecurityConfig
@@ -278,6 +319,7 @@ export class ShellSession implements InteractionHandler {
   private isHiddenForApp = false
   private isPromptMode = false
   private isPersistentPromptMode = false
+  private prePromptStatusSnapshot: SpinnerStatusSnapshot | null = null
   private promptBuffer = ''
   private promptCursor = 0
   private promptHistory: string[] = []
@@ -309,8 +351,7 @@ export class ShellSession implements InteractionHandler {
     const cols = process.stdout.columns || 80
     const totalRows = process.stdout.rows || 24
     const config = loadConfig()
-    const statusBarPosition = options.statusBarPosition ?? getStatusBarPosition(config)
-    const rows = Math.max(1, totalRows - (statusBarPosition === 'top' ? 3 : 1))
+    const rows = Math.max(1, totalRows - 1)
     const shortcut = options.shortcut !== undefined ? options.shortcut : (config.shortcut || 'ctrl+space')
 
     this.llmOptions = options
@@ -329,11 +370,14 @@ export class ShellSession implements InteractionHandler {
     this.sessionId = generateSessionId()
     this.sessionToken = generateSessionToken()
     this.initialCwd = options.cwd || process.cwd()
+    this.cachedCwd = this.initialCwd
     this.managed = Boolean(options.managed)
     this.statusBarPosition = options.statusBarPosition ?? getStatusBarPosition(config)
     this.onStateChangeCallback = options.onStateChange
     this.onExitCallback = options.onExit
     this.onReloadCallback = options.onReload
+    this.onTabActionCallback = options.onTabAction
+    this.onEnterTabModeCallback = options.onEnterTabMode
 
     this.brain = new Brain({
       interaction: this,
@@ -343,7 +387,10 @@ export class ShellSession implements InteractionHandler {
       onRecipeComplete: (result) => this.handleRecipeComplete(result)
     })
     this.history = new ShellHistory(this.brain.llm)
-    this.conversationLogger = new ConversationLogger({ dir: options.conversationsDir })
+    this.conversationLogger = new ConversationLogger({
+      dir: options.conversationsDir,
+      sessionId: this.managed ? this.sessionId : undefined
+    })
     this.spinner = new Spinner(this.statusBarPosition)
     this.spinner.setShortcutHint(this.rawShortcut)
     if (options.tabBarProvider) {
@@ -462,6 +509,129 @@ export class ShellSession implements InteractionHandler {
     return this.getShellCwd()
   }
 
+  getCachedCwd(): string {
+    if (process.platform === 'darwin' && !isMockLLM()) {
+      if (Date.now() - this.cachedCwdAt > PROCESS_CACHE_TTL_MS) {
+        this.refreshCwdAsync()
+      }
+      return this.cachedCwd
+    }
+    return this.getShellCwd()
+  }
+
+  getCachedForegroundProgram(): string | undefined {
+    if (process.platform === 'darwin' && !isMockLLM()) {
+      if (Date.now() - this.cachedForegroundProgramAt > PROCESS_CACHE_TTL_MS) {
+        this.refreshForegroundProgramAsync()
+      }
+      return this.cachedForegroundProgram
+    }
+    return this.getForegroundProgram()
+  }
+
+  private refreshCwdAsync(): void {
+    if (this.cwdRefreshInFlight || !this.ptyProcess?.pid || isMockLLM() || process.platform !== 'darwin') {
+      return
+    }
+    const pid = this.ptyProcess.pid
+    this.cwdRefreshInFlight = true
+    execFile('lsof', ['-a', '-p', String(pid), '-d', 'cwd', '-Fn'], { encoding: 'utf8' }, (err, stdout) => {
+      this.cwdRefreshInFlight = false
+      this.cachedCwdAt = Date.now()
+      if (err || !stdout) return
+      const line = stdout.split('\n').find(l => l.startsWith('n/'))
+      if (!line) return
+      const nextCwd = line.slice(1).trim()
+      if (!nextCwd) return
+      const changed = nextCwd !== this.cachedCwd
+      this.cachedCwd = nextCwd
+      try {
+        updateSessionCwd(this.sessionId, nextCwd)
+      } catch {
+        // ignore
+      }
+      if (changed) {
+        this.updateTabTitleIfChanged()
+      }
+    })
+  }
+
+  private refreshForegroundRunningAsync(): void {
+    if (this.foregroundRunningRefreshInFlight || !this.ptyProcess?.pid || isMockLLM() || process.platform !== 'darwin') {
+      return
+    }
+    const pid = this.ptyProcess.pid
+    this.foregroundRunningRefreshInFlight = true
+    execFile('pgrep', ['-P', String(pid)], { encoding: 'utf8' }, (err, stdout) => {
+      this.foregroundRunningRefreshInFlight = false
+      this.cachedForegroundRunningAt = Date.now()
+      const running = !err && Boolean(stdout && stdout.trim().length > 0)
+      const changed = running !== this.cachedForegroundRunning
+      this.cachedForegroundRunning = running
+      if (!running && this.cachedForegroundProgram !== undefined) {
+        this.cachedForegroundProgram = undefined
+        this.cachedForegroundProgramAt = this.cachedForegroundRunningAt
+        this.updateTabTitleIfChanged()
+      }
+      if (!running && !this.isActive && this.spinner.getStatus() === 'Working') {
+        this.spinner.idle(true)
+      } else if (changed && !this.isActive) {
+        this.onStateChangeCallback?.()
+      }
+    })
+  }
+
+  private refreshForegroundProgramAsync(): void {
+    if (this.foregroundProgramRefreshInFlight || !this.ptyProcess?.pid || isMockLLM() || process.platform !== 'darwin') {
+      return
+    }
+    const pid = this.ptyProcess.pid
+    this.foregroundProgramRefreshInFlight = true
+    execFile('pgrep', ['-P', String(pid)], { encoding: 'utf8' }, (pgrepErr, pgrepOut) => {
+      const childPids = !pgrepErr && pgrepOut
+        ? pgrepOut.trim().split(/\s+/).filter(Boolean)
+        : []
+      const now = Date.now()
+      this.cachedForegroundRunning = childPids.length > 0
+      this.cachedForegroundRunningAt = now
+      if (childPids.length === 0) {
+        this.foregroundProgramRefreshInFlight = false
+        this.cachedForegroundProgram = undefined
+        this.cachedForegroundProgramAt = now
+        if (!this.isActive && this.spinner.getStatus() === 'Working') {
+          this.spinner.idle(true)
+        }
+        this.updateTabTitleIfChanged()
+        return
+      }
+      const lastPid = childPids[childPids.length - 1]
+      execFile('ps', ['-o', 'args=', '-p', lastPid], { encoding: 'utf8' }, (argsErr, argsOut) => {
+        execFile('ps', ['-o', 'comm=', '-p', lastPid], { encoding: 'utf8' }, (commErr, commOut) => {
+          this.foregroundProgramRefreshInFlight = false
+          const argsStr = !argsErr && argsOut ? argsOut.trim() : ''
+          const comm = !commErr && commOut ? commOut.trim() : ''
+          const cmdlineArgs = argsStr ? argsStr.split(/\s+/).filter(Boolean) : []
+          this.cachedForegroundProgram = extractProgramName(cmdlineArgs, comm)
+          this.cachedForegroundProgramAt = Date.now()
+          this.updateTabTitleIfChanged()
+        })
+      })
+    })
+  }
+
+  private updateTabTitleIfChanged(): void {
+    const nextTitle = this.cachedForegroundProgram || this.cachedCwd
+    if (nextTitle === this.lastTabTitle) return
+    this.lastTabTitle = nextTitle
+    if (this.isActive) {
+      if (!this.inSynchronizedUpdate) {
+        this.refreshStatusBar()
+      }
+    } else {
+      this.onStateChangeCallback?.()
+    }
+  }
+
   getForegroundProgram(): string | undefined {
     let statStr = ''
     let closeParen = -1
@@ -530,6 +700,11 @@ export class ShellSession implements InteractionHandler {
   }
 
   private syncTabTitle(): void {
+    if (process.platform === 'darwin' && !isMockLLM()) {
+      this.refreshCwdAsync()
+      this.refreshForegroundProgramAsync()
+      return
+    }
     const cwd = this.getShellCwd()
     const program = this.getForegroundProgram()
     const nextTitle = program || cwd
@@ -556,9 +731,17 @@ export class ShellSession implements InteractionHandler {
   }
 
   getTabStatus(): { color: SpinnerColor, hasActivity: boolean } {
-    const color = this.spinner.getStatusColor()
+    const spinnerColor = this.spinner.getStatusColor()
+    const color: SpinnerColor = (spinnerColor === 'green' && this.isForegroundProcessRunning())
+      ? 'orange'
+      : spinnerColor
     const hasActivity = this.hasUnreadActivity || this.isProcessing || this.waitingForCommandConfirm || this.waitingForSecurityConfirm || Boolean(this.activeInteractionPrompt) || color !== 'green'
     return { color, hasActivity }
+  }
+
+  setTabModeIndicator(active: boolean) {
+    if (!this.isActive || this.isHiddenForApp) return
+    this.spinner.setTabMode(active)
   }
 
   refreshStatusBar() {
@@ -579,6 +762,7 @@ export class ShellSession implements InteractionHandler {
     this.clearOverlayBackgroundRepaintTimer()
     this.clearNativeScrollbackFlush()
     this.spinner.pause()
+    this.spinner.setTabMode(false)
   }
 
   private getViewportRowOffset(): number {
@@ -804,6 +988,9 @@ export class ShellSession implements InteractionHandler {
 
         if (enteringAltScreen) {
           this.inAlternateScreen = true
+          this.cachedForegroundRunning = true
+          this.cachedForegroundRunningAt = Date.now()
+          this.refreshForegroundProgramAsync()
           if (!this.isHiddenForApp) {
             const fgApp = this.getForegroundProcessName()
             if (fgApp && matchesHiddenApp(fgApp, this.hiddenApps)) {
@@ -812,9 +999,13 @@ export class ShellSession implements InteractionHandler {
           }
         } else if (exitingAltScreen) {
           this.inAlternateScreen = false
+          this.refreshForegroundProgramAsync()
         }
 
         this.outputBuffer += processData
+        if (this.outputBuffer.length > MAX_OUTPUT_BUFFER_CHARS) {
+          this.outputBuffer = this.outputBuffer.slice(-MAX_OUTPUT_BUFFER_CHARS)
+        }
         this.pendingTerminalWrites++
         this.terminal.write(processData, () => {
           this.pendingTerminalWrites = Math.max(0, this.pendingTerminalWrites - 1)
@@ -897,11 +1088,20 @@ export class ShellSession implements InteractionHandler {
         if (!this.isCommandRunning() && !this.isProcessing && !this.waitingForCommandConfirm && !this.waitingForSecurityConfirm && !this.activeInteractionPrompt && !this.spinner.isShowingResponse() && !this.isPromptMode) {
           if (!this.pendingFixCommand) {
             if (this.isActive) {
-              this.lastTabTitle = this.getForegroundProgram() || this.getShellCwd()
+              if (process.platform === 'darwin' && !isMockLLM()) {
+                this.refreshCwdAsync()
+                this.refreshForegroundProgramAsync()
+                this.lastTabTitle = this.cachedForegroundProgram || this.cachedCwd
+              } else {
+                this.lastTabTitle = this.getForegroundProgram() || this.getShellCwd()
+              }
               this.terminal.write('', () => {
                 this.spinner.idle(true)
               })
             } else {
+              if (this.spinner.getStatus() === 'Working') {
+                this.spinner.idle(true)
+              }
               this.syncTabTitle()
             }
           } else {
@@ -1034,6 +1234,10 @@ export class ShellSession implements InteractionHandler {
     if (this.isHiddenForApp) {
       this.restoreFromHiddenApp()
     }
+    this.cachedForegroundRunning = false
+    this.cachedForegroundRunningAt = Date.now()
+    this.cachedForegroundProgram = undefined
+    this.cachedForegroundProgramAt = this.cachedForegroundRunningAt
     this.lastExitCode = exitCode
     const input = stripAnsi(this.pendingInput).trim()
 
@@ -1420,11 +1624,12 @@ export class ShellSession implements InteractionHandler {
       }
     }
 
-    // Normalize Kitty keyboard protocol (\x1b[<codepoint>;5u) and modifyOtherKeys (\x1b[27;5;<codepoint>~)
-    // so Ctrl+C, Ctrl+D, Ctrl+Z, etc. are delivered as standard ASCII control characters to the PTY
-    if (chunk.includes(';5u') || chunk.includes('27;5;')) {
+    // Normalize Kitty keyboard protocol (\x1b[<codepoint>;5u or ;5:1u) and modifyOtherKeys (\x1b[27;5;<codepoint>~)
+    // so Ctrl+C, Ctrl+D, Ctrl+Z, Ctrl+Space, etc. are delivered as standard ASCII control characters
+    if (chunk.includes(';5u') || chunk.includes(';5:') || chunk.includes('27;5;')) {
       // eslint-disable-next-line no-control-regex
-      chunk = chunk.replace(/\x1b\[(\d+);5u/g, (_, code) => {
+      chunk = chunk.replace(/\x1b\[(\d+)(?::\d*)*;5(?::(\d+))?u/g, (_, code, event) => {
+        if (event === '3') return ''
         const num = parseInt(code, 10)
         if (num === 13) return '\n'
         return String.fromCharCode(num & 0x1f)
@@ -1434,6 +1639,9 @@ export class ShellSession implements InteractionHandler {
         if (num === 13) return '\n'
         return String.fromCharCode(num & 0x1f)
       })
+      if (!chunk) {
+        return
+      }
     }
 
     this.lastKeypressTime = Date.now()
@@ -1590,7 +1798,7 @@ export class ShellSession implements InteractionHandler {
       !this.isPromptMode &&
       !this.isPersistentPromptMode &&
       !this.spinner.isShowingResponse() &&
-      !(this.shortcutSequence && chunk === this.shortcutSequence)
+      !(this.shortcutSequence && (chunk === this.shortcutSequence || chunk === `${this.shortcutSequence}${this.shortcutSequence}`))
     ) {
       const isPasswordPrompt = this.isPasswordPromptActive()
       if (isPasswordPrompt || this.isForegroundProcessRunning()) {
@@ -1761,6 +1969,11 @@ export class ShellSession implements InteractionHandler {
       return
     }
 
+    if (this.shortcutSequence && chunk === `${this.shortcutSequence}${this.shortcutSequence}` && this.onEnterTabModeCallback) {
+      this.onEnterTabModeCallback()
+      return
+    }
+
     if (this.shortcutSequence && chunk === this.shortcutSequence) {
       this.startPromptMode(true)
       return
@@ -1841,16 +2054,22 @@ export class ShellSession implements InteractionHandler {
       this.promptStartCol = null
       this.outputBuffer = ''
       this.commandStartTime = new Date()
+      this.cachedForegroundRunningAt = 0
     } else {
-      if (!this.isCommandRunning() && !this.isProcessing && !this.waitingForCommandConfirm && !this.waitingForSecurityConfirm && !this.activeInteractionPrompt) {
+      const commandRunning = this.isCommandRunning()
+      if (!commandRunning && !this.isProcessing && !this.waitingForCommandConfirm && !this.waitingForSecurityConfirm && !this.activeInteractionPrompt) {
         if (this.pendingFixCommand) {
           this.pendingFixCommand = ''
         }
-        this.spinner.idle(true)
+        if (!this.spinner.isIdleWatching()) {
+          this.spinner.idle(true)
+        }
       } else if (!this.isProcessing && !this.waitingForCommandConfirm && !this.waitingForSecurityConfirm && !this.activeInteractionPrompt) {
-        this.spinner.idle()
+        if (!this.spinner.isIdleWatching()) {
+          this.spinner.idle()
+        }
       }
-      if (this.promptStartCol === null && !this.inputBuffer && !this.isCommandRunning()) {
+      if (this.promptStartCol === null && !this.inputBuffer && !commandRunning) {
         const buffer = this.terminal.buffer.active
         this.promptStartRow = buffer.baseY + buffer.cursorY
         this.promptStartCol = buffer.cursorX
@@ -1962,6 +2181,7 @@ export class ShellSession implements InteractionHandler {
 
   private startPromptMode(persistent = true) {
     if (this.isPromptMode || this.isProcessing) return
+    this.prePromptStatusSnapshot = this.spinner.getStatusSnapshot()
     this.isPersistentPromptMode = persistent
     this.isPromptMode = true
     this.promptBuffer = ''
@@ -2010,9 +2230,25 @@ export class ShellSession implements InteractionHandler {
       this.reloadSelf()
       return true
     }
+    if (cmd === '/tab' || cmd.startsWith('/tab ')) {
+      const action = parseTabCommand(query)
+      if (!action) {
+        this.spinner.addChatPrompt(query.trim())
+        this.spinner.addChatResponse('Usage: /tab <new|close|next|previous|1-9>')
+        return true
+      }
+      if (!this.onTabActionCallback) {
+        this.spinner.addChatPrompt(query.trim())
+        this.spinner.addChatResponse('Tab management is not enabled in this session.')
+        return true
+      }
+      this.cancelPromptMode()
+      void this.onTabActionCallback(action)
+      return true
+    }
     if (cmd === '/help') {
       this.spinner.addChatPrompt('/help')
-      this.spinner.addChatResponse('Slash commands:\n/clear - Clear the chat window\n/reload - Restart Hal in place\n/help - Show available slash commands')
+      this.spinner.addChatResponse('Slash commands:\n/clear - Clear the chat window\n/reload - Restart Hal in place\n/tab new|close|next|previous|1-9 - Manage session tabs\n/help - Show available slash commands')
       return true
     }
     return false
@@ -2219,13 +2455,22 @@ export class ShellSession implements InteractionHandler {
     if (process.stdout.isTTY && !this.ptyBracketedPasteEnabled) {
       process.stdout.write('\x1b[?2004l')
     }
+    const snapshot = this.prePromptStatusSnapshot
+    this.prePromptStatusSnapshot = null
     this.spinner.collapseResponse()
     this.spinner.endPrompt()
     if (wasActive) {
       const cursor = this.getPhysicalCursorPosition()
       process.stdout.write(`\x1b[${cursor.row};${cursor.col}H\x1b[?25h`)
     }
-    this.spinner.idle(true)
+    if (snapshot && snapshot.status !== 'Watching' && !(snapshot.status === 'Working' && !this.isForegroundProcessRunning())) {
+      this.spinner.restoreStatusSnapshot(snapshot)
+    } else if (this.isForegroundProcessRunning()) {
+      const cmdLabel = this.cachedForegroundProgram || stripAnsi(this.pendingInput).trim() || 'command'
+      this.spinner.running(cmdLabel, true)
+    } else {
+      this.spinner.idle(true)
+    }
     if (this.savedInput) {
       this.inputBuffer = this.savedInput
       this.ptyProcess.write(this.savedInput)
@@ -2324,7 +2569,11 @@ export class ShellSession implements InteractionHandler {
     }
 
     if (this.shortcutSequence && chunk === this.shortcutSequence) {
+      const shouldEnterTabMode = !this.promptBuffer && Boolean(this.onEnterTabModeCallback)
       this.cancelPromptMode()
+      if (shouldEnterTabMode) {
+        this.onEnterTabModeCallback?.()
+      }
       return
     }
 
@@ -2363,6 +2612,7 @@ export class ShellSession implements InteractionHandler {
         this.pendingInput = `hal ${query}`
         this.pendingStartTime = new Date()
 
+        this.prePromptStatusSnapshot = null
         this.isProcessing = true
         this.isBackgroundProcessing = false
         this.activeQuery = query
@@ -2603,17 +2853,29 @@ export class ShellSession implements InteractionHandler {
   }
 
   private isPasswordPromptActive(): boolean {
-    return isPasswordPromptText(this.outputBuffer)
+    if (!this.outputBuffer) return false
+    return isPasswordPromptText(this.outputBuffer.slice(-512))
   }
 
   private isForegroundProcessRunning(): boolean {
     if (isMockLLM()) return false
 
     if (process.platform === 'darwin') {
+      const now = Date.now()
+      if (this.cachedForegroundRunningAt > 0) {
+        if (now - this.cachedForegroundRunningAt > PROCESS_CACHE_TTL_MS) {
+          this.refreshForegroundRunningAsync()
+        }
+        return this.cachedForegroundRunning
+      }
       try {
         const childPids = execSync(`pgrep -P ${this.ptyProcess.pid}`, { stdio: ['pipe', 'pipe', 'ignore'] }).toString().trim()
-        return childPids.length > 0
+        this.cachedForegroundRunning = childPids.length > 0
+        this.cachedForegroundRunningAt = now
+        return this.cachedForegroundRunning
       } catch {
+        this.cachedForegroundRunning = false
+        this.cachedForegroundRunningAt = now
         return false
       }
     }
@@ -2676,6 +2938,9 @@ export class ShellSession implements InteractionHandler {
         }
       }
     }
+
+    this.cachedCwd = currentCwd
+    this.cachedCwdAt = Date.now()
 
     try {
       updateSessionCwd(this.sessionId, currentCwd)

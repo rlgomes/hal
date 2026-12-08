@@ -5,6 +5,7 @@ import * as path from 'path'
 import {
   ShellOptions,
   ShellSession,
+  TabAction,
   extractProgramName
 } from './shell'
 import {
@@ -17,12 +18,7 @@ import {
 import { RoutineScheduler } from './routines/scheduler'
 import { isMockLLM } from './llm'
 
-export type TabShortcutAction =
-  | { type: 'new' }
-  | { type: 'next' }
-  | { type: 'prev' }
-  | { type: 'close' }
-  | { type: 'switch', index: number }
+export type TabShortcutAction = TabAction
 
 export { extractProgramName }
 
@@ -89,10 +85,66 @@ export function parseTabShortcut(chunk: string): TabShortcutAction | null {
   return null
 }
 
+export type TabModeCommand =
+  | { type: 'action', action: TabAction, stayInTabMode: boolean }
+  | { type: 'exit' }
+  | { type: 'ignore' }
+
+export function parseTabModeInput(chunk: string): TabModeCommand {
+  let key = chunk
+
+  if (key.includes('\x1b[')) {
+    // Decode Kitty CSI u sequences and ignore key-release / standalone modifier events
+    // eslint-disable-next-line no-control-regex
+    key = key.replace(/\x1b\[(\d+)(?::(\d*))?(?::(\d+))?(?:;(\d+)(?::(\d+))?)?u/g, (match, codeStr, shiftedStr, _baseStr, modStr, eventStr) => {
+      const code = parseInt(codeStr, 10)
+      const shifted = shiftedStr ? parseInt(shiftedStr, 10) : 0
+      const mods = modStr ? parseInt(modStr, 10) : 1
+      const event = eventStr ? parseInt(eventStr, 10) : 1
+
+      if (event === 3 || (code >= 57441 && code <= 57454)) return ''
+      if (mods === 5 && (code === 32 || (code >= 64 && code <= 122))) {
+        return String.fromCharCode(code & 0x1f)
+      }
+      if (mods === 1 && code === 27) return '\x1b'
+      if (mods === 1 && code === 13) return '\r'
+      if (mods === 1 && code >= 32 && code <= 126) return String.fromCharCode(code)
+      if (mods === 2) {
+        const charCode = shifted || code
+        if (charCode >= 32 && charCode <= 126) return String.fromCharCode(charCode)
+      }
+      return match
+    // eslint-disable-next-line no-control-regex
+    }).replace(/\x1b\[27;5;(\d+)~/g, (_match, codeStr) => {
+      const code = parseInt(codeStr, 10)
+      return String.fromCharCode(code & 0x1f)
+    })
+  }
+
+  if (!key) return { type: 'ignore' }
+  if (key === 't' || key === 'T' || key === 'c' || key === 'C' || key === '+') {
+    return { type: 'action', action: { type: 'new' }, stayInTabMode: false }
+  }
+  if (key === 'w' || key === 'W' || key === 'x' || key === 'X') {
+    return { type: 'action', action: { type: 'close' }, stayInTabMode: false }
+  }
+  if (key === 'n' || key === 'N' || key === 'l' || key === 'L' || key === '\x1b[C' || key === '\x1bOC') {
+    return { type: 'action', action: { type: 'next' }, stayInTabMode: true }
+  }
+  if (key === 'p' || key === 'P' || key === 'h' || key === 'H' || key === '\x1b[D' || key === '\x1bOD') {
+    return { type: 'action', action: { type: 'prev' }, stayInTabMode: true }
+  }
+  if (key.length === 1 && key >= '1' && key <= '9') {
+    return { type: 'action', action: { type: 'switch', index: parseInt(key, 10) - 1 }, stayInTabMode: false }
+  }
+  return { type: 'exit' }
+}
+
 export class TabManager {
   private options: ShellOptions
   private sessions: ShellSession[] = []
   private activeIndex = -1
+  private tabMode = false
   private routineScheduler: RoutineScheduler
   private currentTheme: TerminalTheme | undefined
   private wasRaw = false
@@ -125,6 +177,21 @@ export class TabManager {
     return this.activeIndex
   }
 
+  isTabMode(): boolean {
+    return this.tabMode
+  }
+
+  enterTabMode(): void {
+    this.tabMode = true
+    this.getActiveSession()?.setTabModeIndicator(true)
+  }
+
+  exitTabMode(): void {
+    if (!this.tabMode) return
+    this.tabMode = false
+    this.getActiveSession()?.setTabModeIndicator(false)
+  }
+
   getActiveSession(): ShellSession | null {
     if (this.activeIndex < 0 || this.activeIndex >= this.sessions.length) {
       return null
@@ -137,7 +204,7 @@ export class TabManager {
       const { color, hasActivity } = session.getTabStatus()
       return {
         index: index + 1,
-        label: formatTabLabel(session.getCwd(), session.getForegroundProgram()),
+        label: formatTabLabel(session.getCachedCwd(), session.getCachedForegroundProgram()),
         active: index === this.activeIndex,
         color,
         hasActivity: index !== this.activeIndex && hasActivity
@@ -210,7 +277,9 @@ export class TabManager {
         tabBarProvider: () => this.getTabBarItems(),
         onStateChange: () => this.scheduleTabBarRefresh(),
         onExit: (exitedSession) => this.handleSessionExit(exitedSession),
-        onReload: (reloadCwd) => this.reloadAll(reloadCwd)
+        onReload: (reloadCwd) => this.reloadAll(reloadCwd),
+        onTabAction: (action) => this.executeTabAction(action),
+        onEnterTabMode: () => this.enterTabMode()
       })
 
       this.sessions.push(session)
@@ -296,6 +365,20 @@ export class TabManager {
     }
   }
 
+  private async executeTabAction(action: TabAction): Promise<void> {
+    if (action.type === 'new') {
+      await this.createTab()
+    } else if (action.type === 'next') {
+      this.nextTab()
+    } else if (action.type === 'prev') {
+      this.prevTab()
+    } else if (action.type === 'close') {
+      this.closeActiveTab()
+    } else if (action.type === 'switch') {
+      this.switchToTab(action.index)
+    }
+  }
+
   private async handleInput(rawChunk: string): Promise<void> {
     let chunk = rawChunk
 
@@ -335,19 +418,29 @@ export class TabManager {
       }
     }
 
+    if (this.tabMode) {
+      const cmd = parseTabModeInput(chunk)
+      if (cmd.type === 'ignore') {
+        return
+      }
+      if (cmd.type === 'exit') {
+        this.exitTabMode()
+        return
+      }
+      if (cmd.stayInTabMode) {
+        await this.executeTabAction(cmd.action)
+        this.getActiveSession()?.setTabModeIndicator(true)
+      } else {
+        this.tabMode = false
+        await this.executeTabAction(cmd.action)
+        this.getActiveSession()?.setTabModeIndicator(false)
+      }
+      return
+    }
+
     const tabAction = parseTabShortcut(chunk)
     if (tabAction) {
-      if (tabAction.type === 'new') {
-        await this.createTab()
-      } else if (tabAction.type === 'next') {
-        this.nextTab()
-      } else if (tabAction.type === 'prev') {
-        this.prevTab()
-      } else if (tabAction.type === 'close') {
-        this.closeActiveTab()
-      } else if (tabAction.type === 'switch') {
-        this.switchToTab(tabAction.index)
-      }
+      await this.executeTabAction(tabAction)
       return
     }
 

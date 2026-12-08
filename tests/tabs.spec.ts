@@ -15,8 +15,12 @@ import headless from '@xterm/headless'
 import {
   extractProgramName,
   formatTabLabel,
+  parseTabModeInput,
   parseTabShortcut
 } from '../src/tabs'
+import {
+  parseTabCommand
+} from '../src/shell'
 import {
   Spinner,
   TabBarItem
@@ -64,6 +68,41 @@ describe('tabs helpers', () => {
     expect(parseTabShortcut('t')).toBeNull()
     expect(parseTabShortcut('\x1b')).toBeNull()
     expect(parseTabShortcut('\x1b[A')).toBeNull()
+  })
+
+  it('parses /tab slash commands', () => {
+    expect(parseTabCommand('/tab new')).toEqual({ type: 'new' })
+    expect(parseTabCommand('  /TAB   NEW  ')).toEqual({ type: 'new' })
+    expect(parseTabCommand('/tab create')).toEqual({ type: 'new' })
+    expect(parseTabCommand('/tab open')).toEqual({ type: 'new' })
+    expect(parseTabCommand('/tab close')).toEqual({ type: 'close' })
+    expect(parseTabCommand('/tab next')).toEqual({ type: 'next' })
+    expect(parseTabCommand('/tab previous')).toEqual({ type: 'prev' })
+    expect(parseTabCommand('/tab prev')).toEqual({ type: 'prev' })
+    expect(parseTabCommand('/tab 1')).toEqual({ type: 'switch', index: 0 })
+    expect(parseTabCommand('/tab 9')).toEqual({ type: 'switch', index: 8 })
+    expect(parseTabCommand('/tab')).toBeNull()
+    expect(parseTabCommand('/tab 0')).toBeNull()
+    expect(parseTabCommand('/tab bogus')).toBeNull()
+    expect(parseTabCommand('/help')).toBeNull()
+  })
+
+  it('parses Tab Mode keys including arrows and Kitty CSI u sequences', () => {
+    expect(parseTabModeInput('t')).toEqual({ type: 'action', action: { type: 'new' }, stayInTabMode: false })
+    expect(parseTabModeInput('+')).toEqual({ type: 'action', action: { type: 'new' }, stayInTabMode: false })
+    expect(parseTabModeInput('w')).toEqual({ type: 'action', action: { type: 'close' }, stayInTabMode: false })
+    expect(parseTabModeInput('x')).toEqual({ type: 'action', action: { type: 'close' }, stayInTabMode: false })
+    expect(parseTabModeInput('\x1b[C')).toEqual({ type: 'action', action: { type: 'next' }, stayInTabMode: true })
+    expect(parseTabModeInput('n')).toEqual({ type: 'action', action: { type: 'next' }, stayInTabMode: true })
+    expect(parseTabModeInput('\x1b[D')).toEqual({ type: 'action', action: { type: 'prev' }, stayInTabMode: true })
+    expect(parseTabModeInput('p')).toEqual({ type: 'action', action: { type: 'prev' }, stayInTabMode: true })
+    expect(parseTabModeInput('2')).toEqual({ type: 'action', action: { type: 'switch', index: 1 }, stayInTabMode: false })
+    expect(parseTabModeInput('\x1b[116;1:1u')).toEqual({ type: 'action', action: { type: 'new' }, stayInTabMode: false })
+    expect(parseTabModeInput('\x1b[32;5:3u')).toEqual({ type: 'ignore' })
+    expect(parseTabModeInput('\x1b[57442;1:3u')).toEqual({ type: 'ignore' })
+    expect(parseTabModeInput('\x1b')).toEqual({ type: 'exit' })
+    expect(parseTabModeInput('\r')).toEqual({ type: 'exit' })
+    expect(parseTabModeInput('\x00')).toEqual({ type: 'exit' })
   })
 
   it('formats tab labels as directory basename or foreground program name', () => {
@@ -132,21 +171,23 @@ describe('spinner tab bar integration', () => {
       spinner.idle(true)
 
       let header = getLastRenderedHeader()
-      expect(header).toContain('[ 1: hal ]')
+      expect(header).toContain('┃ • 1: hal ┃')
       expect(header.length).toBeLessThanOrEqual(99)
 
       spinner.setTabBarProvider(() => [
         { index: 1, label: 'hal', active: true, color: 'green' },
         { index: 2, label: 'api', active: false, color: 'orange', hasActivity: true },
-        { index: 3, label: 'web', active: false, color: 'green' }
+        { index: 3, label: 'web', active: false, color: 'red' }
       ])
       spinner.idle(true)
 
       header = getLastRenderedHeader()
-      expect(header).toContain('[ 1: hal ]')
-      expect(header).toContain('[ 2: api ]')
+      expect(header).toContain('┃ • 1: hal ┃')
+      expect(header).toContain('│ • 2: api │')
+      expect(header).not.toContain('┃ • 2: api ┃')
       expect(header).not.toContain('⦿ 2: api')
-      expect(header).toContain('[ 3: web ]')
+      expect(header).toContain('│ • 3: web │')
+      expect(header).not.toContain('┃ • 3: web ┃')
       expect(header.length).toBeLessThanOrEqual(99)
     } finally {
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
@@ -169,13 +210,13 @@ describe('spinner tab bar integration', () => {
       spinner.openChatView('')
 
       let header = getLastRenderedHeader()
-      expect(header).toContain('[4]')
+      expect(header).toContain('┃4┃')
       expect(header.length).toBeLessThanOrEqual(79)
 
       Object.defineProperty(process.stdout, 'columns', { value: 55, configurable: true })
       spinner.idle(true)
       header = getLastRenderedHeader()
-      expect(header).toContain('[4]')
+      expect(header).toContain('┃4┃')
       expect(header.length).toBeLessThanOrEqual(54)
     } finally {
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
@@ -215,36 +256,28 @@ describe('spinner tab bar integration', () => {
       ])
 
       spinner.setupScrollRegion()
-      expect(writtenChunks[writtenChunks.length - 1]).toContain('\x1b[4;24r')
+      expect(writtenChunks[writtenChunks.length - 1]).toContain('\x1b[2;24r')
 
       spinner.idle(true)
       const lastRaw = writtenChunks[writtenChunks.length - 1]
       expect(lastRaw).toContain('\x1b[1;1H')
-      expect(lastRaw).toContain('\x1b[2;1H')
-      expect(lastRaw).toContain('\x1b[3;1H')
 
-      const lastClean = stripAnsi(lastRaw)
-      expect(lastClean).toContain('╭────────╮ ╭────────╮')
-      expect(lastClean).toContain('│ 1: hal │ │ 2: api │')
-
-      const header = lastClean.match(/(╰─.*─╯)/)?.[1] || ''
-      expect(header.startsWith('╰─')).toBe(true)
-      expect(header).toContain('Watching')
+      const header = getLastRenderedHeader()
+      const tabsIdx = header.indexOf('┃ • 1: hal ┃')
+      const statusIdx = header.indexOf('Watching')
+      expect(tabsIdx).toBeGreaterThan(-1)
+      expect(statusIdx).toBeGreaterThan(tabsIdx)
+      expect(header.startsWith('╰─ ┃ • 1: hal ┃ │ • 2: api │')).toBe(true)
       expect(header.endsWith('─╯')).toBe(true)
 
-      // Open chat dialog on top: framed tabs stay pinned on rows 1-2, status border slides to bottom of dialog
+      // Open chat dialog on top: body/prompt above, U-shaped status line at the bottom of the dialog
       spinner.openChatView('hello')
       const chatRaw = writtenChunks[writtenChunks.length - 1]
       const chatHeight = spinner.getBarHeight()
-      expect(chatRaw).toContain('\x1b[1;1H')
-      expect(chatRaw).toContain('\x1b[2;1H')
       expect(chatRaw).toContain(`\x1b[${chatHeight - 1};1H`)
       expect(chatRaw).toContain(`\x1b[${chatHeight};1H`)
-      const chatClean = stripAnsi(chatRaw)
-      expect(chatClean).toContain('╭────────╮ ╭────────╮')
-      expect(chatClean).toContain('│ 1: hal │ │ 2: api │')
-      const chatHeader = chatClean.match(/(╰─.*─╯)/)?.[1] || ''
-      expect(chatHeader.startsWith('╰─')).toBe(true)
+      const chatHeader = getLastRenderedHeader()
+      expect(chatHeader.startsWith('╰─ ┃ • 1: hal ┃ │ • 2: api │')).toBe(true)
       expect(chatHeader).toContain('Ask')
       expect(chatHeader.endsWith('─╯')).toBe(true)
     } finally {
@@ -493,11 +526,11 @@ describe('hal session tabs integration', () => {
         if (step === 0 && clean.includes('Starting Hal Shell [')) {
           const match = clean.match(/Starting Hal Shell \[([^\]]+)\]/)
           if (match) sessionId1 = match[1]
-          if (clean.includes(`│ 1: ${startDirLabel} │`)) {
+          if (clean.includes(`┃ • 1: ${startDirLabel} ┃`)) {
             const headerMatch = clean.match(/╰─[^\n]*╯/)
             expect(headerMatch).not.toBeNull()
             const header = headerMatch![0]
-            expect(header).toContain('Watching')
+            expect(header.indexOf(`┃ • 1: ${startDirLabel} ┃`)).toBeLessThan(header.indexOf('Watching'))
             step = 1
             // Change directory in tab 1 and print a unique marker
             setTimeout(() => {
@@ -527,7 +560,7 @@ describe('hal session tabs integration', () => {
           setTimeout(() => {
             proc.write('\x1bp')
           }, 150)
-        } else if (step === 4 && clean.includes(`│ 1: ${tab1Label} │`)) {
+        } else if (step === 4 && clean.includes(`┃ • 1: ${tab1Label} ┃`)) {
           step = 5
           // Close tab 1 with Alt+w, then exit remaining tab 2
           setTimeout(() => {
@@ -578,11 +611,11 @@ describe('hal session tabs integration', () => {
         output += data
         const clean = stripAnsi(output)
 
-        if (clean.includes('Watching') && clean.includes(`[ 1: ${startDirLabel} ]`)) {
+        if (clean.includes('Watching') && clean.includes(`┃ • 1: ${startDirLabel} ┃`)) {
           const headerMatch = clean.match(/╭─[^\n]*╮/)
           expect(headerMatch).not.toBeNull()
           const header = headerMatch![0]
-          expect(header.indexOf('Watching')).toBeLessThan(header.indexOf(`[ 1: ${startDirLabel} ]`))
+          expect(header.indexOf('Watching')).toBeLessThan(header.indexOf(`┃ • 1: ${startDirLabel} ┃`))
           expect(output).toContain('\x1b[30;1H')
           cleanup()
         }
@@ -627,18 +660,18 @@ describe('hal session tabs integration', () => {
         output += data
         const clean = stripAnsi(output)
 
-        if (step === 0 && clean.includes(`│ 1: ${startDirLabel} │`)) {
+        if (step === 0 && clean.includes(`┃ • 1: ${startDirLabel} ┃`)) {
           step = 1
           setTimeout(() => {
             proc.write('sleep 5\r')
           }, 100)
-        } else if (step === 1 && clean.includes('│ 1: sleep │')) {
+        } else if (step === 1 && clean.includes('┃ • 1: sleep ┃')) {
           step = 2
           output = ''
           setTimeout(() => {
             proc.write('\x03')
           }, 100)
-        } else if (step === 2 && clean.includes(`│ 1: ${startDirLabel} │`)) {
+        } else if (step === 2 && clean.includes(`┃ • 1: ${startDirLabel} ┃`)) {
           cleanup()
         }
       })
