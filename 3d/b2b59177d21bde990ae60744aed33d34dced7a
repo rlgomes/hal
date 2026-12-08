@@ -1,0 +1,18 @@
+src/shell.ts
+  h_f290e669d7cd1b 84,86,115,290-292,382,385-387,429,446,580,608,821-823,2088-2167,2577,2584,2596,3015
+src/tools/screen.ts
+  h_f290e669d7cd1b 118-157,170-171,178-179,181-182,184-204
+tests/tabs.spec.ts
+  h_f290e669d7cd1b 29-30,32-33,370-441
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3db2b59177d21bde990ae60744aed33d34dced7a",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
