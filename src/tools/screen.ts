@@ -115,6 +115,46 @@ function buildCellStyle(cell: IBufferCell): string {
   return codes.join(';')
 }
 
+export function renderTerminalBufferLine(
+  terminal: TerminalType,
+  lineIndex: number
+): string {
+  const buffer = terminal.buffer.active
+  const line = buffer.getLine(lineIndex)
+  let lastNonEmptyCol = -1
+  let currentStyle = ''
+  let output = ''
+
+  if (!line) {
+    return ''
+  }
+
+  for (let col = terminal.cols - 1; col >= 0; col--) {
+    const cell = line.getCell(col)
+    if (!cell) continue
+    const chars = cell.getChars()
+    const hasBg = !cell.isBgDefault() || cell.isInverse() || cell.isUnderline()
+    if ((chars && chars !== ' ') || hasBg) {
+      lastNonEmptyCol = col
+      break
+    }
+  }
+
+  for (let col = 0; col <= lastNonEmptyCol; col++) {
+    const cell = line.getCell(col)
+    if (!cell || cell.getWidth() === 0) continue
+
+    const nextStyle = buildCellStyle(cell)
+    if (nextStyle !== currentStyle) {
+      output += nextStyle ? `\x1b[0;${nextStyle}m` : '\x1b[0m'
+      currentStyle = nextStyle
+    }
+    output += cell.getChars() || ' '
+  }
+
+  return output
+}
+
 export function renderTerminalRows(
   terminal: TerminalType,
   startRow: number,
@@ -127,39 +167,41 @@ export function renderTerminalRows(
   let output = ''
 
   for (let row = clampedStart; row <= clampedEnd; row++) {
-    const line = buffer.getLine(buffer.baseY + (row - 1))
+    const lineIndex = buffer.baseY + (row - 1)
+    const line = buffer.getLine(lineIndex)
     output += `\x1b[${row + rowOffset};1H\x1b[0m`
     if (!line) {
       output += '\x1b[2K'
       continue
     }
 
-    let lastNonEmptyCol = -1
-    for (let col = terminal.cols - 1; col >= 0; col--) {
-      const cell = line.getCell(col)
-      if (!cell) continue
-      const chars = cell.getChars()
-      const hasBg = !cell.isBgDefault() || cell.isInverse() || cell.isUnderline()
-      if ((chars && chars !== ' ') || hasBg) {
-        lastNonEmptyCol = col
-        break
-      }
+    output += renderTerminalBufferLine(terminal, lineIndex) + '\x1b[0m\x1b[K'
+  }
+
+  return output
+}
+
+export function buildNativeScrollbackPushSequence(
+  lines: string[],
+  totalRows: number
+): string {
+  let output = ''
+  let offset = 0
+
+  if (lines.length === 0 || totalRows < 1) {
+    return ''
+  }
+
+  // Reset DECSTBM to full screen so newlines at the bottom row push top rows into native scrollback
+  output += '\x1b[r'
+
+  while (offset < lines.length) {
+    const batchSize = Math.min(totalRows, lines.length - offset)
+    for (let i = 0; i < batchSize; i++) {
+      output += `\x1b[${i + 1};1H\x1b[0m${lines[offset + i]}\x1b[0m\x1b[K`
     }
-
-    let currentStyle = ''
-    for (let col = 0; col <= lastNonEmptyCol; col++) {
-      const cell = line.getCell(col)
-      if (!cell || cell.getWidth() === 0) continue
-
-      const nextStyle = buildCellStyle(cell)
-      if (nextStyle !== currentStyle) {
-        output += nextStyle ? `\x1b[0;${nextStyle}m` : '\x1b[0m'
-        currentStyle = nextStyle
-      }
-      output += cell.getChars() || ' '
-    }
-
-    output += '\x1b[0m\x1b[K'
+    output += `\x1b[${totalRows};1H${'\r\n'.repeat(batchSize)}`
+    offset += batchSize
   }
 
   return output

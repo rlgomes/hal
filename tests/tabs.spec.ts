@@ -26,7 +26,11 @@ import {
 } from '../src/config'
 import {
   TopBarAnsiTransformer,
+  buildNativeScrollbackPushSequence,
+  getTerminalCursorPosition,
   preserveBareLineFeeds,
+  renderTerminalBufferLine,
+  renderTerminalRows,
   shiftAnsiRowsForTopBar,
   shiftInputRowsForTopBar
 } from '../src/tools/screen'
@@ -362,6 +366,78 @@ describe('spinner tab bar integration', () => {
     expect(c2.output).toBe('\nworld')
 
     hostWithOnlcr.dispose()
+  })
+
+  it('forwards lines scrolled out of top-bar scroll region into host terminal native scrollback', async () => {
+    const { Terminal } = headless
+    const cols = 60
+    const totalRows = 10
+    const rowOffset = 3
+    const childRows = totalRows - rowOffset
+    const childTerm = new Terminal({ cols, rows: childRows, scrollback: 1000, allowProposedApi: true })
+    const hostTerm = new Terminal({ cols, rows: totalRows, scrollback: 1000, allowProposedApi: true })
+    const transformer = new TopBarAnsiTransformer()
+    const scrolledLines: string[] = []
+    let lastBaseY = 0
+
+    const writeTerm = (term: InstanceType<typeof Terminal>, data: string) => new Promise<void>((resolve) => {
+      term.write(data, resolve)
+    })
+
+    childTerm.onScroll(() => {
+      const buf = childTerm.buffer.active
+      if (buf.type !== 'normal') return
+      if (buf.baseY > lastBaseY) {
+        for (let y = lastBaseY; y < buf.baseY; y++) {
+          scrolledLines.push(renderTerminalBufferLine(childTerm, y))
+        }
+        lastBaseY = buf.baseY
+      }
+    })
+
+    // Initialize host terminal with 3-row top bar and scroll region 4..10
+    await writeTerm(hostTerm, `\x1b[1;1HTOP_BAR_1\x1b[2;1HTOP_BAR_2\x1b[3;1HTOP_BAR_3\x1b[${rowOffset + 1};${totalRows}r\x1b[${rowOffset + 1};1H`)
+
+    // Emit 18 lines (more than totalRows so multi-batch pushing is also exercised)
+    const agyOutput = Array.from({ length: 18 }, (_, i) => `\x1b[32magy line ${i + 1}\x1b[0m\r\n`).join('')
+    await writeTerm(childTerm, agyOutput)
+    await writeTerm(hostTerm, transformer.transform(agyOutput, totalRows, rowOffset))
+
+    // Without forwarding, host scrollback is empty because top margin is row 4
+    expect(hostTerm.buffer.active.baseY).toBe(0)
+    expect(scrolledLines.length).toBe(12)
+
+    // Flush scrolled lines into host native scrollback and restore viewport + top bar
+    const pushSeq = buildNativeScrollbackPushSequence(scrolledLines, totalRows)
+    const viewportSeq = renderTerminalRows(childTerm, 1, childTerm.rows, rowOffset)
+    const cursor = getTerminalCursorPosition(childTerm)
+    await writeTerm(
+      hostTerm,
+      `\x1b[?2026h\x1b[?25l${pushSeq}${viewportSeq}\x1b[${rowOffset + 1};${totalRows}r\x1b[1;1HTOP_BAR_1\x1b[2;1HTOP_BAR_2\x1b[3;1HTOP_BAR_3\x1b[${cursor.row + rowOffset};${cursor.col}H\x1b[?25h\x1b[?2026l`
+    )
+
+    // Verify all 12 scrolled lines landed in host native scrollback in exact order, with zero top-bar rows
+    expect(hostTerm.buffer.active.baseY).toBe(12)
+    for (let i = 0; i < 12; i++) {
+      expect(hostTerm.buffer.active.getLine(i)?.translateToString(true)).toBe(`agy line ${i + 1}`)
+    }
+
+    // Verify top bar is intact on rows 1..3 and live viewport matches child rows 1..7
+    const baseY = hostTerm.buffer.active.baseY
+    expect(hostTerm.buffer.active.getLine(baseY)?.translateToString(true)).toBe('TOP_BAR_1')
+    expect(hostTerm.buffer.active.getLine(baseY + 1)?.translateToString(true)).toBe('TOP_BAR_2')
+    expect(hostTerm.buffer.active.getLine(baseY + 2)?.translateToString(true)).toBe('TOP_BAR_3')
+    for (let r = 0; r < childRows; r++) {
+      const expected = childTerm.buffer.active.getLine(childTerm.buffer.active.baseY + r)?.translateToString(true)
+      const actual = hostTerm.buffer.active.getLine(baseY + rowOffset + r)?.translateToString(true)
+      expect(actual).toBe(expected)
+    }
+
+    expect(buildNativeScrollbackPushSequence([], totalRows)).toBe('')
+    expect(buildNativeScrollbackPushSequence(['x'], 0)).toBe('')
+
+    childTerm.dispose()
+    hostTerm.dispose()
   })
 })
 

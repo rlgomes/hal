@@ -81,7 +81,9 @@ import {
 import { analyzeCommandFailure } from './diagnostics'
 import {
   readTerminalScreen,
+  renderTerminalBufferLine,
   renderTerminalRows,
+  buildNativeScrollbackPushSequence,
   getTerminalCursorPosition,
   TopBarAnsiTransformer,
   shiftInputRowsForTopBar,
@@ -110,6 +112,7 @@ const SYNC_OUTPUT_END_REGEX = /\x1b\[\?(?:\d+;)*2026(?:;\d+)*l/g
 const CURSOR_HIDE_REGEX = /\x1b\[\?(?:\d+;)*25(?:;\d+)*l/g
 // eslint-disable-next-line no-control-regex
 const CURSOR_SHOW_REGEX = /\x1b\[\?(?:\d+;)*25(?:;\d+)*h/g
+const HEADLESS_SCROLLBACK_LIMIT = 10000
 
 export interface LastCommandInfo {
   command: string
@@ -284,6 +287,9 @@ export class ShellSession implements InteractionHandler {
   private bracketedPasteBuffer = ''
   private ptyOutputWhileOverlayOpen = false
   private overlayBackgroundRepaintTimer: NodeJS.Timeout | null = null
+  private lastScrollbackBaseY = 0
+  private pendingScrollbackLines: string[] = []
+  private nativeScrollbackFlushTimer: NodeJS.Timeout | null = null
   private isReloading = false
 
   private exitHandler = () => {
@@ -373,7 +379,11 @@ export class ShellSession implements InteractionHandler {
     this.terminal = new Terminal({
       cols,
       rows,
+      scrollback: HEADLESS_SCROLLBACK_LIMIT,
       allowProposedApi: true
+    })
+    this.terminal.onScroll(() => {
+      this.captureScrolledLines()
     })
 
     this.setupIpcServer()
@@ -416,6 +426,7 @@ export class ShellSession implements InteractionHandler {
     })
 
     this.terminal.resize(cols, rows)
+    this.lastScrollbackBaseY = this.terminal.buffer.active.baseY
 
     // Setup resize handling (when not managed by TabManager)
     if (!this.managed) {
@@ -432,6 +443,7 @@ export class ShellSession implements InteractionHandler {
     const rows = this.isHiddenForApp ? totalRows : Math.max(1, totalRows - this.spinner.getBaseBarHeight())
     this.ptyProcess.resize(cols, rows)
     this.terminal.resize(cols, rows)
+    this.lastScrollbackBaseY = this.terminal.buffer.active.baseY
     if (this.isActive && process.stdout.isTTY && !this.isHiddenForApp) {
       this.spinner.applyScrollRegion()
       if (this.isPromptMode) {
@@ -565,6 +577,7 @@ export class ShellSession implements InteractionHandler {
     if (!this.isActive) return
     this.isActive = false
     this.clearOverlayBackgroundRepaintTimer()
+    this.clearNativeScrollbackFlush()
     this.spinner.pause()
   }
 
@@ -592,6 +605,7 @@ export class ShellSession implements InteractionHandler {
     if (this.terminal.cols !== cols || this.terminal.rows !== rows) {
       this.ptyProcess.resize(cols, rows)
       this.terminal.resize(cols, rows)
+      this.lastScrollbackBaseY = this.terminal.buffer.active.baseY
     }
 
     this.terminal.write('', () => {
@@ -804,6 +818,9 @@ export class ShellSession implements InteractionHandler {
         this.pendingTerminalWrites++
         this.terminal.write(processData, () => {
           this.pendingTerminalWrites = Math.max(0, this.pendingTerminalWrites - 1)
+          if (this.pendingScrollbackLines.length > 0 && this.pendingTerminalWrites === 0 && !this.inSynchronizedUpdate) {
+            this.scheduleNativeScrollbackFlush()
+          }
         })
 
         if (this.isActive) {
@@ -2068,6 +2085,86 @@ export class ShellSession implements InteractionHandler {
     }
   }
 
+  private captureScrolledLines() {
+    const buffer = this.terminal.buffer.active
+    const canForward = this.isActive &&
+      !this.isHiddenForApp &&
+      this.statusBarPosition === 'top' &&
+      Boolean(process.stdout.isTTY)
+
+    if (buffer.type !== 'normal') return
+
+    if (buffer.baseY > this.lastScrollbackBaseY) {
+      if (canForward) {
+        for (let y = this.lastScrollbackBaseY; y < buffer.baseY; y++) {
+          this.pendingScrollbackLines.push(renderTerminalBufferLine(this.terminal, y))
+        }
+      }
+      this.lastScrollbackBaseY = buffer.baseY
+    } else if (buffer.baseY < this.lastScrollbackBaseY) {
+      this.lastScrollbackBaseY = buffer.baseY
+    } else if (buffer.baseY >= HEADLESS_SCROLLBACK_LIMIT && canForward && !this.inAlternateScreen) {
+      this.pendingScrollbackLines.push(renderTerminalBufferLine(this.terminal, buffer.baseY - 1))
+    }
+
+    if (this.pendingScrollbackLines.length > HEADLESS_SCROLLBACK_LIMIT) {
+      this.pendingScrollbackLines.splice(0, this.pendingScrollbackLines.length - HEADLESS_SCROLLBACK_LIMIT)
+    }
+  }
+
+  private scheduleNativeScrollbackFlush() {
+    if (!this.isActive || this.isHiddenForApp || this.statusBarPosition !== 'top' || !process.stdout.isTTY) {
+      this.pendingScrollbackLines = []
+      return
+    }
+    if (this.nativeScrollbackFlushTimer) return
+    const delayMs = isMockLLM() ? 0 : 16
+    this.nativeScrollbackFlushTimer = setTimeout(() => {
+      this.nativeScrollbackFlushTimer = null
+      this.flushNativeScrollback()
+    }, delayMs)
+  }
+
+  private flushNativeScrollback() {
+    if (!this.isActive || this.isHiddenForApp || this.statusBarPosition !== 'top' || !process.stdout.isTTY) {
+      this.pendingScrollbackLines = []
+      return
+    }
+    if (this.inAlternateScreen || this.inSynchronizedUpdate || this.pendingTerminalWrites > 0) {
+      return
+    }
+    if (this.spinner.isChatMode() || this.spinner.isAlertMode() || this.spinner.isPrompting()) {
+      return
+    }
+    if (this.pendingScrollbackLines.length === 0) return
+
+    const lines = this.pendingScrollbackLines
+    const totalRows = process.stdout.rows || 24
+    const rowOffset = this.getViewportRowOffset()
+    const pushSeq = buildNativeScrollbackPushSequence(lines, totalRows)
+    const viewportSeq = renderTerminalRows(this.terminal, 1, this.terminal.rows, rowOffset)
+    const cursor = this.getPhysicalCursorPosition()
+    const scrollRegionSeq = `\x1b[${rowOffset + 1};${totalRows}r`
+    const showCursor = this.ptyCursorHidden ? '' : '\x1b[?25h'
+
+    this.pendingScrollbackLines = []
+    if (!pushSeq) return
+
+    process.stdout.write(
+      `\x1b[?2026h\x1b[?25l${pushSeq}${viewportSeq}${scrollRegionSeq}\x1b[${cursor.row};${cursor.col}H`
+    )
+    this.spinner.refresh()
+    process.stdout.write(`\x1b[${cursor.row};${cursor.col}H${showCursor}\x1b[?2026l`)
+  }
+
+  private clearNativeScrollbackFlush() {
+    if (this.nativeScrollbackFlushTimer) {
+      clearTimeout(this.nativeScrollbackFlushTimer)
+      this.nativeScrollbackFlushTimer = null
+    }
+    this.pendingScrollbackLines = []
+  }
+
   private minimizeProcessingDialog() {
     this.clearOverlayBackgroundRepaintTimer()
     this.isPromptMode = false
@@ -2477,12 +2574,14 @@ export class ShellSession implements InteractionHandler {
     this.isHiddenForApp = true
     this.topBarTransformer.reset()
     this.clearOverlayBackgroundRepaintTimer()
+    this.clearNativeScrollbackFlush()
     this.spinner.hide()
     this.spinner.pause()
     const cols = process.stdout.columns || 80
     const totalRows = process.stdout.rows || 24
     this.ptyProcess.resize(cols, totalRows)
     this.terminal.resize(cols, totalRows)
+    this.lastScrollbackBaseY = this.terminal.buffer.active.baseY
   }
 
   private restoreFromHiddenApp() {
@@ -2494,6 +2593,7 @@ export class ShellSession implements InteractionHandler {
     const rows = Math.max(1, totalRows - this.spinner.getBaseBarHeight())
     this.ptyProcess.resize(cols, rows)
     this.terminal.resize(cols, rows)
+    this.lastScrollbackBaseY = this.terminal.buffer.active.baseY
     if (this.isActive) {
       this.spinner.resume()
     }
@@ -2912,6 +3012,7 @@ export class ShellSession implements InteractionHandler {
     }
 
     this.clearOverlayBackgroundRepaintTimer()
+    this.clearNativeScrollbackFlush()
     if (this.responseDeliveryTimer) {
       clearTimeout(this.responseDeliveryTimer)
       this.responseDeliveryTimer = null
