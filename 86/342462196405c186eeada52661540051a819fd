@@ -1,0 +1,25 @@
+src/brain.ts
+  s_c3384679f9b4d7::t_762b2a202cedfc 18-20,61,275,290,332-335,382-389,443-444
+src/tools/index.ts
+  s_c3384679f9b4d7::t_00178c306f19ff 22-25,38-47,61,67
+src/tools/router.ts
+  s_c3384679f9b4d7::t_d2f3c482d54b4e 73-79,91-92,105-107,130-131,135-136,149
+src/tools/tabs.ts
+  s_c3384679f9b4d7::t_b88afcb0828828 1-279
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "86342462196405c186eeada52661540051a819fd",
+  "prompts": {},
+  "sessions": {
+    "s_c3384679f9b4d7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "df9fe5da-e954-4139-85bc-2e23d7e77939",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
