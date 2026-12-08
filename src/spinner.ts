@@ -36,6 +36,7 @@ interface ThemePalette {
 
 const HAL_EYE = '⦿'
 const BASE_BAR_HEIGHT = 1
+const TOP_TAB_BAR_ROWS = 2
 const BASE_DIALOG_HEIGHT = 2
 const USER_PREFIX = 'you › '
 
@@ -132,6 +133,23 @@ export class Spinner {
 
   constructor(position: StatusBarPosition = 'bottom') {
     this.position = position
+    this.barHeight = this.getBaseBarHeight()
+  }
+
+  getBaseBarHeight(): number {
+    return this.position === 'top' ? TOP_TAB_BAR_ROWS + BASE_BAR_HEIGHT : BASE_BAR_HEIGHT
+  }
+
+  private getTopTabRows(): number {
+    return this.position === 'top' ? TOP_TAB_BAR_ROWS : 0
+  }
+
+  private getBaseDialogHeight(): number {
+    return this.getTopTabRows() + BASE_DIALOG_HEIGHT
+  }
+
+  private getResponseVisibleRowCount(): number {
+    return Math.max(1, this.barHeight - this.getTopTabRows())
   }
 
   getPosition(): StatusBarPosition {
@@ -140,6 +158,9 @@ export class Spinner {
 
   setPosition(position: StatusBarPosition) {
     this.position = position
+    if (!this.chatMode && !this.alertMode && !this.responseMode && !this.promptMode) {
+      this.barHeight = this.getBaseBarHeight()
+    }
   }
 
   private getRowForIndex(i: number, height: number, totalRows: number): number {
@@ -241,22 +262,24 @@ export class Spinner {
   setupScrollRegion() {
     if (this.paused) return
     const rows = process.stdout.rows || 24
+    const baseHeight = this.getBaseBarHeight()
     const { save, restore } = this.getCursorSaveRestore()
 
-    if (rows <= BASE_BAR_HEIGHT) return
+    if (rows <= baseHeight) return
     if (this.position === 'top') {
-      process.stdout.write(`${save}\x1b[${BASE_BAR_HEIGHT + 1};${rows}r${restore}`)
+      process.stdout.write(`${save}\x1b[${baseHeight + 1};${rows}r${restore}`)
     } else {
-      process.stdout.write(`\n\x1b[1A${save}\x1b[1;${rows - BASE_BAR_HEIGHT}r${restore}`)
+      process.stdout.write(`\n\x1b[1A${save}\x1b[1;${rows - baseHeight}r${restore}`)
     }
   }
 
   applyScrollRegion() {
     if (this.paused) return
     const rows = process.stdout.rows || 24
+    const baseHeight = this.getBaseBarHeight()
     const { save, restore } = this.getCursorSaveRestore()
 
-    if (rows <= BASE_BAR_HEIGHT) return
+    if (rows <= baseHeight) return
     const seq = this.getScrollRegionSeq(this.barHeight, rows)
     process.stdout.write(`${save}${seq}${restore}`)
   }
@@ -277,7 +300,7 @@ export class Spinner {
     if (this.promptMode && !force) return
     if (this.chatMode && !force) return
     if (this.alertMode && !force) return
-    this.clearExtraRows(BASE_BAR_HEIGHT)
+    this.clearExtraRows(this.getBaseBarHeight())
     this.responseMode = false
     this.responseLines = []
     this.chatMode = false
@@ -308,7 +331,7 @@ export class Spinner {
   running(cmd: string, force = false) {
     if (this.state === 'done' && !force) return
     if (this.state === 'busy' && !force) return
-    this.clearExtraRows(BASE_BAR_HEIGHT)
+    this.clearExtraRows(this.getBaseBarHeight())
     this.responseMode = false
     this.responseLines = []
     this.state = 'busy'
@@ -335,7 +358,7 @@ export class Spinner {
 
   start(message?: string, force = false) {
     if (this.state === 'busy' && !force) return
-    this.clearExtraRows(BASE_BAR_HEIGHT)
+    this.clearExtraRows(this.getBaseBarHeight())
     this.responseMode = false
     this.responseLines = []
     this.state = 'busy'
@@ -353,7 +376,7 @@ export class Spinner {
 
   waiting(message?: string, force = false) {
     if (this.state === 'busy' && !force) return
-    this.clearExtraRows(BASE_BAR_HEIGHT)
+    this.clearExtraRows(this.getBaseBarHeight())
     this.responseMode = false
     this.responseLines = []
     this.state = 'done'
@@ -366,7 +389,7 @@ export class Spinner {
   }
 
   error(message = 'Failed') {
-    this.clearExtraRows(BASE_BAR_HEIGHT)
+    this.clearExtraRows(this.getBaseBarHeight())
     this.responseMode = false
     this.responseLines = []
     this.state = 'done'
@@ -384,7 +407,7 @@ export class Spinner {
 
   stop(finalChar?: string, color: SpinnerColor = 'green', message?: string, status?: SpinnerStatus) {
     if (this.state !== 'busy') return
-    this.clearExtraRows(BASE_BAR_HEIGHT)
+    this.clearExtraRows(this.getBaseBarHeight())
     this.responseMode = false
     this.responseLines = []
     this.state = 'done'
@@ -399,9 +422,10 @@ export class Spinner {
   hide() {
     const wasPaused = this.paused
     const rows = process.stdout.rows || 24
+    const baseHeight = this.getBaseBarHeight()
     const { save, restore } = this.getCursorSaveRestore()
 
-    this.clearExtraRows(BASE_BAR_HEIGHT)
+    this.clearExtraRows(baseHeight)
     this.responseMode = false
     this.responseLines = []
     this.state = 'idle'
@@ -409,8 +433,8 @@ export class Spinner {
     this.promptMode = false
     this.runningCmd = ''
     if (wasPaused) return
-    const startBarRow = this.position === 'top' ? 1 : Math.max(1, rows - BASE_BAR_HEIGHT + 1)
-    const endBarRow = this.position === 'top' ? BASE_BAR_HEIGHT : rows
+    const startBarRow = this.position === 'top' ? 1 : Math.max(1, rows - baseHeight + 1)
+    const endBarRow = this.position === 'top' ? Math.min(rows, baseHeight) : rows
     let clearSeq = ''
     for (let r = startBarRow; r <= endBarRow; r++) {
       clearSeq += `\x1b[${r};1H\x1b[0m\x1b[2K`
@@ -502,25 +526,25 @@ export class Spinner {
   }
 
   private getMaxDialogHeight(totalRows: number): number {
-    return Math.max(BASE_DIALOG_HEIGHT, Math.floor((totalRows * 2) / 3))
+    return Math.max(this.getBaseDialogHeight(), Math.floor((totalRows * 2) / 3))
   }
 
   private getChatHeight(): number {
     const totalRows = process.stdout.rows || 24
     const maxHeight = this.getMaxDialogHeight(totalRows)
-    const neededHeight = this.chatHistory.length + BASE_DIALOG_HEIGHT
+    const neededHeight = this.chatHistory.length + this.getBaseDialogHeight()
     return Math.min(maxHeight, neededHeight)
   }
 
   private getChatHistoryRowCount(): number {
-    return Math.max(0, this.barHeight - 2)
+    return Math.max(0, this.barHeight - this.getBaseDialogHeight())
   }
 
   isResponseScrollable(): boolean {
     if (this.chatMode) {
       return this.chatHistory.length > this.getChatHistoryRowCount()
     }
-    return this.responseMode && this.allResponseLines.length > this.barHeight
+    return this.responseMode && this.allResponseLines.length > this.getResponseVisibleRowCount()
   }
 
   isChatMode(): boolean {
@@ -560,7 +584,7 @@ export class Spinner {
     if (this.chatMode) {
       return (this.chatScrollOffset + this.getChatHistoryRowCount() < this.chatHistory.length)
     }
-    return this.responseMode && (this.responseScrollOffset + this.barHeight < this.allResponseLines.length)
+    return this.responseMode && (this.responseScrollOffset + this.getResponseVisibleRowCount() < this.allResponseLines.length)
   }
 
   getScrollOffset(): number {
@@ -609,7 +633,7 @@ export class Spinner {
       return true
     }
     if (!this.responseMode) return false
-    const maxOffset = Math.max(0, this.allResponseLines.length - this.barHeight)
+    const maxOffset = Math.max(0, this.allResponseLines.length - this.getResponseVisibleRowCount())
     if (this.responseScrollOffset >= maxOffset) return false
     this.responseScrollOffset = Math.min(maxOffset, this.responseScrollOffset + delta)
     this.updateVisibleResponseLines()
@@ -620,12 +644,13 @@ export class Spinner {
   private updateVisibleResponseLines() {
     this.responseLines = this.allResponseLines.slice(
       this.responseScrollOffset,
-      this.responseScrollOffset + this.barHeight
+      this.responseScrollOffset + this.getResponseVisibleRowCount()
     )
   }
 
   collapseChat() {
-    if (!this.chatMode && this.barHeight <= BASE_BAR_HEIGHT) return
+    const baseHeight = this.getBaseBarHeight()
+    if (!this.chatMode && this.barHeight <= baseHeight) return
     this.chatMode = false
     this.chatHistory = []
     this.chatThinking = false
@@ -633,8 +658,8 @@ export class Spinner {
     this.promptMode = false
     this.promptText = ''
     this.promptCursor = 0
-    const hadExtraRows = this.barHeight > BASE_BAR_HEIGHT
-    this.clearExtraRows(BASE_BAR_HEIGHT)
+    const hadExtraRows = this.barHeight > baseHeight
+    this.clearExtraRows(baseHeight)
     if (!hadExtraRows || !this.overlayClearHandler) {
       this.restoreCursor()
     }
@@ -642,10 +667,11 @@ export class Spinner {
   }
 
   minimizeChat(message?: string) {
-    if (this.chatMode || this.barHeight > BASE_BAR_HEIGHT) {
+    const baseHeight = this.getBaseBarHeight()
+    if (this.chatMode || this.barHeight > baseHeight) {
       this.chatMode = false
       this.promptMode = false
-      this.clearExtraRows(BASE_BAR_HEIGHT)
+      this.clearExtraRows(baseHeight)
       if (!this.overlayClearHandler) {
         this.restoreCursor()
       }
@@ -674,13 +700,14 @@ export class Spinner {
   }
 
   collapseAlert() {
-    if (!this.alertMode && this.barHeight <= BASE_BAR_HEIGHT) return
+    const baseHeight = this.getBaseBarHeight()
+    if (!this.alertMode && this.barHeight <= baseHeight) return
     this.alertMode = false
     this.alertLines = []
     this.alertPrompt = ''
     this.alertScrollOffset = 0
-    const hadExtraRows = this.barHeight > BASE_BAR_HEIGHT
-    this.clearExtraRows(BASE_BAR_HEIGHT)
+    const hadExtraRows = this.barHeight > baseHeight
+    this.clearExtraRows(baseHeight)
     if (!hadExtraRows || !this.overlayClearHandler) {
       this.restoreCursor()
     }
@@ -688,6 +715,7 @@ export class Spinner {
   }
 
   collapseResponse() {
+    const baseHeight = this.getBaseBarHeight()
     if (this.alertMode) {
       this.collapseAlert()
       return
@@ -696,13 +724,13 @@ export class Spinner {
       this.collapseChat()
       return
     }
-    if (!this.responseMode && this.barHeight <= BASE_BAR_HEIGHT) return
+    if (!this.responseMode && this.barHeight <= baseHeight) return
     this.responseMode = false
     this.responseLines = []
     this.allResponseLines = []
     this.responseScrollOffset = 0
-    const hadExtraRows = this.barHeight > BASE_BAR_HEIGHT
-    this.clearExtraRows(BASE_BAR_HEIGHT)
+    const hadExtraRows = this.barHeight > baseHeight
+    this.clearExtraRows(baseHeight)
     if (!hadExtraRows || !this.overlayClearHandler) {
       this.restoreCursor()
     }
@@ -908,14 +936,15 @@ export class Spinner {
 
     this.allResponseLines = allLines
     this.responseScrollOffset = 0
-    const newHeight = Math.max(1, Math.min(maxLines, allLines.length))
+    const topTabRows = this.getTopTabRows()
+    const newHeight = Math.max(this.getBaseBarHeight(), Math.min(maxLines + topTabRows, allLines.length + topTabRows))
     this.setBarHeight(newHeight)
     this.updateVisibleResponseLines()
 
     this.renderResponse()
   }
 
-  private clearExtraRows(newHeight = BASE_BAR_HEIGHT) {
+  private clearExtraRows(newHeight = this.getBaseBarHeight()) {
     const totalRows = process.stdout.rows || 24
     if (this.barHeight > newHeight) {
       const startRow = this.position === 'top' ? (newHeight + 1) : (totalRows - this.barHeight + 1)
@@ -949,37 +978,46 @@ export class Spinner {
     const totalRows = process.stdout.rows || 24
     const targetWidth = Math.max(0, cols - 1)
     const K = this.barHeight
+    const isTop = this.position === 'top'
+    const topTabRows = this.getTopTabRows()
+    const framedTabs = isTop ? this.buildFramedTopTabRows(targetWidth) : null
     const bgSeq = chalk.bgHex(palette.bg)(' ').replace(' ', '').replace('\x1b[49m', '')
 
     let buffer = '\x1b[?25l'
 
     for (let i = 0; i < K; i++) {
       const r = this.getRowForIndex(i, K, totalRows)
-      const lineText = this.responseLines[i] || ''
       let content = ''
 
-      if (i === 0) {
-        const eyeGlyph = HAL_EYE
-        const eye = chalk.bold.hex(palette.accent)(eyeGlyph)
-        const statusText = chalk.bold.hex(palette.accent)('Response')
-        let hint = ''
-        if (targetWidth >= 45 && this.isResponseScrollable()) {
-          hint = '↑↓ to scroll • <Escape> to exit'
-        } else if (targetWidth >= 35) {
-          hint = '<Escape> to exit'
-        }
-        const hintStyled = hint ? `${chalk.hex(palette.muted)(hint)} ${chalk.hex(palette.rule)('•')} ` : ''
-        const rightSide = `${hintStyled}${statusText}  ${eye}`
-        const rightLen = stripAnsi(rightSide).length
-        const leftStyled = chalk.hex(palette.text)(lineText)
-        const leftLen = stripAnsi(lineText).length
-        const padLen = Math.max(1, targetWidth - leftLen - rightLen)
-        content = `${leftStyled}${' '.repeat(padLen)}${rightSide}`
+      if (framedTabs && i < topTabRows) {
+        content = framedTabs[i]
       } else {
-        const leftStyled = chalk.hex(palette.text)(lineText)
-        const leftLen = stripAnsi(lineText).length
-        const padLen = Math.max(0, targetWidth - leftLen)
-        content = `${leftStyled}${' '.repeat(padLen)}`
+        const lineIdx = i - topTabRows
+        const lineText = this.responseLines[lineIdx] || ''
+
+        if (lineIdx === 0) {
+          const eyeGlyph = HAL_EYE
+          const eye = chalk.bold.hex(palette.accent)(eyeGlyph)
+          const statusText = chalk.bold.hex(palette.accent)('Response')
+          let hint = ''
+          if (targetWidth >= 45 && this.isResponseScrollable()) {
+            hint = '↑↓ to scroll • <Escape> to exit'
+          } else if (targetWidth >= 35) {
+            hint = '<Escape> to exit'
+          }
+          const hintStyled = hint ? `${chalk.hex(palette.muted)(hint)} ${chalk.hex(palette.rule)('•')} ` : ''
+          const rightSide = `${hintStyled}${statusText}  ${eye}`
+          const rightLen = stripAnsi(rightSide).length
+          const leftStyled = chalk.hex(palette.text)(lineText)
+          const leftLen = stripAnsi(lineText).length
+          const padLen = Math.max(1, targetWidth - leftLen - rightLen)
+          content = `${leftStyled}${' '.repeat(padLen)}${rightSide}`
+        } else {
+          const leftStyled = chalk.hex(palette.text)(lineText)
+          const leftLen = stripAnsi(lineText).length
+          const padLen = Math.max(0, targetWidth - leftLen)
+          content = `${leftStyled}${' '.repeat(padLen)}`
+        }
       }
 
       const styledBar = chalk.bgHex(palette.bg)(content)
@@ -1162,6 +1200,137 @@ export class Spinner {
     return { styled, visibleLen }
   }
 
+  private formatFramedSingleTab(
+    item: TabBarItem,
+    maxLabelLen: number | null
+  ): { top: string, mid: string, len: number } {
+    const palette = this.palette()
+    let rawLabel = item.label
+    let innerText = ''
+
+    if (maxLabelLen === 0) {
+      innerText = ` ${item.index} `
+    } else {
+      if (maxLabelLen !== null) {
+        const trimmed = rawLabel.trimEnd()
+        if (trimmed.length > maxLabelLen) {
+          rawLabel = maxLabelLen > 3 ? `${trimmed.slice(0, maxLabelLen - 3)}...` : trimmed.slice(0, maxLabelLen)
+        } else {
+          rawLabel = trimmed
+        }
+      }
+      innerText = rawLabel ? ` ${item.index}: ${rawLabel} ` : ` ${item.index} `
+    }
+
+    const hasDot = Boolean(!item.active && item.hasActivity)
+    const innerLen = innerText.length + (hasDot ? 2 : 0)
+    const totalLen = innerLen + 2
+    const borderStyle = item.active
+      ? (s: string) => chalk.bold.hex(palette.accent)(s)
+      : (s: string) => chalk.hex(palette.rule)(s)
+
+    const top = borderStyle(`╭${'─'.repeat(innerLen)}╮`)
+    let labelStyled = item.active
+      ? chalk.bold.hex(palette.accent)(innerText)
+      : chalk.hex(palette.muted)(innerText)
+
+    if (hasDot) {
+      const dotColor = item.color === 'red'
+        ? palette.danger
+        : (item.color === 'orange' || item.color === 'yellow' ? palette.warn : palette.accent)
+      labelStyled = `${labelStyled}${chalk.bold.hex(dotColor)('•')} `
+    }
+
+    const mid = `${borderStyle('│')}${labelStyled}${borderStyle('│')}`
+    return { top, mid, len: totalLen }
+  }
+
+  private buildFramedTopTabRows(targetWidth: number): [string, string] {
+    const palette = this.palette()
+    const items = this.tabBarProvider?.() || []
+    const padRow = (row: string, visLen: number) => `${row}${' '.repeat(Math.max(0, targetWidth - visLen))}`
+
+    if (items.length === 0 || targetWidth < 5) {
+      const empty = ' '.repeat(Math.max(0, targetWidth))
+      return [empty, empty]
+    }
+
+    const modes: Array<{ maxLabelLen: number | null, sep: string }> = [
+      { maxLabelLen: null, sep: ' ' },
+      { maxLabelLen: 18, sep: ' ' },
+      { maxLabelLen: 12, sep: ' ' },
+      { maxLabelLen: 8, sep: ' ' },
+      { maxLabelLen: 0, sep: ' ' }
+    ]
+
+    for (const mode of modes) {
+      const parts = items.map(item => this.formatFramedSingleTab(item, mode.maxLabelLen))
+      const totalLen = parts.reduce((sum, part, idx) => sum + part.len + (idx > 0 ? mode.sep.length : 0), 0)
+      if (totalLen <= targetWidth) {
+        const topRow = parts.map(part => part.top).join(mode.sep)
+        const midRow = parts.map(part => part.mid).join(mode.sep)
+        return [padRow(topRow, totalLen), padRow(midRow, totalLen)]
+      }
+    }
+
+    const activeIdx = Math.max(0, items.findIndex(item => item.active))
+    const compactParts = items.map(item => this.formatFramedSingleTab(item, 0))
+    const sep = ' '
+    let start = activeIdx
+    let end = activeIdx
+    let currentLen = compactParts[activeIdx].len
+
+    if (currentLen > targetWidth) {
+      const empty = ' '.repeat(Math.max(0, targetWidth))
+      return [empty, empty]
+    }
+
+    while (start > 0 || end < items.length - 1) {
+      let expanded = false
+      if (end < items.length - 1) {
+        const nextRightInd = end + 1 < items.length - 1 ? 2 : 0
+        const nextLeftInd = start > 0 ? 2 : 0
+        const candidate = currentLen + sep.length + compactParts[end + 1].len
+        if (candidate + nextLeftInd + nextRightInd <= targetWidth) {
+          end++
+          currentLen = candidate
+          expanded = true
+        }
+      }
+      if (start > 0) {
+        const nextLeftInd = start - 1 > 0 ? 2 : 0
+        const nextRightInd = end < items.length - 1 ? 2 : 0
+        const candidate = currentLen + sep.length + compactParts[start - 1].len
+        if (candidate + nextLeftInd + nextRightInd <= targetWidth) {
+          start--
+          currentLen = candidate
+          expanded = true
+        }
+      }
+      if (!expanded) {
+        break
+      }
+    }
+
+    const visibleParts = compactParts.slice(start, end + 1)
+    let topRow = visibleParts.map(part => part.top).join(sep)
+    let midRow = visibleParts.map(part => part.mid).join(sep)
+    let visibleLen = currentLen
+
+    if (start > 0) {
+      topRow = `  ${topRow}`
+      midRow = `${chalk.hex(palette.muted)('‹')} ${midRow}`
+      visibleLen += 2
+    }
+    if (end < items.length - 1) {
+      topRow = `${topRow}  `
+      midRow = `${midRow} ${chalk.hex(palette.muted)('›')}`
+      visibleLen += 2
+    }
+
+    return [padRow(topRow, visibleLen), padRow(midRow, visibleLen)]
+  }
+
   private buildHeaderBorderRow(targetWidth: number, leftSide?: string): string {
     const palette = this.palette()
     const tabs = this.tabBarProvider?.() || []
@@ -1181,19 +1350,6 @@ export class Spinner {
     const statusLen = stripAnsi(leftSide).length
 
     if (isTop) {
-      if (tabs.length > 0) {
-        const maxTabWidth = targetWidth - leftCapLen - statusLen - rightCapLen - 5
-        const tabStrip = this.formatTabStrip(tabs, maxTabWidth)
-        if (tabStrip) {
-          const fillLen = targetWidth - leftCapLen - tabStrip.visibleLen - 1 - 1 - statusLen - 2 - rightCapLen
-          if (fillLen >= 1) {
-            const ruleFill = chalk.hex(palette.rule)('─'.repeat(fillLen))
-            const rightRule = chalk.hex(palette.rule)('─')
-            return `${leftCap}${tabStrip.styled} ${ruleFill} ${leftSide} ${rightRule}${rightCap}`
-          }
-        }
-      }
-
       const topLeftCap = chalk.hex(palette.rule)(openCorner)
       const topRightTail = chalk.hex(palette.rule)(`─${closeCorner}`)
       const fillLen = targetWidth - 1 - 1 - statusLen - 1 - 2
@@ -1252,8 +1408,8 @@ export class Spinner {
     this.alertLines = this.wrapIndentedText(message, maxWidth)
     this.alertScrollOffset = 0
 
-    const neededHeight = this.alertLines.length + 2
-    const newHeight = Math.max(3, Math.min(maxHeight, neededHeight))
+    const neededHeight = this.alertLines.length + this.getBaseDialogHeight()
+    const newHeight = Math.max(this.getBaseDialogHeight() + 1, Math.min(maxHeight, neededHeight))
     this.setOverlayHeight(newHeight)
     this.renderAlert()
   }
@@ -1279,6 +1435,8 @@ export class Spinner {
     let promptCol: number | undefined
 
     const isTop = this.position === 'top'
+    const topTabRows = this.getTopTabRows()
+    const framedTabs = isTop ? this.buildFramedTopTabRows(targetWidth) : null
     const headerIdx = isTop ? K - 1 : 0
     const promptIdx = isTop ? K - 2 : K - 1
 
@@ -1286,7 +1444,9 @@ export class Spinner {
       const r = this.getRowForIndex(i, K, totalRows)
       let content = ''
 
-      if (i === headerIdx) {
+      if (framedTabs && i < topTabRows) {
+        content = framedTabs[i]
+      } else if (i === headerIdx) {
         const eyeGlyph = HAL_EYE
         const eye = this.alertColor === 'red' ? chalk.bold.hex(palette.danger)(eyeGlyph) : chalk.bold.hex(palette.warn)(eyeGlyph)
         const statusText = this.alertColor === 'red' ? chalk.bold.hex(palette.danger)(this.alertStatus) : chalk.bold.hex(palette.warn)(this.alertStatus)
@@ -1301,7 +1461,7 @@ export class Spinner {
         content = this.buildFramedRow(leftStyled, promptText.length, targetWidth)
         promptCol = 3 + promptText.length
       } else {
-        const lineText = visibleLines[isTop ? i : i - 1] ?? ''
+        const lineText = visibleLines[isTop ? i - topTabRows : i - 1] ?? ''
         let leftStyled = chalk.hex(palette.text)(lineText)
         if (lineText.startsWith('Hal detected ')) {
           leftStyled = chalk.bold.hex(palette.danger)(lineText)
@@ -1363,6 +1523,8 @@ export class Spinner {
     let activePromptCol: number | undefined
 
     const isTop = this.position === 'top'
+    const topTabRows = this.getTopTabRows()
+    const framedTabs = isTop ? this.buildFramedTopTabRows(targetWidth) : null
     const headerIdx = isTop ? K - 1 : 0
     const promptIdx = isTop ? K - 2 : K - 1
 
@@ -1370,7 +1532,9 @@ export class Spinner {
       const r = this.getRowForIndex(i, K, totalRows)
       let content = ''
 
-      if (i === headerIdx) {
+      if (framedTabs && i < topTabRows) {
+        content = framedTabs[i]
+      } else if (i === headerIdx) {
         const eyeGlyph = HAL_EYE
         const eye = this.chatThinking ? chalk.bold.hex(palette.warn)(eyeGlyph) : chalk.bold.hex(palette.accent)(eyeGlyph)
         const statusText = this.chatThinking ? chalk.bold.hex(palette.warn)('Thinking') : chalk.bold.hex(palette.accent)('Ask')
@@ -1411,7 +1575,7 @@ export class Spinner {
           activePromptCol = 3 + prefixLen + relativeCursor
         }
       } else {
-        const historyIdx = isTop ? i : i - 1
+        const historyIdx = isTop ? i - topTabRows : i - 1
         const entry = visibleHistory[historyIdx]
         if (entry) {
           const displayText = this.formatChatHistoryLine(entry)
@@ -1497,7 +1661,7 @@ export class Spinner {
     this.promptMode = true
     this.promptText = text
     this.promptCursor = cursorOffset !== undefined ? Math.max(0, Math.min(text.length, cursorOffset)) : text.length
-    this.setOverlayHeight(BASE_DIALOG_HEIGHT)
+    this.setOverlayHeight(this.getBaseDialogHeight())
     this.refresh()
   }
 
@@ -1603,7 +1767,7 @@ export class Spinner {
 
     const tabs = this.tabBarProvider?.() || []
     const tabsWidth = tabs.reduce((sum, tab, idx) => sum + tab.label.length + 7 + (idx > 0 ? 1 : 0), 0)
-    const reservedForTabs = (!activeMsg && tabs.length > 0)
+    const reservedForTabs = (this.position !== 'top' && !activeMsg && tabs.length > 0)
       ? Math.min(Math.floor(targetWidth * 0.6), tabsWidth)
       : 0
 
@@ -1641,18 +1805,31 @@ export class Spinner {
     const palette = this.palette()
     const cols = process.stdout.columns || 80
     const rows = process.stdout.rows || 24
-    const targetRow = this.position === 'top' ? 1 : rows
     const targetWidth = Math.max(0, cols - 1)
     const { save, restore } = this.getCursorSaveRestore()
-    const lineRaw = this.buildHeaderBorderRow(targetWidth, leftSide)
     const bgSeq = chalk.bgHex(palette.bg)(' ').replace(' ', '').replace('\x1b[49m', '')
-    const styledLine = chalk.bgHex(palette.bg)(lineRaw)
-    // eslint-disable-next-line no-control-regex
-    const coloredLine = bgSeq ? styledLine.replace(/\x1b\[0m/g, `\x1b[0m${bgSeq}`).replace(/\x1b\[49m$/, '') : styledLine
-    const finalLine = bgSeq ? `${coloredLine}${bgSeq}\x1b[K\x1b[0m` : `${coloredLine}\x1b[K`
+    const styleLine = (raw: string) => {
+      const styled = chalk.bgHex(palette.bg)(raw)
+      // eslint-disable-next-line no-control-regex
+      const colored = bgSeq ? styled.replace(/\x1b\[0m/g, `\x1b[0m${bgSeq}`).replace(/\x1b\[49m$/, '') : styled
+      return bgSeq ? `${colored}${bgSeq}\x1b[K\x1b[0m` : `${colored}\x1b[K`
+    }
 
+    const lineRaw = this.buildHeaderBorderRow(targetWidth, leftSide)
+    const finalLine = styleLine(lineRaw)
     const showCursor = this.cursorHiddenProvider?.() ? '' : '\x1b[?25h'
-    process.stdout.write(`\x1b[?25l${save}\x1b[${targetRow};1H${finalLine}${restore}${showCursor}`)
+
+    if (this.position === 'top') {
+      const [tabTopRaw, tabMidRaw] = this.buildFramedTopTabRows(targetWidth)
+      const statusRow = Math.min(rows, TOP_TAB_BAR_ROWS + 1)
+      const tabSeq = rows >= 3
+        ? `\x1b[1;1H${styleLine(tabTopRaw)}\x1b[2;1H${styleLine(tabMidRaw)}`
+        : ''
+      process.stdout.write(`\x1b[?25l${save}${tabSeq}\x1b[${statusRow};1H${finalLine}${restore}${showCursor}`)
+      return
+    }
+
+    process.stdout.write(`\x1b[?25l${save}\x1b[${rows};1H${finalLine}${restore}${showCursor}`)
   }
 
   private renderBottomBar(content: string, leftSide?: string, cursorCol?: number) {
@@ -1661,21 +1838,32 @@ export class Spinner {
     const rows = process.stdout.rows || 24
     const targetWidth = Math.max(0, cols - 1)
     const { save, restore } = this.getCursorSaveRestore()
-    const topBorderRaw = this.buildHeaderBorderRow(targetWidth, leftSide)
     const bgSeq = chalk.bgHex(palette.bg)(' ').replace(' ', '').replace('\x1b[49m', '')
-    const styledTop = chalk.bgHex(palette.bg)(topBorderRaw)
-    // eslint-disable-next-line no-control-regex
-    const coloredTop = bgSeq ? styledTop.replace(/\x1b\[0m/g, `\x1b[0m${bgSeq}`).replace(/\x1b\[49m$/, '') : styledTop
-    const finalTop = bgSeq ? `${coloredTop}${bgSeq}\x1b[K\x1b[0m` : `${coloredTop}\x1b[K`
-    const headerRow = this.position === 'top' ? Math.min(rows, 2) : Math.max(1, rows - 1)
-    const contentRow = this.position === 'top' ? 1 : rows
+    const styleLine = (raw: string) => {
+      const styled = chalk.bgHex(palette.bg)(raw)
+      // eslint-disable-next-line no-control-regex
+      const colored = bgSeq ? styled.replace(/\x1b\[0m/g, `\x1b[0m${bgSeq}`).replace(/\x1b\[49m$/, '') : styled
+      return bgSeq ? `${colored}${bgSeq}\x1b[K\x1b[0m` : `${colored}\x1b[K`
+    }
+
+    const topBorderRaw = this.buildHeaderBorderRow(targetWidth, leftSide)
+    const finalTop = styleLine(topBorderRaw)
+    const isTop = this.position === 'top'
+    const topTabRows = this.getTopTabRows()
+    const headerRow = isTop ? Math.min(rows, topTabRows + 2) : Math.max(1, rows - 1)
+    const contentRow = isTop ? Math.min(rows, topTabRows + 1) : rows
+    let prefixSeq = ''
+    if (isTop && rows >= 3) {
+      const [tabTopRaw, tabMidRaw] = this.buildFramedTopTabRows(targetWidth)
+      prefixSeq = `\x1b[1;1H${styleLine(tabTopRaw)}\x1b[2;1H${styleLine(tabMidRaw)}`
+    }
     const topSeq = rows > 1 ? `\x1b[${headerRow};1H${finalTop}` : ''
 
     if (cursorCol !== undefined) {
-      process.stdout.write(`\x1b[?25l${topSeq}\x1b[${contentRow};1H${content}\x1b[${contentRow};${cursorCol}H\x1b[?25h`)
+      process.stdout.write(`\x1b[?25l${prefixSeq}${topSeq}\x1b[${contentRow};1H${content}\x1b[${contentRow};${cursorCol}H\x1b[?25h`)
     } else {
       const showCursor = this.cursorHiddenProvider?.() ? '' : '\x1b[?25h'
-      process.stdout.write(`\x1b[?25l${save}${topSeq}\x1b[${contentRow};1H${content}${restore}${showCursor}`)
+      process.stdout.write(`\x1b[?25l${save}${prefixSeq}${topSeq}\x1b[${contentRow};1H${content}${restore}${showCursor}`)
     }
   }
 }

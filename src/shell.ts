@@ -302,8 +302,9 @@ export class ShellSession implements InteractionHandler {
     const cleanEnv: Record<string, string> = {}
     const cols = process.stdout.columns || 80
     const totalRows = process.stdout.rows || 24
-    const rows = Math.max(1, totalRows - 1)
     const config = loadConfig()
+    const statusBarPosition = options.statusBarPosition ?? getStatusBarPosition(config)
+    const rows = Math.max(1, totalRows - (statusBarPosition === 'top' ? 3 : 1))
     const shortcut = options.shortcut !== undefined ? options.shortcut : (config.shortcut || 'ctrl+space')
 
     this.llmOptions = options
@@ -428,7 +429,7 @@ export class ShellSession implements InteractionHandler {
   }
 
   handleResize(cols: number, totalRows: number) {
-    const rows = this.isHiddenForApp ? totalRows : Math.max(1, totalRows - 1)
+    const rows = this.isHiddenForApp ? totalRows : Math.max(1, totalRows - this.spinner.getBaseBarHeight())
     this.ptyProcess.resize(cols, rows)
     this.terminal.resize(cols, rows)
     if (this.isActive && process.stdout.isTTY && !this.isHiddenForApp) {
@@ -568,7 +569,7 @@ export class ShellSession implements InteractionHandler {
   }
 
   private getViewportRowOffset(): number {
-    return (!this.isHiddenForApp && this.statusBarPosition === 'top') ? 1 : 0
+    return (!this.isHiddenForApp && this.statusBarPosition === 'top') ? this.spinner.getBaseBarHeight() : 0
   }
 
   private getPhysicalCursorPosition(): { row: number, col: number } {
@@ -582,7 +583,7 @@ export class ShellSession implements InteractionHandler {
   attach() {
     const cols = process.stdout.columns || 80
     const totalRows = process.stdout.rows || 24
-    const rows = this.isHiddenForApp ? totalRows : Math.max(1, totalRows - 1)
+    const rows = this.isHiddenForApp ? totalRows : Math.max(1, totalRows - this.spinner.getBaseBarHeight())
 
     this.isActive = true
     this.hasUnreadActivity = false
@@ -822,7 +823,7 @@ export class ShellSession implements InteractionHandler {
               this.scheduleOverlayBackgroundRepaint()
             } else {
               const transformed = this.statusBarPosition === 'top'
-                ? this.topBarTransformer.transform(processData, process.stdout.rows || 24)
+                ? this.topBarTransformer.transform(processData, process.stdout.rows || 24, this.getViewportRowOffset())
                 : processData
               const { output: stdoutData, endedWithCR } = preserveBareLineFeeds(transformed, this.lastStdoutEndedWithCR)
               this.lastStdoutEndedWithCR = endedWithCR
@@ -1865,7 +1866,7 @@ export class ShellSession implements InteractionHandler {
 
   private writeInputToPty(chunk: string) {
     const ptyChunk = (this.statusBarPosition === 'top' && !this.isHiddenForApp)
-      ? shiftInputRowsForTopBar(chunk, process.stdout.rows || 24)
+      ? shiftInputRowsForTopBar(chunk, process.stdout.rows || 24, this.getViewportRowOffset())
       : chunk
     this.ptyProcess.write(ptyChunk)
   }
@@ -2051,7 +2052,7 @@ export class ShellSession implements InteractionHandler {
       const totalRows = process.stdout.rows || 24
       const barHeight = this.spinner.getBarHeight()
       const rowOffset = this.getViewportRowOffset()
-      const startRow = this.statusBarPosition === 'top' ? barHeight : 1
+      const startRow = this.statusBarPosition === 'top' ? Math.max(1, barHeight + 1 - rowOffset) : 1
       const endRow = this.statusBarPosition === 'top' ? this.terminal.rows : Math.max(0, totalRows - barHeight)
       if (endRow < startRow) return
       const rendered = renderTerminalRows(this.terminal, startRow, endRow, rowOffset)
@@ -2490,7 +2491,7 @@ export class ShellSession implements InteractionHandler {
     this.topBarTransformer.reset()
     const cols = process.stdout.columns || 80
     const totalRows = process.stdout.rows || 24
-    const rows = Math.max(1, totalRows - 1)
+    const rows = Math.max(1, totalRows - this.spinner.getBaseBarHeight())
     this.ptyProcess.resize(cols, rows)
     this.terminal.resize(cols, rows)
     if (this.isActive) {

@@ -186,10 +186,12 @@ export class TopBarAnsiTransformer {
     this.originMode = false
   }
 
-  transform(chunk: string, totalRows: number): string {
-    const maxRow = Math.max(2, totalRows)
-    const maxLogicalRow = Math.max(1, maxRow - 1)
-    const clampRow = (row: number) => Math.max(2, Math.min(maxRow, row + 1))
+  transform(chunk: string, totalRows: number, rowOffset = 1): string {
+    const offset = Math.max(0, rowOffset)
+    const firstPhysRow = Math.min(Math.max(1, totalRows), 1 + offset)
+    const maxRow = Math.max(firstPhysRow, totalRows)
+    const maxLogicalRow = Math.max(1, maxRow - offset)
+    const clampRow = (row: number) => Math.max(firstPhysRow, Math.min(maxRow, row + offset))
     const combined = this.pending + chunk
 
     this.pending = ''
@@ -215,7 +217,7 @@ export class TopBarAnsiTransformer {
     return input.replace(/\x1bc|\x1b\[([\x30-\x3f]*)([\x20-\x2f]*)([\x40-\x7e])/g, (match, params?: string, inter?: string, final?: string) => {
       if (match === '\x1bc') {
         this.originMode = false
-        return `\x1bc\x1b[2;${maxRow}r\x1b[2;1H`
+        return `\x1bc\x1b[${firstPhysRow};${maxRow}r\x1b[${firstPhysRow};1H`
       }
 
       if (inter) {
@@ -233,9 +235,9 @@ export class TopBarAnsiTransformer {
         if (modes.some(m => m === 1049 || m === 1047 || m === 47)) {
           this.originMode = false
           if (final === 'h') {
-            return `${match}\x1b[2;${maxRow}r\x1b[2;1H`
+            return `${match}\x1b[${firstPhysRow};${maxRow}r\x1b[${firstPhysRow};1H`
           }
-          return `${match}\x1b7\x1b[2;${maxRow}r\x1b8`
+          return `${match}\x1b7\x1b[${firstPhysRow};${maxRow}r\x1b8`
         }
         return match
       }
@@ -266,7 +268,7 @@ export class TopBarAnsiTransformer {
 
       // DECSTBM: \x1b[r, \x1b[0;0r, \x1b[t;br, \x1b[tr, \x1b[;br
       if (final === 'r' && /^\d*(?:;\d*)?$/.test(paramStr)) {
-        let physTop = 2
+        let physTop = firstPhysRow
         let physBottom = maxRow
 
         if (paramStr !== '' && paramStr !== ';' && paramStr !== '0' && paramStr !== '0;0') {
@@ -280,7 +282,7 @@ export class TopBarAnsiTransformer {
         }
 
         const seq = `\x1b[${physTop};${physBottom}r`
-        return this.originMode ? seq : `${seq}\x1b[2;1H`
+        return this.originMode ? seq : `${seq}\x1b[${firstPhysRow};1H`
       }
 
       return match
@@ -288,12 +290,13 @@ export class TopBarAnsiTransformer {
   }
 }
 
-export function shiftAnsiRowsForTopBar(data: string, totalRows: number): string {
-  return new TopBarAnsiTransformer().transform(data, totalRows)
+export function shiftAnsiRowsForTopBar(data: string, totalRows: number, rowOffset = 1): string {
+  return new TopBarAnsiTransformer().transform(data, totalRows, rowOffset)
 }
 
-export function shiftInputRowsForTopBar(chunk: string, totalRows: number): string {
-  const maxLogicalRow = Math.max(1, totalRows - 1)
+export function shiftInputRowsForTopBar(chunk: string, totalRows: number, rowOffset = 1): string {
+  const offset = Math.max(0, rowOffset)
+  const maxLogicalRow = Math.max(1, totalRows - offset)
 
   if (!chunk.includes('\x1b[')) {
     return chunk
@@ -303,13 +306,13 @@ export function shiftInputRowsForTopBar(chunk: string, totalRows: number): strin
     // Cursor Position Report (CPR): \x1b[<row>;<col>R
     // eslint-disable-next-line no-control-regex
     .replace(/\x1b\[(\d+);(\d+)R/g, (_match, rowStr: string, colStr: string) => {
-      const row = Math.max(1, Math.min(maxLogicalRow, parseInt(rowStr, 10) - 1))
+      const row = Math.max(1, Math.min(maxLogicalRow, parseInt(rowStr, 10) - offset))
       return `\x1b[${row};${colStr}R`
     })
     // SGR mouse events: \x1b[<btn;col;rowM / \x1b[<btn;col;rowm
     // eslint-disable-next-line no-control-regex
     .replace(/\x1b\[<(\d+);(\d+);(\d+)([Mm])/g, (_match, btn: string, col: string, rowStr: string, kind: string) => {
-      const row = Math.max(1, Math.min(maxLogicalRow, parseInt(rowStr, 10) - 1))
+      const row = Math.max(1, Math.min(maxLogicalRow, parseInt(rowStr, 10) - offset))
       return `\x1b[<${btn};${col};${row}${kind}`
     })
 }

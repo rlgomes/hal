@@ -211,28 +211,36 @@ describe('spinner tab bar integration', () => {
       ])
 
       spinner.setupScrollRegion()
-      expect(writtenChunks[writtenChunks.length - 1]).toContain('\x1b[2;24r')
+      expect(writtenChunks[writtenChunks.length - 1]).toContain('\x1b[4;24r')
 
       spinner.idle(true)
       const lastRaw = writtenChunks[writtenChunks.length - 1]
       expect(lastRaw).toContain('\x1b[1;1H')
+      expect(lastRaw).toContain('\x1b[2;1H')
+      expect(lastRaw).toContain('\x1b[3;1H')
 
-      const header = getLastRenderedHeader()
-      const tabsIdx = header.indexOf('[ 1: hal ]')
-      const statusIdx = header.indexOf('Watching')
-      expect(tabsIdx).toBeGreaterThan(-1)
-      expect(statusIdx).toBeGreaterThan(tabsIdx)
-      expect(header.startsWith('╰─ [ 1: hal ] [ 2: api ]')).toBe(true)
+      const lastClean = stripAnsi(lastRaw)
+      expect(lastClean).toContain('╭────────╮ ╭────────╮')
+      expect(lastClean).toContain('│ 1: hal │ │ 2: api │')
+
+      const header = lastClean.match(/(╰─.*─╯)/)?.[1] || ''
+      expect(header.startsWith('╰─')).toBe(true)
+      expect(header).toContain('Watching')
       expect(header.endsWith('─╯')).toBe(true)
 
-      // Open chat dialog on top: body/prompt above, U-shaped status line at the bottom of the dialog
+      // Open chat dialog on top: framed tabs stay pinned on rows 1-2, status border slides to bottom of dialog
       spinner.openChatView('hello')
       const chatRaw = writtenChunks[writtenChunks.length - 1]
       const chatHeight = spinner.getBarHeight()
+      expect(chatRaw).toContain('\x1b[1;1H')
+      expect(chatRaw).toContain('\x1b[2;1H')
       expect(chatRaw).toContain(`\x1b[${chatHeight - 1};1H`)
       expect(chatRaw).toContain(`\x1b[${chatHeight};1H`)
-      const chatHeader = getLastRenderedHeader()
-      expect(chatHeader.startsWith('╰─ [ 1: hal ] [ 2: api ]')).toBe(true)
+      const chatClean = stripAnsi(chatRaw)
+      expect(chatClean).toContain('╭────────╮ ╭────────╮')
+      expect(chatClean).toContain('│ 1: hal │ │ 2: api │')
+      const chatHeader = chatClean.match(/(╰─.*─╯)/)?.[1] || ''
+      expect(chatHeader.startsWith('╰─')).toBe(true)
       expect(chatHeader).toContain('Ask')
       expect(chatHeader.endsWith('─╯')).toBe(true)
     } finally {
@@ -409,11 +417,11 @@ describe('hal session tabs integration', () => {
         if (step === 0 && clean.includes('Starting Hal Shell [')) {
           const match = clean.match(/Starting Hal Shell \[([^\]]+)\]/)
           if (match) sessionId1 = match[1]
-          if (clean.includes(`[ 1: ${startDirLabel} ]`)) {
+          if (clean.includes(`│ 1: ${startDirLabel} │`)) {
             const headerMatch = clean.match(/╰─[^\n]*╯/)
             expect(headerMatch).not.toBeNull()
             const header = headerMatch![0]
-            expect(header.indexOf(`[ 1: ${startDirLabel} ]`)).toBeLessThan(header.indexOf('Watching'))
+            expect(header).toContain('Watching')
             step = 1
             // Change directory in tab 1 and print a unique marker
             setTimeout(() => {
@@ -443,7 +451,7 @@ describe('hal session tabs integration', () => {
           setTimeout(() => {
             proc.write('\x1bp')
           }, 150)
-        } else if (step === 4 && clean.includes(`[ 1: ${tab1Label} ]`)) {
+        } else if (step === 4 && clean.includes(`│ 1: ${tab1Label} │`)) {
           step = 5
           // Close tab 1 with Alt+w, then exit remaining tab 2
           setTimeout(() => {
@@ -543,18 +551,18 @@ describe('hal session tabs integration', () => {
         output += data
         const clean = stripAnsi(output)
 
-        if (step === 0 && clean.includes(`[ 1: ${startDirLabel} ]`)) {
+        if (step === 0 && clean.includes(`│ 1: ${startDirLabel} │`)) {
           step = 1
           setTimeout(() => {
             proc.write('sleep 5\r')
           }, 100)
-        } else if (step === 1 && clean.includes('[ 1: sleep ]')) {
+        } else if (step === 1 && clean.includes('│ 1: sleep │')) {
           step = 2
           output = ''
           setTimeout(() => {
             proc.write('\x03')
           }, 100)
-        } else if (step === 2 && clean.includes(`[ 1: ${startDirLabel} ]`)) {
+        } else if (step === 2 && clean.includes(`│ 1: ${startDirLabel} │`)) {
           cleanup()
         }
       })

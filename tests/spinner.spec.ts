@@ -1232,6 +1232,18 @@ describe('spinner', () => {
       Object.defineProperty(process.stdout, 'columns', { value: 15, configurable: true })
       spinner.idle(true)
 
+      // Bottom-bar overflow windowing (formatTabStrip) with ‹ and › indicators + narrow fallback
+      spinner.setPosition('bottom')
+      Object.defineProperty(process.stdout, 'columns', { value: 40, configurable: true })
+      writtenChunks.length = 0
+      spinner.idle(true)
+      const narrowBottom = stripAnsi(writtenChunks.join(''))
+      expect(narrowBottom).toContain('‹')
+      expect(narrowBottom).toContain('›')
+      Object.defineProperty(process.stdout, 'columns', { value: 15, configurable: true })
+      spinner.idle(true)
+      spinner.setPosition('top')
+
       // Restore normal width
       Object.defineProperty(process.stdout, 'columns', { value: 80, configurable: true })
 
