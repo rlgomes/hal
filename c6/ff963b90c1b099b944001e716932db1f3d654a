@@ -1,0 +1,19 @@
+src/tools/tabs.ts
+  s_c3384679f9b4d7::t_9568821f8b7e92 19-33,38,59-60,65-105,157-227,279-298,389-413,451
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c6ff963b90c1b099b944001e716932db1f3d654a",
+  "prompts": {},
+  "sessions": {
+    "s_c3384679f9b4d7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "df9fe5da-e954-4139-85bc-2e23d7e77939",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
