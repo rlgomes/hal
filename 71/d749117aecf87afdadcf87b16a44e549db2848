@@ -1,0 +1,24 @@
+package-lock.json
+  h_f290e669d7cd1b 161,164,886-892,894,897-898,901-906,908,911-912,2028,3118,3120,3259,5798,6617
+src/shell.ts
+  h_f290e669d7cd1b 224,269,382,2226-2229,2248,2254-2262
+src/tabs.ts
+  h_f290e669d7cd1b 59-84,86-89,91-94,100-101,103-109,112-118,248,539-543
+tests/shell.unit.spec.ts
+  h_f290e669d7cd1b 625,627,630,633-634,637-648
+tests/tabs.spec.ts
+  h_f290e669d7cd1b 46,55-59,61-86
+tests/tabs.unit.spec.ts
+  h_f290e669d7cd1b 131,136-139,220-244
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "71d749117aecf87afdadcf87b16a44e549db2848",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
