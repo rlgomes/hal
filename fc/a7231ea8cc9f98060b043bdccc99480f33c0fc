@@ -1,0 +1,19 @@
+src/config.ts
+  s_5d4e8ffd38dbe5::t_2b1d3f5f964a7c 147-178,187-189,199-369
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fca7231ea8cc9f98060b043bdccc99480f33c0fc",
+  "prompts": {},
+  "sessions": {
+    "s_5d4e8ffd38dbe5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "49ca34b5-48a1-4ece-91e8-a52e49a78456",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
