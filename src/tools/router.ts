@@ -74,6 +74,7 @@ const TAB_TOOLS = new Set([
   'list_tabs',
   'open_tab',
   'switch_tab',
+  'move_tab',
   'close_tabs'
 ])
 
@@ -103,7 +104,7 @@ const PERSONALITY_INTENT_PATTERN = /\b(personality|humor|sarcasm|sarcastic|hones
 const RECIPE_TEACHING_PATTERN = /\b((?:when(?:ever)?|if)\s+i\s+(?:ask|say|tell|type|prompt)\b|this\s+is\s+how\s+i\b|here'?s?\s+how\s+i\b|remember\s+how\s+(?:i|to)\b|teach\s+you\b|(?:save|add|create|define|register)\s+(?:a\s+|this\s+|the\s+|new\s+)?(?:recipe|trick|macro|shortcut)\b|save\s+(?:this|a)\s+command\b)/i
 const RECIPE_INTENT_PATTERN = /\b(recipe|recipes|trick|tricks|macro|macros|shortcut|shortcuts|this\s+is\s+how\s+i|here'?s?\s+how\s+i|remember\s+how\s+(i|to)|teach\s+you|save\s+(this|a)\s+(command|recipe)|when(ever)?\s+i\s+(ask|say|tell|type|prompt)|if\s+i\s+(ask|say|tell|type|prompt)\s+(you\s+)?(to\s+)?.*(run|execute|do)|you\s+should\s+(simply\s+|just\s+)?(run|execute))\b/i
 const TAB_INTENT_PATTERN = /\b(tab|tabs)\b/i
-const PURE_TAB_ACTION_PATTERN = /\b(add|open|create|new|switch|go\s+to|next|prev|previous|close|remove|kill|list|show)\b.*\b(tab|tabs)\b|\b(tab|tabs)\b.*\b(add|open|create|new|switch|next|prev|previous|close|remove|kill|list|show)\b/i
+const PURE_TAB_ACTION_PATTERN = /\b(add|open|create|new|switch|go\s+to|next|prev|previous|move|shift|reorder|close|remove|kill|list|show)\b.*\b(tab|tabs)\b|\b(tab|tabs)\b.*\b(add|open|create|new|switch|next|prev|previous|move|shift|reorder|close|remove|kill|list|show)\b/i
 const COMMAND_IN_TAB_PATTERN = /\b(run|exec|execute|running|start|launch)\b/i
 
 export function isRecipeTeachingIntent(input: string): boolean {

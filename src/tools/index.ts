@@ -43,7 +43,9 @@ export type {
   DirectTabIntent,
   TabCloseResult,
   TabController,
-  TabInfo
+  TabInfo,
+  TabMoveResult,
+  TabMoveTarget
 } from './tabs'
 
 export interface ToolContext {

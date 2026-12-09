@@ -16,10 +16,26 @@ export interface TabCloseResult {
   remaining: TabInfo[]
 }
 
+export interface TabMoveTarget {
+  index?: number
+  label?: string
+  position?: number
+  direction?: 'left' | 'right'
+  steps?: number
+}
+
+export interface TabMoveResult {
+  tab: TabInfo
+  fromIndex: number
+  toIndex: number
+  moved: boolean
+}
+
 export interface TabController {
   listTabs: () => TabInfo[]
   openTab: (options?: { cwd?: string, switchTo?: boolean, count?: number }) => Promise<TabInfo[]>
   switchTab: (target: { index?: number, direction?: 'next' | 'previous', label?: string }) => TabInfo | null
+  moveTab: (target: TabMoveTarget) => TabMoveResult | null
   closeTab: (target?: { index?: number, label?: string }) => TabCloseResult
   closeOtherTabs: (keep?: { index?: number, label?: string }) => TabCloseResult
 }
@@ -40,11 +56,53 @@ export type DirectTabIntent =
   | { type: 'open', count: number, switchTo: boolean }
   | { type: 'switch_index', index: number }
   | { type: 'switch_direction', direction: 'next' | 'previous' }
+  | { type: 'move_position', position: number | 'last', index?: number }
+  | { type: 'move_direction', direction: 'left' | 'right', steps: number, index?: number }
   | { type: 'close_current' }
   | { type: 'close_index', index: number }
   | { type: 'close_others', index?: number }
 
-const COMPLEX_TAB_MODIFIER_PATTERN = /\b(run|exec|execute|running|start|launch|in\s+(?:dir|folder|directory|path|[~/]))\b/i
+const COMPLEX_TAB_MODIFIER_PATTERN = /\b(run|exec|execute|running|launch|in\s+(?:dir|folder|directory|path|[~/]))\b|(?<!\b(?:the|to|at)\s+)\bstart\b/i
+const TAB_NUMBER_WORDS: Record<string, number> = {
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+  nine: 9,
+  first: 1,
+  second: 2,
+  third: 3,
+  fourth: 4,
+  fifth: 5,
+  sixth: 6,
+  seventh: 7,
+  eighth: 8,
+  ninth: 9
+}
+
+function parseTabNumberToken(token?: string): number | null {
+  if (!token) return null
+  const normalized = token.trim().toLowerCase()
+  if (/^\d+$/.test(normalized)) {
+    const parsed = parseInt(normalized, 10)
+    return parsed >= 1 ? parsed : null
+  }
+  return TAB_NUMBER_WORDS[normalized] ?? null
+}
+
+function formatMoveResult(result: TabMoveResult | null, controller: TabController): string {
+  if (!result) {
+    return `Could not move tab. Open tabs:\n${formatTabList(controller.listTabs())}`
+  }
+  if (!result.moved) {
+    return `Tab ${result.tab.index} (${result.tab.label}) is already at position ${result.toIndex}.`
+  }
+  return `Moved tab (${result.tab.label}) from position ${result.fromIndex} to position ${result.toIndex}.`
+}
 
 export function matchDirectTabIntent(input: string): DirectTabIntent | null {
   const trimmed = input.trim()
@@ -96,6 +154,77 @@ export function matchDirectTabIntent(input: string): DirectTabIntent | null {
     return { type: 'switch_direction', direction: 'previous' }
   }
 
+  // Move tab left / right (e.g. "move this tab left by 1", "move tab 3 right", "move this tab 2 positions left")
+  const moveDirAfterMatch = trimmed.match(
+    /\b(?:move|shift|reorder|put)\b\s+(?:(?:this|the|current|active)\s+tab|tab(?:\s*#?(\d+))?)\s+(?:to\s+the\s+)?(left|right|rigth)(?:\s+(?:by\s+)?(\d+|one|two|three|four|five|six|seven|eight|nine)\b)?/i
+  )
+  if (moveDirAfterMatch) {
+    const sourceIndex = moveDirAfterMatch[1] ? parseInt(moveDirAfterMatch[1], 10) : undefined
+    const direction = moveDirAfterMatch[2].toLowerCase() === 'left' ? 'left' : 'right'
+    const steps = parseTabNumberToken(moveDirAfterMatch[3]) ?? 1
+    return {
+      type: 'move_direction',
+      direction,
+      steps,
+      ...(sourceIndex !== undefined ? { index: sourceIndex } : {})
+    }
+  }
+
+  const moveDirBeforeMatch = trimmed.match(
+    /\b(?:move|shift|reorder|put)\b\s+(?:(?:this|the|current|active)\s+tab|tab(?:\s*#?(\d+))?)\s+(\d+|one|two|three|four|five|six|seven|eight|nine)\s+(?:(?:positions?|places?|spots?|spaces?|slots?|tabs?)\s+)?(?:to\s+the\s+)?(left|right|rigth)\b/i
+  )
+  if (moveDirBeforeMatch) {
+    const sourceIndex = moveDirBeforeMatch[1] ? parseInt(moveDirBeforeMatch[1], 10) : undefined
+    const steps = parseTabNumberToken(moveDirBeforeMatch[2]) ?? 1
+    const direction = moveDirBeforeMatch[3].toLowerCase() === 'left' ? 'left' : 'right'
+    return {
+      type: 'move_direction',
+      direction,
+      steps,
+      ...(sourceIndex !== undefined ? { index: sourceIndex } : {})
+    }
+  }
+
+  // Move tab to absolute position (e.g. "move this tab to position 1", "move tab 3 to 1", "move this tab to the first position")
+  const movePosMatch = trimmed.match(
+    /\b(?:move|shift|reorder|put)\b\s+(?:(?:this|the|current|active)\s+tab|tab(?:\s*#?(\d+))?)\s+(?:to|at|into)\s+(?:the\s+)?(?:(?:position|pos|slot|index|spot|place)\s*#?(\d+|one|two|three|four|five|six|seven|eight|nine|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth)|#?(\d+|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth)(?:\s+(?:position|pos|slot|spot|place))?)\b/i
+  )
+  if (movePosMatch) {
+    const sourceIndex = movePosMatch[1] ? parseInt(movePosMatch[1], 10) : undefined
+    const position = parseTabNumberToken(movePosMatch[2] ?? movePosMatch[3])
+    if (position !== null) {
+      return {
+        type: 'move_position',
+        position,
+        ...(sourceIndex !== undefined ? { index: sourceIndex } : {})
+      }
+    }
+  }
+
+  const moveStartMatch = trimmed.match(
+    /\b(?:move|shift|reorder|put)\b\s+(?:(?:this|the|current|active)\s+tab|tab(?:\s*#?(\d+))?)\s+(?:to|at)\s+(?:the\s+)?(?:start|beginning|front)\b/i
+  )
+  if (moveStartMatch) {
+    const sourceIndex = moveStartMatch[1] ? parseInt(moveStartMatch[1], 10) : undefined
+    return {
+      type: 'move_position',
+      position: 1,
+      ...(sourceIndex !== undefined ? { index: sourceIndex } : {})
+    }
+  }
+
+  const moveEndMatch = trimmed.match(
+    /\b(?:move|shift|reorder|put)\b\s+(?:(?:this|the|current|active)\s+tab|tab(?:\s*#?(\d+))?)\s+(?:to|at)\s+(?:the\s+)?(?:end|last(?:\s+(?:position|pos|slot|spot|place))?)\b/i
+  )
+  if (moveEndMatch) {
+    const sourceIndex = moveEndMatch[1] ? parseInt(moveEndMatch[1], 10) : undefined
+    return {
+      type: 'move_position',
+      position: 'last',
+      ...(sourceIndex !== undefined ? { index: sourceIndex } : {})
+    }
+  }
+
   // Switch to tab N (also handles common typo "swith to tab 2")
   const switchIdxMatch = trimmed.match(/\b(?:switch|swith|go|jump|move|focus|select)\b.*\btab\s*#?(\d+)\b/i) ||
     trimmed.match(/^tab\s*#?(\d+)$/i)
@@ -145,6 +274,26 @@ export async function executeDirectTabIntent(
       return `Tab ${intent.index} not found. Open tabs:\n${formatTabList(controller.listTabs())}`
     }
     return `Switched to tab ${target.index} (${target.label}).`
+  }
+
+  if (intent.type === 'move_position') {
+    const targetPosition = intent.position === 'last'
+      ? Math.max(1, controller.listTabs().length)
+      : intent.position
+    const result = controller.moveTab({
+      index: intent.index,
+      position: targetPosition
+    })
+    return formatMoveResult(result, controller)
+  }
+
+  if (intent.type === 'move_direction') {
+    const result = controller.moveTab({
+      index: intent.index,
+      direction: intent.direction,
+      steps: intent.steps
+    })
+    return formatMoveResult(result, controller)
   }
 
   if (intent.type === 'close_current') {
@@ -237,6 +386,31 @@ export function getTabTools(context: ToolContext) {
     }
   )
 
+  const moveTabTool = tool(
+    async ({ index, label, position, direction, steps }) => {
+      const result = controller.moveTab({
+        index,
+        label,
+        position,
+        direction,
+        steps
+      })
+      return formatMoveResult(result, controller)
+    },
+    {
+      name: 'move_tab',
+      description: 'Immediately move or reorder a Hal session tab without asking for confirmation, either to a 1-based position (e.g. position=1) or left/right by a number of steps (e.g. direction="left", steps=1). Defaults to moving the active tab.',
+      metadata: { breaksLoop: true, directUIOutput: true },
+      schema: z.object({
+        index: z.number().int().min(1).optional().describe('1-based tab number to move (defaults to active tab)'),
+        label: z.string().optional().describe('Tab name/label to move (case-insensitive)'),
+        position: z.number().int().min(1).optional().describe('1-based destination position to move the tab to (e.g. 1 for first)'),
+        direction: z.enum(['left', 'right']).optional().describe('Relative direction to move the tab'),
+        steps: z.number().int().min(1).optional().describe('Number of positions to move left or right (default 1)')
+      })
+    }
+  )
+
   const closeTabsTool = tool(
     async ({ mode, index, label }) => {
       let result: TabCloseResult
@@ -274,6 +448,7 @@ export function getTabTools(context: ToolContext) {
     listTabsTool,
     openTabTool,
     switchTabTool,
+    moveTabTool,
     closeTabsTool
   ]
 }

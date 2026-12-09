@@ -20,7 +20,8 @@ import { isMockLLM } from './llm'
 import {
   TabCloseResult,
   TabController,
-  TabInfo
+  TabInfo,
+  TabMoveResult
 } from './tools/tabs'
 import {
   ResolvedTabsConfig,
@@ -354,6 +355,23 @@ export class TabManager {
     this.switchToTab((this.activeIndex - 1 + this.sessions.length) % this.sessions.length)
   }
 
+  moveTab(fromIndex: number, toIndex: number): boolean {
+    if (fromIndex < 0 || fromIndex >= this.sessions.length) {
+      return false
+    }
+    const clampedTo = Math.max(0, Math.min(this.sessions.length - 1, toIndex))
+    if (fromIndex === clampedTo) {
+      return false
+    }
+
+    const activeSession = this.getActiveSession()
+    const [movedSession] = this.sessions.splice(fromIndex, 1)
+    this.sessions.splice(clampedTo, 0, movedSession)
+    this.activeIndex = activeSession ? this.sessions.indexOf(activeSession) : -1
+    this.getActiveSession()?.refreshStatusBar()
+    return true
+  }
+
   closeActiveTab(): void {
     const active = this.getActiveSession()
     if (!active) return
@@ -442,6 +460,36 @@ export class TabManager {
         if (idx === -1) return null
         this.switchToTab(idx)
         return this.getTabInfoList()[this.activeIndex] || null
+      },
+      moveTab: (target): TabMoveResult | null => {
+        const hasSource = target.index !== undefined || target.label !== undefined
+        const fromIdx = this.findTabIndex(hasSource ? { index: target.index, label: target.label } : undefined)
+        if (fromIdx === -1) return null
+
+        let toIdx: number
+        if (target.position !== undefined) {
+          if (target.position < 1) return null
+          toIdx = Math.max(0, Math.min(this.sessions.length - 1, target.position - 1))
+        } else if (target.direction === 'left') {
+          const steps = Math.max(1, target.steps ?? 1)
+          toIdx = Math.max(0, fromIdx - steps)
+        } else if (target.direction === 'right') {
+          const steps = Math.max(1, target.steps ?? 1)
+          toIdx = Math.min(this.sessions.length - 1, fromIdx + steps)
+        } else {
+          return null
+        }
+
+        const moved = this.moveTab(fromIdx, toIdx)
+        const tab = this.getTabInfoList()[toIdx]
+        if (!tab) return null
+
+        return {
+          tab,
+          fromIndex: fromIdx + 1,
+          toIndex: toIdx + 1,
+          moved
+        }
       },
       closeTab: (target): TabCloseResult => {
         const before = this.getTabInfoList()
@@ -538,6 +586,12 @@ export class TabManager {
       this.closeActiveTab()
     } else if (action.type === 'switch') {
       this.switchToTab(action.index)
+    } else if (action.type === 'move') {
+      this.getTabController().moveTab({
+        position: action.position,
+        direction: action.direction,
+        steps: action.steps
+      })
     }
   }
 

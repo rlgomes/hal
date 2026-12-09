@@ -195,19 +195,37 @@ export type TabAction =
   | { type: 'prev' }
   | { type: 'close' }
   | { type: 'switch', index: number }
+  | { type: 'move', position?: number, direction?: 'left' | 'right', steps?: number }
 
 export function parseTabCommand(query: string): TabAction | null {
   const parts = query.trim().toLowerCase().split(/\s+/)
-  if (parts[0] !== '/tab' || parts.length !== 2) {
+  if (parts[0] !== '/tab' || parts.length < 2) {
     return null
   }
   const sub = parts[1]
-  if (sub === 'new' || sub === 'create' || sub === 'open') return { type: 'new' }
-  if (sub === 'close') return { type: 'close' }
-  if (sub === 'next') return { type: 'next' }
-  if (sub === 'previous' || sub === 'prev') return { type: 'prev' }
-  if (/^[1-9]$/.test(sub)) {
-    return { type: 'switch', index: parseInt(sub, 10) - 1 }
+  if (parts.length === 2) {
+    if (sub === 'new' || sub === 'create' || sub === 'open') return { type: 'new' }
+    if (sub === 'close') return { type: 'close' }
+    if (sub === 'next') return { type: 'next' }
+    if (sub === 'previous' || sub === 'prev') return { type: 'prev' }
+    if (/^[1-9]$/.test(sub)) {
+      return { type: 'switch', index: parseInt(sub, 10) - 1 }
+    }
+    return null
+  }
+  if (sub === 'move' && (parts.length === 3 || parts.length === 4)) {
+    const target = parts[2]
+    if (parts.length === 3 && /^[1-9]\d*$/.test(target)) {
+      return { type: 'move', position: parseInt(target, 10) }
+    }
+    if (target === 'left' || target === 'right') {
+      if (parts.length === 3) {
+        return { type: 'move', direction: target, steps: 1 }
+      }
+      if (/^[1-9]\d*$/.test(parts[3])) {
+        return { type: 'move', direction: target, steps: parseInt(parts[3], 10) }
+      }
+    }
   }
   return null
 }
@@ -2302,7 +2320,7 @@ export class ShellSession implements InteractionHandler {
       const action = parseTabCommand(query)
       if (!action) {
         this.spinner.addChatPrompt(query.trim())
-        this.spinner.addChatResponse('Usage: /tab <new|close|next|previous|1-9>')
+        this.spinner.addChatResponse('Usage: /tab <new|close|next|previous|1-9|move <1-9|left|right> [steps]>')
         return true
       }
       if (!this.onTabActionCallback) {
@@ -2326,7 +2344,7 @@ export class ShellSession implements InteractionHandler {
     }
     if (cmd === '/help') {
       this.spinner.addChatPrompt('/help')
-      this.spinner.addChatResponse('Slash commands:\n/clear - Clear the chat window\n/reload - Restart Hal in place\n/tab new|close|next|previous|1-9 - Manage session tabs\n/shortcuts - Show configured keyboard shortcuts\n/exit - Exit Hal and close all sessions\n/help - Show available slash commands')
+      this.spinner.addChatResponse('Slash commands:\n/clear - Clear the chat window\n/reload - Restart Hal in place\n/tab new|close|next|previous|1-9|move <1-9|left|right> - Manage session tabs\n/shortcuts - Show configured keyboard shortcuts\n/exit - Exit Hal and close all sessions\n/help - Show available slash commands')
       return true
     }
     return false

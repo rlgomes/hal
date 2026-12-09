@@ -231,6 +231,33 @@ describe('TabManager unit tests', () => {
     expect(runSlash('/tab 1')).toBe(true)
     expect(manager.getActiveIndex()).toBe(0)
 
+    const [firstSession, secondSession] = manager.getSessions()
+    expect(runSlash('/tab move right')).toBe(true)
+    expect(manager.getActiveIndex()).toBe(1)
+    expect(manager.getSessions()).toEqual([secondSession, firstSession])
+
+    expect(runSlash('/tab move 1')).toBe(true)
+    expect(manager.getActiveIndex()).toBe(0)
+    expect(manager.getSessions()).toEqual([firstSession, secondSession])
+
+    expect(runSlash('/tab move right 2')).toBe(true)
+    expect(manager.getActiveIndex()).toBe(1)
+    expect(manager.getSessions()).toEqual([secondSession, firstSession])
+
+    expect(runSlash('/tab move left 1')).toBe(true)
+    expect(manager.getActiveIndex()).toBe(0)
+    expect(manager.getSessions()).toEqual([firstSession, secondSession])
+
+    // Moving an inactive tab updates activeIndex so the same session stays active
+    expect(manager.moveTab(1, 0)).toBe(true)
+    expect(manager.getActiveIndex()).toBe(1)
+    expect(manager.getActiveSession()).toBe(firstSession)
+    expect(manager.moveTab(-1, 0)).toBe(false)
+    expect(manager.getTabController().moveTab({ position: 0 })).toBeNull()
+    expect(manager.getTabController().moveTab({})).toBeNull()
+    expect(manager.moveTab(1, 0)).toBe(true)
+    expect(manager.getActiveIndex()).toBe(0)
+
     expect(runSlash('/tab close')).toBe(true)
     expect(manager.getSessions()).toHaveLength(1)
     expect(manager.getActiveIndex()).toBe(0)
@@ -330,15 +357,17 @@ describe('TabManager unit tests', () => {
 
     await manager.start()
     const tools = getTabTools({ tabController: manager.getTabController() } as unknown as ToolContext)
-    expect(tools.map(t => t.name)).toEqual(['list_tabs', 'open_tab', 'switch_tab', 'close_tabs'])
+    expect(tools.map(t => t.name)).toEqual(['list_tabs', 'open_tab', 'switch_tab', 'move_tab', 'close_tabs'])
 
     // Router selects tab tools only when input mentions tab/tabs
-    expect(selectToolsForInput(tools, { input: 'add another tab and switch to it' }).map(t => t.name)).toEqual(['list_tabs', 'open_tab', 'switch_tab', 'close_tabs'])
+    expect(selectToolsForInput(tools, { input: 'add another tab and switch to it' }).map(t => t.name)).toEqual(['list_tabs', 'open_tab', 'switch_tab', 'move_tab', 'close_tabs'])
+    expect(selectToolsForInput(tools, { input: 'move this tab to position 1' }).map(t => t.name)).toEqual(['list_tabs', 'open_tab', 'switch_tab', 'move_tab', 'close_tabs'])
     expect(selectToolsForInput(tools, { input: 'list files in this directory' })).toEqual([])
 
     const listTool = tools.find(t => t.name === 'list_tabs')!
     const openTool = tools.find(t => t.name === 'open_tab')!
     const switchTool = tools.find(t => t.name === 'switch_tab')!
+    const moveTool = tools.find(t => t.name === 'move_tab')!
     const closeTool = tools.find(t => t.name === 'close_tabs')!
 
     // Open a new tab and switch to it
@@ -370,6 +399,25 @@ describe('TabManager unit tests', () => {
     await switchTool.invoke({ direction: 'next' })
     expect(manager.getActiveIndex()).toBe(1)
 
+    // Move active tab to position 1 and back right via move_tab tool
+    const beforeMoveSessions = manager.getSessions()
+    const moveToFirstRes = await moveTool.invoke({ position: 1 })
+    expect(moveToFirstRes).toContain('from position 2 to position 1')
+    expect(manager.getActiveIndex()).toBe(0)
+    expect(manager.getSessions()[0]).toBe(beforeMoveSessions[1])
+    expect(manager.getSessions()[1]).toBe(beforeMoveSessions[0])
+
+    const alreadyFirstRes = await moveTool.invoke({ position: 1 })
+    expect(alreadyFirstRes).toContain('already at position 1')
+
+    const moveRightRes = await moveTool.invoke({ direction: 'right', steps: 1 })
+    expect(moveRightRes).toContain('from position 1 to position 2')
+    expect(manager.getActiveIndex()).toBe(1)
+    expect(manager.getSessions()[1]).toBe(beforeMoveSessions[1])
+
+    const invalidMoveRes = await moveTool.invoke({ index: 9, position: 1 })
+    expect(invalidMoveRes).toContain('Could not move tab')
+
     // Close all other tabs except the active one
     const closeOthersRes = await closeTool.invoke({ mode: 'others' })
     expect(closeOthersRes).toContain('Closed tab 1')
@@ -389,6 +437,17 @@ describe('TabManager unit tests', () => {
     expect(matchDirectTabIntent('add another tab and switch to it')).toEqual({ type: 'open', count: 1, switchTo: true })
     expect(matchDirectTabIntent('open 2 tabs in the background')).toEqual({ type: 'open', count: 2, switchTo: false })
     expect(matchDirectTabIntent('swith to tab 2')).toEqual({ type: 'switch_index', index: 2 })
+    expect(matchDirectTabIntent('move to tab 2')).toEqual({ type: 'switch_index', index: 2 })
+    expect(matchDirectTabIntent('move this tab to position 1')).toEqual({ type: 'move_position', position: 1 })
+    expect(matchDirectTabIntent('move tab 3 to position 1')).toEqual({ type: 'move_position', position: 1, index: 3 })
+    expect(matchDirectTabIntent('move this tab to the first position')).toEqual({ type: 'move_position', position: 1 })
+    expect(matchDirectTabIntent('move this tab to the start')).toEqual({ type: 'move_position', position: 1 })
+    expect(matchDirectTabIntent('move this tab to the end')).toEqual({ type: 'move_position', position: 'last' })
+    expect(matchDirectTabIntent('move this tab left by 1')).toEqual({ type: 'move_direction', direction: 'left', steps: 1 })
+    expect(matchDirectTabIntent('move this tab right by 2')).toEqual({ type: 'move_direction', direction: 'right', steps: 2 })
+    expect(matchDirectTabIntent('move this tab rigth by 1')).toEqual({ type: 'move_direction', direction: 'right', steps: 1 })
+    expect(matchDirectTabIntent('move this tab 2 positions left')).toEqual({ type: 'move_direction', direction: 'left', steps: 2 })
+    expect(matchDirectTabIntent('move tab 2 left by 1')).toEqual({ type: 'move_direction', direction: 'left', steps: 1, index: 2 })
     expect(matchDirectTabIntent('remove all tabs but this one')).toEqual({ type: 'close_others' })
     expect(matchDirectTabIntent('close this tab')).toEqual({ type: 'close_current' })
     expect(matchDirectTabIntent('open a tab and run npm test')).toBeNull()
@@ -400,6 +459,23 @@ describe('TabManager unit tests', () => {
 
     const directSwitch = await executeDirectTabIntent('swith to tab 1', manager.getTabController())
     expect(directSwitch).toContain('Switched to tab 1')
+    expect(manager.getActiveIndex()).toBe(0)
+
+    const sessionsBeforeDirectMove = manager.getSessions()
+    const directMoveRight = await executeDirectTabIntent('move this tab right by 1', manager.getTabController())
+    expect(directMoveRight).toContain('from position 1 to position 2')
+    expect(manager.getActiveIndex()).toBe(1)
+    expect(manager.getSessions()[1]).toBe(sessionsBeforeDirectMove[0])
+
+    const directMovePos1 = await executeDirectTabIntent('move this tab to position 1', manager.getTabController())
+    expect(directMovePos1).toContain('from position 2 to position 1')
+    expect(manager.getActiveIndex()).toBe(0)
+    expect(manager.getSessions()[0]).toBe(sessionsBeforeDirectMove[0])
+
+    const directMoveEnd = await executeDirectTabIntent('move this tab to the end', manager.getTabController())
+    expect(directMoveEnd).toContain('from position 1 to position 2')
+    expect(manager.getActiveIndex()).toBe(1)
+    await executeDirectTabIntent('move this tab left by 1', manager.getTabController())
     expect(manager.getActiveIndex()).toBe(0)
 
     const directCloseOthers = await executeDirectTabIntent('remove all tabs but this one', manager.getTabController())
