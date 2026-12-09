@@ -893,6 +893,7 @@ describe('ShellSession unit tests', () => {
 
       // Darwin process inspection helpers via mocked platform + execSync
       raw.pendingInput = ''
+      raw.cachedForegroundRunningAt = 0
       Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true })
       process.env.REAL_LLM = 'true'
       mockExecSyncImpl = (cmd: string) => {

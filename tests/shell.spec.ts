@@ -1912,7 +1912,7 @@ test('hal keeps running a prompt after Escape and reopens the dialog when the re
         expect(stripAnsi(output)).not.toContain('Watching')
       }
 
-      if (escapedWhileThinking && !completed && stripAnsi(output).includes('There are 2 other Hal sessions active.')) {
+      if (escapedWhileThinking && !completed && cleanOutput.includes('There are 2 other Hal sessions active.') && cleanOutput.includes('⦿  Ask')) {
         completed = true
         clearTimeout(timeout)
         try {

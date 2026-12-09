@@ -487,6 +487,8 @@ describe('hal session tabs integration', () => {
       let output = ''
       let step = 0
       let finished = false
+      let exited = false
+      let onExitedCallback: (() => void) | null = null
       let sessionId1 = ''
       let sessionId2 = ''
 
@@ -494,15 +496,30 @@ describe('hal session tabs integration', () => {
         if (finished) return
         finished = true
         clearTimeout(timeout)
+        let finalized = false
+        const finalize = () => {
+          if (finalized) return
+          finalized = true
+          fs.rmSync(tmpConfigDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+          fs.rmSync(tab1Dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+          if (err) reject(err)
+          else resolve()
+        }
+        if (exited) {
+          finalize()
+          return
+        }
+        const exitFallback = setTimeout(finalize, 1000)
+        onExitedCallback = () => {
+          clearTimeout(exitFallback)
+          finalize()
+        }
         try {
           proc.kill()
         } catch {
-          // ignore
+          clearTimeout(exitFallback)
+          finalize()
         }
-        fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-        fs.rmSync(tab1Dir, { recursive: true, force: true })
-        if (err) reject(err)
-        else resolve()
       }
 
       const timeout = setTimeout(() => {
@@ -512,11 +529,14 @@ describe('hal session tabs integration', () => {
       const proc = spawnHal(['--config', tmpConfigDir], {
         cols: 120,
         rows: 30,
-        env: { SHELL: 'bash' }
+        env: { SHELL: 'bash', REAL_LLM: 'true' }
       })
 
       proc.onExit(() => {
-        if (step >= 5) {
+        exited = true
+        if (onExitedCallback) {
+          onExitedCallback()
+        } else if (step >= 5) {
           cleanup()
         }
       })
@@ -584,19 +604,36 @@ describe('hal session tabs integration', () => {
     await new Promise<void>((resolve, reject) => {
       let output = ''
       let finished = false
+      let exited = false
+      let onExitedCallback: (() => void) | null = null
 
       const cleanup = (err?: Error) => {
         if (finished) return
         finished = true
         clearTimeout(timeout)
+        let finalized = false
+        const finalize = () => {
+          if (finalized) return
+          finalized = true
+          fs.rmSync(tmpConfigDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+          if (err) reject(err)
+          else resolve()
+        }
+        if (exited) {
+          finalize()
+          return
+        }
+        const exitFallback = setTimeout(finalize, 1000)
+        onExitedCallback = () => {
+          clearTimeout(exitFallback)
+          finalize()
+        }
         try {
           proc.kill()
         } catch {
-          // ignore
+          clearTimeout(exitFallback)
+          finalize()
         }
-        fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-        if (err) reject(err)
-        else resolve()
       }
 
       const timeout = setTimeout(() => {
@@ -606,7 +643,14 @@ describe('hal session tabs integration', () => {
       const proc = spawnHal(['--config', tmpConfigDir], {
         cols: 120,
         rows: 30,
-        env: { SHELL: 'bash' }
+        env: { SHELL: 'bash', REAL_LLM: 'true' }
+      })
+
+      proc.onExit(() => {
+        exited = true
+        if (onExitedCallback) {
+          onExitedCallback()
+        }
       })
 
       proc.onData((data) => {
@@ -633,19 +677,36 @@ describe('hal session tabs integration', () => {
       let output = ''
       let step = 0
       let finished = false
+      let exited = false
+      let onExitedCallback: (() => void) | null = null
 
       const cleanup = (err?: Error) => {
         if (finished) return
         finished = true
         clearTimeout(timeout)
+        let finalized = false
+        const finalize = () => {
+          if (finalized) return
+          finalized = true
+          fs.rmSync(tmpConfigDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+          if (err) reject(err)
+          else resolve()
+        }
+        if (exited) {
+          finalize()
+          return
+        }
+        const exitFallback = setTimeout(finalize, 1000)
+        onExitedCallback = () => {
+          clearTimeout(exitFallback)
+          finalize()
+        }
         try {
           proc.kill()
         } catch {
-          // ignore
+          clearTimeout(exitFallback)
+          finalize()
         }
-        fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-        if (err) reject(err)
-        else resolve()
       }
 
       const timeout = setTimeout(() => {
@@ -655,7 +716,14 @@ describe('hal session tabs integration', () => {
       const proc = spawnHal(['--config', tmpConfigDir], {
         cols: 120,
         rows: 30,
-        env: { SHELL: 'bash' }
+        env: { SHELL: 'bash', REAL_LLM: 'true' }
+      })
+
+      proc.onExit(() => {
+        exited = true
+        if (onExitedCallback) {
+          onExitedCallback()
+        }
       })
 
       proc.onData((data) => {
