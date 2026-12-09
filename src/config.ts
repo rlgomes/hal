@@ -144,6 +144,38 @@ export interface StatusBarConfig {
   position?: StatusBarPosition
 }
 
+export type TabModifier = 'ctrl' | 'alt' | 'cmd' | 'meta'
+
+export interface TabShortcutsConfig {
+  new?: string
+  next?: string
+  prev?: string
+  previous?: string
+  close?: string
+}
+
+export interface TabsConfig {
+  modifier?: string | string[]
+  modifiers?: string | string[]
+  shortcuts?: TabShortcutsConfig
+  [key: string]: unknown
+}
+
+export interface ResolvedTabShortcut {
+  modifiers: TabModifier[]
+  key: string
+}
+
+export interface ResolvedTabsConfig {
+  modifiers: TabModifier[]
+  shortcuts: {
+    new: ResolvedTabShortcut | null
+    next: ResolvedTabShortcut | null
+    prev: ResolvedTabShortcut | null
+    close: ResolvedTabShortcut | null
+  }
+}
+
 export interface Config {
   model?: string
   showThinking?: boolean
@@ -152,6 +184,9 @@ export interface Config {
   statusBarPosition?: StatusBarPosition
   status_bar?: StatusBarConfig
   statusBar?: StatusBarConfig
+  tab_modifier?: string | string[]
+  tabModifier?: string | string[]
+  tabs?: TabsConfig
   hide_for_apps?: string[]
   hideForApps?: string[]
   permissions?: PermissionsConfig
@@ -159,6 +194,177 @@ export interface Config {
   diagnostics?: DiagnosticsConfig
   routines?: RoutinesConfig
   personality?: PersonalityConfig
+}
+
+export const DEFAULT_TAB_MODIFIER: TabModifier = 'ctrl'
+
+function normalizeTabModifier(value: string): TabModifier | null {
+  const normalized = value.trim().toLowerCase()
+  if (normalized === 'ctrl' || normalized === 'control') return 'ctrl'
+  if (normalized === 'alt' || normalized === 'option' || normalized === 'opt') return 'alt'
+  if (normalized === 'cmd' || normalized === 'command' || normalized === 'super') return 'cmd'
+  if (normalized === 'meta') return 'meta'
+  return null
+}
+
+function parseTabModifiers(raw?: string | string[]): TabModifier[] {
+  if (raw === undefined || raw === null) {
+    return [DEFAULT_TAB_MODIFIER]
+  }
+  const values = Array.isArray(raw) ? raw : [raw]
+  const parsed: TabModifier[] = []
+  let explicitlyDisabled = false
+
+  if (values.length === 0) {
+    return []
+  }
+
+  for (const item of values) {
+    if (typeof item !== 'string') continue
+    const trimmed = item.trim().toLowerCase()
+    if (trimmed === 'none' || trimmed === 'disabled' || trimmed === 'off') {
+      explicitlyDisabled = true
+      continue
+    }
+    const mod = normalizeTabModifier(trimmed)
+    if (mod && !parsed.includes(mod)) {
+      parsed.push(mod)
+    }
+  }
+
+  if (parsed.length > 0) {
+    return parsed
+  }
+  return explicitlyDisabled ? [] : [DEFAULT_TAB_MODIFIER]
+}
+
+function parseTabActionShortcut(
+  raw: string | undefined,
+  defaultKey: string,
+  defaultModifiers: TabModifier[]
+): ResolvedTabShortcut | null {
+  if (raw === undefined || raw === null) {
+    return defaultModifiers.length > 0 ? { modifiers: [...defaultModifiers], key: defaultKey } : null
+  }
+  const trimmed = raw.trim().toLowerCase()
+  if (!trimmed || trimmed === 'none' || trimmed === 'disabled' || trimmed === 'off') {
+    return null
+  }
+  const plusIdx = trimmed.lastIndexOf('+')
+  if (plusIdx > 0 && plusIdx < trimmed.length - 1) {
+    const mod = normalizeTabModifier(trimmed.slice(0, plusIdx))
+    const key = trimmed.slice(plusIdx + 1).trim()
+    if (mod && key.length === 1) {
+      return { modifiers: [mod], key }
+    }
+  }
+  return defaultModifiers.length > 0 ? { modifiers: [...defaultModifiers], key: defaultKey } : null
+}
+
+export function getTabsConfig(config?: Config | TabsConfig): ResolvedTabsConfig {
+  const isRootConfig = Boolean(config && (
+    'tabs' in config ||
+    'tabModifier' in config ||
+    'tab_modifier' in config ||
+    'shortcut' in config ||
+    'model' in config
+  ))
+  const tabs: TabsConfig = isRootConfig
+    ? ((config as Config).tabs || {})
+    : ((config as TabsConfig) || {})
+  const rawModifiers = tabs.modifier ??
+    tabs.modifiers ??
+    (isRootConfig ? ((config as Config).tabModifier ?? (config as Config).tab_modifier) : undefined)
+  const modifiers = parseTabModifiers(rawModifiers)
+  const shortcuts = tabs.shortcuts || {}
+
+  return {
+    modifiers,
+    shortcuts: {
+      new: parseTabActionShortcut(shortcuts.new, 't', modifiers),
+      next: parseTabActionShortcut(shortcuts.next, 'n', modifiers),
+      prev: parseTabActionShortcut(shortcuts.prev ?? shortcuts.previous, 'p', modifiers),
+      close: parseTabActionShortcut(shortcuts.close, 'w', modifiers)
+    }
+  }
+}
+
+const TAB_MODIFIER_DISPLAY: Record<TabModifier, string> = {
+  ctrl: 'Ctrl',
+  alt: 'Alt',
+  cmd: 'Cmd',
+  meta: 'Meta'
+}
+
+function formatShortcutString(shortcut?: string): string {
+  if (!shortcut || shortcut.trim().toLowerCase() === 'none') {
+    return 'disabled'
+  }
+  return shortcut
+    .trim()
+    .split('+')
+    .map(part => {
+      const lower = part.trim().toLowerCase()
+      const normalized = normalizeTabModifier(lower)
+      if (normalized) return TAB_MODIFIER_DISPLAY[normalized]
+      if (lower === 'space') return 'Space'
+      return lower.length === 1 ? lower.toUpperCase() : part.trim()
+    })
+    .join('+')
+}
+
+function formatResolvedTabShortcut(shortcut: ResolvedTabShortcut | null): string {
+  if (!shortcut || shortcut.modifiers.length === 0) {
+    return 'disabled'
+  }
+  const keyLabel = shortcut.key.length === 1 ? shortcut.key.toUpperCase() : shortcut.key
+  return shortcut.modifiers.map(mod => `${TAB_MODIFIER_DISPLAY[mod]}+${keyLabel}`).join(' / ')
+}
+
+export function formatShortcutsMenu(options: {
+  shortcut?: string
+  diagnosticsShortcut?: string
+  tabsConfig: ResolvedTabsConfig
+  configPath?: string
+}): string {
+  const { shortcut, diagnosticsShortcut, tabsConfig, configPath } = options
+  const chatShortcutLabel = formatShortcutString(shortcut)
+  const diagShortcutLabel = diagnosticsShortcut && diagnosticsShortcut.trim().toLowerCase() !== 'none'
+    ? formatShortcutString(diagnosticsShortcut)
+    : null
+  const modifierSummary = tabsConfig.modifiers.length > 0
+    ? tabsConfig.modifiers.join(', ')
+    : 'none'
+  const switchLabel = tabsConfig.modifiers.length > 0
+    ? tabsConfig.modifiers.map(mod => `${TAB_MODIFIER_DISPLAY[mod]}+1..9`).join(' / ')
+    : 'disabled'
+  const lines: string[] = [
+    'Keyboard shortcuts:',
+    '',
+    'Chat & Navigation:',
+    `  ${chatShortcutLabel} - Open/close Hal chat`,
+    '  Esc - Close chat or cancel',
+    '  Tab / Ctrl+Enter - Accept suggested fix',
+    '  Up/Down, PgUp/PgDn - Scroll chat history'
+  ]
+
+  if (diagShortcutLabel) {
+    lines.push(`  ${diagShortcutLabel} - Diagnose last failed command`)
+  }
+
+  lines.push(
+    '',
+    `Tabs (modifier: ${modifierSummary}):`,
+    `  ${formatResolvedTabShortcut(tabsConfig.shortcuts.new)} - New tab`,
+    `  ${formatResolvedTabShortcut(tabsConfig.shortcuts.next)} - Next tab`,
+    `  ${formatResolvedTabShortcut(tabsConfig.shortcuts.prev)} - Previous tab`,
+    `  ${formatResolvedTabShortcut(tabsConfig.shortcuts.close)} - Close current tab`,
+    `  ${switchLabel} - Switch to tab 1-9`,
+    '',
+    `Config: ${configPath || getConfigPath()} (shortcut, tabs.modifier, tabs.shortcuts)`
+  )
+
+  return lines.join('\n')
 }
 
 export const DEFAULT_STATUS_BAR_POSITION: StatusBarPosition = 'top'

@@ -240,7 +240,9 @@ program
         shortcut: config.shortcut,
         permissions: config.permissions,
         security: config.security,
-        statusBarPosition: getStatusBarPosition(config)
+        statusBarPosition: getStatusBarPosition(config),
+        tabs: config.tabs,
+        tabModifier: config.tabModifier ?? config.tab_modifier
       })
       await tabManager.start()
       return

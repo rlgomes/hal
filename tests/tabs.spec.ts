@@ -25,7 +25,8 @@ import {
   TabBarItem
 } from '../src/spinner'
 import {
-  getStatusBarPosition
+  getStatusBarPosition,
+  getTabsConfig
 } from '../src/config'
 import {
   TopBarAnsiTransformer,
@@ -43,48 +44,97 @@ import {
 } from './util'
 
 describe('tabs helpers', () => {
-  it('parses standard Alt/Ctrl, Kitty CSI u, and modifyOtherKeys tab shortcuts for Alt, Ctrl, and Command', () => {
-    expect(parseTabShortcut('\x1bt')).toEqual({ type: 'new' })
-    expect(parseTabShortcut('\x1bT')).toEqual({ type: 'new' })
-    expect(parseTabShortcut('\x1bn')).toEqual({ type: 'next' })
-    expect(parseTabShortcut('\x1bp')).toEqual({ type: 'prev' })
-    expect(parseTabShortcut('\x1bw')).toEqual({ type: 'close' })
-    expect(parseTabShortcut('\x1b1')).toEqual({ type: 'switch', index: 0 })
-    expect(parseTabShortcut('\x1b9')).toEqual({ type: 'switch', index: 8 })
-
-    // Legacy Ctrl control characters
+  it('defaults tab shortcuts to Ctrl and supports reconfiguring modifiers and per-action shortcuts', () => {
+    // Default (ctrl only): legacy Ctrl control characters
     expect(parseTabShortcut('\x14')).toEqual({ type: 'new' })
     expect(parseTabShortcut('\x0e')).toEqual({ type: 'next' })
     expect(parseTabShortcut('\x10')).toEqual({ type: 'prev' })
     expect(parseTabShortcut('\x17')).toEqual({ type: 'close' })
 
-    // Kitty CSI u: Alt (3/4), Ctrl (5/6), Command/Super (9/10), Meta (33/34)
-    for (const mod of [3, 4, 5, 6, 9, 10, 33, 34]) {
+    // Default (ctrl only): Kitty CSI u Ctrl (5/6) and modifyOtherKeys Ctrl (5/6)
+    for (const mod of [5, 6]) {
       expect(parseTabShortcut(`\x1b[116;${mod}u`)).toEqual({ type: 'new' })
       expect(parseTabShortcut(`\x1b[110;${mod}u`)).toEqual({ type: 'next' })
       expect(parseTabShortcut(`\x1b[112;${mod}u`)).toEqual({ type: 'prev' })
       expect(parseTabShortcut(`\x1b[119;${mod}u`)).toEqual({ type: 'close' })
       expect(parseTabShortcut(`\x1b[50;${mod}u`)).toEqual({ type: 'switch', index: 1 })
-    }
-    expect(parseTabShortcut('\x1b[116:84;9:1u')).toEqual({ type: 'new' })
-    expect(parseTabShortcut('\x1b[116;9:3u')).toBeNull()
-    expect(parseTabShortcut('\x1b[116;1u')).toBeNull()
-    expect(parseTabShortcut('\x1b[116;2u')).toBeNull()
-    expect(parseTabShortcut('\x1b[116;7u')).toBeNull()
-    expect(parseTabShortcut('\x1b[99;5u')).toBeNull()
-
-    // xterm modifyOtherKeys: Alt (3/4), Ctrl (5/6), Command/Super (9/10), Meta (33/34)
-    for (const mod of [3, 4, 5, 6, 9, 10, 33, 34]) {
       expect(parseTabShortcut(`\x1b[27;${mod};116~`)).toEqual({ type: 'new' })
       expect(parseTabShortcut(`\x1b[27;${mod};110~`)).toEqual({ type: 'next' })
       expect(parseTabShortcut(`\x1b[27;${mod};112~`)).toEqual({ type: 'prev' })
       expect(parseTabShortcut(`\x1b[27;${mod};119~`)).toEqual({ type: 'close' })
       expect(parseTabShortcut(`\x1b[27;${mod};51~`)).toEqual({ type: 'switch', index: 2 })
     }
+    expect(parseTabShortcut('\x1b[116:84;5:1u')).toEqual({ type: 'new' })
+    expect(parseTabShortcut('\x1b[116;5:3u')).toBeNull()
+
+    // Default does NOT match Alt, Command/Super, or Meta sequences
+    expect(parseTabShortcut('\x1bt')).toBeNull()
+    expect(parseTabShortcut('\x1bT')).toBeNull()
+    expect(parseTabShortcut('\x1bn')).toBeNull()
+    expect(parseTabShortcut('\x1bp')).toBeNull()
+    expect(parseTabShortcut('\x1bw')).toBeNull()
+    expect(parseTabShortcut('\x1b1')).toBeNull()
+    expect(parseTabShortcut('\x1b[116;3u')).toBeNull()
+    expect(parseTabShortcut('\x1b[116;9u')).toBeNull()
+    expect(parseTabShortcut('\x1b[116;33u')).toBeNull()
+    expect(parseTabShortcut('\x1b[27;3;116~')).toBeNull()
+    expect(parseTabShortcut('\x1b[27;9;116~')).toBeNull()
+
+    // Reconfigured to Alt
+    const altConfig = getTabsConfig({ tabs: { modifier: 'alt' } })
+    expect(parseTabShortcut('\x1bt', altConfig)).toEqual({ type: 'new' })
+    expect(parseTabShortcut('\x1bT', altConfig)).toEqual({ type: 'new' })
+    expect(parseTabShortcut('\x1bn', altConfig)).toEqual({ type: 'next' })
+    expect(parseTabShortcut('\x1bp', altConfig)).toEqual({ type: 'prev' })
+    expect(parseTabShortcut('\x1bw', altConfig)).toEqual({ type: 'close' })
+    expect(parseTabShortcut('\x1b1', altConfig)).toEqual({ type: 'switch', index: 0 })
+    expect(parseTabShortcut('\x1b9', altConfig)).toEqual({ type: 'switch', index: 8 })
+    expect(parseTabShortcut('\x1b[116;3u', altConfig)).toEqual({ type: 'new' })
+    expect(parseTabShortcut('\x1b[27;4;116~', altConfig)).toEqual({ type: 'new' })
+    expect(parseTabShortcut('\x14', altConfig)).toBeNull()
+    expect(parseTabShortcut('\x1b[116;5u', altConfig)).toBeNull()
+
+    // Reconfigured to Command/Super
+    const cmdConfig = getTabsConfig({ tabs: { modifier: 'cmd' } })
+    for (const mod of [9, 10]) {
+      expect(parseTabShortcut(`\x1b[116;${mod}u`, cmdConfig)).toEqual({ type: 'new' })
+      expect(parseTabShortcut(`\x1b[50;${mod}u`, cmdConfig)).toEqual({ type: 'switch', index: 1 })
+      expect(parseTabShortcut(`\x1b[27;${mod};119~`, cmdConfig)).toEqual({ type: 'close' })
+    }
+    expect(parseTabShortcut('\x1b[116:84;9:1u', cmdConfig)).toEqual({ type: 'new' })
+    expect(parseTabShortcut('\x1b[116;9:3u', cmdConfig)).toBeNull()
+    expect(parseTabShortcut('\x14', cmdConfig)).toBeNull()
+
+    // Reconfigured to Meta
+    const metaConfig = getTabsConfig({ tabs: { modifier: 'meta' } })
+    expect(parseTabShortcut('\x1b[116;33u', metaConfig)).toEqual({ type: 'new' })
+    expect(parseTabShortcut('\x1b[27;34;110~', metaConfig)).toEqual({ type: 'next' })
+
+    // Reconfigured with per-action overrides
+    const customConfig = getTabsConfig({
+      tabs: {
+        modifier: 'ctrl',
+        shortcuts: {
+          new: 'alt+t',
+          close: 'none'
+        }
+      }
+    })
+    expect(parseTabShortcut('\x1bt', customConfig)).toEqual({ type: 'new' })
+    expect(parseTabShortcut('\x14', customConfig)).toBeNull()
+    expect(parseTabShortcut('\x17', customConfig)).toBeNull()
+    expect(parseTabShortcut('\x0e', customConfig)).toEqual({ type: 'next' })
+
+    // Non-matching / invalid sequences
+    expect(parseTabShortcut('\x1b[116;1u')).toBeNull()
+    expect(parseTabShortcut('\x1b[116;2u')).toBeNull()
+    expect(parseTabShortcut('\x1b[116;7u')).toBeNull()
+    expect(parseTabShortcut('\x1b[99;5u')).toBeNull()
     expect(parseTabShortcut('\x1b[27;1;116~')).toBeNull()
     expect(parseTabShortcut('\x1b[27;2;116~')).toBeNull()
     expect(parseTabShortcut('\x1b[27;7;116~')).toBeNull()
-
+    expect(parseTabShortcut('\x1b[10;5u')).toBeNull()
+    expect(parseTabShortcut('\x1b[27;5;10~')).toBeNull()
     expect(parseTabShortcut('t')).toBeNull()
     expect(parseTabShortcut('\x1b')).toBeNull()
     expect(parseTabShortcut('\x1b[A')).toBeNull()
@@ -477,7 +527,7 @@ describe('spinner tab bar integration', () => {
 })
 
 describe('hal session tabs integration', () => {
-  it('creates tabs with Alt+t inheriting cwd, switches with Alt+p/Alt+n, and closes with Alt+w', async () => {
+  it('creates tabs with Ctrl+t inheriting cwd, switches with Ctrl+p, and closes with Ctrl+w by default', async () => {
     const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-tabs-cfg-'))
     const tab1Dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alpha-'))
     const tab1Label = formatTabLabel(tab1Dir)
@@ -561,9 +611,9 @@ describe('hal session tabs integration', () => {
           }
         } else if (step === 1 && clean.includes('TAB1_MARKER')) {
           step = 2
-          // Open tab 2 with Alt+t — should inherit tab1Dir and have a separate HAL_SESSION_ID
+          // Open tab 2 with Ctrl+t — should inherit tab1Dir and have a separate HAL_SESSION_ID
           setTimeout(() => {
-            proc.write('\x1bt')
+            proc.write('\x14')
           }, 150)
         } else if (step === 2) {
           const matches = [...clean.matchAll(/Starting Hal Shell \[([^\]]+)\]/g)]
@@ -578,15 +628,15 @@ describe('hal session tabs integration', () => {
         } else if (step === 3 && clean.includes('TAB2_MARKER')) {
           expect(clean).toContain(tab1Dir)
           step = 4
-          // Switch back to tab 1 with Alt+p
+          // Switch back to tab 1 with Ctrl+p
           setTimeout(() => {
-            proc.write('\x1bp')
+            proc.write('\x10')
           }, 150)
         } else if (step === 4 && clean.includes(`┃ • 1: ${tab1Label} ┃`)) {
           step = 5
-          // Close tab 1 with Alt+w, then exit remaining tab 2
+          // Close tab 1 with Ctrl+w, then exit remaining tab 2
           setTimeout(() => {
-            proc.write('\x1bw')
+            proc.write('\x17')
             setTimeout(() => {
               proc.write('exit\r')
             }, 250)

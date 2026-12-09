@@ -36,7 +36,8 @@ vi.mock('node-pty', () => ({
   }
 }))
 
-import { TabManager } from '../src/tabs'
+import { TabManager, getTabKeyboardInitSequence } from '../src/tabs'
+import { getTabsConfig } from '../src/config'
 import { ShellSession } from '../src/shell'
 import {
   executeDirectTabIntent,
@@ -92,6 +93,15 @@ describe('TabManager unit tests', () => {
     inputSpy.mockRestore()
   })
 
+  it('enables enhanced keyboard reporting when tab modifiers are active and disables when none', () => {
+    const enabledSeq = getTabKeyboardInitSequence(getTabsConfig())
+    const disabledSeq = getTabKeyboardInitSequence(getTabsConfig({ modifier: 'none' }))
+
+    expect(enabledSeq).toContain('\x1b[>4;2m\x1b[>1u')
+    expect(disabledSeq).toContain('\x1b[>4;0m')
+    expect(disabledSeq).not.toContain('\x1b[>1u')
+  })
+
   it('manages tab lifecycle, theme propagation, resize, switching, and inactive exit', async () => {
     process.env.COLORFGBG = '15;0'
     const manager = new TabManager()
@@ -128,15 +138,29 @@ describe('TabManager unit tests', () => {
     process.stdout.emit('resize')
     expect(resizeSpy).toHaveBeenCalledTimes(3)
 
-    // Alt+1 switches to tab 0, Alt+n switches to tab 1, Ctrl+n switches to tab 2, Command+p switches to tab 1
-    await rawManager.handleInput('\x1b1')
+    // Default modifier is Ctrl: Ctrl+1/Ctrl+2 switch tabs via Kitty or modifyOtherKeys, Ctrl+n/Ctrl+p cycle
+    await rawManager.handleInput('\x1b[49;5u')
     expect(manager.getActiveIndex()).toBe(0)
-    await rawManager.handleInput('\x1bn')
+    await rawManager.handleInput('\x1b[27;5;50~')
+    expect(manager.getActiveIndex()).toBe(1)
+    await rawManager.handleInput('\x1b[49;5u')
+    expect(manager.getActiveIndex()).toBe(0)
+    await rawManager.handleInput('\x0e')
     expect(manager.getActiveIndex()).toBe(1)
     await rawManager.handleInput('\x0e')
     expect(manager.getActiveIndex()).toBe(2)
+    await rawManager.handleInput('\x10')
+    expect(manager.getActiveIndex()).toBe(1)
+
+    // Alt and Command sequences pass through when default modifier is Ctrl
+    inputSpy.mockClear()
+    await rawManager.handleInput('\x1b1')
+    expect(manager.getActiveIndex()).toBe(1)
+    expect(inputSpy).toHaveBeenCalledWith('\x1b1')
     await rawManager.handleInput('\x1b[112;9u')
     expect(manager.getActiveIndex()).toBe(1)
+    expect(inputSpy).toHaveBeenCalledWith('\x1b[112;9u')
+    inputSpy.mockClear()
 
     // Focus events and OSC 11 theme updates propagate to all sessions
     await rawManager.handleInput('\x1b[O')
@@ -454,6 +478,47 @@ describe('TabManager unit tests', () => {
       rawManager.exitHandler()
     } finally {
       fs.rmSync(tmpConversationsDir, { recursive: true, force: true })
+    }
+  })
+
+  it('respects custom tabs modifier configured via options or config.yaml', async () => {
+    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-tabs-mod-'))
+    const prevHalConfig = process.env.HAL_CONFIG
+    try {
+      fs.writeFileSync(path.join(tmpConfigDir, 'config.yaml'), 'tabs:\n  modifier:\n    - alt\n    - cmd\n')
+      process.env.HAL_CONFIG = tmpConfigDir
+
+      const manager = new TabManager()
+      const rawManager = manager as unknown as {
+        handleInput: (chunk: string) => Promise<void>
+        exitHandler: () => void
+      }
+
+      await manager.start()
+      await manager.createTab('/tmp')
+      expect(manager.getSessions()).toHaveLength(2)
+      expect(manager.getActiveIndex()).toBe(1)
+
+      // Ctrl+p passes through when modifier is configured to alt/cmd
+      inputSpy.mockClear()
+      await rawManager.handleInput('\x10')
+      expect(manager.getActiveIndex()).toBe(1)
+      expect(inputSpy).toHaveBeenCalledWith('\x10')
+
+      // Alt+1 switches to tab 0 and Command+n switches to tab 1
+      await rawManager.handleInput('\x1b1')
+      expect(manager.getActiveIndex()).toBe(0)
+      await rawManager.handleInput('\x1b[110;9u')
+      expect(manager.getActiveIndex()).toBe(1)
+
+      rawManager.exitHandler()
+    } finally {
+      if (prevHalConfig === undefined) {
+        delete process.env.HAL_CONFIG
+      } else {
+        process.env.HAL_CONFIG = prevHalConfig
+      }
+      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
     }
   })
 })

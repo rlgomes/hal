@@ -68,6 +68,11 @@ import {
   DiagnosticsConfig,
   ResolvedDiagnosticsConfig,
   getDiagnosticsConfig,
+  TabsConfig,
+  ResolvedTabsConfig,
+  getTabsConfig,
+  formatShortcutsMenu,
+  getConfigPath,
   addAllowedCommand,
   addBlockedCommand,
   getHiddenApps,
@@ -217,6 +222,8 @@ export interface ShellOptions extends LLMOptions {
   cwd?: string
   managed?: boolean
   statusBarPosition?: StatusBarPosition
+  tabs?: TabsConfig
+  tabModifier?: string | string[]
   tabBarProvider?: () => TabBarItem[]
   onStateChange?: () => void
   onExit?: (session: ShellSession) => void
@@ -224,6 +231,78 @@ export interface ShellOptions extends LLMOptions {
   onQuit?: () => void
   onTabAction?: (action: TabAction) => Promise<void> | void
   tabController?: TabController
+}
+
+function normalizeSingleEnhancedKey(
+  original: string,
+  code: number,
+  modifier: number,
+  shiftedCode?: number
+): string {
+  const effectiveModifier = modifier > 1 ? ((modifier - 1) & ~(64 | 128)) + 1 : modifier
+
+  if (code === 27 && effectiveModifier === 1) {
+    return '\x1b'
+  }
+  if (effectiveModifier === 2) {
+    if (code === 32) return ' '
+    if (code === 127) return '\x7f'
+    return original
+  }
+  if (effectiveModifier === 3 || effectiveModifier === 4) {
+    if (code === 13) return '\x1b\r'
+    if (code === 9) return '\x1b\t'
+    if (code === 127) return '\x1b\x7f'
+    if (effectiveModifier === 4) {
+      if (shiftedCode !== undefined && shiftedCode >= 32 && shiftedCode <= 126) {
+        return `\x1b${String.fromCharCode(shiftedCode)}`
+      }
+      if (code >= 97 && code <= 122) {
+        return `\x1b${String.fromCharCode(code - 32)}`
+      }
+    }
+    if (code >= 32 && code <= 126) {
+      return `\x1b${String.fromCharCode(code)}`
+    }
+    return original
+  }
+  if (effectiveModifier === 5) {
+    if (code === 13) return '\n'
+    if (code === 9) return '\t'
+    if (code === 127) return '\x08'
+    if (code === 32 || (code >= 64 && code <= 95) || (code >= 97 && code <= 122)) {
+      return String.fromCharCode(code & 0x1f)
+    }
+    return original
+  }
+  if (effectiveModifier === 7) {
+    if (code === 32 || (code >= 64 && code <= 95) || (code >= 97 && code <= 122)) {
+      return `\x1b${String.fromCharCode(code & 0x1f)}`
+    }
+    return original
+  }
+  return original
+}
+
+export function normalizeKeyboardSequence(chunk: string): string {
+  if (!chunk.includes('\x1b[')) {
+    return chunk
+  }
+  // Normalize Kitty keyboard protocol (\x1b[<codepoint>(:<shifted>)?;(<mod>)(:<event>)?u)
+  // and xterm modifyOtherKeys (\x1b[27;<mod>;<codepoint>~) back to standard terminal sequences
+  // eslint-disable-next-line no-control-regex
+  return chunk.replace(/\x1b\[(\d+)(?::(\d*))?(?::\d*)*(?:;(\d+)(?::(\d+))?)?u/g, (match, codeStr, shiftedStr, modStr, event) => {
+    if (event === '3') return ''
+    const code = parseInt(codeStr, 10)
+    const modifier = modStr ? parseInt(modStr, 10) : 1
+    const shifted = shiftedStr ? parseInt(shiftedStr, 10) : undefined
+    return normalizeSingleEnhancedKey(match, code, modifier, shifted)
+  // eslint-disable-next-line no-control-regex
+  }).replace(/\x1b\[27;(\d+);(\d+)~/g, (match, modStr, codeStr) => {
+    const modifier = parseInt(modStr, 10)
+    const code = parseInt(codeStr, 10)
+    return normalizeSingleEnhancedKey(match, code, modifier)
+  })
 }
 
 export class ShellSession implements InteractionHandler {
@@ -261,6 +340,7 @@ export class ShellSession implements InteractionHandler {
   private initialCwd: string
   private managed: boolean
   private statusBarPosition: StatusBarPosition
+  private tabsConfig: ResolvedTabsConfig
   private isActive = true
   private hasUnreadActivity = false
   private onStateChangeCallback?: () => void
@@ -376,6 +456,10 @@ export class ShellSession implements InteractionHandler {
     this.cachedCwd = this.initialCwd
     this.managed = Boolean(options.managed)
     this.statusBarPosition = options.statusBarPosition ?? getStatusBarPosition(config)
+    this.tabsConfig = getTabsConfig({
+      tabs: options.tabs ?? config.tabs,
+      tabModifier: options.tabModifier ?? config.tabModifier ?? config.tab_modifier
+    })
     this.onStateChangeCallback = options.onStateChange
     this.onExitCallback = options.onExit
     this.onReloadCallback = options.onReload
@@ -1622,24 +1706,11 @@ export class ShellSession implements InteractionHandler {
       }
     }
 
-    // Normalize Kitty keyboard protocol (\x1b[<codepoint>;5u or ;5:1u) and modifyOtherKeys (\x1b[27;5;<codepoint>~)
-    // so Ctrl+C, Ctrl+D, Ctrl+Z, Ctrl+Space, etc. are delivered as standard ASCII control characters
-    if (chunk.includes(';5u') || chunk.includes(';5:') || chunk.includes('27;5;')) {
-      // eslint-disable-next-line no-control-regex
-      chunk = chunk.replace(/\x1b\[(\d+)(?::\d*)*;5(?::(\d+))?u/g, (_, code, event) => {
-        if (event === '3') return ''
-        const num = parseInt(code, 10)
-        if (num === 13) return '\n'
-        return String.fromCharCode(num & 0x1f)
-      // eslint-disable-next-line no-control-regex
-      }).replace(/\x1b\[27;5;(\d+)~/g, (_, code) => {
-        const num = parseInt(code, 10)
-        if (num === 13) return '\n'
-        return String.fromCharCode(num & 0x1f)
-      })
-      if (!chunk) {
-        return
-      }
+    // Normalize Kitty keyboard protocol and xterm modifyOtherKeys sequences
+    // so Esc, Ctrl+*, Alt+*, etc. are delivered as standard terminal sequences
+    chunk = normalizeKeyboardSequence(chunk)
+    if (!chunk) {
+      return
     }
 
     this.lastKeypressTime = Date.now()
@@ -2243,9 +2314,19 @@ export class ShellSession implements InteractionHandler {
       void this.onTabActionCallback(action)
       return true
     }
+    if (cmd === '/shortcuts') {
+      this.spinner.addChatPrompt('/shortcuts')
+      this.spinner.addChatResponse(formatShortcutsMenu({
+        shortcut: this.rawShortcut,
+        diagnosticsShortcut: this.diagnosticsRawShortcut,
+        tabsConfig: this.tabsConfig,
+        configPath: getConfigPath()
+      }))
+      return true
+    }
     if (cmd === '/help') {
       this.spinner.addChatPrompt('/help')
-      this.spinner.addChatResponse('Slash commands:\n/clear - Clear the chat window\n/reload - Restart Hal in place\n/tab new|close|next|previous|1-9 - Manage session tabs\n/exit - Exit Hal and close all sessions\n/help - Show available slash commands')
+      this.spinner.addChatResponse('Slash commands:\n/clear - Clear the chat window\n/reload - Restart Hal in place\n/tab new|close|next|previous|1-9 - Manage session tabs\n/shortcuts - Show configured keyboard shortcuts\n/exit - Exit Hal and close all sessions\n/help - Show available slash commands')
       return true
     }
     return false

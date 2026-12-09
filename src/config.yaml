@@ -9,6 +9,18 @@
 # Quick activation shortcut (default: ctrl+space)
 shortcut: ctrl+space
 
+# Tab management shortcuts (default modifier: ctrl)
+tabs:
+  # Modifier key for tab shortcuts: ctrl, alt, cmd, meta, or a list (default: ctrl)
+  # Applies to <modifier>+t (new), <modifier>+n (next), <modifier>+p (prev), <modifier>+w (close), <modifier>+1-9 (switch)
+  modifier: ctrl
+  # Optional per-action shortcut overrides (use 'none' to disable an action)
+  # shortcuts:
+  #   new: ctrl+t
+  #   next: ctrl+n
+  #   prev: ctrl+p
+  #   close: ctrl+w
+
 # Status bar placement: top or bottom (default: top)
 status_bar_position: top
 

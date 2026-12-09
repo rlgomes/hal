@@ -22,6 +22,12 @@ import {
   TabController,
   TabInfo
 } from './tools/tabs'
+import {
+  ResolvedTabsConfig,
+  TabModifier,
+  getTabsConfig,
+  loadConfig
+} from './config'
 
 export type TabShortcutAction = TabAction
 
@@ -62,67 +68,112 @@ const TAB_KEY_SUPER_MASK = 8
 const TAB_KEY_META_MASK = 32
 const TAB_KEY_IGNORED_MODIFIER_BITS = 1 | 64 | 128
 
-function isTabShortcutModifier(modifier: number): boolean {
-  if (modifier <= 1) return false
+function decodeTabShortcutModifier(modifier: number): TabModifier | null {
+  if (modifier <= 1) return null
   const bits = (modifier - 1) & ~TAB_KEY_IGNORED_MODIFIER_BITS
-  return bits === TAB_KEY_ALT_MASK ||
-    bits === TAB_KEY_CTRL_MASK ||
-    bits === TAB_KEY_SUPER_MASK ||
-    bits === TAB_KEY_META_MASK
+  if (bits === TAB_KEY_CTRL_MASK) return 'ctrl'
+  if (bits === TAB_KEY_ALT_MASK) return 'alt'
+  if (bits === TAB_KEY_SUPER_MASK) return 'cmd'
+  if (bits === TAB_KEY_META_MASK) return 'meta'
+  return null
 }
 
-function mapCodepointToTabAction(code: number): TabShortcutAction | null {
-  if (code === 116 || code === 84) return { type: 'new' }
-  if (code === 110 || code === 78) return { type: 'next' }
-  if (code === 112 || code === 80) return { type: 'prev' }
-  if (code === 119 || code === 87) return { type: 'close' }
-  if (code >= 49 && code <= 57) {
-    return { type: 'switch', index: code - 49 }
+function decodeCodepointKey(code: number): string | null {
+  if (code >= 65 && code <= 90) {
+    return String.fromCharCode(code + 32)
+  }
+  if (code >= 32 && code <= 126) {
+    return String.fromCharCode(code)
   }
   return null
 }
 
-export function parseTabShortcut(chunk: string): TabShortcutAction | null {
+function matchTabAction(
+  modifier: TabModifier,
+  key: string,
+  config: ResolvedTabsConfig
+): TabShortcutAction | null {
+  const { shortcuts, modifiers } = config
+
+  if (shortcuts.new && shortcuts.new.key === key && shortcuts.new.modifiers.includes(modifier)) {
+    return { type: 'new' }
+  }
+  if (shortcuts.next && shortcuts.next.key === key && shortcuts.next.modifiers.includes(modifier)) {
+    return { type: 'next' }
+  }
+  if (shortcuts.prev && shortcuts.prev.key === key && shortcuts.prev.modifiers.includes(modifier)) {
+    return { type: 'prev' }
+  }
+  if (shortcuts.close && shortcuts.close.key === key && shortcuts.close.modifiers.includes(modifier)) {
+    return { type: 'close' }
+  }
+  if (key >= '1' && key <= '9' && modifiers.includes(modifier)) {
+    return { type: 'switch', index: parseInt(key, 10) - 1 }
+  }
+  return null
+}
+
+export function parseTabShortcut(
+  chunk: string,
+  tabsConfig?: ResolvedTabsConfig
+): TabShortcutAction | null {
+  const config = tabsConfig ?? getTabsConfig()
   // eslint-disable-next-line no-control-regex
   const kittyMatch = chunk.match(/^\x1b\[(\d+)(?::\d*)*;(\d+)(?::(\d+))?u$/)
   // eslint-disable-next-line no-control-regex
   const modOtherMatch = chunk.match(/^\x1b\[27;(\d+);(\d+)~$/)
 
-  if (chunk === '\x1bt' || chunk === '\x1bT' || chunk === '\x14') return { type: 'new' }
-  if (chunk === '\x1bn' || chunk === '\x1bN' || chunk === '\x0e') return { type: 'next' }
-  if (chunk === '\x1bp' || chunk === '\x1bP' || chunk === '\x10') return { type: 'prev' }
-  if (chunk === '\x1bw' || chunk === '\x1bW' || chunk === '\x17') return { type: 'close' }
+  if (chunk.length === 1) {
+    const code = chunk.charCodeAt(0)
+    if (code >= 1 && code <= 26) {
+      const key = String.fromCharCode(code + 96)
+      return matchTabAction('ctrl', key, config)
+    }
+  }
 
-  if (chunk.length === 2 && chunk[0] === '\x1b' && chunk[1] >= '1' && chunk[1] <= '9') {
-    return { type: 'switch', index: parseInt(chunk[1], 10) - 1 }
+  if (chunk.length === 2 && chunk[0] === '\x1b') {
+    const key = chunk[1].toLowerCase()
+    return matchTabAction('alt', key, config)
   }
 
   // Kitty keyboard protocol (\x1b[<codepoint>;<mod>u) and xterm modifyOtherKeys (\x1b[27;<mod>;<codepoint>~)
-  // Supports Alt (3/4), Ctrl (5/6), Command/Super (9/10), and Meta (33/34)
   if (kittyMatch) {
     const code = parseInt(kittyMatch[1], 10)
     const modifier = parseInt(kittyMatch[2], 10)
     const event = kittyMatch[3]
-    if (event === '3' || !isTabShortcutModifier(modifier)) {
+    const decodedModifier = decodeTabShortcutModifier(modifier)
+    const decodedKey = decodeCodepointKey(code)
+    if (event === '3' || !decodedModifier || !decodedKey) {
       return null
     }
-    return mapCodepointToTabAction(code)
+    return matchTabAction(decodedModifier, decodedKey, config)
   }
 
   if (modOtherMatch) {
     const modifier = parseInt(modOtherMatch[1], 10)
     const code = parseInt(modOtherMatch[2], 10)
-    if (!isTabShortcutModifier(modifier)) {
+    const decodedModifier = decodeTabShortcutModifier(modifier)
+    const decodedKey = decodeCodepointKey(code)
+    if (!decodedModifier || !decodedKey) {
       return null
     }
-    return mapCodepointToTabAction(code)
+    return matchTabAction(decodedModifier, decodedKey, config)
   }
 
   return null
 }
 
+export function getTabKeyboardInitSequence(tabsConfig: ResolvedTabsConfig): string {
+  const enhancedKeyboard = tabsConfig.modifiers.length > 0
+  const keyboardInit = enhancedKeyboard
+    ? '\x1b[=0u\x1b[<u\x1b[<2u\x1b[>4;2m\x1b[>1u'
+    : '\x1b[=0u\x1b[<u\x1b[<2u\x1b[>4;0m'
+  return `\x1b[?1004h${keyboardInit}\x1b[2J\x1b[H`
+}
+
 export class TabManager {
   private options: ShellOptions
+  private tabsConfig: ResolvedTabsConfig
   private sessions: ShellSession[] = []
   private activeIndex = -1
   private routineScheduler: RoutineScheduler
@@ -145,7 +196,12 @@ export class TabManager {
   }
 
   constructor(options: ShellOptions = {}) {
+    const config = loadConfig()
     this.options = options
+    this.tabsConfig = getTabsConfig({
+      tabs: options.tabs ?? config.tabs,
+      tabModifier: options.tabModifier ?? config.tabModifier ?? config.tab_modifier
+    })
     this.routineScheduler = new RoutineScheduler()
   }
 
@@ -181,7 +237,7 @@ export class TabManager {
     const envTheme = detectThemeFromColorFgBg(process.env.COLORFGBG)
 
     if (process.stdout.isTTY) {
-      process.stdout.write('\x1b[?1004h\x1b[=0u\x1b[<u\x1b[<2u\x1b[>4;0m\x1b[2J\x1b[H')
+      process.stdout.write(getTabKeyboardInitSequence(this.tabsConfig))
     }
 
     this.wasRaw = !!process.stdin.isRaw
@@ -524,7 +580,7 @@ export class TabManager {
       }
     }
 
-    const tabAction = parseTabShortcut(chunk)
+    const tabAction = parseTabShortcut(chunk, this.tabsConfig)
     if (tabAction) {
       await this.executeTabAction(tabAction)
       return

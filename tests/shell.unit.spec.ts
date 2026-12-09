@@ -73,7 +73,7 @@ vi.mock('node-pty', () => ({
   }
 }))
 
-import { ShellSession } from '../src/shell'
+import { ShellSession, normalizeKeyboardSequence } from '../src/shell'
 import type { BrainEvent } from '../src/brain'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -112,6 +112,54 @@ describe('ShellSession unit tests', () => {
     await new Promise(resolve => setTimeout(resolve, 80))
     stdoutWriteSpy.mockRestore()
     fs.rmSync(tmpDir, { recursive: true, force: true })
+  })
+
+  it('normalizes Kitty and modifyOtherKeys sequences back to standard terminal sequences', () => {
+    // Plain text fast path
+    expect(normalizeKeyboardSequence('hello')).toBe('hello')
+
+    // Escape key
+    expect(normalizeKeyboardSequence('\x1b[27u')).toBe('\x1b')
+    expect(normalizeKeyboardSequence('\x1b[27;1u')).toBe('\x1b')
+    expect(normalizeKeyboardSequence('\x1b[27;1;27~')).toBe('\x1b')
+
+    // Key release events are dropped
+    expect(normalizeKeyboardSequence('\x1b[99;5:3u')).toBe('')
+
+    // Ctrl sequences (Kitty & modifyOtherKeys, including with CapsLock/NumLock bits)
+    expect(normalizeKeyboardSequence('\x1b[99;5u')).toBe('\x03')
+    expect(normalizeKeyboardSequence('\x1b[99;69u')).toBe('\x03')
+    expect(normalizeKeyboardSequence('\x1b[32;5u')).toBe('\x00')
+    expect(normalizeKeyboardSequence('\x1b[13;5u')).toBe('\n')
+    expect(normalizeKeyboardSequence('\x1b[9;5u')).toBe('\t')
+    expect(normalizeKeyboardSequence('\x1b[127;5u')).toBe('\x08')
+    expect(normalizeKeyboardSequence('\x1b[27;5;100~')).toBe('\x04')
+    expect(normalizeKeyboardSequence('\x1b[27;5;13~')).toBe('\n')
+    // Non-ASCII-control Ctrl+digit passes through without corrupting to XON/XOFF
+    expect(normalizeKeyboardSequence('\x1b[49;5u')).toBe('\x1b[49;5u')
+
+    // Alt and Alt+Shift sequences
+    expect(normalizeKeyboardSequence('\x1b[98;3u')).toBe('\x1bb')
+    expect(normalizeKeyboardSequence('\x1b[13;3u')).toBe('\x1b\r')
+    expect(normalizeKeyboardSequence('\x1b[9;3u')).toBe('\x1b\t')
+    expect(normalizeKeyboardSequence('\x1b[127;3u')).toBe('\x1b\x7f')
+    expect(normalizeKeyboardSequence('\x1b[47:63;4u')).toBe('\x1b?')
+    expect(normalizeKeyboardSequence('\x1b[98;4u')).toBe('\x1bB')
+    expect(normalizeKeyboardSequence('\x1b[63;4u')).toBe('\x1b?')
+    expect(normalizeKeyboardSequence('\x1b[27;3;102~')).toBe('\x1bf')
+    expect(normalizeKeyboardSequence('\x1b[200;3u')).toBe('\x1b[200;3u')
+
+    // Shift+Space and Shift+Backspace normalize; Shift+Enter passes through
+    expect(normalizeKeyboardSequence('\x1b[32;2u')).toBe(' ')
+    expect(normalizeKeyboardSequence('\x1b[27;2;127~')).toBe('\x7f')
+    expect(normalizeKeyboardSequence('\x1b[13;2u')).toBe('\x1b[13;2u')
+
+    // Ctrl+Alt sequences
+    expect(normalizeKeyboardSequence('\x1b[97;7u')).toBe('\x1b\x01')
+    expect(normalizeKeyboardSequence('\x1b[49;7u')).toBe('\x1b[49;7u')
+
+    // Cmd/Super passes through unchanged
+    expect(normalizeKeyboardSequence('\x1b[112;9u')).toBe('\x1b[112;9u')
   })
 
   it('handles focus, OSC 11, Kitty/modifyOtherKeys, hidden app, and interaction prompts', async () => {
@@ -628,6 +676,13 @@ describe('ShellSession unit tests', () => {
     raw.managed = true
     raw.onReloadCallback = reloadSpy
     raw.onQuitCallback = quitSpy
+    expect(raw.handleSlashCommand('/shortcuts')).toBe(true)
+    const chatAfterShortcuts = raw.spinner.getChatHistory().join('\n')
+    expect(chatAfterShortcuts).toContain('Keyboard shortcuts:')
+    expect(chatAfterShortcuts).toContain('Ctrl+T - New tab')
+    expect(raw.handleSlashCommand('/help')).toBe(true)
+    const chatAfterHelp = raw.spinner.getChatHistory().join('\n')
+    expect(chatAfterHelp).toContain('/shortcuts - Show configured keyboard shortcuts')
     raw.handleSlashCommand('/reload')
     expect(reloadSpy).toHaveBeenCalled()
     expect(raw.handleSlashCommand('/exit')).toBe(true)

@@ -415,6 +415,120 @@ describe('config', () => {
     expect(direct.autoDiagnose).toBe(false)
   })
 
+  it('resolves tabs shortcut config with ctrl default and customizable modifiers/shortcuts', async () => {
+    const { getTabsConfig } = await import('../src/config')
+    const defaults = getTabsConfig()
+    expect(defaults.modifiers).toEqual(['ctrl'])
+    expect(defaults.shortcuts).toEqual({
+      new: { modifiers: ['ctrl'], key: 't' },
+      next: { modifiers: ['ctrl'], key: 'n' },
+      prev: { modifiers: ['ctrl'], key: 'p' },
+      close: { modifiers: ['ctrl'], key: 'w' }
+    })
+
+    const altConfig = getTabsConfig({ tabs: { modifier: 'alt' } })
+    expect(altConfig.modifiers).toEqual(['alt'])
+    expect(altConfig.shortcuts.new).toEqual({ modifiers: ['alt'], key: 't' })
+
+    const cmdAlias = getTabsConfig({ tabs: { modifier: 'command' } })
+    expect(cmdAlias.modifiers).toEqual(['cmd'])
+
+    const superAlias = getTabsConfig({ tab_modifier: 'super' })
+    expect(superAlias.modifiers).toEqual(['cmd'])
+
+    const optAlias = getTabsConfig({ tabModifier: 'option' })
+    expect(optAlias.modifiers).toEqual(['alt'])
+
+    const multi = getTabsConfig({ tabs: { modifiers: ['ctrl', 'alt', 'meta', 'ctrl'] } })
+    expect(multi.modifiers).toEqual(['ctrl', 'alt', 'meta'])
+
+    const disabled = getTabsConfig({ tabs: { modifier: 'none' } })
+    expect(disabled.modifiers).toEqual([])
+    expect(disabled.shortcuts).toEqual({
+      new: null,
+      next: null,
+      prev: null,
+      close: null
+    })
+
+    const emptyArray = getTabsConfig({ tabs: { modifier: [] } })
+    expect(emptyArray.modifiers).toEqual([])
+
+    const invalidOnly = getTabsConfig({ tabs: { modifier: 'bogus' } })
+    expect(invalidOnly.modifiers).toEqual(['ctrl'])
+
+    const customShortcuts = getTabsConfig({
+      tabs: {
+        modifier: 'ctrl',
+        shortcuts: {
+          new: 'alt+t',
+          next: 'cmd+]',
+          previous: 'alt+p',
+          close: 'none'
+        }
+      }
+    })
+    expect(customShortcuts.shortcuts).toEqual({
+      new: { modifiers: ['alt'], key: 't' },
+      next: { modifiers: ['cmd'], key: ']' },
+      prev: { modifiers: ['alt'], key: 'p' },
+      close: null
+    })
+
+    const directTabs = getTabsConfig({
+      modifier: 'meta',
+      shortcuts: { new: 'invalid-shortcut' }
+    })
+    expect(directTabs.modifiers).toEqual(['meta'])
+    expect(directTabs.shortcuts.new).toEqual({ modifiers: ['meta'], key: 't' })
+  })
+
+  it('formats /shortcuts menu for default and customized configurations', async () => {
+    const { formatShortcutsMenu, getTabsConfig } = await import('../src/config')
+
+    const defaultMenu = formatShortcutsMenu({
+      shortcut: 'ctrl+space',
+      diagnosticsShortcut: 'none',
+      tabsConfig: getTabsConfig(),
+      configPath: '/tmp/hal/config.yaml'
+    })
+    expect(defaultMenu).toContain('Ctrl+Space - Open/close Hal chat')
+    expect(defaultMenu).toContain('Tabs (modifier: ctrl):')
+    expect(defaultMenu).toContain('Ctrl+T - New tab')
+    expect(defaultMenu).toContain('Ctrl+N - Next tab')
+    expect(defaultMenu).toContain('Ctrl+P - Previous tab')
+    expect(defaultMenu).toContain('Ctrl+W - Close current tab')
+    expect(defaultMenu).toContain('Ctrl+1..9 - Switch to tab 1-9')
+    expect(defaultMenu).toContain('Config: /tmp/hal/config.yaml')
+    expect(defaultMenu).not.toContain('Diagnose last failed command')
+
+    const customMenu = formatShortcutsMenu({
+      shortcut: 'none',
+      diagnosticsShortcut: 'alt+d',
+      tabsConfig: getTabsConfig({
+        tabs: {
+          modifier: ['alt', 'cmd'],
+          shortcuts: { close: 'none' }
+        }
+      }),
+      configPath: '/tmp/custom/config.yaml'
+    })
+    expect(customMenu).toContain('disabled - Open/close Hal chat')
+    expect(customMenu).toContain('Alt+D - Diagnose last failed command')
+    expect(customMenu).toContain('Tabs (modifier: alt, cmd):')
+    expect(customMenu).toContain('Alt+T / Cmd+T - New tab')
+    expect(customMenu).toContain('disabled - Close current tab')
+    expect(customMenu).toContain('Alt+1..9 / Cmd+1..9 - Switch to tab 1-9')
+
+    const disabledTabsMenu = formatShortcutsMenu({
+      shortcut: 'ctrl+k',
+      tabsConfig: getTabsConfig({ tabs: { modifier: 'none' } })
+    })
+    expect(disabledTabsMenu).toContain('Ctrl+K - Open/close Hal chat')
+    expect(disabledTabsMenu).toContain('Tabs (modifier: none):')
+    expect(disabledTabsMenu).toContain('disabled - Switch to tab 1-9')
+  })
+
   it('resolves routines config with defaults and custom options', async () => {
     const { getRoutinesConfig } = await import('../src/config')
     const defaults = getRoutinesConfig()
