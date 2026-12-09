@@ -7,6 +7,9 @@ import {
   afterEach
 } from 'vitest'
 import { EventEmitter } from 'events'
+import * as fs from 'fs'
+import * as os from 'os'
+import * as path from 'path'
 
 const mockPtySpawn = vi.fn(() => {
   const emitter = new EventEmitter()
@@ -211,54 +214,59 @@ describe('TabManager unit tests', () => {
   })
 
   it('maintains independent Hal status and conversation logs per tab', async () => {
-    const manager = new TabManager()
+    const tmpConversationsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-tabs-conv-'))
+    const manager = new TabManager({ conversationsDir: tmpConversationsDir })
     const rawManager = manager as unknown as {
       exitHandler: () => void
     }
 
-    await manager.start()
-    const tab1 = manager.getSessions()[0]
-    const tab1Raw = tab1 as unknown as {
-      spinner: {
-        running: (cmd: string, force?: boolean) => void
-        error: (msg?: string) => void
+    try {
+      await manager.start()
+      const tab1 = manager.getSessions()[0]
+      const tab1Raw = tab1 as unknown as {
+        spinner: {
+          running: (cmd: string, force?: boolean) => void
+          error: (msg?: string) => void
+        }
+        startPromptMode: (persistent?: boolean) => void
+        cancelPromptMode: () => void
+        isForegroundProcessRunning: () => boolean
       }
-      startPromptMode: (persistent?: boolean) => void
-      cancelPromptMode: () => void
-      isForegroundProcessRunning: () => boolean
+
+      // Tab 1 is running a command (orange), user opens/cancels prompt and switches to new Tab 2
+      vi.spyOn(tab1Raw, 'isForegroundProcessRunning').mockReturnValue(true)
+      tab1Raw.spinner.running('sleep 30', true)
+      tab1Raw.startPromptMode(true)
+      tab1Raw.cancelPromptMode()
+
+      expect(manager.getTabBarItems()[0].color).toBe('orange')
+
+      await manager.createTab()
+      const tab2 = manager.getSessions()[1]
+
+      // Tab 1 stays orange while Tab 2 is green
+      const itemsWhileRunning = manager.getTabBarItems()
+      expect(itemsWhileRunning[0].color).toBe('orange')
+      expect(itemsWhileRunning[1].color).toBe('green')
+
+      // Tab 1 fails -> red while Tab 2 stays green
+      vi.spyOn(tab1Raw, 'isForegroundProcessRunning').mockReturnValue(false)
+      tab1Raw.spinner.error('Command failed')
+      const itemsAfterError = manager.getTabBarItems()
+      expect(itemsAfterError[0].color).toBe('red')
+      expect(itemsAfterError[1].color).toBe('green')
+
+      // Per-tab conversation loggers use separate directories
+      expect(tab1.getConversationLogger().getDirectory()).not.toBe(tab2.getConversationLogger().getDirectory())
+      tab1.getConversationLogger().logPrompt('tab 1 prompt')
+      tab2.getConversationLogger().logPrompt('tab 2 prompt')
+      expect(tab1.getConversationLogger().getAllEntries(10).map(e => e.text)).toEqual(['tab 1 prompt'])
+      expect(tab2.getConversationLogger().getAllEntries(10).map(e => e.text)).toEqual(['tab 2 prompt'])
+
+      rawManager.exitHandler()
+    } finally {
+      fs.rmSync(tmpConversationsDir, { recursive: true, force: true })
     }
-
-    // Tab 1 is running a command (orange), user opens/cancels prompt and switches to new Tab 2
-    vi.spyOn(tab1Raw, 'isForegroundProcessRunning').mockReturnValue(true)
-    tab1Raw.spinner.running('sleep 30', true)
-    tab1Raw.startPromptMode(true)
-    tab1Raw.cancelPromptMode()
-
-    expect(manager.getTabBarItems()[0].color).toBe('orange')
-
-    await manager.createTab()
-    const tab2 = manager.getSessions()[1]
-
-    // Tab 1 stays orange while Tab 2 is green
-    const itemsWhileRunning = manager.getTabBarItems()
-    expect(itemsWhileRunning[0].color).toBe('orange')
-    expect(itemsWhileRunning[1].color).toBe('green')
-
-    // Tab 1 fails -> red while Tab 2 stays green
-    vi.spyOn(tab1Raw, 'isForegroundProcessRunning').mockReturnValue(false)
-    tab1Raw.spinner.error('Command failed')
-    const itemsAfterError = manager.getTabBarItems()
-    expect(itemsAfterError[0].color).toBe('red')
-    expect(itemsAfterError[1].color).toBe('green')
-
-    // Per-tab conversation loggers use separate directories
-    expect(tab1.getConversationLogger().getDirectory()).not.toBe(tab2.getConversationLogger().getDirectory())
-    tab1.getConversationLogger().logPrompt('tab 1 prompt')
-    tab2.getConversationLogger().logPrompt('tab 2 prompt')
-    expect(tab1.getConversationLogger().getAllEntries(10).map(e => e.text)).toEqual(['tab 1 prompt'])
-    expect(tab2.getConversationLogger().getAllEntries(10).map(e => e.text)).toEqual(['tab 2 prompt'])
-
-    rawManager.exitHandler()
   })
 
   it('exposes LLM tab tools for listing, opening, switching, and closing tabs', async () => {
@@ -346,5 +354,77 @@ describe('TabManager unit tests', () => {
     expect(manager.getSessions()).toHaveLength(1)
 
     rawManager.exitHandler()
+  })
+
+  it('preserves chat dialog open/closed state and scroll position when switching tabs', async () => {
+    const tmpConversationsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-tabs-chat-state-'))
+    const manager = new TabManager({ conversationsDir: tmpConversationsDir })
+    const rawManager = manager as unknown as {
+      exitHandler: () => void
+    }
+
+    try {
+      await manager.start()
+      const tab1 = manager.getSessions()[0]
+      const tab1Raw = tab1 as unknown as {
+        isPromptMode: boolean
+        startPromptMode: (persistent?: boolean) => void
+        handleSlashCommand: (query: string) => boolean
+        spinner: {
+          isChatMode: () => boolean
+          addChatPrompt: (q: string) => void
+          addChatResponse: (r: string) => void
+          chatScrollOffset: number
+        }
+      }
+
+      // Open chat dialog on tab 1 with enough history to scroll up
+      tab1Raw.startPromptMode(true)
+      for (let i = 0; i < 12; i++) {
+        tab1Raw.spinner.addChatPrompt(`question ${i}`)
+        tab1Raw.spinner.addChatResponse(`answer ${i}`)
+      }
+      tab1Raw.spinner.chatScrollOffset = 3
+
+      expect(tab1Raw.isPromptMode).toBe(true)
+      expect(tab1Raw.spinner.isChatMode()).toBe(true)
+
+      // Opening a new tab via controller keeps tab 1's chat open while tab 2 starts closed
+      await manager.getTabController().openTab({ count: 1, switchTo: true })
+      const tab2 = manager.getSessions()[1]
+      const tab2Raw = tab2 as unknown as {
+        isPromptMode: boolean
+        spinner: {
+          isChatMode: () => boolean
+        }
+      }
+
+      expect(manager.getActiveIndex()).toBe(1)
+      expect(tab2Raw.isPromptMode).toBe(false)
+      expect(tab2Raw.spinner.isChatMode()).toBe(false)
+      expect(tab1Raw.isPromptMode).toBe(true)
+      expect(tab1Raw.spinner.isChatMode()).toBe(true)
+      expect(tab1Raw.spinner.chatScrollOffset).toBe(3)
+
+      // Switching back to tab 1 via controller preserves its open dialog and scroll offset
+      manager.getTabController().switchTab({ index: 1 })
+      expect(manager.getActiveIndex()).toBe(0)
+      expect(tab1Raw.isPromptMode).toBe(true)
+      expect(tab1Raw.spinner.isChatMode()).toBe(true)
+      expect(tab1Raw.spinner.chatScrollOffset).toBe(3)
+
+      // Switching away via /tab 2 keeps tab 1's chat dialog open and tab 2 closed
+      expect(tab1Raw.handleSlashCommand('/tab 2')).toBe(true)
+      await Promise.resolve()
+      expect(manager.getActiveIndex()).toBe(1)
+      expect(tab1Raw.isPromptMode).toBe(true)
+      expect(tab1Raw.spinner.isChatMode()).toBe(true)
+      expect(tab2Raw.isPromptMode).toBe(false)
+      expect(tab2Raw.spinner.isChatMode()).toBe(false)
+
+      rawManager.exitHandler()
+    } finally {
+      fs.rmSync(tmpConversationsDir, { recursive: true, force: true })
+    }
   })
 })

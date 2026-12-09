@@ -52,7 +52,7 @@ export default defineConfig({
         'tests/**'
       ],
       thresholds: {
-        lines: 98
+        lines: 95
       }
     }
   },

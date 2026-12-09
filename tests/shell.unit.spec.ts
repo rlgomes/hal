@@ -898,6 +898,7 @@ describe('ShellSession unit tests', () => {
       expect(raw.getShellCwd()).toBe('/tmp')
 
       // Darwin fallback when pgrep throws
+      raw.cachedForegroundRunningAt = 0
       mockExecSyncImpl = () => {
         throw new Error('no child')
       }

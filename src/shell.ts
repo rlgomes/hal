@@ -213,6 +213,7 @@ export interface ShellOptions extends LLMOptions {
   security?: SecurityConfig
   diagnostics?: DiagnosticsConfig
   conversationsDir?: string
+  isolateConversation?: boolean
   cwd?: string
   managed?: boolean
   statusBarPosition?: StatusBarPosition
@@ -389,7 +390,7 @@ export class ShellSession implements InteractionHandler {
     this.history = new ShellHistory(this.brain.llm)
     this.conversationLogger = new ConversationLogger({
       dir: options.conversationsDir,
-      sessionId: this.managed ? this.sessionId : undefined
+      sessionId: options.isolateConversation ? this.sessionId : undefined
     })
     this.spinner = new Spinner(this.statusBarPosition)
     this.spinner.setShortcutHint(this.rawShortcut)
@@ -737,12 +738,6 @@ export class ShellSession implements InteractionHandler {
       : spinnerColor
     const hasActivity = this.hasUnreadActivity || this.isProcessing || this.waitingForCommandConfirm || this.waitingForSecurityConfirm || Boolean(this.activeInteractionPrompt) || color !== 'green'
     return { color, hasActivity }
-  }
-
-  dismissPromptOverlay() {
-    if (this.isPromptMode || this.spinner.isChatMode() || this.spinner.isShowingResponse()) {
-      this.cancelPromptMode()
-    }
   }
 
   refreshStatusBar() {
@@ -2237,7 +2232,7 @@ export class ShellSession implements InteractionHandler {
         this.spinner.addChatResponse('Tab management is not enabled in this session.')
         return true
       }
-      this.cancelPromptMode()
+      this.spinner.prompt(this.promptBuffer, this.promptCursor)
       void this.onTabActionCallback(action)
       return true
     }

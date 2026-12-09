@@ -380,15 +380,22 @@ test('hal shell alerts on homoglyph command and aborts on user decline', async (
       }
 
       if (aborted && cleanOutput.includes('Command execution aborted by user')) {
-        expect(cleanOutput).toContain('⦿  Warning')
-        expect(cleanOutput).toContain('Warning')
-        expect(cleanOutput).toContain('Do you want to proceed with executing the corrected')
-        expect(cleanOutput).not.toContain('CRITICAL SECURITY ALERT')
         clearTimeout(timeout)
-        exitShellGracefully(proc, () => {
-          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-          resolve()
-        })
+        try {
+          expect(cleanOutput).toContain('⦿  Warning')
+          expect(cleanOutput).toContain('Warning')
+          expect(cleanOutput).toContain('Do you want to proceed with executing the corrected')
+          expect(cleanOutput).not.toContain('CRITICAL SECURITY ALERT')
+          exitShellGracefully(proc, () => {
+            fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+            resolve()
+          })
+        } catch (err) {
+          exitShellGracefully(proc, () => {
+            fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+            reject(err)
+          })
+        }
       }
     })
   })
@@ -969,13 +976,21 @@ test('hal shell initializes zsh history from bash_history when zsh_history does 
 
       if (commandSent && output.includes('migrated_from_bash')) {
         clearTimeout(timeout)
-        expect(fs.existsSync(zshHistoryFile)).toBe(true)
-        proc.onExit(() => {
-          fs.rmSync(tmpHomeDir, { recursive: true, force: true })
-          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-          resolve()
-        })
-        proc.write('\x04')
+        try {
+          expect(fs.existsSync(zshHistoryFile)).toBe(true)
+          proc.onExit(() => {
+            fs.rmSync(tmpHomeDir, { recursive: true, force: true })
+            fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+            resolve()
+          })
+          proc.write('\x04')
+        } catch (err) {
+          exitShellGracefully(proc, () => {
+            fs.rmSync(tmpHomeDir, { recursive: true, force: true })
+            fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+            reject(err)
+          })
+        }
       }
     })
   })
@@ -1045,19 +1060,24 @@ test('hal shell logs conversations to daily rotating log under conversations dir
         escaped = false
         clearTimeout(timeout)
         exitShellGracefully(proc, () => {
-          const today = new Date().toISOString().split('T')[0]
-          const logFile = path.join(tmpConversationsDir, `${today}.log`)
-          expect(fs.existsSync(logFile)).toBe(true)
+          try {
+            const today = new Date().toISOString().split('T')[0]
+            const logFile = path.join(tmpConversationsDir, `${today}.log`)
+            expect(fs.existsSync(logFile)).toBe(true)
 
-          const logContent = fs.readFileSync(logFile, 'utf-8')
-          expect(logContent).toContain('[User]')
-          expect(logContent).toContain('test conversation prompt')
-          expect(logContent).toContain('[Hal]')
-          expect(logContent).toContain('Conversation logged successfully!')
+            const logContent = fs.readFileSync(logFile, 'utf-8')
+            expect(logContent).toContain('[User]')
+            expect(logContent).toContain('test conversation prompt')
+            expect(logContent).toContain('[Hal]')
+            expect(logContent).toContain('Conversation logged successfully!')
 
-          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-          fs.rmSync(tmpConversationsDir, { recursive: true, force: true })
-          resolve()
+            resolve()
+          } catch (err) {
+            reject(err)
+          } finally {
+            fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+            fs.rmSync(tmpConversationsDir, { recursive: true, force: true })
+          }
         })
       }
     })
@@ -1640,14 +1660,21 @@ test('hal shell supports /reload slash command to restart hal in place', async (
       }
 
       if (reloadSent && !completed && uniqueSessions.length >= 2) {
-        expect(uniqueSessions[0]).not.toBe(uniqueSessions[1])
-        expect(output).toContain('\x1b[2J\x1b[H')
         completed = true
         clearTimeout(timeout)
-        exitShellGracefully(proc, () => {
-          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-          resolve()
-        })
+        try {
+          expect(uniqueSessions[0]).not.toBe(uniqueSessions[1])
+          expect(output).toContain('\x1b[2J\x1b[H')
+          exitShellGracefully(proc, () => {
+            fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+            resolve()
+          })
+        } catch (err) {
+          exitShellGracefully(proc, () => {
+            fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+            reject(err)
+          })
+        }
       }
     })
   })
@@ -1887,14 +1914,21 @@ test('hal keeps running a prompt after Escape and reopens the dialog when the re
 
       if (escapedWhileThinking && !completed && stripAnsi(output).includes('There are 2 other Hal sessions active.')) {
         completed = true
-        expect(sawMinimizedThinking).toBe(true)
-        expect(stripAnsi(output)).toContain('⦿  Ask')
-        expect(stripAnsi(output)).toContain('you › are there other sessions running ?')
         clearTimeout(timeout)
-        exitShellGracefully(proc, () => {
-          fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-          resolve()
-        })
+        try {
+          expect(sawMinimizedThinking).toBe(true)
+          expect(stripAnsi(output)).toContain('⦿  Ask')
+          expect(stripAnsi(output)).toContain('you › are there other sessions running ?')
+          exitShellGracefully(proc, () => {
+            fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+            resolve()
+          })
+        } catch (err) {
+          exitShellGracefully(proc, () => {
+            fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+            reject(err)
+          })
+        }
       }
     })
   })

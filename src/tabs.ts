@@ -209,6 +209,7 @@ export class TabManager {
         ...this.options,
         cwd: targetCwd,
         managed: true,
+        isolateConversation: this.sessions.length > 0,
         tabBarProvider: () => this.getTabBarItems(),
         onStateChange: () => this.scheduleTabBarRefresh(),
         onExit: (exitedSession) => this.handleSessionExit(exitedSession),
@@ -324,10 +325,6 @@ export class TabManager {
         const switchTo = options.switchTo ?? true
         const createdSessions: ShellSession[] = []
 
-        if (switchTo) {
-          this.getActiveSession()?.dismissPromptOverlay()
-        }
-
         for (let i = 0; i < count; i++) {
           const activateThis = switchTo && i === count - 1
           const session = await this.createTab(options.cwd, activateThis)
@@ -346,20 +343,15 @@ export class TabManager {
       },
       switchTab: (target) => {
         if (target.direction === 'next') {
-          this.getActiveSession()?.dismissPromptOverlay()
           this.nextTab()
           return this.getTabInfoList()[this.activeIndex] || null
         }
         if (target.direction === 'previous') {
-          this.getActiveSession()?.dismissPromptOverlay()
           this.prevTab()
           return this.getTabInfoList()[this.activeIndex] || null
         }
         const idx = this.findTabIndex({ index: target.index, label: target.label })
         if (idx === -1) return null
-        if (idx !== this.activeIndex) {
-          this.getActiveSession()?.dismissPromptOverlay()
-        }
         this.switchToTab(idx)
         return this.getTabInfoList()[this.activeIndex] || null
       },
