@@ -1,0 +1,18 @@
+tests/shell.spec.ts
+  h_f290e669d7cd1b 1915
+tests/shell.unit.spec.ts
+  h_f290e669d7cd1b 896
+tests/tabs.spec.ts
+  h_f290e669d7cd1b 490-491,499-516,520-521,532,536-539,607-608,614-630,634-635,646-653,680-681,687-703,707-708,719-726
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fb5f21eaa7bfe3c13139527592f5fb00c24096e2",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
