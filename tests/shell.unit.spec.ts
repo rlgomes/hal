@@ -622,19 +622,30 @@ describe('ShellSession unit tests', () => {
     expect(opened).toBe(true)
     raw.cancelPromptMode()
 
-    // Unmanaged cleanup with timers and reloadSelf callback (when managed)
+    // Unmanaged cleanup with timers and reloadSelf / exitAll callbacks (when managed)
     const reloadSpy = vi.fn()
+    const quitSpy = vi.fn()
     raw.managed = true
     raw.onReloadCallback = reloadSpy
+    raw.onQuitCallback = quitSpy
     raw.handleSlashCommand('/reload')
     expect(reloadSpy).toHaveBeenCalled()
+    expect(raw.handleSlashCommand('/exit')).toBe(true)
+    expect(quitSpy).toHaveBeenCalled()
     raw.managed = false
 
-    raw.tabTitleTimer = setTimeout(() => {}, 1000)
-    raw.responseDeliveryTimer = setTimeout(() => {}, 1000)
-    raw.commandPollTimer = setInterval(() => {}, 1000)
-    raw.cleanup()
-    expect(raw.isCleanedUp).toBe(true)
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never)
+    try {
+      raw.tabTitleTimer = setTimeout(() => {}, 1000)
+      raw.responseDeliveryTimer = setTimeout(() => {}, 1000)
+      raw.commandPollTimer = setInterval(() => {}, 1000)
+      expect(raw.handleSlashCommand('/exit')).toBe(true)
+      expect(raw.isCleanedUp).toBe(true)
+      await new Promise(resolve => setTimeout(resolve, 20))
+      expect(exitSpy).toHaveBeenCalledWith(0)
+    } finally {
+      exitSpy.mockRestore()
+    }
   })
 
   it('covers start(), PTY data/exit handlers, alt-screen, sync output, idle timer, and getters', async () => {

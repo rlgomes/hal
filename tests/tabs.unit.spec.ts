@@ -128,10 +128,14 @@ describe('TabManager unit tests', () => {
     process.stdout.emit('resize')
     expect(resizeSpy).toHaveBeenCalledTimes(3)
 
-    // Alt+1 switches to tab 0, Alt+n switches to tab 1
+    // Alt+1 switches to tab 0, Alt+n switches to tab 1, Ctrl+n switches to tab 2, Command+p switches to tab 1
     await rawManager.handleInput('\x1b1')
     expect(manager.getActiveIndex()).toBe(0)
     await rawManager.handleInput('\x1bn')
+    expect(manager.getActiveIndex()).toBe(1)
+    await rawManager.handleInput('\x0e')
+    expect(manager.getActiveIndex()).toBe(2)
+    await rawManager.handleInput('\x1b[112;9u')
     expect(manager.getActiveIndex()).toBe(1)
 
     // Focus events and OSC 11 theme updates propagate to all sessions
@@ -211,6 +215,31 @@ describe('TabManager unit tests', () => {
     expect(runSlash('/tab unknown')).toBe(true)
 
     rawManager.exitHandler()
+  })
+
+  it('quits all sessions and exits process via /exit slash command', async () => {
+    const manager = new TabManager()
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never)
+
+    try {
+      await manager.start()
+      await manager.createTab('/tmp')
+      await manager.createTab('/tmp')
+      expect(manager.getSessions()).toHaveLength(3)
+
+      terminateSpy.mockClear()
+      const active = manager.getActiveSession() as unknown as { handleSlashCommand: (query: string) => boolean }
+      expect(active.handleSlashCommand('/exit')).toBe(true)
+
+      expect(terminateSpy).toHaveBeenCalledTimes(3)
+      expect(manager.getSessions()).toHaveLength(0)
+      expect(manager.getActiveIndex()).toBe(-1)
+
+      vi.advanceTimersByTime(20)
+      expect(exitSpy).toHaveBeenCalledWith(0)
+    } finally {
+      exitSpy.mockRestore()
+    }
   })
 
   it('maintains independent Hal status and conversation logs per tab', async () => {

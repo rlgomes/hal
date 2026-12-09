@@ -43,7 +43,7 @@ import {
 } from './util'
 
 describe('tabs helpers', () => {
-  it('parses standard Alt, Kitty CSI u, and modifyOtherKeys tab shortcuts', () => {
+  it('parses standard Alt/Ctrl, Kitty CSI u, and modifyOtherKeys tab shortcuts for Alt, Ctrl, and Command', () => {
     expect(parseTabShortcut('\x1bt')).toEqual({ type: 'new' })
     expect(parseTabShortcut('\x1bT')).toEqual({ type: 'new' })
     expect(parseTabShortcut('\x1bn')).toEqual({ type: 'next' })
@@ -52,17 +52,38 @@ describe('tabs helpers', () => {
     expect(parseTabShortcut('\x1b1')).toEqual({ type: 'switch', index: 0 })
     expect(parseTabShortcut('\x1b9')).toEqual({ type: 'switch', index: 8 })
 
-    expect(parseTabShortcut('\x1b[116;3u')).toEqual({ type: 'new' })
-    expect(parseTabShortcut('\x1b[110;3u')).toEqual({ type: 'next' })
-    expect(parseTabShortcut('\x1b[112;3u')).toEqual({ type: 'prev' })
-    expect(parseTabShortcut('\x1b[119;3u')).toEqual({ type: 'close' })
-    expect(parseTabShortcut('\x1b[50;3u')).toEqual({ type: 'switch', index: 1 })
+    // Legacy Ctrl control characters
+    expect(parseTabShortcut('\x14')).toEqual({ type: 'new' })
+    expect(parseTabShortcut('\x0e')).toEqual({ type: 'next' })
+    expect(parseTabShortcut('\x10')).toEqual({ type: 'prev' })
+    expect(parseTabShortcut('\x17')).toEqual({ type: 'close' })
 
-    expect(parseTabShortcut('\x1b[27;3;116~')).toEqual({ type: 'new' })
-    expect(parseTabShortcut('\x1b[27;3;110~')).toEqual({ type: 'next' })
-    expect(parseTabShortcut('\x1b[27;3;112~')).toEqual({ type: 'prev' })
-    expect(parseTabShortcut('\x1b[27;3;119~')).toEqual({ type: 'close' })
-    expect(parseTabShortcut('\x1b[27;3;51~')).toEqual({ type: 'switch', index: 2 })
+    // Kitty CSI u: Alt (3/4), Ctrl (5/6), Command/Super (9/10), Meta (33/34)
+    for (const mod of [3, 4, 5, 6, 9, 10, 33, 34]) {
+      expect(parseTabShortcut(`\x1b[116;${mod}u`)).toEqual({ type: 'new' })
+      expect(parseTabShortcut(`\x1b[110;${mod}u`)).toEqual({ type: 'next' })
+      expect(parseTabShortcut(`\x1b[112;${mod}u`)).toEqual({ type: 'prev' })
+      expect(parseTabShortcut(`\x1b[119;${mod}u`)).toEqual({ type: 'close' })
+      expect(parseTabShortcut(`\x1b[50;${mod}u`)).toEqual({ type: 'switch', index: 1 })
+    }
+    expect(parseTabShortcut('\x1b[116:84;9:1u')).toEqual({ type: 'new' })
+    expect(parseTabShortcut('\x1b[116;9:3u')).toBeNull()
+    expect(parseTabShortcut('\x1b[116;1u')).toBeNull()
+    expect(parseTabShortcut('\x1b[116;2u')).toBeNull()
+    expect(parseTabShortcut('\x1b[116;7u')).toBeNull()
+    expect(parseTabShortcut('\x1b[99;5u')).toBeNull()
+
+    // xterm modifyOtherKeys: Alt (3/4), Ctrl (5/6), Command/Super (9/10), Meta (33/34)
+    for (const mod of [3, 4, 5, 6, 9, 10, 33, 34]) {
+      expect(parseTabShortcut(`\x1b[27;${mod};116~`)).toEqual({ type: 'new' })
+      expect(parseTabShortcut(`\x1b[27;${mod};110~`)).toEqual({ type: 'next' })
+      expect(parseTabShortcut(`\x1b[27;${mod};112~`)).toEqual({ type: 'prev' })
+      expect(parseTabShortcut(`\x1b[27;${mod};119~`)).toEqual({ type: 'close' })
+      expect(parseTabShortcut(`\x1b[27;${mod};51~`)).toEqual({ type: 'switch', index: 2 })
+    }
+    expect(parseTabShortcut('\x1b[27;1;116~')).toBeNull()
+    expect(parseTabShortcut('\x1b[27;2;116~')).toBeNull()
+    expect(parseTabShortcut('\x1b[27;7;116~')).toBeNull()
 
     expect(parseTabShortcut('t')).toBeNull()
     expect(parseTabShortcut('\x1b')).toBeNull()

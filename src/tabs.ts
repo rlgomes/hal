@@ -56,35 +56,66 @@ export function formatTabLabel(
   return label
 }
 
-export function parseTabShortcut(chunk: string): TabShortcutAction | null {
-  let code = -1
+const TAB_KEY_ALT_MASK = 2
+const TAB_KEY_CTRL_MASK = 4
+const TAB_KEY_SUPER_MASK = 8
+const TAB_KEY_META_MASK = 32
+const TAB_KEY_IGNORED_MODIFIER_BITS = 1 | 64 | 128
 
-  if (chunk === '\x1bt' || chunk === '\x1bT') return { type: 'new' }
-  if (chunk === '\x1bn' || chunk === '\x1bN') return { type: 'next' }
-  if (chunk === '\x1bp' || chunk === '\x1bP') return { type: 'prev' }
-  if (chunk === '\x1bw' || chunk === '\x1bW') return { type: 'close' }
+function isTabShortcutModifier(modifier: number): boolean {
+  if (modifier <= 1) return false
+  const bits = (modifier - 1) & ~TAB_KEY_IGNORED_MODIFIER_BITS
+  return bits === TAB_KEY_ALT_MASK ||
+    bits === TAB_KEY_CTRL_MASK ||
+    bits === TAB_KEY_SUPER_MASK ||
+    bits === TAB_KEY_META_MASK
+}
 
-  if (chunk.length === 2 && chunk[0] === '\x1b' && chunk[1] >= '1' && chunk[1] <= '9') {
-    return { type: 'switch', index: parseInt(chunk[1], 10) - 1 }
-  }
-
-  // Kitty keyboard protocol (\x1b[<codepoint>;3u) and xterm modifyOtherKeys (\x1b[27;3;<codepoint>~)
-  // eslint-disable-next-line no-control-regex
-  const kittyMatch = chunk.match(/^\x1b\[(\d+);3u$/)
-  // eslint-disable-next-line no-control-regex
-  const modOtherMatch = chunk.match(/^\x1b\[27;3;(\d+)~$/)
-  if (kittyMatch) {
-    code = parseInt(kittyMatch[1], 10)
-  } else if (modOtherMatch) {
-    code = parseInt(modOtherMatch[1], 10)
-  }
-
+function mapCodepointToTabAction(code: number): TabShortcutAction | null {
   if (code === 116 || code === 84) return { type: 'new' }
   if (code === 110 || code === 78) return { type: 'next' }
   if (code === 112 || code === 80) return { type: 'prev' }
   if (code === 119 || code === 87) return { type: 'close' }
   if (code >= 49 && code <= 57) {
     return { type: 'switch', index: code - 49 }
+  }
+  return null
+}
+
+export function parseTabShortcut(chunk: string): TabShortcutAction | null {
+  // eslint-disable-next-line no-control-regex
+  const kittyMatch = chunk.match(/^\x1b\[(\d+)(?::\d*)*;(\d+)(?::(\d+))?u$/)
+  // eslint-disable-next-line no-control-regex
+  const modOtherMatch = chunk.match(/^\x1b\[27;(\d+);(\d+)~$/)
+
+  if (chunk === '\x1bt' || chunk === '\x1bT' || chunk === '\x14') return { type: 'new' }
+  if (chunk === '\x1bn' || chunk === '\x1bN' || chunk === '\x0e') return { type: 'next' }
+  if (chunk === '\x1bp' || chunk === '\x1bP' || chunk === '\x10') return { type: 'prev' }
+  if (chunk === '\x1bw' || chunk === '\x1bW' || chunk === '\x17') return { type: 'close' }
+
+  if (chunk.length === 2 && chunk[0] === '\x1b' && chunk[1] >= '1' && chunk[1] <= '9') {
+    return { type: 'switch', index: parseInt(chunk[1], 10) - 1 }
+  }
+
+  // Kitty keyboard protocol (\x1b[<codepoint>;<mod>u) and xterm modifyOtherKeys (\x1b[27;<mod>;<codepoint>~)
+  // Supports Alt (3/4), Ctrl (5/6), Command/Super (9/10), and Meta (33/34)
+  if (kittyMatch) {
+    const code = parseInt(kittyMatch[1], 10)
+    const modifier = parseInt(kittyMatch[2], 10)
+    const event = kittyMatch[3]
+    if (event === '3' || !isTabShortcutModifier(modifier)) {
+      return null
+    }
+    return mapCodepointToTabAction(code)
+  }
+
+  if (modOtherMatch) {
+    const modifier = parseInt(modOtherMatch[1], 10)
+    const code = parseInt(modOtherMatch[2], 10)
+    if (!isTabShortcutModifier(modifier)) {
+      return null
+    }
+    return mapCodepointToTabAction(code)
   }
 
   return null
@@ -214,6 +245,7 @@ export class TabManager {
         onStateChange: () => this.scheduleTabBarRefresh(),
         onExit: (exitedSession) => this.handleSessionExit(exitedSession),
         onReload: (reloadCwd) => this.reloadAll(reloadCwd),
+        onQuit: () => this.exitAll(),
         onTabAction: (action) => this.executeTabAction(action),
         tabController: this.getTabController()
       })
@@ -502,6 +534,11 @@ export class TabManager {
     if (active) {
       await active.handleInput(chunk)
     }
+  }
+
+  private exitAll(): void {
+    this.cleanup()
+    setTimeout(() => process.exit(0), isMockLLM() ? 0 : 10)
   }
 
   private reloadAll(cwd: string): void {

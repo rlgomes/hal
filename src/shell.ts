@@ -221,6 +221,7 @@ export interface ShellOptions extends LLMOptions {
   onStateChange?: () => void
   onExit?: (session: ShellSession) => void
   onReload?: (cwd: string) => void
+  onQuit?: () => void
   onTabAction?: (action: TabAction) => Promise<void> | void
   tabController?: TabController
 }
@@ -265,6 +266,7 @@ export class ShellSession implements InteractionHandler {
   private onStateChangeCallback?: () => void
   private onExitCallback?: (session: ShellSession) => void
   private onReloadCallback?: (cwd: string) => void
+  private onQuitCallback?: () => void
   private onTabActionCallback?: (action: TabAction) => Promise<void> | void
   private resizeListener?: () => void
   private isCleanedUp = false
@@ -377,6 +379,7 @@ export class ShellSession implements InteractionHandler {
     this.onStateChangeCallback = options.onStateChange
     this.onExitCallback = options.onExit
     this.onReloadCallback = options.onReload
+    this.onQuitCallback = options.onQuit
     this.onTabActionCallback = options.onTabAction
 
     this.brain = new Brain({
@@ -2220,6 +2223,10 @@ export class ShellSession implements InteractionHandler {
       this.reloadSelf()
       return true
     }
+    if (cmd === '/exit') {
+      this.exitAll()
+      return true
+    }
     if (cmd === '/tab' || cmd.startsWith('/tab ')) {
       const action = parseTabCommand(query)
       if (!action) {
@@ -2238,10 +2245,19 @@ export class ShellSession implements InteractionHandler {
     }
     if (cmd === '/help') {
       this.spinner.addChatPrompt('/help')
-      this.spinner.addChatResponse('Slash commands:\n/clear - Clear the chat window\n/reload - Restart Hal in place\n/tab new|close|next|previous|1-9 - Manage session tabs\n/help - Show available slash commands')
+      this.spinner.addChatResponse('Slash commands:\n/clear - Clear the chat window\n/reload - Restart Hal in place\n/tab new|close|next|previous|1-9 - Manage session tabs\n/exit - Exit Hal and close all sessions\n/help - Show available slash commands')
       return true
     }
     return false
+  }
+
+  private exitAll() {
+    if (this.managed && this.onQuitCallback) {
+      this.onQuitCallback()
+      return
+    }
+    this.terminate()
+    setTimeout(() => process.exit(0), isMockLLM() ? 0 : 10)
   }
 
   private reloadSelf() {
