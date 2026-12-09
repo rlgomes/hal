@@ -7,6 +7,10 @@ Always prioritize the formatting rules in CONVENTIONS.md
 ### Commands
 - **Install dependencies:** `npm install`
 - **Build Hal:** `npm run build`
+- **Run tests with coverage:** `npm run test:coverage`
+
+### Testing
+- **Code Coverage:** When implementing new code, always add enough tests to keep coverage at or above the current configured thresholds in `vitest.config.ts`.
 
 ### Code Style
 - **TypeScript:** Strict mode enabled.
