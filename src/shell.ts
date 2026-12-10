@@ -452,7 +452,6 @@ export class ShellSession implements InteractionHandler {
     const cols = process.stdout.columns || 80
     const totalRows = process.stdout.rows || 24
     const config = loadConfig()
-    const rows = Math.max(1, totalRows - 1)
     const shortcut = options.shortcut !== undefined ? options.shortcut : (config.shortcut || 'ctrl+space')
 
     this.llmOptions = options
@@ -529,6 +528,7 @@ export class ShellSession implements InteractionHandler {
     this.shell = shell
 
     // Initialize headless terminal for state tracking
+    const rows = Math.max(1, totalRows - this.spinner.getBaseBarHeight())
     this.terminal = new Terminal({
       cols,
       rows,

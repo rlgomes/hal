@@ -196,7 +196,7 @@ describe('ShellSession unit tests', () => {
     session.startProgress('Working hard')
     session.setTheme('dark')
     session.handleResize(100, 30)
-    expect(pty.resize).toHaveBeenCalledWith(100, 29)
+    expect(pty.resize).toHaveBeenCalledWith(100, 28)
     session.detach()
     session.attach()
 

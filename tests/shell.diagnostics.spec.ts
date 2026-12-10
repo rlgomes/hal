@@ -85,6 +85,7 @@ test('hal shell automatically indicates fix in status bar on failure and accepts
     ]
 
     const proc = spawnHal(['--config', tmpConfigDir], {
+      cols: 120,
       env: {
         SHELL: 'bash',
         MODEL: 'mock/default',
@@ -200,6 +201,7 @@ test('hal shell diagnoses failed command via "hal ?" manual query', async () => 
     ]
 
     const proc = spawnHal(['--config', tmpConfigDir], {
+      cols: 120,
       env: {
         SHELL: 'bash',
         MODEL: 'mock/default',
