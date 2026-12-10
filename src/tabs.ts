@@ -1,6 +1,13 @@
 import { spawn } from 'child_process'
 import * as os from 'os'
 import * as path from 'path'
+import chalk from 'chalk'
+
+import {
+  PersistentSessionOptions,
+  buildReloadArgs,
+  formatSessionRestoreHint
+} from './sessions'
 
 import {
   ShellOptions,
@@ -186,6 +193,8 @@ export class TabManager {
   private stdinListener?: (chunk: string | Buffer) => void
   private resizeListener?: () => void
   private tabRefreshTimer: NodeJS.Timeout | null = null
+  private persistentSession: PersistentSessionOptions | undefined
+  private mainSessionCreated = false
 
   private exitHandler = () => {
     this.cleanup()
@@ -198,7 +207,9 @@ export class TabManager {
 
   constructor(options: ShellOptions = {}) {
     const config = loadConfig()
-    this.options = options
+    const { persistentSession, ...shellOptions } = options
+    this.options = shellOptions
+    this.persistentSession = persistentSession
     this.tabsConfig = getTabsConfig({
       tabs: options.tabs ?? config.tabs,
       tabModifier: options.tabModifier ?? config.tabModifier ?? config.tab_modifier
@@ -293,11 +304,14 @@ export class TabManager {
         current.detach()
       }
 
+      const persistentSession = this.mainSessionCreated ? undefined : this.persistentSession
+      this.mainSessionCreated = true
       const session = new ShellSession({
         ...this.options,
         cwd: targetCwd,
         managed: true,
         isolateConversation: this.sessions.length > 0,
+        persistentSession,
         tabBarProvider: () => this.getTabBarItems(),
         onStateChange: () => this.scheduleTabBarRefresh(),
         onExit: (exitedSession) => this.handleSessionExit(exitedSession),
@@ -560,6 +574,7 @@ export class TabManager {
     if (this.sessions.length === 0) {
       this.activeIndex = -1
       this.cleanup()
+      this.printRestoreHint()
       setTimeout(() => process.exit(0), isMockLLM() ? 0 : 10)
       return
     }
@@ -648,7 +663,14 @@ export class TabManager {
 
   private exitAll(): void {
     this.cleanup()
+    this.printRestoreHint()
     setTimeout(() => process.exit(0), isMockLLM() ? 0 : 10)
+  }
+
+  private printRestoreHint(): void {
+    if (this.persistentSession) {
+      console.log(chalk.green(formatSessionRestoreHint(this.persistentSession.id)))
+    }
   }
 
   private reloadAll(cwd: string): void {
@@ -668,7 +690,10 @@ export class TabManager {
     }
 
     process.on('SIGINT', () => {})
-    const child = spawn(process.execPath, process.argv.slice(1), {
+    const reloadArgs = this.persistentSession
+      ? buildReloadArgs(process.argv.slice(1), this.persistentSession.id)
+      : process.argv.slice(1)
+    const child = spawn(process.execPath, reloadArgs, {
       cwd,
       env: reloadEnv,
       stdio: 'inherit'

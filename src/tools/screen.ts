@@ -1,6 +1,7 @@
 import { tool } from '@langchain/core/tools'
 import { z } from 'zod'
 import type {
+  IBuffer,
   IBufferCell,
   Terminal as TerminalType
 } from '@xterm/headless'
@@ -117,9 +118,9 @@ function buildCellStyle(cell: IBufferCell): string {
 
 export function renderTerminalBufferLine(
   terminal: TerminalType,
-  lineIndex: number
+  lineIndex: number,
+  buffer: IBuffer = terminal.buffer.active
 ): string {
-  const buffer = terminal.buffer.active
   const line = buffer.getLine(lineIndex)
   let lastNonEmptyCol = -1
   let currentStyle = ''
@@ -153,6 +154,26 @@ export function renderTerminalBufferLine(
   }
 
   return output
+}
+
+export function serializeTerminalBuffer(terminal: TerminalType): string {
+  const buffer = terminal.buffer.normal
+  const lines: string[] = []
+
+  for (let y = 0; y < buffer.length; y++) {
+    const rendered = renderTerminalBufferLine(terminal, y, buffer)
+    if (buffer.getLine(y)?.isWrapped && lines.length > 0) {
+      lines[lines.length - 1] += rendered
+    } else {
+      lines.push(rendered)
+    }
+  }
+
+  while (lines.length > 0 && lines[lines.length - 1] === '') {
+    lines.pop()
+  }
+
+  return lines.map(line => `${line}\x1b[0m`).join('\r\n')
 }
 
 export function renderTerminalRows(

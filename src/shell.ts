@@ -90,6 +90,7 @@ import {
   readTerminalScreen,
   renderTerminalBufferLine,
   renderTerminalRows,
+  serializeTerminalBuffer,
   buildNativeScrollbackPushSequence,
   getTerminalCursorPosition,
   TopBarAnsiTransformer,
@@ -100,6 +101,13 @@ import {
 } from './tools/screen'
 import { ConversationLogger } from './conversation'
 import { TabController } from './tools/tabs'
+import {
+  PersistentSessionOptions,
+  buildReloadArgs,
+  formatSessionRestoreHint,
+  getSessionConversationsDir,
+  saveSession
+} from './sessions'
 
 const { Terminal } = headless
 // eslint-disable-next-line no-control-regex
@@ -249,6 +257,7 @@ export interface ShellOptions extends LLMOptions {
   onQuit?: () => void
   onTabAction?: (action: TabAction) => Promise<void> | void
   tabController?: TabController
+  persistentSession?: PersistentSessionOptions
 }
 
 function normalizeSingleEnhancedKey(
@@ -434,6 +443,8 @@ export class ShellSession implements InteractionHandler {
   private pendingScrollbackLines: string[] = []
   private nativeScrollbackFlushTimer: NodeJS.Timeout | null = null
   private isReloading = false
+  private persistentSessionId: string | null = null
+  private restoredScreen = ''
 
   private exitHandler = () => {
     this.cleanup()
@@ -467,7 +478,10 @@ export class ShellSession implements InteractionHandler {
     this.diagnosticsShortcutSequence = parseShortcutToSequence(this.diagnosticsRawShortcut)
     this.hiddenApps = getHiddenApps(config)
 
-    this.sessionId = generateSessionId()
+    this.sessionId = options.persistentSession?.id ?? generateSessionId()
+    this.persistentSessionId = options.persistentSession?.id ?? null
+    this.restoredScreen = options.persistentSession?.saved?.screen ?? ''
+    this.promptHistory = [...(options.persistentSession?.saved?.promptHistory ?? [])]
     this.sessionToken = generateSessionToken()
     this.initialCwd = options.cwd || process.cwd()
     this.cachedCwd = this.initialCwd
@@ -493,7 +507,7 @@ export class ShellSession implements InteractionHandler {
     })
     this.history = new ShellHistory(this.brain.llm)
     this.conversationLogger = new ConversationLogger({
-      dir: options.conversationsDir,
+      dir: options.conversationsDir ?? ((this.persistentSessionId && !process.env.HAL_CONVERSATIONS_DIR) ? getSessionConversationsDir(this.persistentSessionId) : undefined),
       sessionId: options.isolateConversation ? this.sessionId : undefined
     })
     this.spinner = new Spinner(this.statusBarPosition)
@@ -609,6 +623,43 @@ export class ShellSession implements InteractionHandler {
 
   getSessionId(): string {
     return this.sessionId
+  }
+
+  getPersistentSessionId(): string | null {
+    return this.persistentSessionId
+  }
+
+  private persistSessionState(includeScreen: boolean): void {
+    if (!this.persistentSessionId) return
+    saveSession({
+      id: this.persistentSessionId,
+      cwd: this.getShellCwd(),
+      promptHistory: this.promptHistory,
+      ...(includeScreen ? { screen: serializeTerminalBuffer(this.terminal) } : {})
+    })
+  }
+
+  private async restoreScreen(): Promise<void> {
+    const payload = `${this.restoredScreen}\x1b[0m\r\n`
+
+    await new Promise<void>((resolve) => {
+      this.terminal.write(payload, resolve)
+    })
+    if (!this.isActive || !process.stdout.isTTY) {
+      this.pendingScrollbackLines = []
+      return
+    }
+    if (this.statusBarPosition === 'bottom') {
+      process.stdout.write(payload)
+      return
+    }
+    if (this.pendingScrollbackLines.length > 0) {
+      this.flushNativeScrollback()
+      return
+    }
+    const cursor = this.getPhysicalCursorPosition()
+    const rendered = renderTerminalRows(this.terminal, 1, this.terminal.rows, this.getViewportRowOffset())
+    process.stdout.write(`${rendered}\x1b[${cursor.row};${cursor.col}H`)
   }
 
   getCwd(): string {
@@ -933,6 +984,10 @@ export class ShellSession implements InteractionHandler {
 
   private setupIpcServer() {
     this.socketPath = path.join(os.tmpdir(), `hal-shell-${this.sessionId}.sock`)
+    if (this.persistentSessionId && existsSync(this.socketPath)) {
+      // A restored session id may leave a stale socket behind if Hal was killed abruptly
+      unlinkSync(this.socketPath)
+    }
 
     this.ipcServer = net.createServer((client) => {
       let buffer = ''
@@ -1012,6 +1067,11 @@ export class ShellSession implements InteractionHandler {
       shortcutMsg = `press ${this.rawShortcut} or ` + shortcutMsg
     }
     const startupLine = `Starting Hal Shell [${this.sessionId}]... (${shortcutMsg.charAt(0).toUpperCase() + shortcutMsg.slice(1)} to ask AI)`
+    if (this.restoredScreen) {
+      await this.restoreScreen()
+      this.restoredScreen = ''
+    }
+    this.persistSessionState(false)
     if (this.isActive) {
       console.log(chalk.green(startupLine))
     }
@@ -2344,7 +2404,7 @@ export class ShellSession implements InteractionHandler {
     }
     if (cmd === '/help') {
       this.spinner.addChatPrompt('/help')
-      this.spinner.addChatResponse('Slash commands:\n/clear - Clear the chat window\n/reload - Restart Hal in place\n/tab new|close|next|previous|1-9|move <1-9|left|right> - Manage session tabs\n/shortcuts - Show configured keyboard shortcuts\n/exit - Exit Hal and close all sessions\n/help - Show available slash commands')
+      this.spinner.addChatResponse('Slash commands:\n/clear - Clear the chat window\n/reload - Restart Hal in place, restoring this session\n/tab new|close|next|previous|1-9|move <1-9|left|right> - Manage session tabs\n/shortcuts - Show configured keyboard shortcuts\n/exit - Exit Hal and save this session for \'hal -r\'\n/help - Show available slash commands')
       return true
     }
     return false
@@ -2356,6 +2416,9 @@ export class ShellSession implements InteractionHandler {
       return
     }
     this.terminate()
+    if (this.persistentSessionId) {
+      console.log(chalk.green(formatSessionRestoreHint(this.persistentSessionId)))
+    }
     setTimeout(() => process.exit(0), isMockLLM() ? 0 : 10)
   }
 
@@ -2387,7 +2450,10 @@ export class ShellSession implements InteractionHandler {
     }
 
     process.on('SIGINT', () => {})
-    const child = spawn(process.execPath, process.argv.slice(1), {
+    const reloadArgs = this.persistentSessionId
+      ? buildReloadArgs(process.argv.slice(1), this.persistentSessionId)
+      : process.argv.slice(1)
+    const child = spawn(process.execPath, reloadArgs, {
       cwd,
       env: reloadEnv,
       stdio: 'inherit'
@@ -3336,6 +3402,7 @@ export class ShellSession implements InteractionHandler {
 
   private cleanup() {
     if (this.isCleanedUp) return
+    this.persistSessionState(true)
     this.isCleanedUp = true
 
     if (this.isPromptMode) {

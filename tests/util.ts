@@ -38,6 +38,7 @@ export function getTestEnv(extraEnv: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv 
   delete env.HAL_CONFIG_FILE
   delete env.HAL_CONVERSATIONS_DIR
   delete env.HAL_HISTORY_DIR
+  delete env.HAL_SESSIONS_DIR
   delete env.HAL_ORIGINAL_ZDOTDIR
   delete env.HISTFILE
   delete env.ZDOTDIR
@@ -57,6 +58,9 @@ export function spawnHal(args: string[] = [], options: pty.IPtyForkOptions = {})
     env.HAL_CONVERSATIONS_DIR = path.join(fallbackTmpDir, 'conversations')
     if (!env.HAL_HISTORY_DIR) {
       env.HAL_HISTORY_DIR = path.join(fallbackTmpDir, 'history')
+    }
+    if (!env.HAL_SESSIONS_DIR) {
+      env.HAL_SESSIONS_DIR = path.join(fallbackTmpDir, 'sessions')
     }
   }
 

@@ -1615,13 +1615,15 @@ test('hal shell supports /clear and /help slash commands in chat overlay', async
   })
 }, TEST_TIMEOUT)
 
-test('hal shell supports /reload slash command to restart hal in place', async () => {
+test('hal shell supports /reload slash command to restart hal in place, restoring the same session', async () => {
   return new Promise<void>((resolve, reject) => {
     const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-slash-reload-'))
     let output = ''
     let initialized = false
+    let markerSeen = false
     let reloadSent = false
     let completed = false
+    let outputBeforeReload = ''
 
     const timeout = setTimeout(() => {
       fs.rmSync(tmpConfigDir, { recursive: true, force: true })
@@ -1648,22 +1650,33 @@ test('hal shell supports /reload slash command to restart hal in place', async (
       if (!initialized && uniqueSessions.length >= 1 && cleanOutput.includes('Watching')) {
         initialized = true
         setTimeout(() => {
-          proc.write('\x00')
+          proc.write('echo reload-marker-$((20+1))\r')
         }, 20)
       }
 
-      if (initialized && !reloadSent && cleanOutput.includes('⦿  Ask')) {
+      if (initialized && !markerSeen && cleanOutput.includes('reload-marker-21')) {
+        markerSeen = true
+        setTimeout(() => {
+          proc.write('\x00')
+        }, 50)
+      }
+
+      if (markerSeen && !reloadSent && cleanOutput.includes('⦿  Ask')) {
         reloadSent = true
         setTimeout(() => {
+          outputBeforeReload = stripAnsi(output)
           proc.write('/reload\r')
         }, 20)
       }
 
-      if (reloadSent && !completed && uniqueSessions.length >= 2) {
+      const afterReload = reloadSent && outputBeforeReload ? cleanOutput.slice(outputBeforeReload.length) : ''
+      if (reloadSent && !completed && afterReload.includes('Starting Hal Shell') && afterReload.includes('reload-marker-21') && afterReload.includes('Watching')) {
         completed = true
         clearTimeout(timeout)
         try {
-          expect(uniqueSessions[0]).not.toBe(uniqueSessions[1])
+          expect(uniqueSessions).toHaveLength(1)
+          expect(afterReload).toContain(`Starting Hal Shell [${uniqueSessions[0]}]`)
+          expect(fs.existsSync(path.join(tmpConfigDir, 'sessions', uniqueSessions[0], 'session.json'))).toBe(true)
           expect(output).toContain('\x1b[2J\x1b[H')
           exitShellGracefully(proc, () => {
             fs.rmSync(tmpConfigDir, { recursive: true, force: true })
@@ -2099,4 +2112,171 @@ test('hal shell forwards password prompt input without displaying or logging the
       }
     })
   })
+}, TEST_TIMEOUT)
+
+test('hal shell /exit prints restore hint and hal -r restores cwd, screen, chat, and prompt history', async () => {
+  const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-session-restore-'))
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-session-cwd-'))
+  const resolvedWorkDir = fs.realpathSync(workDir)
+
+  try {
+    // Phase 1: run a command, ask a question, then /exit
+    const firstSessionId = await new Promise<string>((resolve, reject) => {
+      let output = ''
+      let initialized = false
+      let cdSent = false
+      let askOpened = false
+      let promptSent = false
+      let exitSent = false
+      let sessionId = ''
+
+      const timeout = setTimeout(() => {
+        reject(new Error('Phase 1 timed out. Output:\n' + stripAnsi(output)))
+      }, Math.max(1000, TEST_TIMEOUT - 1000))
+
+      const proc = spawnHal(['--config', tmpConfigDir], {
+        rows: 24,
+        cols: 80,
+        env: {
+          SHELL: 'bash',
+          MODEL: 'mock/default',
+          MOCK_LLM: 'true',
+          PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`,
+          HAL_MOCK_RULES: JSON.stringify([
+            {
+              match: 'remember this chat',
+              response: 'Saved chat reply!',
+              once: true
+            }
+          ])
+        }
+      })
+
+      proc.onData(data => {
+        output += data
+        const cleanOutput = stripAnsi(output)
+        const match = cleanOutput.match(/Hal Shell \[(hal-[a-f0-9]+)\]/)
+        if (match && !sessionId) {
+          sessionId = match[1]
+        }
+
+        if (!initialized && sessionId && cleanOutput.includes('Watching')) {
+          initialized = true
+          setTimeout(() => {
+            proc.write(`cd "${resolvedWorkDir}" && echo restore-marker-$((40+2))\r`)
+            cdSent = true
+          }, 30)
+        }
+
+        if (cdSent && !askOpened && cleanOutput.includes('restore-marker-42')) {
+          askOpened = true
+          setTimeout(() => {
+            proc.write('\x00')
+          }, 50)
+        }
+
+        if (askOpened && !promptSent && cleanOutput.includes('⦿  Ask')) {
+          promptSent = true
+          setTimeout(() => {
+            proc.write('remember this chat\r')
+          }, 30)
+        }
+
+        if (promptSent && !exitSent && cleanOutput.includes('Saved chat reply!')) {
+          exitSent = true
+          setTimeout(() => {
+            proc.write('/exit\r')
+          }, 50)
+        }
+      })
+
+      proc.onExit(() => {
+        clearTimeout(timeout)
+        const cleanOutput = stripAnsi(output)
+        try {
+          expect(sessionId).toMatch(/^hal-[a-f0-9]+$/)
+          expect(cleanOutput).toContain(`Hal session ${sessionId} saved.`)
+          expect(cleanOutput).toContain('hal -r')
+          expect(cleanOutput).toContain(`hal --session ${sessionId}`)
+          resolve(sessionId)
+        } catch (err) {
+          reject(err)
+        }
+      })
+    })
+
+    // Phase 2: restore with `hal -r` and verify session id, screen, cwd, and prompt history
+    await new Promise<void>((resolve, reject) => {
+      let output = ''
+      let initialized = false
+      let pwdChecked = false
+      let askOpened = false
+      let recalled = false
+      let completed = false
+
+      const timeout = setTimeout(() => {
+        reject(new Error('Phase 2 timed out. Output:\n' + stripAnsi(output)))
+      }, Math.max(1000, TEST_TIMEOUT - 1000))
+
+      const proc = spawnHal(['--config', tmpConfigDir, '-r'], {
+        rows: 24,
+        cols: 80,
+        env: {
+          SHELL: 'bash',
+          MODEL: 'mock/default',
+          MOCK_LLM: 'true',
+          PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`
+        }
+      })
+
+      proc.onData(data => {
+        output += data
+        const cleanOutput = stripAnsi(output)
+
+        if (!initialized && cleanOutput.includes(`Starting Hal Shell [${firstSessionId}]`) && cleanOutput.includes('Watching')) {
+          initialized = true
+          setTimeout(() => {
+            proc.write('pwd\r')
+          }, 30)
+        }
+
+        if (initialized && !pwdChecked && cleanOutput.includes(resolvedWorkDir)) {
+          pwdChecked = true
+          setTimeout(() => {
+            proc.write('\x00')
+          }, 50)
+        }
+
+        if (pwdChecked && !askOpened && cleanOutput.includes('⦿  Ask')) {
+          askOpened = true
+          setTimeout(() => {
+            proc.write('\x1b[A')
+          }, 30)
+        }
+
+        if (askOpened && !recalled && cleanOutput.includes('remember this chat')) {
+          recalled = true
+          completed = true
+          clearTimeout(timeout)
+          try {
+            expect(cleanOutput).toContain('restore-marker-42')
+            expect(cleanOutput).toContain(resolvedWorkDir)
+            exitShellGracefully(proc, () => resolve())
+          } catch (err) {
+            exitShellGracefully(proc, () => reject(err))
+          }
+        }
+      })
+
+      proc.onExit(() => {
+        if (!completed) {
+          clearTimeout(timeout)
+          reject(new Error('Phase 2 exited early. Output:\n' + stripAnsi(output)))
+        }
+      })
+    })
+  } finally {
+    fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+    fs.rmSync(workDir, { recursive: true, force: true })
+  }
 }, TEST_TIMEOUT)

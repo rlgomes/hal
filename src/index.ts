@@ -21,10 +21,12 @@ program
   .name('hal')
   .description('CLI to connect unix tools to LLMs')
   .version('1.0.0')
+  .enablePositionalOptions()
   .option('-c, --config <dir>', 'Alternate config directory')
   .hook('preAction', (thisCommand) => {
     const options = thisCommand.optsWithGlobals()
     for (const [key, value] of Object.entries(options)) {
+      if (key === 'restore' || key === 'session') continue
       if (value !== undefined && value !== null) {
         if (key === 'config') {
           setHalDir(String(value))
@@ -201,10 +203,30 @@ registerHooksCommands(program)
 registerRecipesCommands(program)
 
 program
+  .command('sessions')
+  .description('List saved Hal sessions that can be restored')
+  .action(async () => {
+    const { getLastSessionId, listSessions } = await import('./sessions')
+    const sessions = listSessions()
+    const lastId = getLastSessionId()
+    if (sessions.length === 0) {
+      console.log('No saved Hal sessions.')
+      return
+    }
+    sessions.forEach((s) => {
+      const marker = s.id === lastId ? chalk.green('*') : ' '
+      console.log(`${marker} ${chalk.cyan(s.id)}  ${chalk.gray(s.updatedAt)}  ${s.cwd}`)
+    })
+    console.log(chalk.gray('\nRestore with: hal -r (last, marked *) or hal --session <id>'))
+  })
+
+program
   .argument('[prompt...]', 'The prompt to send to the LLM')
   .option('-d, --debug', 'Show debug info')
   .option('--show-thinking', 'Show reasoning think tags from the LLM')
   .option('-m, --model <provider/model>', 'Override model to use (e.g. gemini/gemini-2.5-pro)')
+  .option('-r, --restore', 'Restore the last Hal shell session')
+  .option('--session <id>', 'Start or restore the named Hal shell session')
   .action(async (promptParts) => {
     const config = loadConfig()
     const options = program.optsWithGlobals()
@@ -235,14 +257,28 @@ program
         console.error(chalk.red('Nested shell sessions are not supported.'))
         process.exit(1)
       }
-      const { TabManager } = await import('./tabs')
+      const [{ TabManager }, { resolveStartupSession }] = await Promise.all([
+        import('./tabs'),
+        import('./sessions')
+      ])
+      const startup = resolveStartupSession({ restore: options.restore, session: options.session })
+      if (!startup.ok) {
+        console.error(chalk.red(startup.error))
+        process.exit(1)
+      }
+      if (startup.notice) {
+        console.log(chalk.yellow(startup.notice))
+      }
+      const savedCwd = startup.session.saved?.cwd
       const tabManager = new TabManager({
         shortcut: config.shortcut,
         permissions: config.permissions,
         security: config.security,
         statusBarPosition: getStatusBarPosition(config),
         tabs: config.tabs,
-        tabModifier: config.tabModifier ?? config.tab_modifier
+        tabModifier: config.tabModifier ?? config.tab_modifier,
+        persistentSession: startup.session,
+        ...(savedCwd && fs.existsSync(savedCwd) ? { cwd: savedCwd } : {})
       })
       await tabManager.start()
       return
