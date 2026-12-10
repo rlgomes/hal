@@ -322,9 +322,9 @@ describe('spinner tab bar integration', () => {
       const lastRaw = writtenChunks[writtenChunks.length - 1]
       const collapsedTop = extractRow(lastRaw, 1)
       const collapsedBottom = extractRow(lastRaw, 2)
-      expect(collapsedTop.startsWith('  ┏━━━━━━━━━━┓  ▁▁▁▁▁▁▁▁▁▁ ')).toBe(true)
+      expect(collapsedTop.startsWith('  ┏━━━━━━━━━━┓ ┌──────────┐')).toBe(true)
       expect(collapsedTop).toContain('Watching')
-      expect(collapsedBottom.startsWith('┗━┛ • 1: hal ┗━│ • 2: api │━')).toBe(true)
+      expect(collapsedBottom.startsWith('┗━┛ • 1: hal ┗━┙ • 2: api ┕━')).toBe(true)
       expect(collapsedBottom.endsWith('━┛')).toBe(true)
 
       // Open chat dialog on top: prompt above, 2-line tab header at bottom with curled-up sides
@@ -337,10 +337,10 @@ describe('spinner tab bar integration', () => {
       const headerBottom = extractRow(chatRaw, 3)
       expect(promptRow.startsWith('┃ > hello')).toBe(true)
       expect(promptRow.endsWith('┃')).toBe(true)
-      expect(headerTop.startsWith('┃ ┏━━━━━━━━━━┓  ▁▁▁▁▁▁▁▁▁▁ ')).toBe(true)
+      expect(headerTop.startsWith('┃ ┏━━━━━━━━━━┓ ┌──────────┐')).toBe(true)
       expect(headerTop).toContain('Ask')
       expect(headerTop.endsWith(' ┃')).toBe(true)
-      expect(headerBottom.startsWith('┗━┛ • 1: hal ┗━│ • 2: api │━')).toBe(true)
+      expect(headerBottom.startsWith('┗━┛ • 1: hal ┗━┙ • 2: api ┕━')).toBe(true)
       expect(headerBottom.endsWith('━┛')).toBe(true)
       expect(headerTop.length).toBe(promptRow.length)
       expect(headerBottom.length).toBe(promptRow.length)

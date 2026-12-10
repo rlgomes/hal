@@ -1320,10 +1320,10 @@ describe('spinner', () => {
       const promptRaw = writtenChunks[writtenChunks.length - 1]
       expect(extractRow(promptRaw, 1).startsWith('┃ > list files')).toBe(true)
       expect(extractRow(promptRaw, 1).endsWith('┃')).toBe(true)
-      expect(extractRow(promptRaw, 2).startsWith('┃ ┏━━━━━━━━━━━┓  ▁▁▁▁▁▁▁▁▁▁▁ ')).toBe(true)
+      expect(extractRow(promptRaw, 2).startsWith('┃ ┏━━━━━━━━━━━┓ ┌───────────┐')).toBe(true)
       expect(extractRow(promptRaw, 2)).toContain('Ask')
       expect(extractRow(promptRaw, 2).endsWith(' ┃')).toBe(true)
-      expect(extractRow(promptRaw, 3).startsWith('┗━┛ • 1: bash ┗━│ • 2: logs │━')).toBe(true)
+      expect(extractRow(promptRaw, 3).startsWith('┗━┛ • 1: bash ┗━┙ • 2: logs ┕━')).toBe(true)
       expect(extractRow(promptRaw, 3).endsWith('━┛')).toBe(true)
 
       // Chat mode with history puts history above prompt and 2-line curled-up tab header at bottom
@@ -1335,9 +1335,9 @@ describe('spinner', () => {
       expect(extractRow(chatRaw, 1)).toContain('you › hello')
       expect(extractRow(chatRaw, 2)).toContain('Hi there!')
       expect(extractRow(chatRaw, 3).startsWith('┃ > ')).toBe(true)
-      expect(extractRow(chatRaw, 4).startsWith('┃ ┏━━━━━━━━━━━┓  ▁▁▁▁▁▁▁▁▁▁▁ ')).toBe(true)
+      expect(extractRow(chatRaw, 4).startsWith('┃ ┏━━━━━━━━━━━┓ ┌───────────┐')).toBe(true)
       expect(extractRow(chatRaw, 4).endsWith(' ┃')).toBe(true)
-      expect(extractRow(chatRaw, 5).startsWith('┗━┛ • 1: bash ┗━│ • 2: logs │━')).toBe(true)
+      expect(extractRow(chatRaw, 5).startsWith('┗━┛ • 1: bash ┗━┙ • 2: logs ┕━')).toBe(true)
       expect(extractRow(chatRaw, 5).endsWith('━┛')).toBe(true)
 
       // Collapsing chat returns to 2-line top status bar with curled-up ends
@@ -1345,8 +1345,8 @@ describe('spinner', () => {
       spinner.collapseChat()
       expect(spinner.getBarHeight()).toBe(2)
       const collapsedRaw = writtenChunks[writtenChunks.length - 1]
-      expect(extractRow(collapsedRaw, 1).startsWith('  ┏━━━━━━━━━━━┓  ▁▁▁▁▁▁▁▁▁▁▁ ')).toBe(true)
-      expect(extractRow(collapsedRaw, 2).startsWith('┗━┛ • 1: bash ┗━│ • 2: logs │━')).toBe(true)
+      expect(extractRow(collapsedRaw, 1).startsWith('  ┏━━━━━━━━━━━┓ ┌───────────┐')).toBe(true)
+      expect(extractRow(collapsedRaw, 2).startsWith('┗━┛ • 1: bash ┗━┙ • 2: logs ┕━')).toBe(true)
       expect(extractRow(collapsedRaw, 2).endsWith('━┛')).toBe(true)
 
       // Alert dialog also keeps 2-line tab header with curled-up sides
@@ -1356,10 +1356,10 @@ describe('spinner', () => {
       const alertRaw = writtenChunks[writtenChunks.length - 1]
       expect(extractRow(alertRaw, 1)).toContain('Dangerous command detected')
       expect(extractRow(alertRaw, 2)).toContain('Proceed? [y/N]: ')
-      expect(extractRow(alertRaw, 3).startsWith('┃ ┏━━━━━━━━━━━┓  ▁▁▁▁▁▁▁▁▁▁▁ ')).toBe(true)
+      expect(extractRow(alertRaw, 3).startsWith('┃ ┏━━━━━━━━━━━┓ ┌───────────┐')).toBe(true)
       expect(extractRow(alertRaw, 3)).toContain('Warning')
       expect(extractRow(alertRaw, 3).endsWith(' ┃')).toBe(true)
-      expect(extractRow(alertRaw, 4).startsWith('┗━┛ • 1: bash ┗━│ • 2: logs │━')).toBe(true)
+      expect(extractRow(alertRaw, 4).startsWith('┗━┛ • 1: bash ┗━┙ • 2: logs ┕━')).toBe(true)
       expect(extractRow(alertRaw, 4).endsWith('━┛')).toBe(true)
       spinner.collapseAlert()
 
@@ -1388,6 +1388,73 @@ describe('spinner', () => {
       expect(extractRow(tinyRaw, 1)).toContain('> tiny')
       expect(extractRow(tinyRaw, 2).startsWith('┗')).toBe(true)
     } finally {
+      Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
+    }
+  })
+
+  it('highlights active tab with bold high-contrast text and vivid border while dimming inactive tabs', () => {
+    const origColumns = process.stdout.columns
+    const origRows = process.stdout.rows
+    const origChalkLevel = chalk.level
+
+    try {
+      chalk.level = 3
+      Object.defineProperty(process.stdout, 'columns', { value: 100, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: 24, configurable: true })
+
+      const tabs = [
+        { index: 1, label: 'hal', active: true, color: 'green' as const },
+        { index: 2, label: 'api', active: false, color: 'green' as const }
+      ]
+
+      // Top bar (light theme)
+      const topSpinner = new Spinner('top')
+      topSpinner.setTheme('light')
+      topSpinner.setTabBarProvider(() => tabs)
+      topSpinner.idle(true)
+      const lightTopRaw = writtenChunks[writtenChunks.length - 1]
+      // Dialog line in blue/cyan accent (#00668c -> 0;102;140)
+      expect(lightTopRaw).toContain('\x1b[38;2;0;102;140m┗━')
+      expect(lightTopRaw).toContain('\x1b[38;2;0;102;140m┛')
+      // Lighter bold active tab border (#1f90b8 -> 31;144;184), bold black text (0;0;0), no separate tab bg override
+      expect(lightTopRaw).toContain('\x1b[1m\x1b[38;2;31;144;184m┏━━━━━━━━━━┓')
+      expect(lightTopRaw).not.toContain('\x1b[48;2;255;255;255m')
+      expect(lightTopRaw).toContain('\x1b[1m\x1b[38;2;0;0;0m1: hal')
+      // Dimmed inactive tab border and text
+      expect(lightTopRaw).toContain('\x1b[2m\x1b[38;2;168;168;168m┌──────────┐')
+      expect(lightTopRaw).toContain('\x1b[2m\x1b[38;2;92;92;92m2: api')
+
+      // Top bar (dark theme)
+      topSpinner.setTheme('dark')
+      const darkTopRaw = writtenChunks[writtenChunks.length - 1]
+      // Dialog line in cyan accent (#56d4dd -> 86;212;221)
+      expect(darkTopRaw).toContain('\x1b[38;2;86;212;221m┗━')
+      expect(darkTopRaw).toContain('\x1b[38;2;86;212;221m┛')
+      // Lighter bold active tab border (#9bf4fb -> 155;244;251), bold white text (255;255;255)
+      expect(darkTopRaw).toContain('\x1b[1m\x1b[38;2;155;244;251m┏━━━━━━━━━━┓')
+      expect(darkTopRaw).not.toContain('\x1b[48;2;28;62;72m')
+      expect(darkTopRaw).toContain('\x1b[1m\x1b[38;2;255;255;255m1: hal')
+
+      // Top dialog prompt uses accent color for side walls
+      topSpinner.prompt('hi')
+      const darkTopPromptRaw = writtenChunks[writtenChunks.length - 1]
+      expect(darkTopPromptRaw).toContain('\x1b[38;2;86;212;221m┃')
+      topSpinner.idle(true)
+
+      // Bottom bar (dark theme)
+      const bottomSpinner = new Spinner('bottom')
+      bottomSpinner.setTheme('dark')
+      bottomSpinner.setTabBarProvider(() => tabs)
+      bottomSpinner.idle(true)
+      const darkBottomRaw = writtenChunks[writtenChunks.length - 1]
+      expect(darkBottomRaw).toContain('\x1b[38;2;86;212;221m┏━ ')
+      expect(darkBottomRaw).toContain('\x1b[1m\x1b[38;2;155;244;251m┃')
+      expect(darkBottomRaw).not.toContain('\x1b[48;2;28;62;72m')
+      expect(darkBottomRaw).toContain('\x1b[1m\x1b[38;2;255;255;255m1: hal')
+      expect(darkBottomRaw).toContain('\x1b[2m\x1b[38;2;160;160;160m2: api')
+    } finally {
+      chalk.level = origChalkLevel
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
       Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
     }
