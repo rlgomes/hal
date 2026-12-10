@@ -2415,3 +2415,76 @@ test('hal shell captures a running allowlisted app on exit and re-runs it on hal
     fs.rmSync(tmpBinDir, { recursive: true, force: true })
   }
 }, TEST_TIMEOUT)
+
+test('hal redraws top status bar after synchronized clear screen across chunks', async () => {
+  const tmpBinDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-sync-clear-'))
+  const fakeAppPath = path.join(tmpBinDir, 'fake-sync-clear')
+
+  fs.writeFileSync(
+    fakeAppPath,
+    [
+      '#!/usr/bin/env node',
+      "process.stdout.write('\\x1b[?2026h\\x1b[2J\\x1b[HAPP_CLEARED_SCREEN\\r\\n')",
+      'setTimeout(() => {',
+      "  process.stdout.write('APP_FRAME_END\\x1b[?2026l')",
+      '}, 40)',
+      'setTimeout(() => {',
+      '  process.exit(0)',
+      '}, 800)'
+    ].join('\n'),
+    { mode: 0o755 }
+  )
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      let output = ''
+      let launched = false
+      let completed = false
+
+      const timeout = setTimeout(() => {
+        reject(new Error('Test timed out. Output:\n' + stripAnsi(output)))
+      }, Math.max(1000, TEST_TIMEOUT - 1000))
+
+      const proc = spawnHal([], {
+        rows: 24,
+        cols: 80,
+        env: {
+          SHELL: 'bash',
+          MODEL: 'mock/default',
+          MOCK_LLM: 'true',
+          PATH: `${tmpBinDir}:${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`
+        }
+      })
+
+      proc.onData(data => {
+        output += data
+        const cleanOutput = stripAnsi(output)
+
+        if (!launched && cleanOutput.includes('Watching')) {
+          launched = true
+          proc.write('fake-sync-clear\r')
+          return
+        }
+
+        const frameEndIdx = output.indexOf('APP_FRAME_END\x1b[?2026l')
+        if (launched && frameEndIdx !== -1 && !completed) {
+          const afterFrameEnd = output.slice(frameEndIdx + 'APP_FRAME_END\x1b[?2026l'.length)
+          if (afterFrameEnd.includes('\x1b[1;1H') && stripAnsi(afterFrameEnd).includes('fake-sync-clear')) {
+            completed = true
+            clearTimeout(timeout)
+            exitShellGracefully(proc, () => resolve())
+          }
+        }
+      })
+
+      proc.onExit(() => {
+        if (!completed) {
+          clearTimeout(timeout)
+          reject(new Error('Shell exited before status bar redrew. Output:\n' + stripAnsi(output)))
+        }
+      })
+    })
+  } finally {
+    fs.rmSync(tmpBinDir, { recursive: true, force: true })
+  }
+}, TEST_TIMEOUT)

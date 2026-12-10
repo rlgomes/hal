@@ -435,6 +435,8 @@ export class ShellSession implements InteractionHandler {
   private ptyCursorHidden = false
   private inSynchronizedUpdate = false
   private pendingTerminalWrites = 0
+  private pendingStatusBarRefresh = false
+  private pendingScrollRegionReapply = false
   private lastStdoutEndedWithCR = false
   private topBarTransformer = new TopBarAnsiTransformer()
   private hiddenApps: string[] = []
@@ -1296,6 +1298,20 @@ export class ShellSession implements InteractionHandler {
           if (this.pendingScrollbackLines.length > 0 && this.pendingTerminalWrites === 0 && !this.inSynchronizedUpdate) {
             this.scheduleNativeScrollbackFlush()
           }
+          if (this.pendingStatusBarRefresh && this.pendingTerminalWrites === 0 && !this.inSynchronizedUpdate) {
+            const reapplyScrollRegion = this.pendingScrollRegionReapply
+            this.pendingStatusBarRefresh = false
+            this.pendingScrollRegionReapply = false
+            if (this.isActive && !this.isHiddenForApp) {
+              const isOverlayOpen = this.spinner.isChatMode() || this.spinner.isAlertMode() || this.spinner.isPrompting()
+              if (!isOverlayOpen) {
+                if (reapplyScrollRegion && this.statusBarPosition === 'bottom') {
+                  this.spinner.applyScrollRegion()
+                }
+                this.spinner.refresh()
+              }
+            }
+          }
         })
 
         if (this.isActive) {
@@ -1322,22 +1338,22 @@ export class ShellSession implements InteractionHandler {
               if (stdoutData) {
                 process.stdout.write(stdoutData)
               }
-              if (enteringAltScreen || exitingAltScreen || SCROLL_REGION_RESET_REGEX.test(processData)) {
-                this.terminal.write('', () => {
-                  if (!this.isActive || this.isHiddenForApp || this.inSynchronizedUpdate || this.pendingTerminalWrites > 0) return
-                  if (this.statusBarPosition === 'bottom') {
-                    this.spinner.applyScrollRegion()
-                  }
-                  this.spinner.refresh()
-                })
+              if (
+                enteringAltScreen ||
+                exitingAltScreen ||
+                SCROLL_REGION_RESET_REGEX.test(processData) ||
+                SCROLL_REGION_RESET_REGEX.test(transformed)
+              ) {
+                this.pendingStatusBarRefresh = true
+                if (this.statusBarPosition === 'bottom') {
+                  this.pendingScrollRegionReapply = true
+                }
               } else if (
                 CLEAR_SCREEN_REGEX.test(processData) ||
+                CLEAR_SCREEN_REGEX.test(transformed) ||
                 (this.statusBarPosition === 'bottom' && (CLEAR_BELOW_REGEX.test(processData) || syncOutputEnded))
               ) {
-                this.terminal.write('', () => {
-                  if (!this.isActive || this.isHiddenForApp || this.inSynchronizedUpdate || this.pendingTerminalWrites > 0) return
-                  this.spinner.refresh()
-                })
+                this.pendingStatusBarRefresh = true
               }
             }
           }
