@@ -1,0 +1,28 @@
+src/index.ts
+  h_f290e669d7cd1b 24,29,205-222,228-229,260-272,279-281
+src/sessions.ts
+  h_f290e669d7cd1b 1-194
+src/shell.ts
+  h_f290e669d7cd1b 93,104-110,260,446-447,481-484,510,628-664,987-990,1070-1074,2407,2419-2421,2453-2456,3405
+src/tabs.ts
+  h_f290e669d7cd1b 4-10,196-197,210-212,307-308,314,577,666,670-675,693-696
+src/tools/screen.ts
+  h_f290e669d7cd1b 4,121-122,159-178
+tests/sessions.spec.ts
+  h_f290e669d7cd1b 1-457
+tests/shell.spec.ts
+  h_f290e669d7cd1b 1618,1623,1626,1653,1657-1664,1667,1672-1673,1677-1679,2116-2282
+tests/util.ts
+  h_f290e669d7cd1b 41,62-64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fdfad87690a6e43fa5332b8784ba065773e31d0e",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
