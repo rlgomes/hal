@@ -18,11 +18,31 @@ export function isMockLLM(): boolean {
   return process.env.MOCK_LLM === 'true' || process.env.CI === 'true'
 }
 
+export const DEFAULT_OLLAMA_BASE_URL = 'http://127.0.0.1:11434'
+
+export function resolveOllamaBaseUrl(configuredHost?: string): string {
+  const raw = process.env.OLLAMA_BASE_URL?.trim() ||
+    process.env.OLLAMA_HOST?.trim() ||
+    configuredHost?.trim() ||
+    DEFAULT_OLLAMA_BASE_URL
+
+  if (/^https?:\/\//i.test(raw)) {
+    return raw.replace(/\/+$/, '')
+  }
+
+  const normalized = !raw.includes(':') && !raw.includes('/')
+    ? `${raw}:11434`
+    : raw
+
+  return `http://${normalized}`.replace(/\/+$/, '')
+}
+
 export interface LLMOptions {
   model?: string       // Fallback raw model
   agentName?: string   // The directory name in src/agents
   numCtx?: number
   systemPromptSuffix?: string
+  ollamaHost?: string
 }
 
 
@@ -37,6 +57,7 @@ export class LLM {
   private systemPrompt?: string
   private isOverride: boolean
   private numCtx: number
+  private ollamaBaseUrl: string
   private preloadPromise: Promise<void> | null = null
 
   private getModelfilePath(agentName: string): string {
@@ -55,6 +76,10 @@ export class LLM {
 
   public getNumCtx(): number {
     return this.numCtx
+  }
+
+  public getOllamaBaseUrl(): string {
+    return this.ollamaBaseUrl
   }
 
   constructor(options: LLMOptions = {}) {
@@ -131,6 +156,7 @@ export class LLM {
 
     this.provider = provider
     this.modelName = modelName
+    this.ollamaBaseUrl = resolveOllamaBaseUrl(options.ollamaHost)
 
     if (provider === 'mock') {
       this.delegate = new MockChatModel()
@@ -143,7 +169,7 @@ export class LLM {
       // For ollama
       const numGpu = process.env.OLLAMA_NUM_GPU !== undefined ? parseInt(process.env.OLLAMA_NUM_GPU, 99) : undefined
       this.delegate = new ChatOllama({
-        baseUrl: 'http://127.0.0.1:11434',
+        baseUrl: this.ollamaBaseUrl,
         model: modelName,
         numCtx: this.numCtx,
         numGpu,
@@ -173,7 +199,7 @@ export class LLM {
 
   private async runPreload(): Promise<void> {
     if (this.provider === 'ollama') {
-      const response = await fetch('http://127.0.0.1:11434/api/tags')
+      const response = await fetch(`${this.ollamaBaseUrl}/api/tags`)
       if (response.ok) {
         const data = await response.json() as { models: { name: string }[] }
         const models = data.models.map((m) => m.name)
@@ -194,7 +220,7 @@ export class LLM {
                 const targetBaseModel = baseModel.includes(':') ? baseModel : `${baseModel}:latest`
                 if (!models.includes(targetBaseModel)) {
                   console.log(chalk.blue(`Pulling base model ${baseModel} required by agent...`))
-                  const pullRes = await fetch('http://127.0.0.1:11434/api/pull', {
+                  const pullRes = await fetch(`${this.ollamaBaseUrl}/api/pull`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ name: baseModel, stream: false }),
@@ -226,7 +252,7 @@ export class LLM {
               if (process.env.DEBUG) {
                 console.log(chalk.gray(`Creating model ${this.modelName} from base ${baseModel}`))
               }
-              const createRes = await fetch('http://127.0.0.1:11434/api/create', {
+              const createRes = await fetch(`${this.ollamaBaseUrl}/api/create`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -253,7 +279,7 @@ export class LLM {
           } else {
             console.log(chalk.blue(`Model ${this.modelName} not found locally. Downloading via API...`))
 
-            const pullRes = await fetch('http://127.0.0.1:11434/api/pull', {
+            const pullRes = await fetch(`${this.ollamaBaseUrl}/api/pull`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ name: this.modelName }),
@@ -294,7 +320,7 @@ export class LLM {
         ...(this.systemPrompt ? [{ role: 'system', content: this.systemPrompt }] : []),
         { role: 'user', content: 'hi' }
       ]
-      Promise.resolve(fetch('http://127.0.0.1:11434/api/chat', {
+      Promise.resolve(fetch(`${this.ollamaBaseUrl}/api/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

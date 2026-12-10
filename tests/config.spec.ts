@@ -9,6 +9,7 @@ import { hal } from './util'
 import {
   DEFAULT_RESTORE_PROGRAMS,
   getHiddenApps,
+  getOllamaHost,
   getSessionsConfig,
   matchesHiddenApp
 } from '../src/config'
@@ -780,5 +781,16 @@ describe('config', () => {
 
     const disabledList = getSessionsConfig({ restore_programs: [] })
     expect(disabledList.restorePrograms).toEqual([])
+  })
+
+  it('resolves ollama host from config variants', () => {
+    expect(getOllamaHost()).toBeUndefined()
+    expect(getOllamaHost({})).toBeUndefined()
+    expect(getOllamaHost({ ollama_host: '   ' })).toBeUndefined()
+    expect(getOllamaHost({ ollama_host: 'http://192.168.236.1:11434' })).toBe('http://192.168.236.1:11434')
+    expect(getOllamaHost({ ollamaHost: '192.168.236.1:11434' })).toBe('192.168.236.1:11434')
+    expect(getOllamaHost({ ollama: { host: '192.168.236.1' } })).toBe('192.168.236.1')
+    expect(getOllamaHost({ ollama: { base_url: 'http://192.168.236.1:11434' } })).toBe('http://192.168.236.1:11434')
+    expect(getOllamaHost({ ollama: { baseUrl: 'https://ollama.example.com' } })).toBe('https://ollama.example.com')
   })
 })

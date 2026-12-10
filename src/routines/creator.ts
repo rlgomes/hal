@@ -6,6 +6,7 @@ import {
   BaseMessage
 } from '@langchain/core/messages'
 import { LLM } from '../llm'
+import { getOllamaHost, loadConfig } from '../config'
 import { saveRoutine } from './storage'
 import {
   extractRoutineDefinition,
@@ -315,7 +316,8 @@ export async function runRoutineCreatorInteractive(
     const llm = new LLM({
       agentName: 'core',
       model: options.model,
-      systemPromptSuffix: systemPrompt
+      systemPromptSuffix: systemPrompt,
+      ollamaHost: getOllamaHost(loadConfig())
     })
     const baseMessages: BaseMessage[] = [
       new SystemMessage(systemPrompt)

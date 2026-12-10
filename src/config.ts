@@ -284,8 +284,17 @@ export interface ResolvedTabsConfig {
   }
 }
 
+export interface OllamaConfig {
+  host?: string
+  base_url?: string
+  baseUrl?: string
+}
+
 export interface Config {
   model?: string
+  ollama_host?: string
+  ollamaHost?: string
+  ollama?: OllamaConfig
   showThinking?: boolean
   shortcut?: string
   status_bar_position?: StatusBarPosition
@@ -474,6 +483,21 @@ export function formatShortcutsMenu(options: {
   )
 
   return lines.join('\n')
+}
+
+export function getOllamaHost(config?: Config): string | undefined {
+  const raw = config?.ollamaHost ??
+    config?.ollama_host ??
+    config?.ollama?.baseUrl ??
+    config?.ollama?.base_url ??
+    config?.ollama?.host
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim()
+    if (trimmed) {
+      return trimmed
+    }
+  }
+  return undefined
 }
 
 export const DEFAULT_STATUS_BAR_POSITION: StatusBarPosition = 'top'

@@ -43,6 +43,7 @@ import {
   FailureAnalysis
 } from './diagnostics'
 import {
+  getOllamaHost,
   getPersonalityConfig,
   loadConfig
 } from './config'
@@ -339,7 +340,8 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
 
       this.llm = new LLM({
         agentName: 'core',
-        systemPromptSuffix: promptSections.join('\n\n')
+        systemPromptSuffix: promptSections.join('\n\n'),
+        ollamaHost: getOllamaHost(loadConfig(this.configPath))
       })
     }
     await this.llm.preload()

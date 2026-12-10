@@ -3,6 +3,9 @@
 # Default model (optional)
 # model: gemini/gemini-2.5-flash
 
+# Ollama server URL (optional, defaults to http://127.0.0.1:11434; overridden by OLLAMA_HOST / OLLAMA_BASE_URL)
+# ollama_host: http://192.168.236.1:11434
+
 # Show LLM thinking process (optional)
 # showThinking: false
 

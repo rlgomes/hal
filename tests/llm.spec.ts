@@ -7,7 +7,7 @@ import {
   afterEach
 } from 'vitest'
 import { HumanMessage } from '@langchain/core/messages'
-import { LLM } from '../src/llm'
+import { LLM, DEFAULT_OLLAMA_BASE_URL, resolveOllamaBaseUrl } from '../src/llm'
 import { MockChatModel } from '../src/mock-llm'
 import { ChatOllama } from '@langchain/ollama'
 import { ChatGoogleGenerativeAI } from '@langchain/google-genai'
@@ -23,6 +23,8 @@ describe('LLM instantiation', () => {
     delete process.env.MODEL
     delete process.env.LLM_MODEL
     delete process.env.LLM_CTX_KB
+    delete process.env.OLLAMA_HOST
+    delete process.env.OLLAMA_BASE_URL
     process.env.MOCK_LLM = 'false'
     vi.clearAllMocks()
   })
@@ -93,6 +95,8 @@ describe('LLM context size', () => {
     delete process.env.MODEL
     delete process.env.LLM_MODEL
     delete process.env.LLM_CTX_KB
+    delete process.env.OLLAMA_HOST
+    delete process.env.OLLAMA_BASE_URL
     process.env.MOCK_LLM = 'false'
     vi.clearAllMocks()
   })
@@ -127,6 +131,8 @@ describe('LLM preload', () => {
     delete process.env.MODEL
     delete process.env.LLM_MODEL
     delete process.env.LLM_CTX_KB
+    delete process.env.OLLAMA_HOST
+    delete process.env.OLLAMA_BASE_URL
     process.env.MOCK_LLM = 'false'
     originalFetch = global.fetch
     global.fetch = vi.fn()
@@ -275,6 +281,8 @@ describe('LLM errors', () => {
     delete process.env.MODEL
     delete process.env.LLM_MODEL
     delete process.env.LLM_CTX_KB
+    delete process.env.OLLAMA_HOST
+    delete process.env.OLLAMA_BASE_URL
     process.env.MOCK_LLM = 'false'
     originalFetch = global.fetch
     global.fetch = vi.fn()
@@ -498,5 +506,73 @@ describe('MockChatModel', () => {
 
     const fallback = await collectStream('something unknown')
     expect(fallback[0].content).toContain('Mock response for something unknown')
+  })
+})
+
+describe('Ollama host configuration', () => {
+  let originalFetch: typeof global.fetch
+  const originalEnv = { ...process.env }
+
+  beforeEach(() => {
+    delete process.env.MODEL_NAME
+    delete process.env.MODEL
+    delete process.env.LLM_MODEL
+    delete process.env.LLM_CTX_KB
+    delete process.env.OLLAMA_HOST
+    delete process.env.OLLAMA_BASE_URL
+    process.env.MOCK_LLM = 'false'
+    originalFetch = global.fetch
+    global.fetch = vi.fn()
+    vi.clearAllMocks()
+  })
+
+  afterEach(() => {
+    process.env = { ...originalEnv }
+    global.fetch = originalFetch
+    vi.restoreAllMocks()
+  })
+
+  it('defaults to local Ollama URL when no host is configured', () => {
+    const llm = new LLM()
+    expect(resolveOllamaBaseUrl()).toBe(DEFAULT_OLLAMA_BASE_URL)
+    expect(llm.getOllamaBaseUrl()).toBe('http://127.0.0.1:11434')
+  })
+
+  it('normalizes configured host values with or without scheme and port', () => {
+    expect(resolveOllamaBaseUrl('192.168.236.1')).toBe('http://192.168.236.1:11434')
+    expect(resolveOllamaBaseUrl('192.168.236.1:11434')).toBe('http://192.168.236.1:11434')
+    expect(resolveOllamaBaseUrl('http://192.168.236.1:11434/')).toBe('http://192.168.236.1:11434')
+    expect(resolveOllamaBaseUrl('https://ollama.example.com/')).toBe('https://ollama.example.com')
+  })
+
+  it('prioritizes OLLAMA_BASE_URL over OLLAMA_HOST over options.ollamaHost', () => {
+    const fromOption = new LLM({ ollamaHost: '192.168.236.1:11434' })
+    expect(fromOption.getOllamaBaseUrl()).toBe('http://192.168.236.1:11434')
+
+    process.env.OLLAMA_HOST = '10.0.0.2:11434'
+    const fromOllamaHost = new LLM({ ollamaHost: '192.168.236.1:11434' })
+    expect(fromOllamaHost.getOllamaBaseUrl()).toBe('http://10.0.0.2:11434')
+
+    process.env.OLLAMA_BASE_URL = 'https://remote.ollama.internal/'
+    const fromBaseUrl = new LLM({ ollamaHost: '192.168.236.1:11434' })
+    expect(fromBaseUrl.getOllamaBaseUrl()).toBe('https://remote.ollama.internal')
+  })
+
+  it('uses configured remote Ollama host for preload API calls', async () => {
+    const mockFetch = vi.mocked(global.fetch)
+    mockFetch
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ models: [{ name: 'qwen2.5:1.5b' }] })
+      } as unknown as Response)
+      .mockResolvedValueOnce({ ok: true } as unknown as Response)
+
+    const llm = new LLM({ ollamaHost: '192.168.236.1:11434' })
+    await llm.preload()
+
+    expect(mockFetch).toHaveBeenNthCalledWith(1, 'http://192.168.236.1:11434/api/tags')
+    expect(mockFetch).toHaveBeenNthCalledWith(2, 'http://192.168.236.1:11434/api/chat', expect.objectContaining({
+      method: 'POST'
+    }))
   })
 })
