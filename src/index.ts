@@ -215,7 +215,13 @@ program
     }
     sessions.forEach((s) => {
       const marker = s.id === lastId ? chalk.green('*') : ' '
-      console.log(`${marker} ${chalk.cyan(s.id)}  ${chalk.gray(s.updatedAt)}  ${s.cwd}`)
+      const tabCount = s.tabs.length
+      const tabLabel = `${tabCount} ${tabCount === 1 ? 'tab' : 'tabs'}`
+      const runningApps = s.tabs
+        .map(tab => tab.runningCommand)
+        .filter((cmd): cmd is string => Boolean(cmd))
+      const appsLabel = runningApps.length > 0 ? `  ${chalk.yellow(`[${runningApps.join(', ')}]`)}` : ''
+      console.log(`${marker} ${chalk.cyan(s.id)}  ${chalk.gray(s.updatedAt)}  (${tabLabel})  ${s.cwd}${appsLabel}`)
     })
     console.log(chalk.gray('\nRestore with: hal -r (last, marked *) or hal --session <id>'))
   })
@@ -277,6 +283,7 @@ program
         statusBarPosition: getStatusBarPosition(config),
         tabs: config.tabs,
         tabModifier: config.tabModifier ?? config.tab_modifier,
+        sessions: config.sessions,
         persistentSession: startup.session,
         ...(savedCwd && fs.existsSync(savedCwd) ? { cwd: savedCwd } : {})
       })

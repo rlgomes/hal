@@ -1,13 +1,21 @@
 import { spawn } from 'child_process'
+import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import chalk from 'chalk'
 
 import {
   PersistentSessionOptions,
+  SavedTab,
+  SessionTabSaveRequest,
   buildReloadArgs,
-  formatSessionRestoreHint
+  clearSessionActive,
+  formatSessionRestoreHint,
+  getSessionTabConversationsDir,
+  markSessionActive,
+  saveSession
 } from './sessions'
+import { generateSessionId } from './mcp/registry'
 
 import {
   ShellOptions,
@@ -194,7 +202,8 @@ export class TabManager {
   private resizeListener?: () => void
   private tabRefreshTimer: NodeJS.Timeout | null = null
   private persistentSession: PersistentSessionOptions | undefined
-  private mainSessionCreated = false
+  private isRestoringTabs = false
+  private primaryTabCreated = false
 
   private exitHandler = () => {
     this.cleanup()
@@ -288,30 +297,70 @@ export class TabManager {
     process.on('SIGHUP', this.signalHandler)
     process.on('SIGQUIT', this.signalHandler)
 
+    if (this.persistentSession) {
+      markSessionActive(this.persistentSession.id, process.pid)
+    }
+
+    const savedTabs = this.persistentSession?.saved?.tabs ?? []
+    if (savedTabs.length > 0) {
+      const targetActiveIndex = Math.max(
+        0,
+        Math.min(savedTabs.length - 1, this.persistentSession?.saved?.activeTabIndex ?? 0)
+      )
+      this.isRestoringTabs = true
+      try {
+        for (let i = 0; i < savedTabs.length; i++) {
+          const tab = savedTabs[i]
+          const tabCwd = tab.cwd && fs.existsSync(tab.cwd)
+            ? tab.cwd
+            : (this.options.cwd || process.cwd())
+          await this.createTab(tabCwd, i === targetActiveIndex, tab)
+        }
+      } finally {
+        this.isRestoringTabs = false
+      }
+      this.activeIndex = targetActiveIndex
+      this.getActiveSession()?.refreshStatusBar()
+      this.persistSession(false)
+      return
+    }
+
     await this.createTab(this.options.cwd || process.cwd())
   }
 
-  async createTab(cwd?: string, switchTo = true): Promise<ShellSession | null> {
+  async createTab(cwd?: string, switchTo = true, restoredTab?: SavedTab): Promise<ShellSession | null> {
     if (this.isCreatingTab) return null
     this.isCreatingTab = true
 
     try {
       const current = this.getActiveSession()
       const targetCwd = cwd || current?.getCwd() || process.cwd()
-      const shouldActivate = switchTo || !current
+      const shouldActivate = this.isRestoringTabs ? switchTo : (switchTo || !current)
+      const tabId = restoredTab?.id ?? (
+        this.persistentSession && !this.primaryTabCreated
+          ? this.persistentSession.id
+          : generateSessionId()
+      )
+      this.primaryTabCreated = true
+      const conversationsDir = (this.persistentSession && !process.env.HAL_CONVERSATIONS_DIR)
+        ? getSessionTabConversationsDir(this.persistentSession.id, tabId)
+        : this.options.conversationsDir
 
       if (shouldActivate && current) {
         current.detach()
       }
 
-      const persistentSession = this.mainSessionCreated ? undefined : this.persistentSession
-      this.mainSessionCreated = true
       const session = new ShellSession({
         ...this.options,
         cwd: targetCwd,
         managed: true,
-        isolateConversation: this.sessions.length > 0,
-        persistentSession,
+        sessionId: tabId,
+        persistentSessionId: this.persistentSession?.id,
+        conversationsDir,
+        isolateConversation: !this.persistentSession && this.sessions.length > 0,
+        restoredScreen: restoredTab?.screen,
+        restoredPromptHistory: restoredTab?.promptHistory,
+        restoredCommand: restoredTab?.runningCommand,
         tabBarProvider: () => this.getTabBarItems(),
         onStateChange: () => this.scheduleTabBarRefresh(),
         onExit: (exitedSession) => this.handleSessionExit(exitedSession),
@@ -336,10 +385,42 @@ export class TabManager {
       if (!shouldActivate) {
         this.getActiveSession()?.refreshStatusBar()
       }
+      if (!this.isRestoringTabs) {
+        this.persistSession(false)
+      }
       return session
     } finally {
       this.isCreatingTab = false
     }
+  }
+
+  private persistSession(
+    includeScreens: boolean,
+    sessionsOverride?: ShellSession[],
+    activeIndexOverride?: number
+  ): void {
+    if (!this.persistentSession) return
+    const targetSessions = sessionsOverride ?? this.sessions
+    if (targetSessions.length === 0) return
+
+    const rawActiveIndex = activeIndexOverride ?? this.activeIndex
+    const activeTabIndex = Math.max(0, Math.min(targetSessions.length - 1, rawActiveIndex))
+    const tabs: SessionTabSaveRequest[] = targetSessions.map(session => {
+      const runningCommand = session.getRunningCommand()
+      return {
+        id: session.getSessionId(),
+        cwd: session.getCwd(),
+        promptHistory: session.getPromptHistory(),
+        ...(runningCommand ? { runningCommand } : {}),
+        ...(includeScreens ? { screen: session.getSerializedScreen() } : {})
+      }
+    })
+
+    saveSession({
+      id: this.persistentSession.id,
+      activeTabIndex,
+      tabs
+    })
   }
 
   switchToTab(index: number): void {
@@ -357,6 +438,7 @@ export class TabManager {
     if (next) {
       next.attach()
     }
+    this.persistSession(false)
   }
 
   nextTab(): void {
@@ -383,6 +465,7 @@ export class TabManager {
     this.sessions.splice(clampedTo, 0, movedSession)
     this.activeIndex = activeSession ? this.sessions.indexOf(activeSession) : -1
     this.getActiveSession()?.refreshStatusBar()
+    this.persistSession(false)
     return true
   }
 
@@ -569,6 +652,9 @@ export class TabManager {
     if (idx === -1) return
 
     const wasActive = idx === this.activeIndex
+    if (this.sessions.length === 1) {
+      this.persistSession(true, [exitedSession], 0)
+    }
     this.sessions.splice(idx, 1)
 
     if (this.sessions.length === 0) {
@@ -588,6 +674,7 @@ export class TabManager {
       }
       this.getActiveSession()?.refreshStatusBar()
     }
+    this.persistSession(false)
   }
 
   private async executeTabAction(action: TabAction): Promise<void> {
@@ -715,11 +802,19 @@ export class TabManager {
       this.tabRefreshTimer = null
     }
 
+    if (this.sessions.length > 0) {
+      this.persistSession(true)
+    }
+
     for (const session of this.sessions) {
       session.terminate()
     }
     this.sessions = []
     this.activeIndex = -1
+
+    if (this.persistentSession) {
+      clearSessionActive(this.persistentSession.id)
+    }
 
     if (this.resizeListener) {
       process.stdout.off('resize', this.resizeListener)

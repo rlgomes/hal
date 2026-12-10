@@ -138,6 +138,114 @@ export function getRoutinesConfig(config?: Config | RoutinesConfig): ResolvedRou
   }
 }
 
+export interface SessionsConfig {
+  restore_apps?: boolean
+  restoreApps?: boolean
+  restore_programs?: string[]
+  restorePrograms?: string[]
+  restore_commands?: Record<string, string>
+  restoreCommands?: Record<string, string>
+  [key: string]: unknown
+}
+
+export interface ResolvedSessionsConfig {
+  restoreApps: boolean
+  restorePrograms: string[]
+  restoreCommands: Record<string, string>
+}
+
+export const DEFAULT_RESTORE_PROGRAMS: readonly string[] = [
+  'agy',
+  'claude',
+  'codex',
+  'gemini',
+  'vim',
+  'nvim',
+  'vi',
+  'nano',
+  'emacs',
+  'hx',
+  'helix',
+  'ssh',
+  'mosh',
+  'htop',
+  'top',
+  'btop',
+  'less',
+  'more',
+  'man',
+  'tail',
+  'watch',
+  'lazygit',
+  'tig',
+  'k9s',
+  'ranger',
+  'yazi',
+  'lf',
+  'mc',
+  'ncdu',
+  'psql',
+  'mysql',
+  'sqlite3',
+  'redis-cli',
+  'mongosh',
+  'python',
+  'python3',
+  'ipython',
+  'node',
+  'irb',
+  'ghci',
+  'tmux',
+  'screen'
+]
+
+export function getSessionsConfig(config?: Config | SessionsConfig): ResolvedSessionsConfig {
+  const isRootConfig = Boolean(config && (
+    'sessions' in config ||
+    'tabs' in config ||
+    'shortcut' in config ||
+    'model' in config
+  ))
+  const sessions: SessionsConfig = isRootConfig
+    ? ((config as Config).sessions || {})
+    : ((config as SessionsConfig) || {})
+  const restoreApps = sessions.restoreApps !== false && sessions.restore_apps !== false
+  const hasSnakePrograms = Object.prototype.hasOwnProperty.call(sessions, 'restore_programs')
+  const hasCamelPrograms = Object.prototype.hasOwnProperty.call(sessions, 'restorePrograms')
+  const rawPrograms: string[] = (hasSnakePrograms || hasCamelPrograms)
+    ? [
+      ...(Array.isArray(sessions.restore_programs) ? sessions.restore_programs : []),
+      ...(Array.isArray(sessions.restorePrograms) ? sessions.restorePrograms : [])
+    ]
+    : [...DEFAULT_RESTORE_PROGRAMS]
+  const restorePrograms = [...new Set(
+    rawPrograms
+      .filter((entry): entry is string => typeof entry === 'string')
+      .map(entry => entry.trim().toLowerCase())
+      .filter(Boolean)
+  )]
+  const restoreCommands: Record<string, string> = {}
+  const commandSources = [sessions.restore_commands, sessions.restoreCommands]
+
+  for (const source of commandSources) {
+    if (!source || typeof source !== 'object' || Array.isArray(source)) continue
+    for (const [program, command] of Object.entries(source)) {
+      if (typeof command !== 'string') continue
+      const normalizedProgram = program.trim().toLowerCase()
+      const trimmedCommand = command.trim()
+      if (normalizedProgram && trimmedCommand) {
+        restoreCommands[normalizedProgram] = trimmedCommand
+      }
+    }
+  }
+
+  return {
+    restoreApps,
+    restorePrograms,
+    restoreCommands
+  }
+}
+
 export type StatusBarPosition = 'top' | 'bottom'
 
 export interface StatusBarConfig {
@@ -193,6 +301,7 @@ export interface Config {
   security?: SecurityConfig
   diagnostics?: DiagnosticsConfig
   routines?: RoutinesConfig
+  sessions?: SessionsConfig
   personality?: PersonalityConfig
 }
 

@@ -2280,3 +2280,138 @@ test('hal shell /exit prints restore hint and hal -r restores cwd, screen, chat,
     fs.rmSync(workDir, { recursive: true, force: true })
   }
 }, TEST_TIMEOUT)
+
+test('hal shell captures a running allowlisted app on exit and re-runs it on hal -r', async () => {
+  const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-app-restore-cfg-'))
+  const tmpBinDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-app-restore-bin-'))
+  const mockAppPath = path.join(tmpBinDir, 'mockapp')
+  const settingsPath = path.join(tmpConfigDir, 'settings.yaml')
+
+  fs.writeFileSync(
+    mockAppPath,
+    '#!/bin/sh\necho "MOCKAPP_STARTED:$*"\nsleep 30\n',
+    { mode: 0o755 }
+  )
+  fs.writeFileSync(
+    settingsPath,
+    [
+      'sessions:',
+      '  restore_apps: true',
+      '  restore_programs:',
+      '    - mockapp'
+    ].join('\n')
+  )
+
+  try {
+    // Phase 1: launch mockapp in foreground, then terminate Hal with SIGTERM so it saves the running app
+    const firstSessionId = await new Promise<string>((resolve, reject) => {
+      let output = ''
+      let sessionId = ''
+      let initialized = false
+      let appLaunched = false
+      let signalSent = false
+
+      const timeout = setTimeout(() => {
+        reject(new Error('Phase 1 timed out. Output:\n' + stripAnsi(output)))
+      }, Math.max(1000, TEST_TIMEOUT - 1000))
+
+      const proc = spawnHal(['--config', tmpConfigDir], {
+        rows: 24,
+        cols: 80,
+        env: {
+          SHELL: 'bash',
+          MODEL: 'mock/default',
+          MOCK_LLM: 'true',
+          PATH: `${tmpBinDir}:${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`
+        }
+      })
+
+      proc.onData(data => {
+        output += data
+        const cleanOutput = stripAnsi(output)
+        const match = cleanOutput.match(/Hal Shell \[(hal-[a-f0-9]+)\]/)
+        if (match && !sessionId) {
+          sessionId = match[1]
+        }
+
+        if (!initialized && sessionId && cleanOutput.includes('Watching')) {
+          initialized = true
+          setTimeout(() => {
+            proc.write('mockapp --profile demo\r')
+            appLaunched = true
+          }, 30)
+        }
+
+        if (appLaunched && !signalSent && cleanOutput.includes('MOCKAPP_STARTED:--profile demo')) {
+          signalSent = true
+          setTimeout(() => {
+            process.kill(proc.pid, 'SIGTERM')
+          }, 100)
+        }
+      })
+
+      proc.onExit(() => {
+        clearTimeout(timeout)
+        if (!sessionId) {
+          reject(new Error('Phase 1 exited without session id. Output:\n' + stripAnsi(output)))
+          return
+        }
+        resolve(sessionId)
+      })
+    })
+
+    const savedSessionId = fs.readFileSync(path.join(tmpConfigDir, 'sessions', 'last'), 'utf-8').trim()
+    const savedMetaPath = path.join(tmpConfigDir, 'sessions', savedSessionId, 'session.json')
+    const savedMeta = JSON.parse(fs.readFileSync(savedMetaPath, 'utf-8'))
+    expect(savedMeta.runningCommand).toContain('mockapp')
+    expect(savedMeta.runningCommand).toContain('--profile demo')
+
+    // Phase 2: restore with hal -r and verify mockapp automatically starts again
+    await new Promise<void>((resolve, reject) => {
+      let output = ''
+      let completed = false
+
+      const timeout = setTimeout(() => {
+        reject(new Error('Phase 2 timed out. Output:\n' + stripAnsi(output)))
+      }, Math.max(1000, TEST_TIMEOUT - 1000))
+
+      const proc = spawnHal(['--config', tmpConfigDir, '-r'], {
+        rows: 24,
+        cols: 80,
+        env: {
+          SHELL: 'bash',
+          MODEL: 'mock/default',
+          MOCK_LLM: 'true',
+          PATH: `${tmpBinDir}:${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`
+        }
+      })
+
+      proc.onData(data => {
+        output += data
+        const cleanOutput = stripAnsi(output)
+        const startupIdx = cleanOutput.indexOf(`Starting Hal Shell [${firstSessionId}]`)
+        if (startupIdx !== -1 && !completed) {
+          const afterStartup = cleanOutput.slice(startupIdx)
+          if (afterStartup.includes('MOCKAPP_STARTED:--profile demo')) {
+            completed = true
+            clearTimeout(timeout)
+            proc.write('\x03')
+            setTimeout(() => {
+              exitShellGracefully(proc, () => resolve())
+            }, 100)
+          }
+        }
+      })
+
+      proc.onExit(() => {
+        if (!completed) {
+          clearTimeout(timeout)
+          reject(new Error('Phase 2 exited early. Output:\n' + stripAnsi(output)))
+        }
+      })
+    })
+  } finally {
+    fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+    fs.rmSync(tmpBinDir, { recursive: true, force: true })
+  }
+}, TEST_TIMEOUT)

@@ -19,6 +19,7 @@ const mockPtySpawn = vi.fn(() => {
     write: vi.fn(),
     resize: vi.fn(),
     kill: vi.fn(),
+    emitData: (d: string) => emitter.emit('data', d),
     onData: vi.fn((cb: (d: string) => void) => {
       emitter.on('data', cb)
       return { dispose: () => emitter.off('data', cb) }
@@ -49,18 +50,27 @@ vi.mock('node-pty', () => ({
 
 import {
   buildReloadArgs,
+  clearSessionActive,
+  extractCommandProgram,
   formatSessionRestoreHint,
+  formatShellArgs,
   getLastSessionId,
   getSavedSessionsDir,
   getSessionConversationsDir,
   getSessionDir,
+  getSessionTabConversationsDir,
+  getSessionTabDir,
   isSessionActive,
   isValidSessionId,
   listSessions,
   loadSession,
+  markSessionActive,
+  normalizeRunningCommand,
+  resolveRestoredCommand,
   resolveStartupSession,
   saveSession
 } from '../src/sessions'
+import { getSessionsConfig } from '../src/config'
 import { serializeTerminalBuffer } from '../src/tools/screen'
 import { ShellSession } from '../src/shell'
 import { TabManager } from '../src/tabs'
@@ -103,7 +113,99 @@ describe('saved Hal sessions', () => {
     expect(isValidSessionId('')).toBe(false)
     expect(getSessionDir('work')).toBe(path.join(tmpDir, 'sessions', 'work'))
     expect(getSessionConversationsDir('work')).toBe(path.join(tmpDir, 'sessions', 'work', 'conversations'))
+    expect(getSessionTabDir('work', 'tab-1')).toBe(path.join(tmpDir, 'sessions', 'work', 'tabs', 'tab-1'))
+    expect(getSessionTabConversationsDir('work', 'tab-1')).toBe(path.join(tmpDir, 'sessions', 'work', 'tabs', 'tab-1', 'conversations'))
     expect(() => getSessionDir('../etc')).toThrow('Invalid session id')
+    expect(() => getSessionTabDir('work', '../bad')).toThrow('Invalid tab id')
+  })
+
+  it('saves, loads, and prunes multi-tab sessions and tracks active tab index', () => {
+    const dirA = path.join(tmpDir, 'a')
+    const dirB = path.join(tmpDir, 'b')
+    const dirC = path.join(tmpDir, 'c')
+    fs.mkdirSync(dirA)
+    fs.mkdirSync(dirB)
+    fs.mkdirSync(dirC)
+
+    const savedMeta = saveSession({
+      id: 'workspace',
+      activeTabIndex: 1,
+      tabs: [
+        { id: 'tab-a', cwd: dirA, promptHistory: ['a1'], screen: 'screen-a' },
+        { id: 'tab-b', cwd: dirB, promptHistory: ['b1', 'b2'], screen: 'screen-b' },
+        { id: 'tab-c', cwd: dirC, promptHistory: [], screen: 'screen-c' }
+      ]
+    })
+
+    expect(savedMeta.cwd).toBe(dirB)
+    expect(savedMeta.activeTabIndex).toBe(1)
+    expect(savedMeta.tabs.map(t => t.id)).toEqual(['tab-a', 'tab-b', 'tab-c'])
+
+    const loaded = loadSession('workspace')!
+    expect(loaded.activeTabIndex).toBe(1)
+    expect(loaded.screen).toBe('screen-b')
+    expect(loaded.tabs).toEqual([
+      { id: 'tab-a', cwd: dirA, promptHistory: ['a1'], screen: 'screen-a' },
+      { id: 'tab-b', cwd: dirB, promptHistory: ['b1', 'b2'], screen: 'screen-b' },
+      { id: 'tab-c', cwd: dirC, promptHistory: [], screen: 'screen-c' }
+    ])
+
+    // Removing tab-a and saving without screens preserves remaining tab screens and prunes tab-a dir
+    saveSession({
+      id: 'workspace',
+      activeTabIndex: 99,
+      tabs: [
+        { id: 'tab-b', cwd: dirB, promptHistory: ['b1', 'b2'] },
+        { id: 'tab-c', cwd: dirC, promptHistory: ['c1'] }
+      ]
+    })
+
+    expect(fs.existsSync(getSessionTabDir('workspace', 'tab-a'))).toBe(false)
+    const reloaded = loadSession('workspace')!
+    expect(reloaded.activeTabIndex).toBe(1)
+    expect(reloaded.cwd).toBe(dirC)
+    expect(reloaded.tabs).toEqual([
+      { id: 'tab-b', cwd: dirB, promptHistory: ['b1', 'b2'], screen: 'screen-b' },
+      { id: 'tab-c', cwd: dirC, promptHistory: ['c1'], screen: 'screen-c' }
+    ])
+
+    expect(() => saveSession({
+      id: 'workspace',
+      tabs: [{ id: '../bad', cwd: dirA, promptHistory: [] }]
+    })).toThrow('Invalid tab id')
+
+    // Legacy single-tab session.json without tabs array still loads cleanly
+    const legacyDir = getSessionDir('legacy')
+    fs.mkdirSync(legacyDir, { recursive: true })
+    fs.writeFileSync(path.join(legacyDir, 'session.json'), JSON.stringify({
+      id: 'legacy',
+      cwd: dirA,
+      promptHistory: ['old'],
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z'
+    }))
+    fs.writeFileSync(path.join(legacyDir, 'screen.ansi'), 'legacy screen')
+    const legacyLoaded = loadSession('legacy')!
+    expect(legacyLoaded.activeTabIndex).toBe(0)
+    expect(legacyLoaded.tabs).toEqual([{ id: 'legacy', cwd: dirA, promptHistory: ['old'], screen: 'legacy screen' }])
+  })
+
+  it('tracks process-level active session lock and cleans stale locks', () => {
+    expect(isSessionActive('hal-lock1')).toBe(false)
+    markSessionActive('hal-lock1', process.pid)
+    expect(isSessionActive('hal-lock1')).toBe(true)
+    expect(resolveStartupSession({ session: 'hal-lock1' })).toEqual({
+      ok: false,
+      error: expect.stringContaining('already running')
+    })
+
+    clearSessionActive('hal-lock1')
+    expect(isSessionActive('hal-lock1')).toBe(false)
+
+    // Stale PID lock is cleaned automatically
+    markSessionActive('hal-lock2', 99999999)
+    expect(isSessionActive('hal-lock2')).toBe(false)
+    expect(fs.existsSync(path.join(getSessionDir('hal-lock2'), 'active.pid'))).toBe(false)
   })
 
   it('saves, loads, lists sessions and tracks the last saved session', async () => {
@@ -139,7 +241,7 @@ describe('saved Hal sessions', () => {
 
     // Corrupt-free sanitation of non-array prompt history
     const metaPath = path.join(getSessionDir('gamma'), 'session.json')
-    fs.writeFileSync(metaPath, JSON.stringify({ ...gamma, promptHistory: 'nope' }))
+    fs.writeFileSync(metaPath, JSON.stringify({ ...gamma, promptHistory: 'nope', tabs: [{ id: 'gamma', cwd: '/tmp', promptHistory: 'nope' }] }))
     expect(loadSession('gamma')?.promptHistory).toEqual([])
 
     // Listing ignores registry manifests, stray files and invalid directories
@@ -397,41 +499,119 @@ describe('saved Hal sessions', () => {
       }
     })
 
-    it('gives only the first tab the persistent session and handles exit and reload', async () => {
+    it('tracks all tabs under one persistent session, updates on add/move/close, and restores all tabs on reload from any tab', async () => {
       const startSpy = vi.spyOn(ShellSession.prototype, 'start').mockResolvedValue(undefined)
       const terminateSpy = vi.spyOn(ShellSession.prototype, 'terminate').mockImplementation(() => {})
       const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never)
+      const dir1 = path.join(tmpDir, 'tab1')
+      const dir2 = path.join(tmpDir, 'tab2')
+      const dir3 = path.join(tmpDir, 'tab3')
+      fs.mkdirSync(dir1)
+      fs.mkdirSync(dir2)
+      fs.mkdirSync(dir3)
 
       try {
-        const manager = new TabManager({ persistentSession: { id: 'hal-tabs01', saved: null } })
+        const manager = new TabManager({ cwd: dir1, persistentSession: { id: 'hal-tabs01', saved: null } })
         await manager.start()
-        await manager.createTab(tmpDir)
+        expect(isSessionActive('hal-tabs01')).toBe(true)
+
+        await manager.createTab(dir2)
+        await manager.createTab(dir3)
         sessions.push(...manager.getSessions())
-        const [main, second] = manager.getSessions()
-        expect(main.getPersistentSessionId()).toBe('hal-tabs01')
-        expect(main.getSessionId()).toBe('hal-tabs01')
-        expect(second.getPersistentSessionId()).toBeNull()
-        expect(second.getSessionId()).not.toBe('hal-tabs01')
 
-        const rawManager = manager as AnyRaw
-        rawManager.exitAll()
-        expect(consoleLogSpy.mock.calls.map(c => String(c[0])).join('\n')).toContain('hal --session hal-tabs01')
+        const [first, second, third] = manager.getSessions()
+        vi.spyOn(first, 'getCwd').mockReturnValue(dir1)
+        vi.spyOn(second, 'getCwd').mockReturnValue(dir2)
+        vi.spyOn(third, 'getCwd').mockReturnValue(dir3)
+        expect(first.getPersistentSessionId()).toBe('hal-tabs01')
+        expect(second.getPersistentSessionId()).toBe('hal-tabs01')
+        expect(third.getPersistentSessionId()).toBe('hal-tabs01')
+        expect(new Set([first.getSessionId(), second.getSessionId(), third.getSessionId()]).size).toBe(3)
+        expect(first.getConversationLogger().getDirectory()).toBe(getSessionTabConversationsDir('hal-tabs01', first.getSessionId()))
+        expect(second.getConversationLogger().getDirectory()).toBe(getSessionTabConversationsDir('hal-tabs01', second.getSessionId()))
+        expect(third.getConversationLogger().getDirectory()).toBe(getSessionTabConversationsDir('hal-tabs01', third.getSessionId()))
 
-        // Last tab exiting on its own also prints the hint
-        consoleLogSpy.mockClear()
-        const manager2 = new TabManager({ persistentSession: { id: 'hal-tabs02', saved: null } })
-        await manager2.start()
-        sessions.push(...manager2.getSessions())
-        ;(manager2 as AnyRaw).handleSessionExit(manager2.getSessions()[0])
-        expect(consoleLogSpy.mock.calls.map(c => String(c[0])).join('\n')).toContain('hal --session hal-tabs02')
+        // Write distinct screen content and prompt history to each tab
+        ;(first as AnyRaw).promptHistory.push('prompt-1')
+        ;(second as AnyRaw).promptHistory.push('prompt-2')
+        ;(third as AnyRaw).promptHistory.push('prompt-3')
+        await writeTerminal((first as AnyRaw).terminal, 'first-tab-output\r\n')
+        await writeTerminal((second as AnyRaw).terminal, 'second-tab-output\r\n')
+        await writeTerminal((third as AnyRaw).terminal, 'third-tab-output\r\n')
 
-        // Reload pins the session id
-        const manager3 = new TabManager({ persistentSession: { id: 'hal-tabs03', saved: null } })
-        await manager3.start()
-        sessions.push(...manager3.getSessions())
+        // Switch to tab 2, then close tab 1 — session remains active and tracks [second, third]
+        manager.switchToTab(1)
+        expect(loadSession('hal-tabs01')?.activeTabIndex).toBe(1)
+
+        manager.closeTabAt(0)
+        expect(isSessionActive('hal-tabs01')).toBe(true)
+        expect(manager.getSessions()).toEqual([second, third])
+        expect(loadSession('hal-tabs01')?.tabs.map(t => t.id)).toEqual([second.getSessionId(), third.getSessionId()])
+        expect(loadSession('hal-tabs01')?.activeTabIndex).toBe(0)
+
+        // Move tab 1 to position 2 (reorders to [third, second], active is still second at index 1)
+        manager.moveTab(0, 1)
+        expect(loadSession('hal-tabs01')?.tabs.map(t => t.id)).toEqual([third.getSessionId(), second.getSessionId()])
+        expect(loadSession('hal-tabs01')?.activeTabIndex).toBe(1)
+
+        // Trigger /reload from the active tab (tab 2 = second)
         mockSpawn.mockClear()
-        ;(manager3 as AnyRaw).reloadAll(tmpDir)
-        expect((mockSpawn.mock.calls[0][1] as string[]).slice(-2)).toEqual(['--session', 'hal-tabs03'])
+        ;(second as AnyRaw).handleSlashCommand('/reload')
+        expect(isSessionActive('hal-tabs01')).toBe(false)
+        expect((mockSpawn.mock.calls[0][1] as string[]).slice(-2)).toEqual(['--session', 'hal-tabs01'])
+
+        const savedAfterReload = loadSession('hal-tabs01')!
+        expect(savedAfterReload.activeTabIndex).toBe(1)
+        expect(savedAfterReload.tabs).toHaveLength(2)
+        expect(savedAfterReload.tabs[0]).toMatchObject({
+          id: third.getSessionId(),
+          cwd: dir3,
+          promptHistory: ['prompt-3']
+        })
+        expect(savedAfterReload.tabs[0].screen).toContain('third-tab-output')
+        expect(savedAfterReload.tabs[1]).toMatchObject({
+          id: second.getSessionId(),
+          cwd: dir2,
+          promptHistory: ['prompt-2']
+        })
+        expect(savedAfterReload.tabs[1].screen).toContain('second-tab-output')
+
+        // Restoring the session into a new TabManager brings back all tabs and active tab index
+        fs.rmSync(dir3, { recursive: true, force: true }) // missing dir falls back to cwd
+        const restoredManager = new TabManager({
+          cwd: tmpDir,
+          persistentSession: { id: 'hal-tabs01', saved: savedAfterReload }
+        })
+        await restoredManager.start()
+        sessions.push(...restoredManager.getSessions())
+
+        expect(restoredManager.getSessions()).toHaveLength(2)
+        expect(restoredManager.getActiveIndex()).toBe(1)
+        expect(restoredManager.getSessions()[0].getSessionId()).toBe(third.getSessionId())
+        expect((restoredManager.getSessions()[0] as AnyRaw).initialCwd).toBe(tmpDir)
+        expect(restoredManager.getSessions()[0].getPromptHistory()).toEqual(['prompt-3'])
+        expect((restoredManager.getSessions()[0] as AnyRaw).restoredScreen).toContain('third-tab-output')
+        expect(restoredManager.getSessions()[1].getSessionId()).toBe(second.getSessionId())
+        expect((restoredManager.getSessions()[1] as AnyRaw).initialCwd).toBe(dir2)
+        expect(restoredManager.getSessions()[1].getPromptHistory()).toEqual(['prompt-2'])
+        expect((restoredManager.getSessions()[1] as AnyRaw).restoredScreen).toContain('second-tab-output')
+
+        // /exit prints restore hint and saves all tabs
+        consoleLogSpy.mockClear()
+        ;(restoredManager as AnyRaw).exitAll()
+        expect(consoleLogSpy.mock.calls.map(c => String(c[0])).join('\n')).toContain('hal --session hal-tabs01')
+        expect(isSessionActive('hal-tabs01')).toBe(false)
+
+        // Last tab exiting on its own also saves that tab and prints the hint
+        consoleLogSpy.mockClear()
+        const manager2 = new TabManager({ cwd: dir1, persistentSession: { id: 'hal-tabs02', saved: null } })
+        await manager2.start()
+        const onlyTab = manager2.getSessions()[0]
+        sessions.push(onlyTab)
+        await writeTerminal((onlyTab as AnyRaw).terminal, 'last-tab-line\r\n')
+        ;(manager2 as AnyRaw).handleSessionExit(onlyTab)
+        expect(consoleLogSpy.mock.calls.map(c => String(c[0])).join('\n')).toContain('hal --session hal-tabs02')
+        expect(loadSession('hal-tabs02')?.tabs[0].screen).toContain('last-tab-line')
 
         // Without a persistent session, no hint is printed and reload keeps original args
         consoleLogSpy.mockClear()
@@ -453,5 +633,159 @@ describe('saved Hal sessions', () => {
         exitSpy.mockRestore()
       }
     })
+
+    it('captures OSC 133;C commands, replays restored apps on prompt-ready or timeout, and persists per-tab runningCommand', async () => {
+      // 1. Standalone ShellSession restores an allowlisted command on first OSC 133;D
+      const saved = saveSession({
+        id: 'hal-app01',
+        cwd: tmpDir,
+        promptHistory: [],
+        runningCommand: 'vim "my notes.md"'
+      })
+      expect(saved.runningCommand).toBe('vim "my notes.md"')
+      expect(loadSession('hal-app01')?.runningCommand).toBe('vim "my notes.md"')
+
+      const session = new ShellSession({
+        cwd: tmpDir,
+        persistentSession: { id: 'hal-app01', saved: loadSession('hal-app01') },
+        sessions: {
+          restore_commands: {
+            vim: 'vim -R {{args}}'
+          }
+        }
+      })
+      sessions.push(session)
+      await session.start()
+      const ptyProc = (session as AnyRaw).ptyProcess
+
+      // Before prompt-ready, getRunningCommand preserves the pending restored command
+      expect(session.getRunningCommand()).toBe('vim -R "my notes.md"')
+      expect(ptyProc.write).not.toHaveBeenCalled()
+
+      // First OSC 133;D triggers replay
+      ptyProc.emitData('\x1b]133;D;0\x07')
+      expect(ptyProc.write).toHaveBeenCalledWith('vim -R "my notes.md"\r')
+
+      // Subsequent OSC 133;C captures new command and 133;D clears it
+      ptyProc.emitData('\x1b]133;D;0\x07\x1b]133;C;ssh prod-box\x07')
+      expect((session as AnyRaw).activeShellCommand).toBe('ssh prod-box')
+      ptyProc.emitData('\x1b]133;D;0\x07')
+      expect((session as AnyRaw).activeShellCommand).toBeUndefined()
+
+      session.terminate()
+      sessions.pop()
+
+      // 2. Fallback timeout triggers replay when OSC 133;D does not arrive
+      const prevMockLlm = process.env.MOCK_LLM
+      process.env.MOCK_LLM = 'true'
+      try {
+        const fallbackSession = new ShellSession({
+          cwd: tmpDir,
+          restoredCommand: 'agy',
+          sessions: {
+            restore_commands: {
+              agy: 'agy --resume'
+            }
+          }
+        })
+        sessions.push(fallbackSession)
+        await fallbackSession.start()
+        const fallbackPty = (fallbackSession as AnyRaw).ptyProcess
+        await new Promise(resolve => setTimeout(resolve, 450))
+        expect(fallbackPty.write).toHaveBeenCalledWith('agy --resume\r')
+        fallbackSession.terminate()
+        sessions.pop()
+      } finally {
+        if (prevMockLlm === undefined) delete process.env.MOCK_LLM
+        else process.env.MOCK_LLM = prevMockLlm
+      }
+
+      // 3. Non-allowlisted commands and restore_apps: false are not replayed
+      const blockedSession = new ShellSession({
+        cwd: tmpDir,
+        restoredCommand: 'rm -rf /tmp/never'
+      })
+      sessions.push(blockedSession)
+      await blockedSession.start()
+      ;(blockedSession as AnyRaw).ptyProcess.emitData('\x1b]133;D;0\x07')
+      expect((blockedSession as AnyRaw).ptyProcess.write).not.toHaveBeenCalled()
+      blockedSession.terminate()
+      sessions.pop()
+
+      // 4. Multi-tab TabManager saves and restores runningCommand per tab
+      const manager = new TabManager({
+        cwd: tmpDir,
+        persistentSession: { id: 'hal-app02', saved: null }
+      })
+      await manager.start()
+      const tab1 = manager.getSessions()[0]
+      const tab2 = (await manager.createTab(tmpDir))!
+      sessions.push(tab1, tab2)
+
+      vi.spyOn(tab1, 'getRunningCommand').mockReturnValue('agy')
+      vi.spyOn(tab2, 'getRunningCommand').mockReturnValue('ssh dev@host')
+      ;(manager as AnyRaw).cleanup()
+      sessions.length = 0
+
+      const loadedMulti = loadSession('hal-app02')!
+      expect(loadedMulti.tabs.map(t => t.runningCommand)).toEqual(['agy', 'ssh dev@host'])
+
+      const restoredManager = new TabManager({
+        cwd: tmpDir,
+        persistentSession: { id: 'hal-app02', saved: loadedMulti }
+      })
+      await restoredManager.start()
+      const restoredTabs = restoredManager.getSessions()
+      sessions.push(...restoredTabs)
+
+      expect((restoredTabs[0] as AnyRaw).pendingRestoredCommand).toBe('agy')
+      expect((restoredTabs[1] as AnyRaw).pendingRestoredCommand).toBe('ssh dev@host')
+
+      ;(restoredTabs[0] as AnyRaw).ptyProcess.emitData('\x1b]133;D;0\x07')
+      ;(restoredTabs[1] as AnyRaw).ptyProcess.emitData('\x1b]133;D;0\x07')
+      expect((restoredTabs[0] as AnyRaw).ptyProcess.write).toHaveBeenCalledWith('agy\r')
+      expect((restoredTabs[1] as AnyRaw).ptyProcess.write).toHaveBeenCalledWith('ssh dev@host\r')
+      ;(restoredManager as AnyRaw).cleanup()
+      sessions.length = 0
+    })
+  })
+
+  it('normalizes, formats, parses, and resolves restored running commands', () => {
+    expect(normalizeRunningCommand('  vim\nfoo.ts\x07  ')).toBe('vim foo.ts')
+    expect(normalizeRunningCommand('   ')).toBeUndefined()
+    expect(normalizeRunningCommand(null)).toBeUndefined()
+
+    expect(formatShellArgs(['vim', 'my file.ts', "it's.txt", '--flag'])).toBe("vim 'my file.ts' 'it'\\''s.txt' --flag")
+    expect(formatShellArgs(['', 'ssh', 'user@host'])).toBe('ssh user@host')
+
+    expect(extractCommandProgram('vim "my file.ts"')).toEqual({ program: 'vim', args: '"my file.ts"' })
+    expect(extractCommandProgram('TERM=xterm-256color /usr/bin/nvim foo.ts')).toEqual({ program: 'nvim', args: 'foo.ts' })
+    expect(extractCommandProgram('env -u FOO BAR=1 ssh prod\\ host')).toEqual({ program: 'ssh', args: 'prod\\ host' })
+    expect(extractCommandProgram('node /usr/local/bin/agy --model pro')).toEqual({ program: 'agy', args: '--model pro' })
+    expect(extractCommandProgram('FOO=1')).toBeNull()
+    expect(extractCommandProgram('env -u FOO')).toBeNull()
+    expect(extractCommandProgram('')).toBeNull()
+
+    const defaultCfg = getSessionsConfig()
+    expect(resolveRestoredCommand('agy', defaultCfg)).toBe('agy')
+    expect(resolveRestoredCommand('vim notes.md', defaultCfg)).toBe('vim notes.md')
+    expect(resolveRestoredCommand('ssh user@host', defaultCfg)).toBe('ssh user@host')
+    expect(resolveRestoredCommand('rm -rf /tmp/test', defaultCfg)).toBeNull()
+    expect(resolveRestoredCommand(undefined, defaultCfg)).toBeNull()
+
+    expect(resolveRestoredCommand('agy', getSessionsConfig({ restore_apps: false }))).toBeNull()
+    expect(resolveRestoredCommand('custom-app --flag', getSessionsConfig({ restore_programs: ['*'] }))).toBe('custom-app --flag')
+
+    const overrideCfg = getSessionsConfig({
+      restore_commands: {
+        agy: 'agy --resume',
+        vim: 'vim -R {{args}}',
+        ssh: '{{command}} -o ServerAliveInterval=30'
+      }
+    })
+    expect(resolveRestoredCommand('agy', overrideCfg)).toBe('agy --resume')
+    expect(resolveRestoredCommand('vim foo.ts', overrideCfg)).toBe('vim -R foo.ts')
+    expect(resolveRestoredCommand('vim', overrideCfg)).toBe('vim -R')
+    expect(resolveRestoredCommand('ssh prod', overrideCfg)).toBe('ssh prod -o ServerAliveInterval=30')
   })
 })

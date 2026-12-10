@@ -1,35 +1,85 @@
 import * as fs from 'fs'
 import * as path from 'path'
 
-import { getHalDir } from './config'
+import {
+  ResolvedSessionsConfig,
+  getHalDir,
+  getSessionsConfig
+} from './config'
 import {
   generateSessionId,
-  getSessionManifest
+  getSessionManifest,
+  isProcessAlive
 } from './mcp/registry'
 
 const SESSION_FILE = 'session.json'
 const SCREEN_FILE = 'screen.ansi'
+const TABS_DIR = 'tabs'
+const ACTIVE_PID_FILE = 'active.pid'
 const LAST_SESSION_FILE = 'last'
 const MAX_PROMPT_HISTORY = 500
 const SESSION_ID_REGEX = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/
+const SAFE_SHELL_ARG_REGEX = /^[a-zA-Z0-9_./:@%+=,-]+$/
+const ENV_ASSIGNMENT_REGEX = /^[A-Za-z_][A-Za-z0-9_]*=/
+const RESTORE_INTERPRETERS = new Set([
+  'node',
+  'nodejs',
+  'python',
+  'python3',
+  'ruby',
+  'perl',
+  'php',
+  'bash',
+  'sh',
+  'zsh',
+  'bun',
+  'deno',
+  'tsx'
+])
+
+export interface SavedTabMeta {
+  id: string
+  cwd: string
+  promptHistory: string[]
+  runningCommand?: string
+}
+
+export interface SavedTab extends SavedTabMeta {
+  screen: string
+}
+
+export interface SessionTabSaveRequest {
+  id: string
+  cwd: string
+  promptHistory: string[]
+  screen?: string
+  runningCommand?: string
+}
 
 export interface SessionMeta {
   id: string
   cwd: string
   promptHistory: string[]
+  runningCommand?: string
+  activeTabIndex: number
+  tabs: SavedTabMeta[]
   createdAt: string
   updatedAt: string
 }
 
 export interface SavedSession extends SessionMeta {
   screen: string
+  tabs: SavedTab[]
 }
 
 export interface SessionSaveRequest {
   id: string
-  cwd: string
-  promptHistory: string[]
+  cwd?: string
+  promptHistory?: string[]
   screen?: string
+  runningCommand?: string
+  activeTabIndex?: number
+  tabs?: SessionTabSaveRequest[]
 }
 
 export interface PersistentSessionOptions {
@@ -65,31 +115,296 @@ export function getSessionConversationsDir(id: string): string {
   return path.join(getSessionDir(id), 'conversations')
 }
 
+export function getSessionTabDir(sessionId: string, tabId: string): string {
+  if (!isValidSessionId(tabId)) {
+    throw new Error(`Invalid tab id "${tabId}": use letters, digits, '.', '_' or '-' (max 64 chars)`)
+  }
+  return path.join(getSessionDir(sessionId), TABS_DIR, tabId)
+}
+
+export function getSessionTabConversationsDir(sessionId: string, tabId: string): string {
+  return path.join(getSessionTabDir(sessionId, tabId), 'conversations')
+}
+
+function normalizePromptHistory(history: unknown): string[] {
+  return Array.isArray(history) ? history.filter((entry): entry is string => typeof entry === 'string') : []
+}
+
+export function normalizeRunningCommand(command: unknown): string | undefined {
+  if (typeof command !== 'string') {
+    return undefined
+  }
+  // eslint-disable-next-line no-control-regex
+  const cleaned = command.replace(/[\r\n\t]+/g, ' ').replace(/[\x00-\x1F\x7F]/g, '').trim()
+  return cleaned || undefined
+}
+
+export function formatShellArgs(args: string[]): string {
+  return args
+    .filter(arg => arg.length > 0)
+    .map(arg => SAFE_SHELL_ARG_REGEX.test(arg) ? arg : `'${arg.replace(/'/g, '\'\\\'\'')}'`)
+    .join(' ')
+}
+
+interface ParsedCommandToken {
+  text: string
+  start: number
+  end: number
+}
+
+function parseCommandTokens(command: string): ParsedCommandToken[] {
+  const tokens: ParsedCommandToken[] = []
+  let i = 0
+
+  while (i < command.length) {
+    while (i < command.length && /\s/.test(command[i])) {
+      i++
+    }
+    if (i >= command.length) break
+
+    const start = i
+    let text = ''
+    let quote: '\'' | '"' | null = null
+
+    while (i < command.length) {
+      const ch = command[i]
+      if (quote) {
+        if (ch === '\\' && quote === '"' && i + 1 < command.length) {
+          text += command[i + 1]
+          i += 2
+          continue
+        }
+        if (ch === quote) {
+          quote = null
+          i++
+          continue
+        }
+        text += ch
+        i++
+      } else if (ch === '\'' || ch === '"') {
+        quote = ch
+        i++
+      } else if (ch === '\\' && i + 1 < command.length) {
+        text += command[i + 1]
+        i += 2
+      } else if (/\s/.test(ch)) {
+        break
+      } else {
+        text += ch
+        i++
+      }
+    }
+
+    tokens.push({ text, start, end: i })
+  }
+
+  return tokens
+}
+
+export function extractCommandProgram(command: string): { program: string, args: string } | null {
+  const normalized = normalizeRunningCommand(command)
+  if (!normalized) return null
+
+  const tokens = parseCommandTokens(normalized)
+  let index = 0
+
+  while (index < tokens.length && ENV_ASSIGNMENT_REGEX.test(tokens[index].text)) {
+    index++
+  }
+  if (index >= tokens.length) return null
+
+  let program = path.basename(tokens[index].text).replace(/^-+/, '').toLowerCase()
+  if (program === 'env') {
+    index++
+    while (index < tokens.length) {
+      const tok = tokens[index].text
+      if (tok === '-u' || tok === '--unset') {
+        index += 2
+        continue
+      }
+      if (tok.startsWith('-') || ENV_ASSIGNMENT_REGEX.test(tok)) {
+        index++
+        continue
+      }
+      break
+    }
+    if (index >= tokens.length) return null
+    program = path.basename(tokens[index].text).replace(/^-+/, '').toLowerCase()
+  }
+
+  const isInterpreter = RESTORE_INTERPRETERS.has(program) || /^python3?\.\d+$/.test(program)
+  if (isInterpreter && index + 1 < tokens.length && !tokens[index + 1].text.startsWith('-')) {
+    const scriptName = path.basename(tokens[index + 1].text).replace(/^-+/, '').toLowerCase()
+    if (scriptName) {
+      index++
+      program = scriptName
+    }
+  }
+
+  if (!program) return null
+  const args = normalized.slice(tokens[index].end).trim()
+  return { program, args }
+}
+
+export function resolveRestoredCommand(
+  runningCommand: string | undefined,
+  config?: ResolvedSessionsConfig
+): string | null {
+  const resolvedConfig = config ?? getSessionsConfig()
+  if (!resolvedConfig.restoreApps) {
+    return null
+  }
+  const normalized = normalizeRunningCommand(runningCommand)
+  if (!normalized) {
+    return null
+  }
+  const parsed = extractCommandProgram(normalized)
+  if (!parsed) {
+    return null
+  }
+  const override = resolvedConfig.restoreCommands[parsed.program]
+  if (override) {
+    if (override.includes('{{command}}') || override.includes('{{args}}')) {
+      const withArgs = parsed.args
+        ? override.replace(/\{\{args\}\}/g, parsed.args)
+        : override.replace(/\s*\{\{args\}\}/g, '')
+      const expanded = withArgs.replace(/\{\{command\}\}/g, normalized).trim()
+      return expanded || null
+    }
+    return override
+  }
+  if (resolvedConfig.restorePrograms.includes('*') || resolvedConfig.restorePrograms.includes(parsed.program)) {
+    return normalized
+  }
+  return null
+}
+
+function normalizeSessionMeta(raw: Partial<SessionMeta> & { id: string, cwd?: string, createdAt: string, updatedAt: string }): SessionMeta {
+  const fallbackCwd = typeof raw.cwd === 'string' ? raw.cwd : process.cwd()
+  const fallbackHistory = normalizePromptHistory(raw.promptHistory)
+  const fallbackRunningCommand = normalizeRunningCommand(raw.runningCommand)
+  const rawTabs = Array.isArray(raw.tabs)
+    ? raw.tabs
+      .filter((tab): tab is SavedTabMeta => Boolean(tab && typeof tab === 'object' && typeof tab.id === 'string' && isValidSessionId(tab.id)))
+      .map(tab => {
+        const runningCommand = normalizeRunningCommand(tab.runningCommand)
+        return {
+          id: tab.id,
+          cwd: typeof tab.cwd === 'string' ? tab.cwd : fallbackCwd,
+          promptHistory: normalizePromptHistory(tab.promptHistory),
+          ...(runningCommand ? { runningCommand } : {})
+        }
+      })
+    : []
+  const tabs: SavedTabMeta[] = rawTabs.length > 0
+    ? rawTabs
+    : [{
+      id: raw.id,
+      cwd: fallbackCwd,
+      promptHistory: fallbackHistory,
+      ...(fallbackRunningCommand ? { runningCommand: fallbackRunningCommand } : {})
+    }]
+  const rawActiveIndex = typeof raw.activeTabIndex === 'number' && Number.isInteger(raw.activeTabIndex)
+    ? raw.activeTabIndex
+    : 0
+  const activeTabIndex = Math.max(0, Math.min(tabs.length - 1, rawActiveIndex))
+  const activeTab = tabs[activeTabIndex]
+
+  return {
+    id: raw.id,
+    cwd: activeTab.cwd,
+    promptHistory: activeTab.promptHistory,
+    ...(activeTab.runningCommand ? { runningCommand: activeTab.runningCommand } : {}),
+    activeTabIndex,
+    tabs,
+    createdAt: raw.createdAt,
+    updatedAt: raw.updatedAt
+  }
+}
+
 function readSessionMeta(id: string): SessionMeta | null {
   const metaPath = path.join(getSessionDir(id), SESSION_FILE)
   if (!fs.existsSync(metaPath)) {
     return null
   }
-  return JSON.parse(fs.readFileSync(metaPath, 'utf-8')) as SessionMeta
+  const raw = JSON.parse(fs.readFileSync(metaPath, 'utf-8')) as Partial<SessionMeta> & { id: string, createdAt: string, updatedAt: string }
+  return normalizeSessionMeta({ ...raw, id: raw.id || id })
+}
+
+function pruneRemovedTabDirs(sessionDir: string, activeTabIds: Set<string>): void {
+  const tabsRoot = path.join(sessionDir, TABS_DIR)
+  if (!fs.existsSync(tabsRoot)) {
+    return
+  }
+  const entries = fs.readdirSync(tabsRoot, { withFileTypes: true })
+  for (const entry of entries) {
+    if (!activeTabIds.has(entry.name)) {
+      fs.rmSync(path.join(tabsRoot, entry.name), { recursive: true, force: true })
+    }
+  }
 }
 
 export function saveSession(request: SessionSaveRequest): SessionMeta {
   const sessionDir = getSessionDir(request.id)
   const existing = readSessionMeta(request.id)
   const now = new Date().toISOString()
+  const hasMultiTabs = Array.isArray(request.tabs) && request.tabs.length > 0
+  const normalizedTabs: SessionTabSaveRequest[] = hasMultiTabs
+    ? request.tabs!.map(tab => {
+      if (!isValidSessionId(tab.id)) {
+        throw new Error(`Invalid tab id "${tab.id}": use letters, digits, '.', '_' or '-' (max 64 chars)`)
+      }
+      const runningCommand = normalizeRunningCommand(tab.runningCommand)
+      return {
+        id: tab.id,
+        cwd: tab.cwd,
+        promptHistory: tab.promptHistory.slice(-MAX_PROMPT_HISTORY),
+        ...(runningCommand ? { runningCommand } : {}),
+        ...(tab.screen !== undefined ? { screen: tab.screen } : {})
+      }
+    })
+    : [{
+      id: request.id,
+      cwd: request.cwd ?? process.cwd(),
+      promptHistory: (request.promptHistory ?? []).slice(-MAX_PROMPT_HISTORY),
+      ...(normalizeRunningCommand(request.runningCommand) ? { runningCommand: normalizeRunningCommand(request.runningCommand) } : {}),
+      ...(request.screen !== undefined ? { screen: request.screen } : {})
+    }]
+  const activeTabIndex = Math.max(0, Math.min(normalizedTabs.length - 1, request.activeTabIndex ?? 0))
+  const activeTab = normalizedTabs[activeTabIndex]
   const meta: SessionMeta = {
     id: request.id,
-    cwd: request.cwd,
-    promptHistory: request.promptHistory.slice(-MAX_PROMPT_HISTORY),
+    cwd: activeTab.cwd,
+    promptHistory: activeTab.promptHistory,
+    ...(activeTab.runningCommand ? { runningCommand: activeTab.runningCommand } : {}),
+    activeTabIndex,
+    tabs: normalizedTabs.map(({ id, cwd, promptHistory, runningCommand }) => ({
+      id,
+      cwd,
+      promptHistory,
+      ...(runningCommand ? { runningCommand } : {})
+    })),
     createdAt: existing?.createdAt ?? now,
     updatedAt: now
   }
 
   fs.mkdirSync(sessionDir, { recursive: true, mode: 0o700 })
   fs.writeFileSync(path.join(sessionDir, SESSION_FILE), JSON.stringify(meta, null, 2), { encoding: 'utf-8', mode: 0o600 })
-  if (request.screen !== undefined) {
+
+  if (hasMultiTabs) {
+    const activeTabIds = new Set(normalizedTabs.map(tab => tab.id))
+    for (const tab of normalizedTabs) {
+      const tabDir = getSessionTabDir(request.id, tab.id)
+      fs.mkdirSync(tabDir, { recursive: true, mode: 0o700 })
+      if (tab.screen !== undefined) {
+        fs.writeFileSync(path.join(tabDir, SCREEN_FILE), tab.screen, { encoding: 'utf-8', mode: 0o600 })
+      }
+    }
+    pruneRemovedTabDirs(sessionDir, activeTabIds)
+  } else if (request.screen !== undefined) {
     fs.writeFileSync(path.join(sessionDir, SCREEN_FILE), request.screen, { encoding: 'utf-8', mode: 0o600 })
   }
+
   fs.writeFileSync(path.join(getSavedSessionsDir(), LAST_SESSION_FILE), request.id, { encoding: 'utf-8', mode: 0o600 })
   return meta
 }
@@ -99,12 +414,41 @@ export function loadSession(id: string): SavedSession | null {
   if (!meta) {
     return null
   }
-  const screenPath = path.join(getSessionDir(id), SCREEN_FILE)
-  const screen = fs.existsSync(screenPath) ? fs.readFileSync(screenPath, 'utf-8') : ''
+  const rootScreenPath = path.join(getSessionDir(id), SCREEN_FILE)
+  const rootScreen = fs.existsSync(rootScreenPath) ? fs.readFileSync(rootScreenPath, 'utf-8') : ''
+  const tabs: SavedTab[] = meta.tabs.map(tab => {
+    const tabScreenPath = path.join(getSessionTabDir(id, tab.id), SCREEN_FILE)
+    let screen = ''
+    if (fs.existsSync(tabScreenPath)) {
+      screen = fs.readFileSync(tabScreenPath, 'utf-8')
+    } else if (tab.id === meta.id) {
+      screen = rootScreen
+    }
+    return {
+      ...tab,
+      screen
+    }
+  })
+  const activeTab = tabs[meta.activeTabIndex] ?? tabs[0]
   return {
     ...meta,
-    promptHistory: Array.isArray(meta.promptHistory) ? meta.promptHistory : [],
-    screen
+    cwd: activeTab.cwd,
+    promptHistory: activeTab.promptHistory,
+    screen: activeTab.screen,
+    tabs
+  }
+}
+
+export function markSessionActive(id: string, pid: number = process.pid): void {
+  const sessionDir = getSessionDir(id)
+  fs.mkdirSync(sessionDir, { recursive: true, mode: 0o700 })
+  fs.writeFileSync(path.join(sessionDir, ACTIVE_PID_FILE), String(pid), { encoding: 'utf-8', mode: 0o600 })
+}
+
+export function clearSessionActive(id: string): void {
+  const pidPath = path.join(getSessionDir(id), ACTIVE_PID_FILE)
+  if (fs.existsSync(pidPath)) {
+    fs.unlinkSync(pidPath)
   }
 }
 
@@ -133,6 +477,14 @@ export function listSessions(): SessionMeta[] {
 }
 
 export function isSessionActive(id: string): boolean {
+  const pidPath = path.join(getSessionDir(id), ACTIVE_PID_FILE)
+  if (fs.existsSync(pidPath)) {
+    const parsedPid = parseInt(fs.readFileSync(pidPath, 'utf-8').trim(), 10)
+    if (Number.isInteger(parsedPid) && isProcessAlive(parsedPid)) {
+      return true
+    }
+    fs.unlinkSync(pidPath)
+  }
   return getSessionManifest(id) !== null
 }
 

@@ -7,7 +7,9 @@ import {
 } from 'vitest'
 import { hal } from './util'
 import {
+  DEFAULT_RESTORE_PROGRAMS,
   getHiddenApps,
+  getSessionsConfig,
   matchesHiddenApp
 } from '../src/config'
 import * as fs from 'fs'
@@ -741,5 +743,42 @@ describe('config', () => {
     expect(matchesHiddenApp('vim index.ts', ['agy'])).toBe(false)
     expect(matchesHiddenApp('echo agy', ['agy'])).toBe(false)
     expect(matchesHiddenApp('', ['agy'])).toBe(false)
+  })
+
+  it('resolves sessions restore config defaults and overrides', () => {
+    const defaults = getSessionsConfig()
+    expect(defaults.restoreApps).toBe(true)
+    expect(defaults.restorePrograms).toEqual([...DEFAULT_RESTORE_PROGRAMS])
+    expect(defaults.restorePrograms).toContain('agy')
+    expect(defaults.restorePrograms).toContain('vim')
+    expect(defaults.restorePrograms).toContain('ssh')
+    expect(defaults.restoreCommands).toEqual({})
+
+    expect(getSessionsConfig({ sessions: { restore_apps: false } }).restoreApps).toBe(false)
+    expect(getSessionsConfig({ restoreApps: false }).restoreApps).toBe(false)
+
+    const custom = getSessionsConfig({
+      sessions: {
+        restore_programs: ['Vim', 'agy', ' vim ', ''],
+        restorePrograms: ['SSH'],
+        restore_commands: {
+          Agy: 'agy --resume',
+          ignored: '   ',
+          bad: 123 as unknown as string
+        },
+        restoreCommands: {
+          vim: 'vim -R {{args}}'
+        }
+      }
+    })
+    expect(custom.restoreApps).toBe(true)
+    expect(custom.restorePrograms).toEqual(['vim', 'agy', 'ssh'])
+    expect(custom.restoreCommands).toEqual({
+      agy: 'agy --resume',
+      vim: 'vim -R {{args}}'
+    })
+
+    const disabledList = getSessionsConfig({ restore_programs: [] })
+    expect(disabledList.restorePrograms).toEqual([])
   })
 })

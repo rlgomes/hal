@@ -78,7 +78,10 @@ import {
   getHiddenApps,
   matchesHiddenApp,
   StatusBarPosition,
-  getStatusBarPosition
+  getStatusBarPosition,
+  SessionsConfig,
+  ResolvedSessionsConfig,
+  getSessionsConfig
 } from './config'
 import {
   SecurityAgent,
@@ -105,7 +108,10 @@ import {
   PersistentSessionOptions,
   buildReloadArgs,
   formatSessionRestoreHint,
+  formatShellArgs,
   getSessionConversationsDir,
+  normalizeRunningCommand,
+  resolveRestoredCommand,
   saveSession
 } from './sessions'
 
@@ -257,7 +263,13 @@ export interface ShellOptions extends LLMOptions {
   onQuit?: () => void
   onTabAction?: (action: TabAction) => Promise<void> | void
   tabController?: TabController
+  sessionId?: string
   persistentSession?: PersistentSessionOptions
+  persistentSessionId?: string
+  sessions?: SessionsConfig
+  restoredScreen?: string
+  restoredPromptHistory?: string[]
+  restoredCommand?: string
 }
 
 function normalizeSingleEnhancedKey(
@@ -444,7 +456,13 @@ export class ShellSession implements InteractionHandler {
   private nativeScrollbackFlushTimer: NodeJS.Timeout | null = null
   private isReloading = false
   private persistentSessionId: string | null = null
+  private persistOwnSession = false
+  private sessionsConfig: ResolvedSessionsConfig
   private restoredScreen = ''
+  private lastSerializedScreen = ''
+  private pendingRestoredCommand: string | null = null
+  private restoredCommandTimer: NodeJS.Timeout | null = null
+  private activeShellCommand: string | undefined = undefined
 
   private exitHandler = () => {
     this.cleanup()
@@ -478,10 +496,16 @@ export class ShellSession implements InteractionHandler {
     this.diagnosticsShortcutSequence = parseShortcutToSequence(this.diagnosticsRawShortcut)
     this.hiddenApps = getHiddenApps(config)
 
-    this.sessionId = options.persistentSession?.id ?? generateSessionId()
-    this.persistentSessionId = options.persistentSession?.id ?? null
-    this.restoredScreen = options.persistentSession?.saved?.screen ?? ''
-    this.promptHistory = [...(options.persistentSession?.saved?.promptHistory ?? [])]
+    this.sessionId = options.sessionId ?? options.persistentSession?.id ?? generateSessionId()
+    this.persistentSessionId = options.persistentSessionId ?? options.persistentSession?.id ?? null
+    this.persistOwnSession = Boolean(options.persistentSession)
+    this.sessionsConfig = getSessionsConfig(options.sessions ?? config.sessions)
+    this.restoredScreen = options.restoredScreen ?? options.persistentSession?.saved?.screen ?? ''
+    this.promptHistory = [...(options.restoredPromptHistory ?? options.persistentSession?.saved?.promptHistory ?? [])]
+    this.pendingRestoredCommand = resolveRestoredCommand(
+      options.restoredCommand ?? options.persistentSession?.saved?.runningCommand,
+      this.sessionsConfig
+    )
     this.sessionToken = generateSessionToken()
     this.initialCwd = options.cwd || process.cwd()
     this.cachedCwd = this.initialCwd
@@ -507,7 +531,7 @@ export class ShellSession implements InteractionHandler {
     })
     this.history = new ShellHistory(this.brain.llm)
     this.conversationLogger = new ConversationLogger({
-      dir: options.conversationsDir ?? ((this.persistentSessionId && !process.env.HAL_CONVERSATIONS_DIR) ? getSessionConversationsDir(this.persistentSessionId) : undefined),
+      dir: options.conversationsDir ?? ((this.persistOwnSession && this.persistentSessionId && !process.env.HAL_CONVERSATIONS_DIR) ? getSessionConversationsDir(this.persistentSessionId) : undefined),
       sessionId: options.isolateConversation ? this.sessionId : undefined
     })
     this.spinner = new Spinner(this.statusBarPosition)
@@ -629,14 +653,101 @@ export class ShellSession implements InteractionHandler {
     return this.persistentSessionId
   }
 
+  getPromptHistory(): string[] {
+    return [...this.promptHistory]
+  }
+
+  getSerializedScreen(): string {
+    if (this.isCleanedUp) {
+      return this.lastSerializedScreen
+    }
+    return serializeTerminalBuffer(this.terminal)
+  }
+
   private persistSessionState(includeScreen: boolean): void {
-    if (!this.persistentSessionId) return
+    if (!this.persistOwnSession || !this.persistentSessionId) return
+    const runningCommand = this.getRunningCommand()
     saveSession({
       id: this.persistentSessionId,
       cwd: this.getShellCwd(),
       promptHistory: this.promptHistory,
-      ...(includeScreen ? { screen: serializeTerminalBuffer(this.terminal) } : {})
+      ...(runningCommand ? { runningCommand } : {}),
+      ...(includeScreen ? { screen: this.getSerializedScreen() } : {})
     })
+  }
+
+  private flushRestoredCommand(): void {
+    if (this.restoredCommandTimer) {
+      clearTimeout(this.restoredCommandTimer)
+      this.restoredCommandTimer = null
+    }
+    if (!this.pendingRestoredCommand || this.isCleanedUp || !this.ptyProcess) {
+      return
+    }
+    const command = this.pendingRestoredCommand
+    this.pendingRestoredCommand = null
+    this.activeShellCommand = command
+    this.pendingInput = command
+    this.ptyProcess.write(`${command}\r`)
+  }
+
+  getRunningCommand(): string | undefined {
+    let statStr = ''
+    let closeParen = -1
+    let rest: string[] = []
+    let pgrp = ''
+    let tpgid = ''
+    let cmdlineArgs: string[] = []
+    let childPids: string[] = []
+    let lastPid = ''
+    let argsStr = ''
+
+    if (this.pendingRestoredCommand) {
+      return this.pendingRestoredCommand
+    }
+    if (!this.ptyProcess || !this.ptyProcess.pid) return undefined
+
+    if (process.platform === 'linux') {
+      try {
+        statStr = readFileSync(`/proc/${this.ptyProcess.pid}/stat`, 'utf8')
+        closeParen = statStr.lastIndexOf(')')
+        rest = statStr.slice(closeParen + 2).split(' ')
+        pgrp = rest[2]
+        tpgid = rest[5]
+        if (!tpgid || tpgid === '-1' || tpgid === '0' || pgrp === tpgid) return undefined
+        if (this.activeShellCommand) {
+          return this.activeShellCommand
+        }
+        cmdlineArgs = readFileSync(`/proc/${tpgid}/cmdline`, 'utf8').split('\0').filter(Boolean)
+        return normalizeRunningCommand(formatShellArgs(cmdlineArgs))
+      } catch {
+        return undefined
+      }
+    }
+
+    if (process.platform === 'darwin') {
+      if (isMockLLM()) {
+        return this.activeShellCommand
+      }
+      try {
+        childPids = execSync(`pgrep -P ${this.ptyProcess.pid}`, { stdio: ['pipe', 'pipe', 'ignore'] })
+          .toString()
+          .trim()
+          .split(/\s+/)
+          .filter(Boolean)
+        if (childPids.length === 0) return undefined
+        if (this.activeShellCommand) {
+          return this.activeShellCommand
+        }
+        lastPid = childPids[childPids.length - 1]
+        argsStr = execSync(`ps -o args= -p ${lastPid}`, { stdio: ['pipe', 'pipe', 'ignore'] }).toString().trim()
+        return normalizeRunningCommand(argsStr)
+      } catch {
+        return undefined
+      }
+    }
+
+    return undefined
   }
 
   private async restoreScreen(): Promise<void> {
@@ -1086,8 +1197,13 @@ export class ShellSession implements InteractionHandler {
     this.ptyProcess.onData((data) => {
       let processData = data
       const exitCodesToHandle: number[] = []
+      let capturedShellCommand: string | undefined
       // eslint-disable-next-line no-control-regex
       const osc133Matches = [...data.matchAll(/\x1b\]133;D(?:;(-?\d+))?(?:\x07|\x1b\\)/g)]
+      const lastOsc133DIndex = osc133Matches.length > 0 ? (osc133Matches[osc133Matches.length - 1].index ?? -1) : -1
+      // eslint-disable-next-line no-control-regex
+      const osc133CMatches = [...data.matchAll(/\x1b\]133;C(?:;([^\x07\x1b]*))?(?:\x07|\x1b\\)/g)]
+      const lastOsc133CIndex = osc133CMatches.length > 0 ? (osc133CMatches[osc133CMatches.length - 1].index ?? -1) : -1
       if (osc133Matches.length > 0) {
         for (const match of osc133Matches) {
           const codeStr = match[1]
@@ -1095,13 +1211,21 @@ export class ShellSession implements InteractionHandler {
           exitCodesToHandle.push(code)
         }
         // eslint-disable-next-line no-control-regex
-        processData = data.replace(/\x1b\]133;D(?:;(-?\d+))?(?:\x07|\x1b\\)/g, '')
+        processData = processData.replace(/\x1b\]133;D(?:;(-?\d+))?(?:\x07|\x1b\\)/g, '')
+      }
+      if (osc133CMatches.length > 0) {
+        const lastCmd = normalizeRunningCommand(osc133CMatches[osc133CMatches.length - 1][1])
+        if (lastCmd && lastOsc133CIndex >= lastOsc133DIndex) {
+          capturedShellCommand = lastCmd
+        }
+        // eslint-disable-next-line no-control-regex
+        processData = processData.replace(/\x1b\]133;C(?:;[^\x07\x1b]*)?(?:\x07|\x1b\\)/g, '')
       }
 
-      if (processData.includes('__hal_precmd') || processData.includes('__hal_prompt_cmd') || processData.includes('add-zsh-hook')) {
+      if (processData.includes('__hal_precmd') || processData.includes('__hal_preexec') || processData.includes('__hal_prompt_cmd') || processData.includes('add-zsh-hook')) {
         processData = processData
           .split(/[\r\n]+/)
-          .filter(line => !line.includes('__hal_precmd') && !line.includes('__hal_prompt_cmd') && !line.includes('add-zsh-hook'))
+          .filter(line => !line.includes('__hal_precmd') && !line.includes('__hal_preexec') && !line.includes('__hal_prompt_cmd') && !line.includes('add-zsh-hook'))
           .join('\r\n')
       }
 
@@ -1223,6 +1347,9 @@ export class ShellSession implements InteractionHandler {
       for (const code of exitCodesToHandle) {
         this.handleExitCode(code)
       }
+      if (capturedShellCommand) {
+        this.activeShellCommand = capturedShellCommand
+      }
 
       if (!processData && exitCodesToHandle.length === 0) return
 
@@ -1325,6 +1452,12 @@ export class ShellSession implements InteractionHandler {
       process.on('SIGQUIT', this.signalHandler)
     }
 
+    if (this.pendingRestoredCommand) {
+      this.restoredCommandTimer = setTimeout(() => {
+        this.flushRestoredCommand()
+      }, isMockLLM() ? 400 : 1500)
+    }
+
     // Warm up the configured LLM (e.g. load Ollama model into memory) asynchronously in the background
     if (!isMockLLM()) {
       this.brain.init().catch(() => {})
@@ -1349,7 +1482,11 @@ export class ShellSession implements InteractionHandler {
       '__hal_precmd() {',
       '  printf "\\033]133;D;%d\\007" "$?"',
       '}',
+      '__hal_preexec() {',
+      '  printf "\\033]133;C;%s\\007" "${1//$\'\\n\'/ }"',
+      '}',
       'add-zsh-hook precmd __hal_precmd 2>/dev/null || precmd_functions+=(__hal_precmd)',
+      'add-zsh-hook preexec __hal_preexec 2>/dev/null || preexec_functions+=(__hal_preexec)',
       'alias hal=\'noglob hal\'',
       'if [ -z "$HISTFILE" ]; then',
       `  export HISTFILE="${histfile}"`,
@@ -1398,7 +1535,11 @@ export class ShellSession implements InteractionHandler {
     this.cachedForegroundRunningAt = Date.now()
     this.cachedForegroundProgram = undefined
     this.cachedForegroundProgramAt = this.cachedForegroundRunningAt
+    this.activeShellCommand = undefined
     this.lastExitCode = exitCode
+    if (this.pendingRestoredCommand) {
+      this.flushRestoredCommand()
+    }
     const input = stripAnsi(this.pendingInput).trim()
 
     if (!input) {
@@ -3402,6 +3543,7 @@ export class ShellSession implements InteractionHandler {
 
   private cleanup() {
     if (this.isCleanedUp) return
+    this.lastSerializedScreen = serializeTerminalBuffer(this.terminal)
     this.persistSessionState(true)
     this.isCleanedUp = true
 
@@ -3446,6 +3588,10 @@ export class ShellSession implements InteractionHandler {
 
     this.clearOverlayBackgroundRepaintTimer()
     this.clearNativeScrollbackFlush()
+    if (this.restoredCommandTimer) {
+      clearTimeout(this.restoredCommandTimer)
+      this.restoredCommandTimer = null
+    }
     if (this.responseDeliveryTimer) {
       clearTimeout(this.responseDeliveryTimer)
       this.responseDeliveryTimer = null
