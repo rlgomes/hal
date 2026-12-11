@@ -1097,6 +1097,31 @@ describe('ShellSession unit tests', () => {
     session.terminate()
   })
 
+  it('returns inline foreground apps (e.g. agy) from Working to Watching (green) when idle', async () => {
+    const { session, pty, raw } = createSession(tmpDir)
+    sessionsToCleanup.push(session)
+    await session.start()
+
+    const fgSpy = vi.spyOn(raw, 'isForegroundProcessRunning').mockReturnValue(false)
+
+    // Launch an inline interactive app (no alt-screen) -> starts as Working/orange
+    await session.handleInput('agy\r')
+    fgSpy.mockReturnValue(true)
+    expect(session.getTabStatus().color).toBe('orange')
+
+    // App renders its prompt and goes idle -> drops back to Watching/green
+    pty.emitData('agy> ')
+    await new Promise(resolve => setTimeout(resolve, 100))
+    expect(session.getTabStatus().color).toBe('green')
+
+    // Detach and emit new visible output -> turns orange
+    session.detach()
+    pty.emitData('New response from agy\r\n')
+    expect(session.getTabStatus().color).toBe('orange')
+
+    session.terminate()
+  })
+
   it('supports managed scrollback with pinned status bar, mouse wheel, keyboard scroll, overlay scroll, and inner-app mouse forwarding', async () => {
     const origIsTTY = process.stdout.isTTY
     Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true })

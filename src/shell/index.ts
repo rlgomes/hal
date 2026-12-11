@@ -1882,8 +1882,8 @@ export class ShellSession implements InteractionHandler {
           }
           return
         }
-        if (!this.isCommandRunning() && !this.isProcessing && !this.waitingForCommandConfirm && !this.waitingForSecurityConfirm && !this.activeInteractionPrompt && !this.spinner.isShowingResponse() && !this.isPromptMode) {
-          if (!this.pendingFixCommand) {
+        if (!this.isProcessing && !this.waitingForCommandConfirm && !this.waitingForSecurityConfirm && !this.activeInteractionPrompt && !this.spinner.isShowingResponse() && !this.isPromptMode) {
+          if (!this.pendingFixCommand && (!this.isCommandRunning() || this.spinner.getStatus() === 'Working')) {
             if (this.isActive) {
               if (process.platform === 'darwin' && !isMockLLM()) {
                 this.refreshCwdAsync()
@@ -1898,6 +1898,7 @@ export class ShellSession implements InteractionHandler {
             } else {
               if (this.spinner.getStatus() === 'Working') {
                 this.spinner.idle(true)
+                this.onStateChangeCallback?.()
               }
               this.syncTabTitle()
             }
