@@ -84,4 +84,14 @@ describe('hal CLI index.ts coverage', () => {
       fs.rmSync(tmpConfigDir, { recursive: true, force: true })
     }
   })
+
+  it('handles hal update --check via CLI', () => {
+    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-cli-update-'))
+    try {
+      const checkRes = runHalCli(['--config', tmpConfigDir, 'update', '--check'])
+      expect([0, 1]).toContain(checkRes.status)
+    } finally {
+      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+    }
+  })
 })

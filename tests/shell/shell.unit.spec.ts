@@ -1094,6 +1094,46 @@ describe('ShellSession unit tests', () => {
     await session.handleInput('q')
     expect(session.isInfoPopupOpen()).toBe(false)
 
+    // /update slash command handles all branches (up to date, unavailable, error, update available)
+    const origFetch = globalThis.fetch
+    const rawUpdate = raw as unknown as {
+      handleSlashCommand: (q: string) => boolean
+      handleUpdateCommand: () => Promise<void>
+      scheduleUpdateCheck: () => void
+      availableUpdate: { currentVersion: string, latestVersion: string, releaseUrl: string, updateAvailable: boolean } | null
+    }
+    try {
+      // Up to date
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ tag_name: 'v0.1.0', html_url: 'https://github.com/rlgomes/hal/releases/tag/v0.1.0' })
+      }) as unknown as typeof fetch
+      expect(rawUpdate.handleSlashCommand('/update')).toBe(true)
+      await rawUpdate.handleUpdateCommand()
+
+      // Non-ok response (null result)
+      globalThis.fetch = vi.fn().mockResolvedValue({ ok: false }) as unknown as typeof fetch
+      await rawUpdate.handleUpdateCommand()
+
+      // Network throw
+      globalThis.fetch = vi.fn().mockRejectedValue(new Error('network down')) as unknown as typeof fetch
+      await rawUpdate.handleUpdateCommand()
+
+      // Update available + info popup shows update notice
+      rawUpdate.availableUpdate = {
+        currentVersion: '0.1.0',
+        latestVersion: '0.2.0',
+        releaseUrl: 'https://github.com/rlgomes/hal/releases/tag/v0.2.0',
+        updateAvailable: true
+      }
+      session.showInfoPopup()
+      expect(session.isInfoPopupOpen()).toBe(true)
+      session.closeInfoPopup()
+      rawUpdate.scheduleUpdateCheck()
+    } finally {
+      globalThis.fetch = origFetch
+    }
+
     session.terminate()
   })
 

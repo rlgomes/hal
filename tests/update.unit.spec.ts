@@ -3,11 +3,20 @@ import * as os from 'os'
 import * as path from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+const { spawnSyncMock } = vi.hoisted(() => ({
+  spawnSyncMock: vi.fn(() => ({ status: 0 }))
+}))
+
+vi.mock('child_process', () => ({
+  spawnSync: spawnSyncMock
+}))
+
 import {
   checkForHalUpdate,
   compareSemver,
   isNewerVersion,
-  normalizeVersion
+  normalizeVersion,
+  runHalUpdate
 } from '../src/update'
 
 describe('update helpers', () => {
@@ -15,6 +24,8 @@ describe('update helpers', () => {
 
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-update-test-'))
+    spawnSyncMock.mockReset()
+    spawnSyncMock.mockReturnValue({ status: 0 })
   })
 
   afterEach(() => {
@@ -23,6 +34,7 @@ describe('update helpers', () => {
 
   it('normalizes and compares semver strings', () => {
     expect(normalizeVersion('v0.1.0')).toBe('0.1.0')
+    expect(compareSemver('1.0.0', '0.9.9')).toBe(1)
     expect(compareSemver('0.2.0', '0.1.0')).toBe(1)
     expect(compareSemver('0.1.0', '0.1.0')).toBe(0)
     expect(compareSemver('0.1.0', '0.1.1')).toBe(-1)
@@ -75,13 +87,30 @@ describe('update helpers', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
-  it('returns null when GitHub releases endpoint fails', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({ ok: false }) as unknown as typeof fetch
-    const result = await checkForHalUpdate({
-      halDir: tmpDir,
-      currentVersion: '0.1.0',
-      fetchImpl: fetchMock
-    })
-    expect(result).toBeNull()
+  it('handles invalid cache, missing tag_name, and non-ok responses', async () => {
+    fs.writeFileSync(path.join(tmpDir, 'update-check.json'), JSON.stringify({ bad: true }))
+    const missingTagFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({})
+    }) as unknown as typeof fetch
+    expect(await checkForHalUpdate({ halDir: tmpDir, currentVersion: '0.1.0', fetchImpl: missingTagFetch })).toBeNull()
+
+    const failFetch = vi.fn().mockResolvedValue({ ok: false }) as unknown as typeof fetch
+    expect(await checkForHalUpdate({ halDir: tmpDir, currentVersion: '0.1.0', fetchImpl: failFetch })).toBeNull()
+  })
+
+  it('runs install.sh via runHalUpdate with optional version and repo', () => {
+    expect(runHalUpdate({ version: 'v0.2.0', repo: 'acme/hal' })).toBe(0)
+    expect(spawnSyncMock).toHaveBeenCalledWith(
+      'sh',
+      ['-c', 'curl -fsSL "https://raw.githubusercontent.com/acme/hal/main/scripts/install.sh" | sh'],
+      expect.objectContaining({
+        stdio: 'inherit',
+        env: expect.objectContaining({ HAL_REPO: 'acme/hal', HAL_VERSION: 'v0.2.0' })
+      })
+    )
+
+    spawnSyncMock.mockReturnValue({ status: null as unknown as number })
+    expect(runHalUpdate()).toBe(1)
   })
 })
