@@ -2411,8 +2411,8 @@ test('hal shell captures a running allowlisted app on exit and re-runs it on hal
       })
     })
   } finally {
-    fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-    fs.rmSync(tmpBinDir, { recursive: true, force: true })
+    fs.rmSync(tmpConfigDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+    fs.rmSync(tmpBinDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   }
 }, TEST_TIMEOUT)
 
