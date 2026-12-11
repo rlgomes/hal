@@ -45,11 +45,32 @@ interface ThemePalette {
 }
 
 const HAL_EYE = '⦿'
+const TAB_STATUS_DOT = '●'
+const BULLET = '•'
+const ARROW_UP = '↑'
+const ARROW_DOWN = '↓'
+const OVERFLOW_LEFT = '‹'
+const OVERFLOW_RIGHT = '›'
+
+const BORDER_TOP_LEFT = '┏'
+const BORDER_TOP_RIGHT = '┓'
+const BORDER_BOTTOM_LEFT = '┗'
+const BORDER_BOTTOM_RIGHT = '┛'
+const BORDER_HORIZONTAL = '━'
+const BORDER_VERTICAL = '┃'
+
+const TAB_INACTIVE_TOP_LEFT = '┌'
+const TAB_INACTIVE_TOP_RIGHT = '┐'
+const TAB_INACTIVE_BOTTOM_LEFT = '┕'
+const TAB_INACTIVE_BOTTOM_RIGHT = '┙'
+const TAB_INACTIVE_HORIZONTAL = '─'
+const TAB_INACTIVE_VERTICAL = '│'
+
 const BASE_BAR_HEIGHT = 1
 const TOP_BASE_BAR_HEIGHT = 2
 const BASE_DIALOG_HEIGHT = 2
 const TOP_BASE_DIALOG_HEIGHT = 3
-const USER_PREFIX = 'you › '
+const USER_PREFIX = `you ${OVERFLOW_RIGHT} `
 
 const THEMES: Record<TerminalTheme, ThemePalette> = {
   light: {
@@ -1040,11 +1061,11 @@ export class Spinner {
         const statusText = chalk.bold.hex(palette.accent)('Response')
         let hint = ''
         if (targetWidth >= 45 && this.isResponseScrollable()) {
-          hint = '↑↓ to scroll • <Escape> to exit'
+          hint = `${ARROW_UP}${ARROW_DOWN} to scroll ${BULLET} <Escape> to exit`
         } else if (targetWidth >= 35) {
           hint = '<Escape> to exit'
         }
-        const hintStyled = hint ? `${chalk.hex(palette.muted)(hint)} ${chalk.hex(palette.rule)('•')} ` : ''
+        const hintStyled = hint ? `${chalk.hex(palette.muted)(hint)} ${chalk.hex(palette.rule)(BULLET)} ` : ''
         const rightSide = `${hintStyled}${statusText}  ${eye}`
         const rightLen = stripAnsi(rightSide).length
         const leftStyled = chalk.hex(palette.text)(lineText)
@@ -1090,19 +1111,20 @@ export class Spinner {
       } else {
         const words = content.split(/\s+/)
         let curLine = ''
-        const continuationIndent = content.startsWith('• ') ? `${indent}  ` : indent
+        const bulletPrefix = `${BULLET} `
+        const continuationIndent = content.startsWith(bulletPrefix) ? `${indent}  ` : indent
         for (const word of words) {
           if (!curLine) {
             curLine = word
           } else if (curLine.length + 1 + word.length <= availableWidth) {
             curLine += ' ' + word
           } else {
-            wrapped.push(`${wrapped.length === 0 || curLine.startsWith('• ') ? indent : continuationIndent}${curLine}`)
+            wrapped.push(`${wrapped.length === 0 || curLine.startsWith(bulletPrefix) ? indent : continuationIndent}${curLine}`)
             curLine = word
           }
         }
         if (curLine) {
-          wrapped.push(`${curLine.startsWith('• ') ? indent : continuationIndent}${curLine}`)
+          wrapped.push(`${curLine.startsWith(bulletPrefix) ? indent : continuationIndent}${curLine}`)
         }
       }
     }
@@ -1110,7 +1132,7 @@ export class Spinner {
   }
 
   private buildFramedRow(innerStyled: string, innerVisibleLen: number, targetWidth: number): string {
-    const border = chalk.hex(this.palette().accent)('┃')
+    const border = chalk.hex(this.palette().accent)(BORDER_VERTICAL)
     const innerWidth = Math.max(0, targetWidth - 4)
     const padLen = Math.max(0, innerWidth - innerVisibleLen)
     return `${border} ${innerStyled}${' '.repeat(padLen)} ${border}`
@@ -1125,15 +1147,15 @@ export class Spinner {
     if (maxLabelLen === 0) {
       text = `${item.index}`
       if (item.active) {
-        const thickPipe = chalk.bold.hex(palette.activeTabBorder)('┃')
+        const thickPipe = chalk.bold.hex(palette.activeTabBorder)(BORDER_VERTICAL)
         const activeText = chalk.bold.hex(palette.activeTabText)(text)
-        wrapped = `┃${text}┃`
+        wrapped = `${BORDER_VERTICAL}${text}${BORDER_VERTICAL}`
         return {
           styled: `${thickPipe}${activeText}${thickPipe}`,
           len: wrapped.length
         }
       }
-      const thinPipe = chalk.dim.hex(palette.rule)('│')
+      const thinPipe = chalk.dim.hex(palette.rule)(TAB_INACTIVE_VERTICAL)
       return {
         styled: `${thinPipe}${chalk.dim.hex(palette.muted)(text)}${thinPipe}`,
         len: text.length + 2
@@ -1151,18 +1173,18 @@ export class Spinner {
     const dotColor = item.color === 'red'
       ? palette.danger
       : (item.color === 'orange' || item.color === 'yellow' ? palette.warn : palette.success)
-    const dot = chalk.bold.hex(dotColor)('•')
+    const dot = chalk.bold.hex(dotColor)(TAB_STATUS_DOT)
 
     text = rawLabel ? `${item.index}: ${rawLabel}` : `${item.index}`
     if (item.active) {
-      const thickPipe = chalk.bold.hex(palette.activeTabBorder)('┃')
+      const thickPipe = chalk.bold.hex(palette.activeTabBorder)(BORDER_VERTICAL)
       return {
         styled: `${thickPipe} ${dot} ${chalk.bold.hex(palette.activeTabText)(text)} ${thickPipe}`,
         len: text.length + 6
       }
     }
 
-    const thinPipe = chalk.dim.hex(palette.rule)('│')
+    const thinPipe = chalk.dim.hex(palette.rule)(TAB_INACTIVE_VERTICAL)
     return {
       styled: `${thinPipe} ${dot} ${chalk.dim.hex(palette.muted)(text)} ${thinPipe}`,
       len: text.length + 6
@@ -1236,11 +1258,11 @@ export class Spinner {
     let visibleLen = currentLen
 
     if (start > 0) {
-      styled = `${chalk.hex(palette.muted)('‹')} ${styled}`
+      styled = `${chalk.hex(palette.muted)(OVERFLOW_LEFT)} ${styled}`
       visibleLen += 2
     }
     if (end < items.length - 1) {
-      styled = `${styled} ${chalk.hex(palette.muted)('›')}`
+      styled = `${styled} ${chalk.hex(palette.muted)(OVERFLOW_RIGHT)}`
       visibleLen += 2
     }
 
@@ -1254,10 +1276,10 @@ export class Spinner {
 
     if (maxLabelLen === 0) {
       text = `${item.index}`
-      const cap = `┏${'━'.repeat(text.length)}┓`
+      const cap = `${BORDER_TOP_LEFT}${BORDER_HORIZONTAL.repeat(text.length)}${BORDER_TOP_RIGHT}`
       if (item.active) {
-        const leftCorner = chalk.bold.hex(palette.activeTabBorder)('┛')
-        const rightCorner = chalk.bold.hex(palette.activeTabBorder)('┗')
+        const leftCorner = chalk.bold.hex(palette.activeTabBorder)(BORDER_BOTTOM_RIGHT)
+        const rightCorner = chalk.bold.hex(palette.activeTabBorder)(BORDER_BOTTOM_LEFT)
         const activeText = chalk.bold.hex(palette.activeTabText)(text)
         return {
           top: chalk.bold.hex(palette.activeTabBorder)(cap),
@@ -1265,9 +1287,9 @@ export class Spinner {
           len: text.length + 2
         }
       }
-      const leftCorner = chalk.dim.hex(palette.rule)('┙')
-      const rightCorner = chalk.dim.hex(palette.rule)('┕')
-      const lightCap = `┌${'─'.repeat(text.length)}┐`
+      const leftCorner = chalk.dim.hex(palette.rule)(TAB_INACTIVE_BOTTOM_RIGHT)
+      const rightCorner = chalk.dim.hex(palette.rule)(TAB_INACTIVE_BOTTOM_LEFT)
+      const lightCap = `${TAB_INACTIVE_TOP_LEFT}${TAB_INACTIVE_HORIZONTAL.repeat(text.length)}${TAB_INACTIVE_TOP_RIGHT}`
       return {
         top: chalk.dim.hex(palette.rule)(lightCap),
         bottom: `${leftCorner}${chalk.dim.hex(palette.muted)(text)}${rightCorner}`,
@@ -1287,15 +1309,15 @@ export class Spinner {
     const dotColor = item.color === 'red'
       ? palette.danger
       : (item.color === 'orange' || item.color === 'yellow' ? palette.warn : palette.success)
-    const dot = chalk.bold.hex(dotColor)('•')
+    const dot = chalk.bold.hex(dotColor)(TAB_STATUS_DOT)
 
     text = rawLabel ? `${item.index}: ${rawLabel}` : `${item.index}`
     const innerLen = text.length + 4
-    const cap = `┏${'━'.repeat(innerLen)}┓`
+    const cap = `${BORDER_TOP_LEFT}${BORDER_HORIZONTAL.repeat(innerLen)}${BORDER_TOP_RIGHT}`
 
     if (item.active) {
-      const leftCorner = chalk.bold.hex(palette.activeTabBorder)('┛')
-      const rightCorner = chalk.bold.hex(palette.activeTabBorder)('┗')
+      const leftCorner = chalk.bold.hex(palette.activeTabBorder)(BORDER_BOTTOM_RIGHT)
+      const rightCorner = chalk.bold.hex(palette.activeTabBorder)(BORDER_BOTTOM_LEFT)
       return {
         top: chalk.bold.hex(palette.activeTabBorder)(cap),
         bottom: `${leftCorner} ${dot} ${chalk.bold.hex(palette.activeTabText)(text)} ${rightCorner}`,
@@ -1303,9 +1325,9 @@ export class Spinner {
       }
     }
 
-    const leftCorner = chalk.dim.hex(palette.rule)('┙')
-    const rightCorner = chalk.dim.hex(palette.rule)('┕')
-    const lightCap = `┌${'─'.repeat(innerLen)}┐`
+    const leftCorner = chalk.dim.hex(palette.rule)(TAB_INACTIVE_BOTTOM_RIGHT)
+    const rightCorner = chalk.dim.hex(palette.rule)(TAB_INACTIVE_BOTTOM_LEFT)
+    const lightCap = `${TAB_INACTIVE_TOP_LEFT}${TAB_INACTIVE_HORIZONTAL.repeat(innerLen)}${TAB_INACTIVE_TOP_RIGHT}`
     return {
       top: chalk.dim.hex(palette.rule)(lightCap),
       bottom: `${leftCorner} ${dot} ${chalk.dim.hex(palette.muted)(text)} ${rightCorner}`,
@@ -1316,7 +1338,7 @@ export class Spinner {
   private formatTopTabStrip(items: TabBarItem[], maxWidth: number): { top: string, bottom: string, visibleLen: number } | null {
     const palette = this.palette()
     const topSep = ' '
-    const bottomSep = chalk.hex(palette.accent)('━')
+    const bottomSep = chalk.hex(palette.accent)(BORDER_HORIZONTAL)
     const modes: Array<{ maxLabelLen: number | null }> = [
       { maxLabelLen: null },
       { maxLabelLen: 16 },
@@ -1384,12 +1406,12 @@ export class Spinner {
 
     if (start > 0) {
       top = `  ${top}`
-      bottom = `${chalk.hex(palette.muted)('‹')}${bottomSep}${bottom}`
+      bottom = `${chalk.hex(palette.muted)(OVERFLOW_LEFT)}${bottomSep}${bottom}`
       visibleLen += 2
     }
     if (end < items.length - 1) {
       top = `${top}  `
-      bottom = `${bottom}${bottomSep}${chalk.hex(palette.muted)('›')}`
+      bottom = `${bottom}${bottomSep}${chalk.hex(palette.muted)(OVERFLOW_RIGHT)}`
       visibleLen += 2
     }
 
@@ -1400,11 +1422,11 @@ export class Spinner {
     const palette = this.palette()
     const tabs = this.tabBarProvider?.() || []
     const statusLen = stripAnsi(leftSide).length
-    const border = chalk.hex(palette.accent)('┃')
+    const border = chalk.hex(palette.accent)(BORDER_VERTICAL)
     const leadTop = framed ? `${border} ` : '  '
-    const leadBottom = chalk.hex(palette.accent)('┗━')
+    const leadBottom = chalk.hex(palette.accent)(`${BORDER_BOTTOM_LEFT}${BORDER_HORIZONTAL}`)
     const rightWall = framed ? ` ${border}` : ''
-    const rightCorner = chalk.hex(palette.accent)('┛')
+    const rightCorner = chalk.hex(palette.accent)(BORDER_BOTTOM_RIGHT)
     const maxTabWidth = targetWidth - 2 - statusLen - 3
     const tabStrip = tabs.length > 0 ? this.formatTopTabStrip(tabs, maxTabWidth) : null
 
@@ -1418,14 +1440,14 @@ export class Spinner {
       const bottomFillLen = Math.max(0, targetWidth - prefixLen - 1)
       return {
         topRow: `${leadTop}${tabStrip.top}${' '.repeat(gapLen)}${leftSide}${trailing}`,
-        bottomRow: `${leadBottom}${tabStrip.bottom}${chalk.hex(palette.accent)('━'.repeat(bottomFillLen))}${rightCorner}`
+        bottomRow: `${leadBottom}${tabStrip.bottom}${chalk.hex(palette.accent)(BORDER_HORIZONTAL.repeat(bottomFillLen))}${rightCorner}`
       }
     }
 
     const innerWidth = Math.max(0, targetWidth - 2)
     const bottomRow = targetWidth >= 2
-      ? chalk.hex(palette.accent)(`┗${'━'.repeat(innerWidth)}┛`)
-      : chalk.hex(palette.accent)('━'.repeat(targetWidth))
+      ? chalk.hex(palette.accent)(`${BORDER_BOTTOM_LEFT}${BORDER_HORIZONTAL.repeat(innerWidth)}${BORDER_BOTTOM_RIGHT}`)
+      : chalk.hex(palette.accent)(BORDER_HORIZONTAL.repeat(targetWidth))
 
     if (framed) {
       const padLen = Math.max(0, targetWidth - statusLen - 4)
@@ -1446,17 +1468,15 @@ export class Spinner {
   private buildHeaderBorderRow(targetWidth: number, leftSide?: string): string {
     const palette = this.palette()
     const tabs = this.tabBarProvider?.() || []
-    const openCorner = '┏'
-    const closeCorner = '┓'
-    const rightCap = chalk.hex(palette.accent)(closeCorner)
+    const rightCap = chalk.hex(palette.accent)(BORDER_TOP_RIGHT)
     const rightCapLen = 1
 
     if (!leftSide) {
       const innerWidth = Math.max(0, targetWidth - 2)
-      return chalk.hex(palette.accent)(`${openCorner}${'━'.repeat(innerWidth)}${closeCorner}`)
+      return chalk.hex(palette.accent)(`${BORDER_TOP_LEFT}${BORDER_HORIZONTAL.repeat(innerWidth)}${BORDER_TOP_RIGHT}`)
     }
 
-    const leftCap = chalk.hex(palette.accent)(`${openCorner}━ `)
+    const leftCap = chalk.hex(palette.accent)(`${BORDER_TOP_LEFT}${BORDER_HORIZONTAL} `)
     const leftCapLen = 3
     const statusLen = stripAnsi(leftSide).length
 
@@ -1466,8 +1486,8 @@ export class Spinner {
       if (tabStrip) {
         const fillLen = targetWidth - leftCapLen - statusLen - 1 - 1 - tabStrip.visibleLen - 2 - rightCapLen
         if (fillLen >= 1) {
-          const ruleFill = chalk.hex(palette.accent)('━'.repeat(fillLen))
-          const rightRule = chalk.hex(palette.accent)('━')
+          const ruleFill = chalk.hex(palette.accent)(BORDER_HORIZONTAL.repeat(fillLen))
+          const rightRule = chalk.hex(palette.accent)(BORDER_HORIZONTAL)
           return `${leftCap}${leftSide} ${ruleFill} ${tabStrip.styled} ${rightRule}${rightCap}`
         }
       }
@@ -1475,7 +1495,7 @@ export class Spinner {
 
     const remaining = targetWidth - leftCapLen - statusLen - rightCapLen
     if (remaining >= 2) {
-      const ruleFill = chalk.hex(palette.accent)('━'.repeat(remaining - 1))
+      const ruleFill = chalk.hex(palette.accent)(BORDER_HORIZONTAL.repeat(remaining - 1))
       return `${leftCap}${leftSide} ${ruleFill}${rightCap}`
     }
     const padLen = Math.max(0, remaining)
@@ -1540,8 +1560,8 @@ export class Spinner {
     const eyeGlyph = HAL_EYE
     const eye = this.alertColor === 'red' ? chalk.bold.hex(palette.danger)(eyeGlyph) : chalk.bold.hex(palette.warn)(eyeGlyph)
     const statusText = this.alertColor === 'red' ? chalk.bold.hex(palette.danger)(this.alertStatus) : chalk.bold.hex(palette.warn)(this.alertStatus)
-    const hint = (targetWidth >= 50 && isScrollable) ? '↑↓ to scroll' : ''
-    const hintStyled = hint ? ` ${chalk.hex(palette.rule)('•')} ${chalk.hex(palette.muted)(hint)}` : ''
+    const hint = (targetWidth >= 50 && isScrollable) ? `${ARROW_UP}${ARROW_DOWN} to scroll` : ''
+    const hintStyled = hint ? ` ${chalk.hex(palette.rule)(BULLET)} ${chalk.hex(palette.muted)(hint)}` : ''
     const headerLeftSide = `${eye}  ${statusText}${hintStyled}`
     const topHeaderRows = isTop ? this.buildTopStatusRows(targetWidth, headerLeftSide, true) : null
 
@@ -1632,11 +1652,11 @@ export class Spinner {
     const statusText = this.chatThinking ? chalk.bold.hex(palette.warn)('Thinking') : chalk.bold.hex(palette.accent)('Ask')
     let hint = ''
     if (targetWidth >= 50 && this.isChatScrollable()) {
-      hint = '↑↓ to scroll • <Escape> to exit'
+      hint = `${ARROW_UP}${ARROW_DOWN} to scroll ${BULLET} <Escape> to exit`
     } else if (targetWidth >= 35) {
       hint = '<Escape> to exit'
     }
-    const hintStyled = hint ? ` ${chalk.hex(palette.rule)('•')} ${chalk.hex(palette.muted)(hint)}` : ''
+    const hintStyled = hint ? ` ${chalk.hex(palette.rule)(BULLET)} ${chalk.hex(palette.muted)(hint)}` : ''
     const headerLeftSide = `${eye}  ${statusText}${hintStyled}`
     const topHeaderRows = isTop ? this.buildTopStatusRows(targetWidth, headerLeftSide, true) : null
 
@@ -1809,7 +1829,7 @@ export class Spinner {
       if (targetWidth >= 35) {
         hint = '<Escape> to exit'
       }
-      const hintStyled = hint ? ` ${chalk.hex(palette.rule)('•')} ${chalk.hex(palette.muted)(hint)}` : ''
+      const hintStyled = hint ? ` ${chalk.hex(palette.rule)(BULLET)} ${chalk.hex(palette.muted)(hint)}` : ''
       const leftSide = `${chalk.bold.hex(palette.accent)(eyeGlyph)}  ${chalk.bold.hex(palette.accent)('Ask')}${hintStyled}`
       const prefix = '> '
       const prefixLen = prefix.length
@@ -1896,11 +1916,11 @@ export class Spinner {
           }
         }
 
-        leftSide = `${leftPrefix} ${chalk.hex(palette.rule)('•')} ${leftStyled}`
+        leftSide = `${leftPrefix} ${chalk.hex(palette.rule)(BULLET)} ${leftStyled}`
       }
     } else if (targetWidth - reservedForTabs >= (tabs.length > 0 ? 44 : 35)) {
       const hint = `<${this.shortcutHint}> to chat`
-      leftSide = `${leftPrefix} ${chalk.hex(palette.rule)('•')} ${chalk.hex(palette.muted)(hint)}`
+      leftSide = `${leftPrefix} ${chalk.hex(palette.rule)(BULLET)} ${chalk.hex(palette.muted)(hint)}`
     }
 
     if (this.position === 'top') {

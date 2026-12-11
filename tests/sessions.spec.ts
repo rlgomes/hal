@@ -666,7 +666,7 @@ describe('saved Hal sessions', () => {
       ptyProc.emitData('\x1b]133;D;0\x07')
       expect(ptyProc.write).not.toHaveBeenCalled()
       await new Promise(resolve => setTimeout(resolve, 250))
-      expect(ptyProc.write).toHaveBeenCalledWith('vim -R "my notes.md"\r')
+      expect(ptyProc.write).toHaveBeenCalledWith('\x15vim -R "my notes.md"\r')
 
       // Subsequent OSC 133;C captures new command and 133;D clears it
       ptyProc.emitData('\x1b]133;D;0\x07\x1b]133;C;ssh prod-box\x07')
@@ -694,7 +694,7 @@ describe('saved Hal sessions', () => {
         await fallbackSession.start()
         const fallbackPty = (fallbackSession as AnyRaw).ptyProcess
         await new Promise(resolve => setTimeout(resolve, 450))
-        expect(fallbackPty.write).toHaveBeenCalledWith('agy --resume\r')
+        expect(fallbackPty.write).toHaveBeenCalledWith('\x15agy --resume\r')
         fallbackSession.terminate()
         sessions.pop()
       } finally {
@@ -729,10 +729,27 @@ describe('saved Hal sessions', () => {
         await new Promise(resolve => setTimeout(resolve, 25))
         await cprSession.handleInput('\x1b[20;30R')
         expect(cprPty.write).toHaveBeenCalledWith(expect.stringMatching(/^\x1b\[\d+;30R$/))
-        expect(cprPty.write).not.toHaveBeenCalledWith('agy\r')
+        expect(cprPty.write).not.toHaveBeenCalledWith('\x15agy\r')
         await new Promise(resolve => setTimeout(resolve, 80))
-        expect(cprPty.write).toHaveBeenCalledWith('agy\r')
+        expect(cprPty.write).toHaveBeenCalledWith('\x15agy\r')
         cprSession.terminate()
+        sessions.pop()
+
+        // 3c. Unsolicited/stray CPR (no prior \x1b[6n) is dropped during restore so it cannot corrupt the prompt
+        const strayCprSession = new ShellSession({
+          cwd: tmpDir,
+          restoredCommand: 'agy'
+        })
+        sessions.push(strayCprSession)
+        await strayCprSession.start()
+        const strayCprPty = (strayCprSession as AnyRaw).ptyProcess
+        strayCprPty.emitData('\x1b]133;D;0\x07')
+        await new Promise(resolve => setTimeout(resolve, 25))
+        await strayCprSession.handleInput('\x1b[20;30R')
+        expect(strayCprPty.write).not.toHaveBeenCalled()
+        await new Promise(resolve => setTimeout(resolve, 80))
+        expect(strayCprPty.write).toHaveBeenCalledWith('\x15agy\r')
+        strayCprSession.terminate()
         sessions.pop()
       } finally {
         if (prevMockLlmCpr === undefined) delete process.env.MOCK_LLM
@@ -771,8 +788,8 @@ describe('saved Hal sessions', () => {
       ;(restoredTabs[0] as AnyRaw).ptyProcess.emitData('\x1b]133;D;0\x07')
       ;(restoredTabs[1] as AnyRaw).ptyProcess.emitData('\x1b]133;D;0\x07')
       await new Promise(resolve => setTimeout(resolve, 250))
-      expect((restoredTabs[0] as AnyRaw).ptyProcess.write).toHaveBeenCalledWith('agy\r')
-      expect((restoredTabs[1] as AnyRaw).ptyProcess.write).toHaveBeenCalledWith('ssh dev@host\r')
+      expect((restoredTabs[0] as AnyRaw).ptyProcess.write).toHaveBeenCalledWith('\x15agy\r')
+      expect((restoredTabs[1] as AnyRaw).ptyProcess.write).toHaveBeenCalledWith('\x15ssh dev@host\r')
       ;(restoredManager as AnyRaw).cleanup()
       sessions.length = 0
     })

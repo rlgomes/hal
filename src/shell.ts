@@ -464,6 +464,7 @@ export class ShellSession implements InteractionHandler {
   private lastSerializedScreen = ''
   private pendingRestoredCommand: string | null = null
   private restoredCommandTimer: NodeJS.Timeout | null = null
+  private pendingDsrCount = 0
   private activeShellCommand: string | undefined = undefined
 
   private exitHandler = () => {
@@ -702,7 +703,7 @@ export class ShellSession implements InteractionHandler {
     this.pendingRestoredCommand = null
     this.activeShellCommand = command
     this.pendingInput = command
-    this.ptyProcess.write(`${command}\r`)
+    this.ptyProcess.write(`\x15${command}\r`)
   }
 
   getRunningCommand(): string | undefined {
@@ -1213,8 +1214,12 @@ export class ShellSession implements InteractionHandler {
       const exitCodesToHandle: number[] = []
       let capturedShellCommand: string | undefined
       // eslint-disable-next-line no-control-regex
-      if (this.pendingRestoredCommand && data.includes('\x1b[6n')) {
-        this.scheduleRestoredCommandFlush(isMockLLM() ? 50 : 200)
+      const dsrMatches = data.match(/\x1b\[6n/g)
+      if (dsrMatches) {
+        this.pendingDsrCount += dsrMatches.length
+        if (this.pendingRestoredCommand) {
+          this.scheduleRestoredCommandFlush(isMockLLM() ? 50 : 200)
+        }
       }
 
       const osc133Matches = [...data.matchAll(/\x1b\]133;D(?:;(-?\d+))?(?:\x07|\x1b\\)/g)]
@@ -1955,8 +1960,21 @@ export class ShellSession implements InteractionHandler {
       }
     }
 
-    if (this.pendingRestoredCommand && /\x1b\[\d+;\d+R/.test(chunk)) {
-      this.scheduleRestoredCommandFlush(isMockLLM() ? 50 : 200)
+    // eslint-disable-next-line no-control-regex
+    const cprMatches = chunk.match(/\x1b\[\d+;\d+R/g)
+    if (cprMatches) {
+      if (this.pendingRestoredCommand) {
+        this.scheduleRestoredCommandFlush(isMockLLM() ? 50 : 200)
+      }
+      if (this.pendingDsrCount > 0) {
+        this.pendingDsrCount = Math.max(0, this.pendingDsrCount - cprMatches.length)
+      } else if (this.pendingRestoredCommand) {
+        // eslint-disable-next-line no-control-regex
+        chunk = chunk.replace(/\x1b\[\d+;\d+R/g, '')
+        if (!chunk) {
+          return
+        }
+      }
     }
 
     // Normalize Kitty keyboard protocol and xterm modifyOtherKeys sequences

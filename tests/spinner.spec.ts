@@ -1323,7 +1323,7 @@ describe('spinner', () => {
       expect(extractRow(promptRaw, 2).startsWith('┃ ┏━━━━━━━━━━━┓ ┌───────────┐')).toBe(true)
       expect(extractRow(promptRaw, 2)).toContain('Ask')
       expect(extractRow(promptRaw, 2).endsWith(' ┃')).toBe(true)
-      expect(extractRow(promptRaw, 3).startsWith('┗━┛ • 1: bash ┗━┙ • 2: logs ┕━')).toBe(true)
+      expect(extractRow(promptRaw, 3).startsWith('┗━┛ ● 1: bash ┗━┙ ● 2: logs ┕━')).toBe(true)
       expect(extractRow(promptRaw, 3).endsWith('━┛')).toBe(true)
 
       // Chat mode with history puts history above prompt and 2-line curled-up tab header at bottom
@@ -1337,7 +1337,7 @@ describe('spinner', () => {
       expect(extractRow(chatRaw, 3).startsWith('┃ > ')).toBe(true)
       expect(extractRow(chatRaw, 4).startsWith('┃ ┏━━━━━━━━━━━┓ ┌───────────┐')).toBe(true)
       expect(extractRow(chatRaw, 4).endsWith(' ┃')).toBe(true)
-      expect(extractRow(chatRaw, 5).startsWith('┗━┛ • 1: bash ┗━┙ • 2: logs ┕━')).toBe(true)
+      expect(extractRow(chatRaw, 5).startsWith('┗━┛ ● 1: bash ┗━┙ ● 2: logs ┕━')).toBe(true)
       expect(extractRow(chatRaw, 5).endsWith('━┛')).toBe(true)
 
       // Collapsing chat returns to 2-line top status bar with curled-up ends
@@ -1346,7 +1346,7 @@ describe('spinner', () => {
       expect(spinner.getBarHeight()).toBe(2)
       const collapsedRaw = writtenChunks[writtenChunks.length - 1]
       expect(extractRow(collapsedRaw, 1).startsWith('  ┏━━━━━━━━━━━┓ ┌───────────┐')).toBe(true)
-      expect(extractRow(collapsedRaw, 2).startsWith('┗━┛ • 1: bash ┗━┙ • 2: logs ┕━')).toBe(true)
+      expect(extractRow(collapsedRaw, 2).startsWith('┗━┛ ● 1: bash ┗━┙ ● 2: logs ┕━')).toBe(true)
       expect(extractRow(collapsedRaw, 2).endsWith('━┛')).toBe(true)
 
       // Alert dialog also keeps 2-line tab header with curled-up sides
@@ -1359,7 +1359,7 @@ describe('spinner', () => {
       expect(extractRow(alertRaw, 3).startsWith('┃ ┏━━━━━━━━━━━┓ ┌───────────┐')).toBe(true)
       expect(extractRow(alertRaw, 3)).toContain('Warning')
       expect(extractRow(alertRaw, 3).endsWith(' ┃')).toBe(true)
-      expect(extractRow(alertRaw, 4).startsWith('┗━┛ • 1: bash ┗━┙ • 2: logs ┕━')).toBe(true)
+      expect(extractRow(alertRaw, 4).startsWith('┗━┛ ● 1: bash ┗━┙ ● 2: logs ┕━')).toBe(true)
       expect(extractRow(alertRaw, 4).endsWith('━┛')).toBe(true)
       spinner.collapseAlert()
 
