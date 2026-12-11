@@ -662,8 +662,10 @@ describe('saved Hal sessions', () => {
       expect(session.getRunningCommand()).toBe('vim -R "my notes.md"')
       expect(ptyProc.write).not.toHaveBeenCalled()
 
-      // First OSC 133;D triggers replay
+      // First OSC 133;D schedules replay after a short settle delay
       ptyProc.emitData('\x1b]133;D;0\x07')
+      expect(ptyProc.write).not.toHaveBeenCalled()
+      await new Promise(resolve => setTimeout(resolve, 250))
       expect(ptyProc.write).toHaveBeenCalledWith('vim -R "my notes.md"\r')
 
       // Subsequent OSC 133;C captures new command and 133;D clears it
@@ -712,6 +714,31 @@ describe('saved Hal sessions', () => {
       blockedSession.terminate()
       sessions.pop()
 
+      // 3b. Prompt DSR/CPR (\x1b[6n -> \x1b[row;colR) defers restored command replay until settled
+      const prevMockLlmCpr = process.env.MOCK_LLM
+      process.env.MOCK_LLM = 'true'
+      try {
+        const cprSession = new ShellSession({
+          cwd: tmpDir,
+          restoredCommand: 'agy'
+        })
+        sessions.push(cprSession)
+        await cprSession.start()
+        const cprPty = (cprSession as AnyRaw).ptyProcess
+        cprPty.emitData('\x1b]133;D;0\x07\x1b[6n')
+        await new Promise(resolve => setTimeout(resolve, 25))
+        await cprSession.handleInput('\x1b[20;30R')
+        expect(cprPty.write).toHaveBeenCalledWith(expect.stringMatching(/^\x1b\[\d+;30R$/))
+        expect(cprPty.write).not.toHaveBeenCalledWith('agy\r')
+        await new Promise(resolve => setTimeout(resolve, 80))
+        expect(cprPty.write).toHaveBeenCalledWith('agy\r')
+        cprSession.terminate()
+        sessions.pop()
+      } finally {
+        if (prevMockLlmCpr === undefined) delete process.env.MOCK_LLM
+        else process.env.MOCK_LLM = prevMockLlmCpr
+      }
+
       // 4. Multi-tab TabManager saves and restores runningCommand per tab
       const manager = new TabManager({
         cwd: tmpDir,
@@ -743,6 +770,7 @@ describe('saved Hal sessions', () => {
 
       ;(restoredTabs[0] as AnyRaw).ptyProcess.emitData('\x1b]133;D;0\x07')
       ;(restoredTabs[1] as AnyRaw).ptyProcess.emitData('\x1b]133;D;0\x07')
+      await new Promise(resolve => setTimeout(resolve, 250))
       expect((restoredTabs[0] as AnyRaw).ptyProcess.write).toHaveBeenCalledWith('agy\r')
       expect((restoredTabs[1] as AnyRaw).ptyProcess.write).toHaveBeenCalledWith('ssh dev@host\r')
       ;(restoredManager as AnyRaw).cleanup()

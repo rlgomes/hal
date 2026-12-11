@@ -678,6 +678,18 @@ export class ShellSession implements InteractionHandler {
     })
   }
 
+  private scheduleRestoredCommandFlush(delayMs: number): void {
+    if (!this.pendingRestoredCommand || this.isCleanedUp) {
+      return
+    }
+    if (this.restoredCommandTimer) {
+      clearTimeout(this.restoredCommandTimer)
+    }
+    this.restoredCommandTimer = setTimeout(() => {
+      this.flushRestoredCommand()
+    }, delayMs)
+  }
+
   private flushRestoredCommand(): void {
     if (this.restoredCommandTimer) {
       clearTimeout(this.restoredCommandTimer)
@@ -1201,6 +1213,10 @@ export class ShellSession implements InteractionHandler {
       const exitCodesToHandle: number[] = []
       let capturedShellCommand: string | undefined
       // eslint-disable-next-line no-control-regex
+      if (this.pendingRestoredCommand && data.includes('\x1b[6n')) {
+        this.scheduleRestoredCommandFlush(isMockLLM() ? 50 : 200)
+      }
+
       const osc133Matches = [...data.matchAll(/\x1b\]133;D(?:;(-?\d+))?(?:\x07|\x1b\\)/g)]
       const lastOsc133DIndex = osc133Matches.length > 0 ? (osc133Matches[osc133Matches.length - 1].index ?? -1) : -1
       // eslint-disable-next-line no-control-regex
@@ -1469,9 +1485,7 @@ export class ShellSession implements InteractionHandler {
     }
 
     if (this.pendingRestoredCommand) {
-      this.restoredCommandTimer = setTimeout(() => {
-        this.flushRestoredCommand()
-      }, isMockLLM() ? 400 : 1500)
+      this.scheduleRestoredCommandFlush(isMockLLM() ? 400 : 1500)
     }
 
     // Warm up the configured LLM (e.g. load Ollama model into memory) asynchronously in the background
@@ -1554,7 +1568,7 @@ export class ShellSession implements InteractionHandler {
     this.activeShellCommand = undefined
     this.lastExitCode = exitCode
     if (this.pendingRestoredCommand) {
-      this.flushRestoredCommand()
+      this.scheduleRestoredCommandFlush(isMockLLM() ? 50 : 200)
     }
     const input = stripAnsi(this.pendingInput).trim()
 
@@ -1939,6 +1953,10 @@ export class ShellSession implements InteractionHandler {
       if (!chunk) {
         return
       }
+    }
+
+    if (this.pendingRestoredCommand && /\x1b\[\d+;\d+R/.test(chunk)) {
+      this.scheduleRestoredCommandFlush(isMockLLM() ? 50 : 200)
     }
 
     // Normalize Kitty keyboard protocol and xterm modifyOtherKeys sequences
