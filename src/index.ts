@@ -2,6 +2,7 @@
 import { Command } from 'commander'
 import chalk from 'chalk'
 
+import { getHalBuildInfo } from './build-info'
 import {
   getHalDir,
   getStatusBarPosition,
@@ -20,7 +21,7 @@ const program = new Command()
 program
   .name('hal')
   .description('CLI to connect unix tools to LLMs')
-  .version('1.0.0')
+  .version(getHalBuildInfo().version)
   .enablePositionalOptions()
   .option('-c, --config <dir>', 'Alternate config directory')
   .hook('preAction', (thisCommand) => {

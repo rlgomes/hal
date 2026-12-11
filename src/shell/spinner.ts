@@ -1827,8 +1827,11 @@ export class Spinner {
     const headerTopIdx = isTop ? K - 3 : -1
     const promptIdx = isTop ? K - 4 : K - 1
     const eyeGlyph = HAL_EYE
-    const eye = this.alertColor === 'red' ? chalk.bold.hex(palette.danger)(eyeGlyph) : chalk.bold.hex(palette.warn)(eyeGlyph)
-    const statusText = this.alertColor === 'red' ? chalk.bold.hex(palette.danger)(this.alertStatus) : chalk.bold.hex(palette.warn)(this.alertStatus)
+    const eyeColor = this.alertColor === 'red'
+      ? palette.danger
+      : (this.alertColor === 'green' ? palette.success : palette.warn)
+    const eye = chalk.bold.hex(eyeColor)(eyeGlyph)
+    const statusText = chalk.bold.hex(eyeColor)(this.alertStatus)
     const hint = (targetWidth >= 50 && isScrollable) ? `${ARROW_UP}${ARROW_DOWN} to scroll` : ''
     const hintStyled = hint ? chalk.hex(palette.muted)(hint) : ''
     const headerLeftSide = this.formatStatusWithDetail(`${eye}  ${statusText}`, hintStyled)

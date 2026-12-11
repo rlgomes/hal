@@ -23,6 +23,7 @@ import {
 
 import type { Terminal as TerminalType } from '@xterm/headless'
 import chalk from 'chalk'
+import { formatHalBuildInfo } from '../build-info'
 import {
   LLMOptions,
   isMockLLM
@@ -242,6 +243,14 @@ export function extractProgramName(args: string[], fallbackComm?: string): strin
 const MAX_OUTPUT_BUFFER_CHARS = 65536
 const MAX_TAB_STATUS_OUTPUT_CHARS = 1000
 const PROCESS_CACHE_TTL_MS = 500
+
+export function isBuildInfoQuery(query: string): boolean {
+  const normalized = query.trim().toLowerCase().replace(/[?!.]+$/g, '').trim()
+  if (!normalized) return false
+  if (normalized === '/info' || normalized === '/version') return true
+  return /^(?:what|which)\s+(?:version|build)(?:\s+of\s+hal)?\s+(?:are\s+you(?:\s+running)?|is\s+(?:this|hal)(?:\s+running)?)$/.test(normalized)
+    || /^(?:hal\s+)?(?:version|build\s+info)$/.test(normalized)
+}
 
 export function hasMeaningfulTabActivity(raw: string): boolean {
   const withoutEscapes = stripAnsi(
@@ -465,6 +474,8 @@ export class ShellSession implements InteractionHandler {
   private hasUnreadActivity = false
   private hasUnreadFailure = false
   private lastTabStatusChangeOutput = ''
+  private infoPopupOpen = false
+  private infoPopupSnapshot: SpinnerStatusSnapshot | null = null
   private onStateChangeCallback?: () => void
   private onExitCallback?: (session: ShellSession) => void
   private onReloadCallback?: (cwd: string) => void
@@ -1383,6 +1394,39 @@ export class ShellSession implements InteractionHandler {
   getTabIndexAt(col: number, row: number): number | null {
     if (!this.isActive || this.isHiddenForApp) return null
     return this.spinner.getTabIndexAt(col, row)
+  }
+
+  isInfoPopupOpen(): boolean {
+    return this.infoPopupOpen
+  }
+
+  showInfoPopup(): void {
+    if (!this.isActive || this.isHiddenForApp) return
+    if (!this.infoPopupOpen) {
+      this.infoPopupSnapshot = this.spinner.getStatusSnapshot()
+      this.infoPopupOpen = true
+    }
+    this.isPromptMode = false
+    this.promptBuffer = ''
+    this.promptCursor = 0
+    this.spinner.showAlert(
+      formatHalBuildInfo(),
+      'Press Esc to close',
+      'Watching',
+      'green'
+    )
+  }
+
+  closeInfoPopup(): void {
+    if (!this.infoPopupOpen) return
+    this.infoPopupOpen = false
+    const snapshot = this.infoPopupSnapshot
+    this.infoPopupSnapshot = null
+    if (snapshot) {
+      this.spinner.restoreStatusSnapshot(snapshot)
+    } else {
+      this.spinner.idle(true)
+    }
   }
 
   refreshStatusBar() {
@@ -2598,6 +2642,13 @@ export class ShellSession implements InteractionHandler {
       }
     }
 
+    if (this.infoPopupOpen) {
+      if (this.isEscapeKey(chunk) || chunk === '\r' || chunk === '\n' || chunk === 'q' || chunk === '\u0003') {
+        this.closeInfoPopup()
+      }
+      return
+    }
+
     if (this.activeInteractionPrompt) {
       const inChatOverlay = this.spinner.isChatMode()
       if (chunk === '\r' || chunk === '\n') {
@@ -3202,9 +3253,13 @@ export class ShellSession implements InteractionHandler {
       }))
       return true
     }
+    if (cmd === '/info' || cmd === '/version' || isBuildInfoQuery(query)) {
+      this.showInfoPopup()
+      return true
+    }
     if (cmd === '/help') {
       this.spinner.addChatPrompt('/help')
-      this.spinner.addChatResponse('Slash commands:\n/clear - Clear the chat window\n/reload - Restart Hal in place, restoring this session\n/tab new|close|next|previous|1-9|move <1-9|left|right> - Manage session tabs\n/shortcuts - Show configured keyboard shortcuts\n/exit - Exit Hal and save this session for \'hal -r\'\n/help - Show available slash commands')
+      this.spinner.addChatResponse('Slash commands:\n/clear - Clear the chat window\n/reload - Restart Hal in place, restoring this session\n/tab new|close|next|previous|1-9|move <1-9|left|right> - Manage session tabs\n/shortcuts - Show configured keyboard shortcuts\n/info - Show Hal version and build details\n/exit - Exit Hal and save this session for \'hal -r\'\n/help - Show available slash commands')
       return true
     }
     return false
@@ -3479,6 +3534,13 @@ export class ShellSession implements InteractionHandler {
       this.insertPastedText(text)
       return
     }
+    if (this.infoPopupOpen) {
+      if (this.isEscapeKey(chunk) || chunk === '\r' || chunk === '\n' || chunk === 'q' || chunk === '\u0003') {
+        this.closeInfoPopup()
+      }
+      return
+    }
+
     if (this.activeInteractionPrompt) {
       const sanitized = text.replace(/[\r\n]+/g, ' ')
       this.interactionBuffer += sanitized

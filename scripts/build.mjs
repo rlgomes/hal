@@ -1,9 +1,19 @@
-import { chmodSync, copyFileSync, mkdirSync, rmSync, symlinkSync } from 'node:fs'
+import { execSync } from 'node:child_process'
+import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
 import { build } from 'tsup'
 
 const startTime = performance.now()
 const binDir = 'node_modules/.bin'
 const binLink = `${binDir}/hal`
+
+const pkg = JSON.parse(readFileSync('package.json', 'utf8'))
+let gitCommit = 'unknown'
+try {
+  gitCommit = execSync('git rev-parse --short HEAD', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+} catch {
+  // Ignore when building outside a git repository
+}
+const builtAt = new Date().toISOString()
 
 console.log('Bundling src/index.ts...')
 await build({
@@ -13,6 +23,11 @@ await build({
   clean: true,
   sourcemap: true,
   silent: true,
+  define: {
+    __HAL_BUILD_VERSION__: JSON.stringify(pkg.version || '0.1.0'),
+    __HAL_BUILD_COMMIT__: JSON.stringify(gitCommit),
+    __HAL_BUILD_TIME__: JSON.stringify(builtAt),
+  },
 })
 
 console.log('Copying config and linking hal binary...')

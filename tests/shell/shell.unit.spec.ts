@@ -73,7 +73,8 @@ vi.mock('node-pty', () => ({
   }
 }))
 
-import { ShellSession, hasMeaningfulTabActivity, normalizeKeyboardSequence } from '../../src/shell'
+import { ShellSession, hasMeaningfulTabActivity, isBuildInfoQuery, normalizeKeyboardSequence } from '../../src/shell'
+import { formatHalBuildInfo, getHalBuildInfo } from '../../src/build-info'
 import type { BrainEvent } from '../../src/brain'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1062,6 +1063,38 @@ describe('ShellSession unit tests', () => {
     expect(hasMeaningfulTabActivity('\x1b[?2026h\x1b[?2026l\x07')).toBe(false)
     expect(hasMeaningfulTabActivity('\x1b[32mDone\x1b[0m')).toBe(true)
     expect(hasMeaningfulTabActivity('hello\r\n')).toBe(true)
+  })
+
+  it('exposes build info and opens the info dialog via /info or version queries', async () => {
+    const info = getHalBuildInfo()
+    expect(info.version).toBe('0.1.0')
+    expect(formatHalBuildInfo(info)).toContain('Hal v0.1.0')
+
+    expect(isBuildInfoQuery('/info')).toBe(true)
+    expect(isBuildInfoQuery('/version')).toBe(true)
+    expect(isBuildInfoQuery('what version are you running?')).toBe(true)
+    expect(isBuildInfoQuery('What build is hal running')).toBe(true)
+    expect(isBuildInfoQuery('list files in this directory')).toBe(false)
+
+    const { session, raw } = createSession(tmpDir)
+    sessionsToCleanup.push(session)
+    await session.start()
+
+    expect(session.isInfoPopupOpen()).toBe(false)
+    expect((raw as unknown as { handleSlashCommand: (q: string) => boolean }).handleSlashCommand('/info')).toBe(true)
+    expect(session.isInfoPopupOpen()).toBe(true)
+
+    // Escape dismisses the info popup
+    await session.handleInput('\x1b')
+    expect(session.isInfoPopupOpen()).toBe(false)
+
+    // Natural language version question also opens the info popup
+    expect((raw as unknown as { handleSlashCommand: (q: string) => boolean }).handleSlashCommand('what version are you running?')).toBe(true)
+    expect(session.isInfoPopupOpen()).toBe(true)
+    await session.handleInput('q')
+    expect(session.isInfoPopupOpen()).toBe(false)
+
+    session.terminate()
   })
 
   it('supports managed scrollback with pinned status bar, mouse wheel, keyboard scroll, overlay scroll, and inner-app mouse forwarding', async () => {
