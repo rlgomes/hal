@@ -1345,7 +1345,8 @@ describe('spinner', () => {
       spinner.collapseChat()
       expect(spinner.getBarHeight()).toBe(2)
       const collapsedRaw = writtenChunks[writtenChunks.length - 1]
-      expect(extractRow(collapsedRaw, 1).startsWith('  ┏━━━━━━━━━━━┓ ┌───────────┐')).toBe(true)
+      expect(extractRow(collapsedRaw, 1).startsWith('┃ ┏━━━━━━━━━━━┓ ┌───────────┐')).toBe(true)
+      expect(extractRow(collapsedRaw, 1).endsWith(' ┃')).toBe(true)
       expect(extractRow(collapsedRaw, 2).startsWith('┗━┛ ● 1: bash ┗━┙ ● 2: logs ┕━')).toBe(true)
       expect(extractRow(collapsedRaw, 2).endsWith('━┛')).toBe(true)
 

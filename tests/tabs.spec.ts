@@ -322,7 +322,8 @@ describe('spinner tab bar integration', () => {
       const lastRaw = writtenChunks[writtenChunks.length - 1]
       const collapsedTop = extractRow(lastRaw, 1)
       const collapsedBottom = extractRow(lastRaw, 2)
-      expect(collapsedTop.startsWith('  ┏━━━━━━━━━━┓ ┌──────────┐')).toBe(true)
+      expect(collapsedTop.startsWith('┃ ┏━━━━━━━━━━┓ ┌──────────┐')).toBe(true)
+      expect(collapsedTop.endsWith(' ┃')).toBe(true)
       expect(collapsedTop).toContain('Watching')
       expect(collapsedBottom.startsWith('┗━┛ ● 1: hal ┗━┙ ● 2: api ┕━')).toBe(true)
       expect(collapsedBottom.endsWith('━┛')).toBe(true)

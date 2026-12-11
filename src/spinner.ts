@@ -1418,28 +1418,24 @@ export class Spinner {
     return { top, bottom, visibleLen }
   }
 
-  private buildTopStatusRows(targetWidth: number, leftSide: string, framed = false): { topRow: string, bottomRow: string } {
+  private buildTopStatusRows(targetWidth: number, leftSide: string): { topRow: string, bottomRow: string } {
     const palette = this.palette()
     const tabs = this.tabBarProvider?.() || []
     const statusLen = stripAnsi(leftSide).length
     const border = chalk.hex(palette.accent)(BORDER_VERTICAL)
-    const leadTop = framed ? `${border} ` : '  '
+    const leadTop = `${border} `
     const leadBottom = chalk.hex(palette.accent)(`${BORDER_BOTTOM_LEFT}${BORDER_HORIZONTAL}`)
-    const rightWall = framed ? ` ${border}` : ''
+    const rightWall = ` ${border}`
     const rightCorner = chalk.hex(palette.accent)(BORDER_BOTTOM_RIGHT)
     const maxTabWidth = targetWidth - 2 - statusLen - 3
     const tabStrip = tabs.length > 0 ? this.formatTopTabStrip(tabs, maxTabWidth) : null
 
     if (tabStrip) {
       const prefixLen = 2 + tabStrip.visibleLen
-      const rightReserve = framed ? 2 : 1
-      const gapLen = Math.max(1, targetWidth - prefixLen - statusLen - rightReserve)
-      const trailing = framed
-        ? rightWall
-        : (prefixLen + gapLen + statusLen < targetWidth ? ' ' : '')
+      const gapLen = Math.max(1, targetWidth - prefixLen - statusLen - 2)
       const bottomFillLen = Math.max(0, targetWidth - prefixLen - 1)
       return {
-        topRow: `${leadTop}${tabStrip.top}${' '.repeat(gapLen)}${leftSide}${trailing}`,
+        topRow: `${leadTop}${tabStrip.top}${' '.repeat(gapLen)}${leftSide}${rightWall}`,
         bottomRow: `${leadBottom}${tabStrip.bottom}${chalk.hex(palette.accent)(BORDER_HORIZONTAL.repeat(bottomFillLen))}${rightCorner}`
       }
     }
@@ -1448,19 +1444,10 @@ export class Spinner {
     const bottomRow = targetWidth >= 2
       ? chalk.hex(palette.accent)(`${BORDER_BOTTOM_LEFT}${BORDER_HORIZONTAL.repeat(innerWidth)}${BORDER_BOTTOM_RIGHT}`)
       : chalk.hex(palette.accent)(BORDER_HORIZONTAL.repeat(targetWidth))
+    const padLen = Math.max(0, targetWidth - statusLen - 4)
 
-    if (framed) {
-      const padLen = Math.max(0, targetWidth - statusLen - 4)
-      return {
-        topRow: `${leadTop}${' '.repeat(padLen)}${leftSide}${rightWall}`,
-        bottomRow
-      }
-    }
-
-    const padLen = Math.max(0, targetWidth - statusLen - 1)
-    const trailingSpace = padLen + statusLen < targetWidth ? ' ' : ''
     return {
-      topRow: `${' '.repeat(padLen)}${leftSide}${trailingSpace}`,
+      topRow: `${leadTop}${' '.repeat(padLen)}${leftSide}${rightWall}`,
       bottomRow
     }
   }
@@ -1563,7 +1550,7 @@ export class Spinner {
     const hint = (targetWidth >= 50 && isScrollable) ? `${ARROW_UP}${ARROW_DOWN} to scroll` : ''
     const hintStyled = hint ? ` ${chalk.hex(palette.rule)(BULLET)} ${chalk.hex(palette.muted)(hint)}` : ''
     const headerLeftSide = `${eye}  ${statusText}${hintStyled}`
-    const topHeaderRows = isTop ? this.buildTopStatusRows(targetWidth, headerLeftSide, true) : null
+    const topHeaderRows = isTop ? this.buildTopStatusRows(targetWidth, headerLeftSide) : null
 
     for (let i = 0; i < K; i++) {
       const r = this.getRowForIndex(i, K, totalRows)
@@ -1658,7 +1645,7 @@ export class Spinner {
     }
     const hintStyled = hint ? ` ${chalk.hex(palette.rule)(BULLET)} ${chalk.hex(palette.muted)(hint)}` : ''
     const headerLeftSide = `${eye}  ${statusText}${hintStyled}`
-    const topHeaderRows = isTop ? this.buildTopStatusRows(targetWidth, headerLeftSide, true) : null
+    const topHeaderRows = isTop ? this.buildTopStatusRows(targetWidth, headerLeftSide) : null
 
     for (let i = 0; i < K; i++) {
       const r = this.getRowForIndex(i, K, totalRows)
@@ -1994,7 +1981,7 @@ export class Spinner {
     let headerSeq = ''
 
     if (isTop) {
-      const { topRow, bottomRow } = this.buildTopStatusRows(targetWidth, leftSide || '', true)
+      const { topRow, bottomRow } = this.buildTopStatusRows(targetWidth, leftSide || '')
       const finalHeaderTop = styleLine(topRow)
       const finalHeaderBottom = styleLine(bottomRow)
       if (rows >= 3) {
