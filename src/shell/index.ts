@@ -24,6 +24,7 @@ import {
 import type { Terminal as TerminalType } from '@xterm/headless'
 import chalk from 'chalk'
 import { formatHalBuildInfo } from '../build-info'
+import { UpdateCheckResult, checkForHalUpdate, runHalUpdate } from '../update'
 import {
   LLMOptions,
   isMockLLM
@@ -476,6 +477,7 @@ export class ShellSession implements InteractionHandler {
   private lastTabStatusChangeOutput = ''
   private infoPopupOpen = false
   private infoPopupSnapshot: SpinnerStatusSnapshot | null = null
+  private availableUpdate: UpdateCheckResult | null = null
   private onStateChangeCallback?: () => void
   private onExitCallback?: (session: ShellSession) => void
   private onReloadCallback?: (cwd: string) => void
@@ -1410,7 +1412,9 @@ export class ShellSession implements InteractionHandler {
     this.promptBuffer = ''
     this.promptCursor = 0
     this.spinner.showAlert(
-      formatHalBuildInfo(),
+      this.availableUpdate?.updateAvailable
+        ? `${formatHalBuildInfo()}\n\nUpdate available: v${this.availableUpdate.latestVersion} (run /update)`
+        : formatHalBuildInfo(),
       'Press Esc to close',
       'Watching',
       'green'
@@ -1559,6 +1563,7 @@ export class ShellSession implements InteractionHandler {
     await this.brain.init()
 
     cleanStaleSessions()
+    this.scheduleUpdateCheck()
 
     this.mcpServer = await startHalMcpServer({
       id: this.sessionId,
@@ -3258,12 +3263,52 @@ export class ShellSession implements InteractionHandler {
       this.showInfoPopup()
       return true
     }
+    if (cmd === '/update') {
+      void this.handleUpdateCommand()
+      return true
+    }
     if (cmd === '/help') {
       this.spinner.addChatPrompt('/help')
-      this.spinner.addChatResponse('Slash commands:\n/clear - Clear the chat window\n/reload - Restart Hal in place, restoring this session\n/tab new|close|next|previous|1-9|move <1-9|left|right> - Manage session tabs\n/shortcuts - Show configured keyboard shortcuts\n/info - Show Hal version and build details\n/exit - Exit Hal and save this session for \'hal -r\'\n/help - Show available slash commands')
+      this.spinner.addChatResponse('Slash commands:\n/clear - Clear the chat window\n/reload - Restart Hal in place, restoring this session\n/tab new|close|next|previous|1-9|move <1-9|left|right> - Manage session tabs\n/shortcuts - Show configured keyboard shortcuts\n/info - Show Hal version and build details\n/update - Check for and install the latest Hal release\n/exit - Exit Hal and save this session for \'hal -r\'\n/help - Show available slash commands')
       return true
     }
     return false
+  }
+
+  private async handleUpdateCommand(): Promise<void> {
+    this.spinner.addChatPrompt('/update')
+    try {
+      const result = await checkForHalUpdate({ force: true })
+      if (!result) {
+        this.spinner.addChatResponse('Could not check GitHub releases for updates.')
+        return
+      }
+      this.availableUpdate = result
+      if (!result.updateAvailable) {
+        this.spinner.addChatResponse(`Hal v${result.currentVersion} is already up to date.`)
+        return
+      }
+      this.spinner.addChatResponse(`Updating Hal from v${result.currentVersion} to v${result.latestVersion}...`)
+      const exitCode = runHalUpdate({ version: `v${result.latestVersion}` })
+      if (exitCode !== 0) {
+        this.spinner.addChatResponse(`Update failed (exit code ${exitCode}). Try running 'hal update' from your shell.`)
+        return
+      }
+      this.spinner.addChatResponse(`Updated to Hal v${result.latestVersion}. Reloading...`)
+      this.reloadSelf()
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      this.spinner.addChatResponse(`Update check failed: ${message}`)
+    }
+  }
+
+  private scheduleUpdateCheck(): void {
+    if (isMockLLM() || process.env.HAL_DISABLE_UPDATE_CHECK === '1') return
+    void checkForHalUpdate().then((result) => {
+      if (result?.updateAvailable) {
+        this.availableUpdate = result
+      }
+    }).catch(() => {})
   }
 
   private exitAll() {

@@ -227,6 +227,42 @@ program
     console.log(chalk.gray('\nRestore with: hal -r (last, marked *) or hal --session <id>'))
   })
 
+program
+  .command('update')
+  .description('Check for and install the latest Hal release from GitHub')
+  .option('--check', 'Only check if a newer release is available without installing')
+  .option('--version <tag>', 'Install a specific release tag (e.g. v0.2.0)')
+  .action(async (options: { check?: boolean, version?: string }) => {
+    const { checkForHalUpdate, runHalUpdate } = await import('./update')
+    if (options.version) {
+      const code = runHalUpdate({ version: options.version })
+      process.exit(code)
+    }
+
+    const result = await checkForHalUpdate({ force: true })
+    if (!result) {
+      console.error(chalk.red('Could not check GitHub releases for updates.'))
+      process.exit(1)
+    }
+
+    if (!result.updateAvailable) {
+      console.log(chalk.green(`Hal v${result.currentVersion} is already up to date.`))
+      return
+    }
+
+    console.log(chalk.yellow(`Update available: v${result.currentVersion} -> v${result.latestVersion}`))
+    if (result.releaseUrl) {
+      console.log(chalk.gray(result.releaseUrl))
+    }
+
+    if (options.check) {
+      return
+    }
+
+    const code = runHalUpdate({ version: `v${result.latestVersion}` })
+    process.exit(code)
+  })
+
 const configCmd = program
   .command('config')
   .description('Inspect or sync Hal configuration')

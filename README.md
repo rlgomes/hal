@@ -1,6 +1,7 @@
 # Hal
 
-An interactive AI-powered Unix shell assistant that connects command-line workflows, tabs, sessions, and tools to LLMs.
+An interactive AI-powered Unix shell assistant that connects command-line
+workflows, tabs, sessions, and tools to LLMs.
 
 ## Prerequisites
 
@@ -10,6 +11,23 @@ An interactive AI-powered Unix shell assistant that connects command-line workfl
 
 ## Setup & Installation
 
+### Quick Install (recommended)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/rlgomes/hal/main/scripts/install.sh | sh
+```
+
+This downloads the latest GitHub Release tarball into `~/.hal/install`, installs
+runtime dependencies, and links `hal` to `~/.local/bin/hal`.
+
+To install a specific version:
+
+```bash
+HAL_VERSION=v0.1.0 curl -fsSL https://raw.githubusercontent.com/rlgomes/hal/main/scripts/install.sh | sh
+```
+
+### Install from Source
+
 ```bash
 git clone git@github.com:rlgomes/hal.git
 cd hal
@@ -17,7 +35,9 @@ npm install
 npm run build
 ```
 
-Building bundles `src/index.ts` into `dist/index.js`, injects build metadata (version, git commit, build timestamp), and links the `hal` binary to `node_modules/.bin/hal`.
+Building bundles `src/index.ts` into `dist/index.js`, injects build metadata
+(version, git commit, build timestamp), and links the `hal` binary to
+`node_modules/.bin/hal`.
 
 To make `hal` available globally on your `PATH`:
 
@@ -34,11 +54,17 @@ Or run it directly from the repo:
 ## Usage
 
 - Launch an interactive Hal shell with `hal`.
-- Run `/info` (or ask Hal `"what version are you running?"`) to open the build info dialog (version, commit, build time, Node version, and platform). Press `Esc`, `Enter`, or `q` to close it.
+- Run `/info` (or ask Hal `"what version are you running?"`) to open the build
+  info dialog (version, commit, build time, Node version, and platform). Press
+  `Esc`, `Enter`, or `q` to close it.
+- Check for or install updates anytime with `hal update --check`, `hal update`,
+  or `/update` inside a Hal session. Hal also checks GitHub Releases in the
+  background (cached for 12 hours; set `HAL_DISABLE_UPDATE_CHECK=1` to disable).
 
 ## Development
 
-See [AGENTS.md](./AGENTS.md) and [CONVENTIONS.md](./CONVENTIONS.md) for full development conventions, code style, and AI agent guidelines.
+See [AGENTS.md](./AGENTS.md) and [CONVENTIONS.md](./CONVENTIONS.md) for full
+development conventions, code style, and AI agent guidelines.
 
 Quick commands:
 
@@ -73,7 +99,8 @@ Hal follows [Semantic Versioning](https://semver.org/) starting at **`v0.1.0`**:
    ```bash
    npm run test:coverage && npm run lint
    ```
-2. Bump the version (this updates `package.json`, creates a release commit, and creates a `vX.Y.Z` git tag):
+2. Bump the version (this updates `package.json`, creates a release commit, and
+   creates a `vX.Y.Z` git tag):
    ```bash
    npm version <patch|minor|major>
    ```
