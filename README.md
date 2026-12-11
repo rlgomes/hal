@@ -51,6 +51,20 @@ Or run it directly from the repo:
 ./node_modules/.bin/hal
 ```
 
+## Configuration
+
+Hal reads its configuration from `~/.hal/config.yaml` (initialized from `src/config.yaml` on first run).
+
+- **Google Gemini:** Set `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) in your environment and configure a `gemini/...` model.
+- **Ollama (local):** Run Ollama locally and configure an `ollama/...` model in `~/.hal/config.yaml`.
+
+Inspect or sync your effective configuration at any time:
+
+```bash
+hal config show
+hal config sync
+```
+
 ## Usage
 
 - Launch an interactive Hal shell with `hal`.

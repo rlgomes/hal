@@ -24,7 +24,7 @@
         "unix"
     ],
     "author": "",
-    "license": "ISC",
+    "license": "MIT",
     "dependencies": {
         "@langchain/core": "^1.1.29",
         "@langchain/google-genai": "^2.1.11",
