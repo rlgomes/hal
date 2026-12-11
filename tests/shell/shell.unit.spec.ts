@@ -73,7 +73,7 @@ vi.mock('node-pty', () => ({
   }
 }))
 
-import { ShellSession, normalizeKeyboardSequence } from '../../src/shell'
+import { ShellSession, hasMeaningfulTabActivity, normalizeKeyboardSequence } from '../../src/shell'
 import type { BrainEvent } from '../../src/brain'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1024,9 +1024,17 @@ describe('ShellSession unit tests', () => {
     fgSpy.mockReturnValue(true)
     expect(session.getTabStatus().color).toBe('green')
 
-    // Detach (tab goes inactive): still green until output arrives
+    // Detach (tab goes inactive): still green until meaningful visible output arrives
     session.detach()
     expect(session.getTabStatus().color).toBe('green')
+
+    // Cursor/escape-only sequences (e.g. vim cursor hide/show, positioning, title) stay green
+    pty.emitData('\x1b[?25l\x1b[10;1H\x1b[?25h')
+    pty.emitData('\x1b[2 q\x1b]0;vim\x07')
+    pty.emitData('\r\n   \t\x07')
+    expect(session.getTabStatus().color).toBe('green')
+    expect(session.getTabStatus().hasActivity).toBe(false)
+    expect(onStateChange).not.toHaveBeenCalled()
 
     // Output while inactive -> orange with activity
     pty.emitData('background output\r\n')
@@ -1044,6 +1052,16 @@ describe('ShellSession unit tests', () => {
     expect(session.getTabStatus().color).toBe('green')
 
     session.terminate()
+  })
+
+  it('hasMeaningfulTabActivity ignores escape/control-only sequences and detects visible text', () => {
+    expect(hasMeaningfulTabActivity('')).toBe(false)
+    expect(hasMeaningfulTabActivity('   \r\n\t  ')).toBe(false)
+    expect(hasMeaningfulTabActivity('\x1b[?25l\x1b[?25h')).toBe(false)
+    expect(hasMeaningfulTabActivity('\x1b[12;34H\x1b[2 q\x1b]0;vim\x07')).toBe(false)
+    expect(hasMeaningfulTabActivity('\x1b[?2026h\x1b[?2026l\x07')).toBe(false)
+    expect(hasMeaningfulTabActivity('\x1b[32mDone\x1b[0m')).toBe(true)
+    expect(hasMeaningfulTabActivity('hello\r\n')).toBe(true)
   })
 
   it('supports managed scrollback with pinned status bar, mouse wheel, keyboard scroll, overlay scroll, and inner-app mouse forwarding', async () => {

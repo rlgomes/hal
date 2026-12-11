@@ -243,6 +243,19 @@ const MAX_OUTPUT_BUFFER_CHARS = 65536
 const MAX_TAB_STATUS_OUTPUT_CHARS = 1000
 const PROCESS_CACHE_TTL_MS = 500
 
+export function hasMeaningfulTabActivity(raw: string): boolean {
+  const withoutEscapes = stripAnsi(
+    raw
+      // eslint-disable-next-line no-control-regex
+      .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
+      // eslint-disable-next-line no-control-regex
+      .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '')
+  )
+  // eslint-disable-next-line no-control-regex
+  const visible = withoutEscapes.replace(/[\x00-\x1f\x7f]/g, '').trim()
+  return visible.length > 0
+}
+
 export function formatTabStatusChangeOutput(raw: string, maxChars = MAX_TAB_STATUS_OUTPUT_CHARS): string {
   const cleaned = stripAnsi(raw)
     .replace(/\r\n/g, '\n')
@@ -1790,7 +1803,7 @@ export class ShellSession implements InteractionHandler {
               }
             }
           }
-        } else if (!this.hasUnreadActivity) {
+        } else if (!this.hasUnreadActivity && hasMeaningfulTabActivity(processData)) {
           this.hasUnreadActivity = true
           this.lastTabStatusChangeOutput = formatTabStatusChangeOutput(processData)
           this.onStateChangeCallback?.()
