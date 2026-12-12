@@ -1,0 +1,34 @@
+src/config.ts
+  h_f290e669d7cd1b 250,305-306,522-534
+src/config.yaml
+  h_f290e669d7cd1b 30-32
+src/shell.ts
+  h_f290e669d7cd1b 82-83,102-103,260,387-390,527,573-580,657-660,662-664,1108,1111,1114,1127,1216-1217,1331-1332,1335-1338,1350-1352,1366-1373,1395-1398,1403-1405,1409-1411,1416-1419,1422-1426,2068-2134,2816,2829-2921,2924-2944,2969,2982,3438-3442,3466-3468,3885-3886
+src/spinner.ts
+  h_f290e669d7cd1b 87,171-172,298-314,1935-1942
+src/tabs.ts
+  h_f290e669d7cd1b 43,45,195,229,265-267,364,839-840
+src/tools/screen.ts
+  h_f290e669d7cd1b 183-184,189-190,194,242-268,282-283,331-338,399-423
+tests/config.spec.ts
+  h_f290e669d7cd1b 13,797-805
+tests/sessions.spec.ts
+  h_f290e669d7cd1b 443,447-455,459
+tests/shell.unit.spec.ts
+  h_f290e669d7cd1b 1029-1153
+tests/spinner.spec.ts
+  h_f290e669d7cd1b 340,343,1489,1498-1508
+tests/tools.screen.spec.ts
+  h_f290e669d7cd1b 12-15,219-280
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "82d9f60bd2548a97772ba5689eefc9bd249b27ad",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
