@@ -79,6 +79,8 @@ import {
   matchesHiddenApp,
   StatusBarPosition,
   getStatusBarPosition,
+  ScrollMode,
+  getScrollMode,
   SessionsConfig,
   ResolvedSessionsConfig,
   getSessionsConfig
@@ -97,6 +99,8 @@ import {
   buildNativeScrollbackPushSequence,
   getTerminalCursorPosition,
   TopBarAnsiTransformer,
+  stripAltScreenSequences,
+  extractSgrMouseEvents,
   shiftInputRowsForTopBar,
   preserveBareLineFeeds,
   ScreenReadOptions,
@@ -253,6 +257,7 @@ export interface ShellOptions extends LLMOptions {
   isolateConversation?: boolean
   cwd?: string
   managed?: boolean
+  scrollMode?: ScrollMode
   statusBarPosition?: StatusBarPosition
   tabs?: TabsConfig
   tabModifier?: string | string[]
@@ -379,6 +384,10 @@ export class ShellSession implements InteractionHandler {
   private initialCwd: string
   private managed: boolean
   private statusBarPosition: StatusBarPosition
+  private scrollMode: ScrollMode
+  private scrollOffset = 0
+  private ptyMouseModes = new Set<number>()
+  private pendingAltExitRepaint = false
   private tabsConfig: ResolvedTabsConfig
   private isActive = true
   private hasUnreadActivity = false
@@ -515,6 +524,7 @@ export class ShellSession implements InteractionHandler {
     this.cachedCwd = this.initialCwd
     this.managed = Boolean(options.managed)
     this.statusBarPosition = options.statusBarPosition ?? getStatusBarPosition(config)
+    this.scrollMode = options.scrollMode ?? getScrollMode(config)
     this.tabsConfig = getTabsConfig({
       tabs: options.tabs ?? config.tabs,
       tabModifier: options.tabModifier ?? config.tabModifier ?? config.tab_modifier
@@ -560,9 +570,14 @@ export class ShellSession implements InteractionHandler {
       const repaintStart = this.ptyOutputWhileOverlayOpen ? 1 : Math.max(1, startRow - rowOffset)
       const repaintEnd = this.ptyOutputWhileOverlayOpen ? this.terminal.rows : Math.min(this.terminal.rows, endRow - rowOffset)
       this.ptyOutputWhileOverlayOpen = false
-      const rendered = renderTerminalRows(this.terminal, repaintStart, repaintEnd, rowOffset)
-      const cursor = this.getPhysicalCursorPosition()
-      process.stdout.write(`\x1b[?25l${rendered}\x1b[${cursor.row};${cursor.col}H\x1b[?25h`)
+      const rendered = renderTerminalRows(this.terminal, repaintStart, repaintEnd, rowOffset, this.scrollOffset)
+      if (this.scrollOffset > 0) {
+        process.stdout.write(`\x1b[?25l${rendered}`)
+      } else {
+        const cursor = this.getPhysicalCursorPosition()
+        const showCursor = this.ptyCursorHidden ? '' : '\x1b[?25h'
+        process.stdout.write(`\x1b[?25l${rendered}\x1b[${cursor.row};${cursor.col}H${showCursor}`)
+      }
     })
     if (!this.managed) {
       this.routineScheduler = new RoutineScheduler()
@@ -639,7 +654,14 @@ export class ShellSession implements InteractionHandler {
     this.ptyProcess.resize(cols, rows)
     this.terminal.resize(cols, rows)
     this.lastScrollbackBaseY = this.terminal.buffer.active.baseY
+    if (this.scrollOffset > this.terminal.buffer.active.baseY) {
+      this.scrollOffset = this.terminal.buffer.active.baseY
+    }
+    this.spinner.setConsoleScrollIndicator(this.scrollOffset, this.terminal.buffer.active.baseY, false)
     if (this.isActive && process.stdout.isTTY && !this.isHiddenForApp) {
+      if (this.scrollOffset > 0) {
+        this.repaintConsoleViewport()
+      }
       this.spinner.applyScrollRegion()
       if (this.isPromptMode) {
         this.spinner.prompt(this.promptBuffer, this.promptCursor)
@@ -1083,12 +1105,13 @@ export class ShellSession implements InteractionHandler {
     this.terminal.write('', () => {
       if (!this.isActive) return
       const rowOffset = this.getViewportRowOffset()
-      const rendered = renderTerminalRows(this.terminal, 1, this.terminal.rows, rowOffset)
+      const rendered = renderTerminalRows(this.terminal, 1, this.terminal.rows, rowOffset, this.scrollOffset)
       const cursor = this.getPhysicalCursorPosition()
       const pasteModeSeq = (this.isPromptMode || this.ptyBracketedPasteEnabled) ? '\x1b[?2004h' : '\x1b[?2004l'
+      const mouseModeSeq = (this.isManagedScrollActive() && !this.isPtyMouseTrackingEnabled()) ? '\x1b[?1000h\x1b[?1006h' : ''
 
       if (process.stdout.isTTY) {
-        process.stdout.write(`\x1b[?25l\x1b[r${pasteModeSeq}${rendered}\x1b[${cursor.row};${cursor.col}H`)
+        process.stdout.write(`\x1b[?25l\x1b[r${pasteModeSeq}${mouseModeSeq}${rendered}\x1b[${cursor.row};${cursor.col}H`)
       }
 
       if (this.isHiddenForApp) {
@@ -1101,7 +1124,7 @@ export class ShellSession implements InteractionHandler {
       this.spinner.resume()
       if (!this.isPromptMode && !this.spinner.isChatMode() && !this.spinner.isAlertMode()) {
         if (process.stdout.isTTY) {
-          const showCursor = this.ptyCursorHidden ? '' : '\x1b[?25h'
+          const showCursor = (this.ptyCursorHidden || this.scrollOffset > 0) ? '' : '\x1b[?25h'
           process.stdout.write(`\x1b[${cursor.row};${cursor.col}H${showCursor}`)
         }
       }
@@ -1190,7 +1213,8 @@ export class ShellSession implements InteractionHandler {
     if (process.stdout.isTTY) {
       const startRow = 1 + this.getViewportRowOffset()
       if (!this.managed) {
-        process.stdout.write(`\x1b[?1004h\x1b[=0u\x1b[<u\x1b[<2u\x1b[>4;0m\x1b[2J\x1b[${startRow};1H`)
+        const managedInit = this.scrollMode === 'managed' ? '\x1b[?1049h\x1b[?1000h\x1b[?1006h' : ''
+        process.stdout.write(`${managedInit}\x1b[?1004h\x1b[=0u\x1b[<u\x1b[<2u\x1b[>4;0m\x1b[2J\x1b[${startRow};1H`)
       } else if (this.isActive) {
         process.stdout.write(`\x1b[r\x1b[2J\x1b[${startRow};1H`)
       }
@@ -1304,8 +1328,14 @@ export class ShellSession implements InteractionHandler {
           this.ptyBracketedPasteEnabled = false
         }
 
+        const ptyDisabledMouse = this.updatePtyMouseModes(processData)
+
         if (enteringAltScreen) {
           this.inAlternateScreen = true
+          if (this.scrollOffset > 0) {
+            this.scrollOffset = 0
+            this.spinner.setConsoleScrollIndicator(0, this.terminal.buffer.active.baseY, false)
+          }
           this.cachedForegroundRunning = true
           this.cachedForegroundRunningAt = Date.now()
           this.refreshForegroundProgramAsync()
@@ -1317,6 +1347,9 @@ export class ShellSession implements InteractionHandler {
           }
         } else if (exitingAltScreen) {
           this.inAlternateScreen = false
+          if (this.scrollMode === 'managed') {
+            this.pendingAltExitRepaint = true
+          }
           this.refreshForegroundProgramAsync()
         }
 
@@ -1329,6 +1362,14 @@ export class ShellSession implements InteractionHandler {
           this.pendingTerminalWrites = Math.max(0, this.pendingTerminalWrites - 1)
           if (this.pendingScrollbackLines.length > 0 && this.pendingTerminalWrites === 0 && !this.inSynchronizedUpdate) {
             this.scheduleNativeScrollbackFlush()
+          }
+          if (this.pendingAltExitRepaint && this.pendingTerminalWrites === 0 && !this.inSynchronizedUpdate) {
+            this.pendingAltExitRepaint = false
+            if (this.isActive && !this.isHiddenForApp && process.stdout.isTTY) {
+              this.repaintConsoleViewport()
+              this.spinner.applyScrollRegion()
+              this.spinner.refresh()
+            }
           }
           if (this.pendingStatusBarRefresh && this.pendingTerminalWrites === 0 && !this.inSynchronizedUpdate) {
             const reapplyScrollRegion = this.pendingScrollRegionReapply
@@ -1351,24 +1392,38 @@ export class ShellSession implements InteractionHandler {
             const { output, endedWithCR } = preserveBareLineFeeds(processData, this.lastStdoutEndedWithCR)
             this.lastStdoutEndedWithCR = endedWithCR
             process.stdout.write(output)
+          } else if (this.scrollOffset > 0) {
+            if (this.isManagedScrollActive() && ptyDisabledMouse && !this.isPtyMouseTrackingEnabled() && process.stdout.isTTY) {
+              process.stdout.write('\x1b[?1000h\x1b[?1006h')
+            }
           } else {
             const isOverlayOpen = this.spinner.isChatMode() || this.spinner.isAlertMode() || this.spinner.isPrompting()
             if (isOverlayOpen) {
               if (enteringAltScreen || exitingAltScreen) {
-                process.stdout.write(enteringAltScreen ? '\x1b[?1049h' : '\x1b[?1049l')
+                if (this.scrollMode !== 'managed') {
+                  process.stdout.write(enteringAltScreen ? '\x1b[?1049h' : '\x1b[?1049l')
+                }
                 this.spinner.applyScrollRegion()
                 this.spinner.refresh()
+              }
+              if (this.isManagedScrollActive() && ptyDisabledMouse && !this.isPtyMouseTrackingEnabled() && process.stdout.isTTY) {
+                process.stdout.write('\x1b[?1000h\x1b[?1006h')
               }
               this.ptyOutputWhileOverlayOpen = true
               this.scheduleOverlayBackgroundRepaint()
             } else {
               const transformed = this.statusBarPosition === 'top'
-                ? this.topBarTransformer.transform(processData, process.stdout.rows || 24, this.getViewportRowOffset())
-                : processData
+                ? this.topBarTransformer.transform(processData, process.stdout.rows || 24, this.getViewportRowOffset(), {
+                  manageAltScreen: this.scrollMode === 'managed'
+                })
+                : (this.scrollMode === 'managed' ? stripAltScreenSequences(processData) : processData)
               const { output: stdoutData, endedWithCR } = preserveBareLineFeeds(transformed, this.lastStdoutEndedWithCR)
               this.lastStdoutEndedWithCR = endedWithCR
-              if (stdoutData) {
-                process.stdout.write(stdoutData)
+              const mouseRestoreSeq = (this.isManagedScrollActive() && ptyDisabledMouse && !this.isPtyMouseTrackingEnabled())
+                ? '\x1b[?1000h\x1b[?1006h'
+                : ''
+              if (stdoutData || mouseRestoreSeq) {
+                process.stdout.write(`${stdoutData}${mouseRestoreSeq}`)
               }
               if (
                 enteringAltScreen ||
@@ -2008,6 +2063,73 @@ export class ShellSession implements InteractionHandler {
     if (this.isHiddenForApp) {
       this.ptyProcess.write(chunk)
       return
+    }
+
+    if (this.isManagedScrollActive() && !this.isPtyMouseTrackingEnabled() && !this.inAlternateScreen && chunk.includes('\x1b[<')) {
+      const { events, remaining } = extractSgrMouseEvents(chunk)
+      if (events.length > 0) {
+        const totalRows = process.stdout.rows || 24
+        const isOverlayOpen = this.spinner.isChatMode() || this.spinner.isAlertMode() || this.spinner.isPrompting() || this.spinner.isShowingResponse()
+        const barHeight = this.spinner.getBarHeight()
+        for (const ev of events) {
+          if (ev.isRelease) continue
+          const isWheelUp = (ev.button & 67) === 64
+          const isWheelDown = (ev.button & 67) === 65
+          if (!isWheelUp && !isWheelDown) continue
+          const insideOverlay = isOverlayOpen && (
+            this.statusBarPosition === 'top'
+              ? ev.row <= barHeight
+              : ev.row > totalRows - barHeight
+          )
+          if (insideOverlay) {
+            if (isWheelUp) this.spinner.scrollUp(3)
+            else this.spinner.scrollDown(3)
+          } else {
+            this.scrollViewportBy(isWheelUp ? 3 : -3)
+          }
+        }
+        chunk = remaining
+        if (!chunk) {
+          return
+        }
+      }
+    }
+
+    if (
+      this.isManagedScrollActive() &&
+      !this.inAlternateScreen &&
+      !this.isPromptMode &&
+      !this.activeInteractionPrompt &&
+      !this.waitingForCommandConfirm &&
+      !this.waitingForSecurityConfirm
+    ) {
+      const pageStep = Math.max(1, this.terminal.rows - 2)
+      if (chunk === '\x1b[5;2~') {
+        this.scrollViewportBy(pageStep)
+        return
+      }
+      if (chunk === '\x1b[6;2~') {
+        this.scrollViewportBy(-pageStep)
+        return
+      }
+      if (this.scrollOffset > 0) {
+        if (chunk === '\x1b[1;2A') {
+          this.scrollViewportBy(1)
+          return
+        }
+        if (chunk === '\x1b[1;2B') {
+          this.scrollViewportBy(-1)
+          return
+        }
+        if (this.isEscapeKey(chunk) && !this.spinner.isShowingResponse() && !this.spinner.isChatMode() && !this.spinner.isAlertMode()) {
+          this.resetScrollViewport()
+          return
+        }
+        const isShortcut = Boolean(this.shortcutSequence && chunk === this.shortcutSequence)
+        if (!isShortcut) {
+          this.resetScrollViewport()
+        }
+      }
     }
 
     if (this.activeInteractionPrompt) {
@@ -2691,7 +2813,7 @@ export class ShellSession implements InteractionHandler {
       const startRow = this.statusBarPosition === 'top' ? Math.max(1, barHeight + 1 - rowOffset) : 1
       const endRow = this.statusBarPosition === 'top' ? this.terminal.rows : Math.max(0, totalRows - barHeight)
       if (endRow < startRow) return
-      const rendered = renderTerminalRows(this.terminal, startRow, endRow, rowOffset)
+      const rendered = renderTerminalRows(this.terminal, startRow, endRow, rowOffset, this.scrollOffset)
       const cursorShow = this.isProcessing ? '' : '\x1b[?25h'
       process.stdout.write(`\x1b7\x1b[?25l${rendered}\x1b8${cursorShow}`)
     }, delayMs)
@@ -2704,14 +2826,126 @@ export class ShellSession implements InteractionHandler {
     }
   }
 
+  isManagedScrollActive(): boolean {
+    return this.scrollMode === 'managed' && !this.isHiddenForApp
+  }
+
+  isPtyMouseTrackingEnabled(): boolean {
+    return this.ptyMouseModes.size > 0
+  }
+
+  getScrollOffset(): number {
+    return this.scrollOffset
+  }
+
+  private updatePtyMouseModes(data: string): boolean {
+    if (!data.includes('\x1b[?')) {
+      return false
+    }
+    let disabledHalMouse = false
+    // eslint-disable-next-line no-control-regex
+    const matches = data.matchAll(/\x1b\[\?([\d;]+)([hl])/g)
+    for (const match of matches) {
+      const modes = match[1].split(';').map(part => parseInt(part, 10))
+      const enabling = match[2] === 'h'
+      for (const mode of modes) {
+        if (mode === 9 || mode === 1000 || mode === 1002 || mode === 1003) {
+          if (enabling) {
+            this.ptyMouseModes.add(mode)
+          } else {
+            this.ptyMouseModes.delete(mode)
+            if (mode === 1000) {
+              disabledHalMouse = true
+            }
+          }
+        } else if (mode === 1006 && !enabling) {
+          disabledHalMouse = true
+        }
+      }
+    }
+    return disabledHalMouse
+  }
+
+  private repaintConsoleViewport() {
+    if (!this.isActive || this.isHiddenForApp || !process.stdout.isTTY) return
+    const totalRows = process.stdout.rows || 24
+    const rowOffset = this.getViewportRowOffset()
+    const isOverlayOpen = this.spinner.isChatMode() || this.spinner.isAlertMode() || this.spinner.isPrompting() || this.spinner.isShowingResponse()
+    const barHeight = this.spinner.getBarHeight()
+    const startRow = isOverlayOpen
+      ? (this.statusBarPosition === 'top' ? Math.max(1, barHeight + 1 - rowOffset) : 1)
+      : 1
+    const endRow = isOverlayOpen
+      ? (this.statusBarPosition === 'top' ? this.terminal.rows : Math.max(0, totalRows - barHeight))
+      : this.terminal.rows
+    if (endRow < startRow) return
+    const rendered = renderTerminalRows(this.terminal, startRow, endRow, rowOffset, this.scrollOffset)
+    if (isOverlayOpen) {
+      const cursorShow = this.isProcessing ? '' : '\x1b[?25h'
+      process.stdout.write(`\x1b7\x1b[?25l${rendered}\x1b8${cursorShow}`)
+    } else if (this.scrollOffset > 0) {
+      process.stdout.write(`\x1b[?25l${rendered}`)
+    } else {
+      const cursor = this.getPhysicalCursorPosition()
+      const showCursor = this.ptyCursorHidden ? '' : '\x1b[?25h'
+      process.stdout.write(`\x1b[?25l${rendered}\x1b[${cursor.row};${cursor.col}H${showCursor}`)
+    }
+  }
+
+  scrollViewportBy(deltaLines: number): boolean {
+    if (!this.isManagedScrollActive() || this.inAlternateScreen) {
+      return false
+    }
+    const maxScroll = this.terminal.buffer.active.baseY
+    const nextOffset = Math.max(0, Math.min(maxScroll, this.scrollOffset + deltaLines))
+    if (nextOffset === this.scrollOffset) {
+      return false
+    }
+    this.scrollOffset = nextOffset
+    this.spinner.setConsoleScrollIndicator(this.scrollOffset, maxScroll)
+    this.repaintConsoleViewport()
+    return true
+  }
+
+  resetScrollViewport(repaint = true): boolean {
+    if (this.scrollOffset === 0) {
+      return false
+    }
+    this.scrollOffset = 0
+    this.spinner.setConsoleScrollIndicator(0, this.terminal.buffer.active.baseY)
+    if (repaint) {
+      this.repaintConsoleViewport()
+    }
+    return true
+  }
+
   private captureScrolledLines() {
     const buffer = this.terminal.buffer.active
+
+    if (buffer.type !== 'normal') return
+
+    if (this.scrollMode === 'managed') {
+      if (buffer.baseY > this.lastScrollbackBaseY) {
+        const delta = buffer.baseY - this.lastScrollbackBaseY
+        this.lastScrollbackBaseY = buffer.baseY
+        if (this.scrollOffset > 0) {
+          this.scrollOffset = Math.min(buffer.baseY, this.scrollOffset + delta)
+          this.spinner.setConsoleScrollIndicator(this.scrollOffset, buffer.baseY)
+        }
+      } else if (buffer.baseY < this.lastScrollbackBaseY) {
+        this.lastScrollbackBaseY = buffer.baseY
+        if (this.scrollOffset > buffer.baseY) {
+          this.scrollOffset = buffer.baseY
+          this.spinner.setConsoleScrollIndicator(this.scrollOffset, buffer.baseY)
+        }
+      }
+      return
+    }
+
     const canForward = this.isActive &&
       !this.isHiddenForApp &&
       this.statusBarPosition === 'top' &&
       Boolean(process.stdout.isTTY)
-
-    if (buffer.type !== 'normal') return
 
     if (buffer.baseY > this.lastScrollbackBaseY) {
       if (canForward) {
@@ -2732,7 +2966,7 @@ export class ShellSession implements InteractionHandler {
   }
 
   private scheduleNativeScrollbackFlush() {
-    if (!this.isActive || this.isHiddenForApp || this.statusBarPosition !== 'top' || !process.stdout.isTTY) {
+    if (this.scrollMode === 'managed' || !this.isActive || this.isHiddenForApp || this.statusBarPosition !== 'top' || !process.stdout.isTTY) {
       this.pendingScrollbackLines = []
       return
     }
@@ -2745,7 +2979,7 @@ export class ShellSession implements InteractionHandler {
   }
 
   private flushNativeScrollback() {
-    if (!this.isActive || this.isHiddenForApp || this.statusBarPosition !== 'top' || !process.stdout.isTTY) {
+    if (this.scrollMode === 'managed' || !this.isActive || this.isHiddenForApp || this.statusBarPosition !== 'top' || !process.stdout.isTTY) {
       this.pendingScrollbackLines = []
       return
     }
@@ -3201,6 +3435,11 @@ export class ShellSession implements InteractionHandler {
   private hideForForegroundApp() {
     if (this.isHiddenForApp) return
     this.isHiddenForApp = true
+    this.scrollOffset = 0
+    this.spinner.setConsoleScrollIndicator(0, 0, false)
+    if (this.scrollMode === 'managed' && this.isActive && process.stdout.isTTY) {
+      process.stdout.write('\x1b[?1000l\x1b[?1006l')
+    }
     this.topBarTransformer.reset()
     this.clearOverlayBackgroundRepaintTimer()
     this.clearNativeScrollbackFlush()
@@ -3224,6 +3463,9 @@ export class ShellSession implements InteractionHandler {
     this.terminal.resize(cols, rows)
     this.lastScrollbackBaseY = this.terminal.buffer.active.baseY
     if (this.isActive) {
+      if (this.scrollMode === 'managed' && !this.isPtyMouseTrackingEnabled() && process.stdout.isTTY) {
+        process.stdout.write('\x1b[?1000h\x1b[?1006h')
+      }
       this.spinner.resume()
     }
     if (!this.isProcessing && !this.waitingForCommandConfirm && !this.waitingForSecurityConfirm && !this.activeInteractionPrompt && !this.spinner.isShowingResponse() && !this.isPromptMode) {
@@ -3640,7 +3882,8 @@ export class ShellSession implements InteractionHandler {
     if (!this.managed) {
       try {
         if (process.stdout.isTTY) {
-          process.stdout.write('\x1b[?2004l\x1b[?1004l\x1b[=0u\x1b[<u\x1b[<2u\x1b[>4;0m')
+          const managedCleanup = this.scrollMode === 'managed' ? '\x1b[?1000l\x1b[?1006l\x1b[?1049l' : ''
+          process.stdout.write(`\x1b[?2004l\x1b[?1004l\x1b[=0u\x1b[<u\x1b[<2u\x1b[>4;0m${managedCleanup}`)
         }
         if (process.stdin.isTTY) {
           process.stdin.setRawMode(this.wasRaw)

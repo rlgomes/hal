@@ -10,6 +10,7 @@ import {
   DEFAULT_RESTORE_PROGRAMS,
   getHiddenApps,
   getOllamaHost,
+  getScrollMode,
   getSessionsConfig,
   matchesHiddenApp
 } from '../src/config'
@@ -792,5 +793,14 @@ describe('config', () => {
     expect(getOllamaHost({ ollama: { host: '192.168.236.1' } })).toBe('192.168.236.1')
     expect(getOllamaHost({ ollama: { base_url: 'http://192.168.236.1:11434' } })).toBe('http://192.168.236.1:11434')
     expect(getOllamaHost({ ollama: { baseUrl: 'https://ollama.example.com' } })).toBe('https://ollama.example.com')
+  })
+
+  it('resolves scroll_mode config with managed default and native option', () => {
+    expect(getScrollMode()).toBe('managed')
+    expect(getScrollMode({})).toBe('managed')
+    expect(getScrollMode({ scroll_mode: 'native' })).toBe('native')
+    expect(getScrollMode({ scrollMode: 'native' })).toBe('native')
+    expect(getScrollMode({ scroll_mode: 'managed' })).toBe('managed')
+    expect(getScrollMode({ scroll_mode: 'invalid' as 'managed' })).toBe('managed')
   })
 })

@@ -337,10 +337,10 @@ describe('spinner', () => {
       const lastRawChunk = writtenChunks[writtenChunks.length - 1]
       expect(lastRawChunk).toContain('\x1b[48;2;228;228;228m')
 
-      // Diagnosing failure uses orange/amber foreground (#a65100 -> 166, 81, 0)
+      // Diagnosing failure uses orange/amber foreground (#d97706 -> 217, 119, 6)
       spinner.start('Diagnosing failure', true)
       const diagRaw = writtenChunks[writtenChunks.length - 1]
-      expect(diagRaw).toContain('\x1b[38;2;166;81;0m')
+      expect(diagRaw).toContain('\x1b[38;2;217;119;6m')
       expect(stripAnsi(diagRaw)).toContain('Diagnosing failure')
 
       // Fix: keyword uses green foreground (#1b7f37 -> 27, 127, 55)
@@ -1486,7 +1486,7 @@ describe('spinner', () => {
       const lightDotsRaw = writtenChunks[writtenChunks.length - 1]
       expect(lightDotsRaw).toContain('\x1b[1m\x1b[38;2;27;127;55m●')   // green #1b7f37
       expect(lightDotsRaw).toContain('\x1b[1m\x1b[38;2;52;199;89m●')  // lightGreen #34c759
-      expect(lightDotsRaw).toContain('\x1b[1m\x1b[38;2;166;81;0m●')   // yellow #a65100
+      expect(lightDotsRaw).toContain('\x1b[1m\x1b[38;2;217;119;6m●')  // yellow #d97706
       expect(lightDotsRaw).toContain('\x1b[1m\x1b[38;2;192;28;40m●')  // red #c01c28
 
       topSpinner.setTheme('dark')
@@ -1495,6 +1495,17 @@ describe('spinner', () => {
       expect(darkDotsRaw).toContain('\x1b[1m\x1b[38;2;163;247;181m●') // lightGreen #a3f7b5
       expect(darkDotsRaw).toContain('\x1b[1m\x1b[38;2;240;160;75m●')  // yellow #f0a04b
       expect(darkDotsRaw).toContain('\x1b[1m\x1b[38;2;255;107;107m●') // red #ff6b6b
+
+      // Console scroll indicator in status bar
+      topSpinner.setConsoleScrollIndicator(12, 80)
+      expect(topSpinner.getConsoleScrollOffset()).toBe(12)
+      const scrolledBar = stripAnsi(writtenChunks[writtenChunks.length - 1])
+      expect(scrolledBar).toContain('↑12/80 (Esc)')
+
+      topSpinner.setConsoleScrollIndicator(0, 80)
+      expect(topSpinner.getConsoleScrollOffset()).toBe(0)
+      const liveBar = stripAnsi(writtenChunks[writtenChunks.length - 1])
+      expect(liveBar).not.toContain('↑12/80')
     } finally {
       chalk.level = origChalkLevel
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })

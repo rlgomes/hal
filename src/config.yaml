@@ -27,6 +27,9 @@ tabs:
 # Status bar placement: top or bottom (default: top)
 status_bar_position: top
 
+# Scrollback mode: managed (keeps status bar/chat pinned) or native (host terminal scrollback) (default: managed)
+scroll_mode: managed
+
 # Foreground apps where Hal hides its status bar and disables its shortcut
 hide_for_apps: []
 

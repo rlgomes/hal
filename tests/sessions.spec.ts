@@ -440,15 +440,23 @@ describe('saved Hal sessions', () => {
         const topOut = stdoutWriteSpy.mock.calls.map(c => String(c[0])).join('')
         expect(topOut).toContain('top-restored')
 
-        // Top with long content: overflowing lines are pushed into native scrollback
+        // Top with long content in native scroll mode: overflowing lines are pushed into native scrollback
         stdoutWriteSpy.mockClear()
         const longScreen = Array.from({ length: 40 }, (_, i) => `scroll-line-${i}`).join('\r\n')
         saveSession({ id: 'hal-tty-long', cwd: tmpDir, promptHistory: [], screen: longScreen })
-        const { raw } = await startPersistentSession('hal-tty-long', 'top')
+        const longNative = new ShellSession({
+          cwd: tmpDir,
+          managed: true,
+          statusBarPosition: 'top',
+          scrollMode: 'native',
+          persistentSession: { id: 'hal-tty-long', saved: loadSession('hal-tty-long') }
+        })
+        sessions.push(longNative)
+        await longNative.start()
         const longOut = stdoutWriteSpy.mock.calls.map(c => String(c[0])).join('')
         expect(longOut).toContain('scroll-line-0')
         expect(longOut).toContain('scroll-line-39')
-        expect(raw.terminal.buffer.active.baseY).toBeGreaterThan(0)
+        expect((longNative as AnyRaw).terminal.buffer.active.baseY).toBeGreaterThan(0)
 
         // Inactive sessions only restore into the headless terminal
         stdoutWriteSpy.mockClear()

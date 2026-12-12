@@ -40,7 +40,9 @@ import {
 } from './tools/tabs'
 import {
   ResolvedTabsConfig,
+  ScrollMode,
   TabModifier,
+  getScrollMode,
   getTabsConfig,
   loadConfig
 } from './config'
@@ -190,6 +192,7 @@ export function getTabKeyboardInitSequence(tabsConfig: ResolvedTabsConfig): stri
 export class TabManager {
   private options: ShellOptions
   private tabsConfig: ResolvedTabsConfig
+  private scrollMode: ScrollMode
   private sessions: ShellSession[] = []
   private activeIndex = -1
   private routineScheduler: RoutineScheduler
@@ -223,6 +226,7 @@ export class TabManager {
       tabs: options.tabs ?? config.tabs,
       tabModifier: options.tabModifier ?? config.tabModifier ?? config.tab_modifier
     })
+    this.scrollMode = options.scrollMode ?? getScrollMode(config)
     this.routineScheduler = new RoutineScheduler()
   }
 
@@ -258,6 +262,9 @@ export class TabManager {
     const envTheme = detectThemeFromColorFgBg(process.env.COLORFGBG)
 
     if (process.stdout.isTTY) {
+      if (this.scrollMode === 'managed') {
+        process.stdout.write('\x1b[?1049h\x1b[?1000h\x1b[?1006h')
+      }
       process.stdout.write(getTabKeyboardInitSequence(this.tabsConfig))
     }
 
@@ -354,6 +361,7 @@ export class TabManager {
         ...this.options,
         cwd: targetCwd,
         managed: true,
+        scrollMode: this.scrollMode,
         sessionId: tabId,
         persistentSessionId: this.persistentSession?.id,
         conversationsDir,
@@ -828,7 +836,8 @@ export class TabManager {
 
     try {
       if (process.stdout.isTTY) {
-        process.stdout.write('\x1b[?2004l\x1b[?1004l\x1b[=0u\x1b[<u\x1b[<2u\x1b[>4;0m')
+        const managedCleanup = this.scrollMode === 'managed' ? '\x1b[?1000l\x1b[?1006l\x1b[?1049l' : ''
+        process.stdout.write(`\x1b[?2004l\x1b[?1004l\x1b[=0u\x1b[<u\x1b[<2u\x1b[>4;0m${managedCleanup}`)
       }
       if (process.stdin.isTTY) {
         process.stdin.setRawMode(this.wasRaw)

@@ -9,7 +9,10 @@ import {
   getScreenTools,
   readTerminalScreen,
   renderTerminalRows,
-  getTerminalCursorPosition
+  getTerminalCursorPosition,
+  TopBarAnsiTransformer,
+  stripAltScreenSequences,
+  extractSgrMouseEvents
 } from '../src/tools/screen'
 import { extractRegexToolCall } from '../src/brain'
 
@@ -211,6 +214,68 @@ describe('Screen Tools', () => {
         name: 'read_console_screen',
         args: '{}'
       })
+    })
+  })
+
+  describe('managed scrollback screen utilities', () => {
+    it('renders scrolled-back rows when scrollOffset is provided and clamps to baseY', async () => {
+      const terminal = new Terminal({ cols: 40, rows: 3, scrollback: 20, allowProposedApi: true })
+
+      try {
+        await new Promise<void>(resolve => {
+          terminal.write('line-1\r\nline-2\r\nline-3\r\nline-4\r\nline-5\r\nline-6', resolve)
+        })
+
+        const live = renderTerminalRows(terminal, 1, 3, 3, 0)
+        expect(live).toContain('line-4')
+        expect(live).toContain('line-6')
+        expect(live).not.toContain('line-1')
+
+        const scrolled = renderTerminalRows(terminal, 1, 3, 3, 3)
+        expect(scrolled).toContain('\x1b[4;1H')
+        expect(scrolled).toContain('line-1')
+        expect(scrolled).toContain('line-3')
+        expect(scrolled).not.toContain('line-6')
+
+        // Oversized offset clamps to top of scrollback
+        const clamped = renderTerminalRows(terminal, 1, 3, 3, 999)
+        expect(clamped).toContain('line-1')
+      } finally {
+        terminal.dispose()
+      }
+    })
+
+    it('strips alt-screen sequences in managed mode while preserving other DEC modes', () => {
+      const transformer = new TopBarAnsiTransformer()
+      const enter = transformer.transform('\x1b[?1049h', 10, 3, { manageAltScreen: true })
+      expect(enter).not.toContain('1049h')
+      expect(enter).toContain('\x1b[4;10r')
+      expect(enter).toContain('\x1b[4;1H\x1b[2K')
+
+      const combinedEnter = transformer.transform('\x1b[?1049;2004h', 10, 3, { manageAltScreen: true })
+      expect(combinedEnter).toContain('\x1b[?2004h')
+      expect(combinedEnter).not.toContain('1049')
+
+      const exit = transformer.transform('\x1b[?1049l', 10, 3, { manageAltScreen: true })
+      expect(exit).not.toContain('1049l')
+      expect(exit).toContain('\x1b[4;10r')
+
+      expect(stripAltScreenSequences('\x1b[?1049hhello\x1b[?1049l')).toBe('hello')
+      expect(stripAltScreenSequences('\x1b[?1049;2004h\x1b[?25l')).toBe('\x1b[?2004h\x1b[?25l')
+      expect(stripAltScreenSequences('plain text')).toBe('plain text')
+    })
+
+    it('extracts SGR mouse events and returns remaining input text', () => {
+      const noMouse = extractSgrMouseEvents('hello')
+      expect(noMouse).toEqual({ events: [], remaining: 'hello' })
+
+      const mixed = extractSgrMouseEvents('a\x1b[<64;12;8M\x1b[<65;12;8M\x1b[<0;5;4mb')
+      expect(mixed.remaining).toBe('ab')
+      expect(mixed.events).toEqual([
+        { button: 64, col: 12, row: 8, isRelease: false },
+        { button: 65, col: 12, row: 8, isRelease: false },
+        { button: 0, col: 5, row: 4, isRelease: true }
+      ])
     })
   })
 })

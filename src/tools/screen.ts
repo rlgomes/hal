@@ -180,15 +180,18 @@ export function renderTerminalRows(
   terminal: TerminalType,
   startRow: number,
   endRow: number,
-  rowOffset = 0
+  rowOffset = 0,
+  scrollOffset = 0
 ): string {
   const buffer = terminal.buffer.active
   const clampedStart = Math.max(1, startRow)
   const clampedEnd = Math.min(terminal.rows, endRow)
+  const clampedScroll = Math.max(0, Math.min(buffer.baseY, Math.floor(scrollOffset)))
+  const baseLine = buffer.baseY - clampedScroll
   let output = ''
 
   for (let row = clampedStart; row <= clampedEnd; row++) {
-    const lineIndex = buffer.baseY + (row - 1)
+    const lineIndex = baseLine + (row - 1)
     const line = buffer.getLine(lineIndex)
     output += `\x1b[${row + rowOffset};1H\x1b[0m`
     if (!line) {
@@ -236,6 +239,33 @@ export function getTerminalCursorPosition(terminal: TerminalType): { row: number
   }
 }
 
+export interface TopBarTransformOptions {
+  manageAltScreen?: boolean
+}
+
+function buildClearRowsSequence(startRow: number, endRow: number): string {
+  let out = ''
+  for (let row = startRow; row <= endRow; row++) {
+    out += `\x1b[${row};1H\x1b[2K`
+  }
+  return out
+}
+
+export function stripAltScreenSequences(data: string): string {
+  if (!data.includes('\x1b[?')) {
+    return data
+  }
+  // eslint-disable-next-line no-control-regex
+  return data.replace(/\x1b\[\?([\d;]+)([hl])/g, (match, modeList: string, final: string) => {
+    const modes = modeList.split(';').map(part => parseInt(part, 10))
+    if (!modes.some(m => m === 1049 || m === 1047 || m === 47)) {
+      return match
+    }
+    const remaining = modes.filter(m => m !== 1049 && m !== 1047 && m !== 47)
+    return remaining.length > 0 ? `\x1b[?${remaining.join(';')}${final}` : ''
+  })
+}
+
 export class TopBarAnsiTransformer {
   private pending = ''
   private originMode = false
@@ -249,7 +279,8 @@ export class TopBarAnsiTransformer {
     this.originMode = false
   }
 
-  transform(chunk: string, totalRows: number, rowOffset = 1): string {
+  transform(chunk: string, totalRows: number, rowOffset = 1, options: TopBarTransformOptions = {}): string {
+    const manageAltScreen = Boolean(options.manageAltScreen)
     const offset = Math.max(0, rowOffset)
     const firstPhysRow = Math.min(Math.max(1, totalRows), 1 + offset)
     const maxRow = Math.max(firstPhysRow, totalRows)
@@ -297,6 +328,14 @@ export class TopBarAnsiTransformer {
         }
         if (modes.some(m => m === 1049 || m === 1047 || m === 47)) {
           this.originMode = false
+          if (manageAltScreen) {
+            const remaining = modes.filter(m => m !== 1049 && m !== 1047 && m !== 47)
+            const passthrough = remaining.length > 0 ? `\x1b[?${remaining.join(';')}${final}` : ''
+            if (final === 'h') {
+              return `${passthrough}\x1b[${firstPhysRow};${maxRow}r${buildClearRowsSequence(firstPhysRow, maxRow)}\x1b[${firstPhysRow};1H`
+            }
+            return `${passthrough}\x1b7\x1b[${firstPhysRow};${maxRow}r\x1b8`
+          }
           if (final === 'h') {
             return `${match}\x1b[${firstPhysRow};${maxRow}r\x1b[${firstPhysRow};1H`
           }
@@ -355,6 +394,31 @@ export class TopBarAnsiTransformer {
 
 export function shiftAnsiRowsForTopBar(data: string, totalRows: number, rowOffset = 1): string {
   return new TopBarAnsiTransformer().transform(data, totalRows, rowOffset)
+}
+
+export interface SgrMouseEvent {
+  button: number
+  col: number
+  row: number
+  isRelease: boolean
+}
+
+export function extractSgrMouseEvents(chunk: string): { events: SgrMouseEvent[], remaining: string } {
+  if (!chunk.includes('\x1b[<')) {
+    return { events: [], remaining: chunk }
+  }
+  const events: SgrMouseEvent[] = []
+  // eslint-disable-next-line no-control-regex
+  const remaining = chunk.replace(/\x1b\[<(\d+);(\d+);(\d+)([Mm])/g, (_match, btnStr: string, colStr: string, rowStr: string, kind: string) => {
+    events.push({
+      button: parseInt(btnStr, 10),
+      col: parseInt(colStr, 10),
+      row: parseInt(rowStr, 10),
+      isRelease: kind === 'm'
+    })
+    return ''
+  })
+  return { events, remaining }
 }
 
 export function shiftInputRowsForTopBar(chunk: string, totalRows: number, rowOffset = 1): string {

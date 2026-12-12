@@ -84,7 +84,7 @@ const THEMES: Record<TerminalTheme, ThemePalette> = {
     running: '#34c759',
     muted: '#5c5c5c',
     rule: '#a8a8a8',
-    warn: '#a65100',
+    warn: '#d97706',
     danger: '#c01c28',
     corrected: '#7b1fa2'
   },
@@ -168,6 +168,8 @@ export class Spinner {
   private tabBarProvider?: () => TabBarItem[]
   private stateChangeHandler?: () => void
   private savedCursorPos: { row: number, col: number } | null = null
+  private consoleScrollOffset = 0
+  private consoleScrollTotal = 0
 
   constructor(position: StatusBarPosition = 'bottom') {
     this.position = position
@@ -291,6 +293,23 @@ export class Spinner {
 
   getShortcutHint(): string {
     return this.shortcutHint
+  }
+
+  setConsoleScrollIndicator(offset: number, total: number, render = true) {
+    const nextOffset = Math.max(0, Math.floor(offset))
+    const nextTotal = Math.max(nextOffset, Math.floor(total))
+    if (this.consoleScrollOffset === nextOffset && this.consoleScrollTotal === nextTotal) {
+      return
+    }
+    this.consoleScrollOffset = nextOffset
+    this.consoleScrollTotal = nextTotal
+    if (render && !this.paused && !this.chatMode && !this.alertMode && !this.promptMode && !this.responseMode) {
+      this.refresh()
+    }
+  }
+
+  getConsoleScrollOffset(): number {
+    return this.consoleScrollOffset
   }
 
   setupScrollRegion() {
@@ -1913,7 +1932,14 @@ export class Spinner {
         : (this.position === 'top' ? Math.min(Math.floor(targetWidth * 0.35), tabsWidth) : 0))
       : 0
 
-    if (activeMsg) {
+    if (this.consoleScrollOffset > 0) {
+      const scrollLabel = `↑${this.consoleScrollOffset}/${this.consoleScrollTotal} (Esc)`
+      const maxMsgLen = Math.max(0, targetWidth - 4 - leftPrefixLen - 3 - reservedForTabs)
+      if (maxMsgLen >= 6) {
+        const displayScroll = scrollLabel.length > maxMsgLen ? `↑${this.consoleScrollOffset}` : scrollLabel
+        leftSide = `${leftPrefix} ${chalk.hex(palette.rule)(BULLET)} ${chalk.bold.hex(palette.warn)(displayScroll)}`
+      }
+    } else if (activeMsg) {
       const maxMsgLen = Math.max(0, targetWidth - 4 - leftPrefixLen - 3 - reservedForTabs)
       if (maxMsgLen > 0) {
         const rawLeft = activeMsg.trim()

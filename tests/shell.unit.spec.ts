@@ -1026,4 +1026,129 @@ describe('ShellSession unit tests', () => {
 
     session.terminate()
   })
+
+  it('supports managed scrollback with pinned status bar, mouse wheel, keyboard scroll, overlay scroll, and inner-app mouse forwarding', async () => {
+    const origIsTTY = process.stdout.isTTY
+    Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true })
+    const written: string[] = []
+    const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation((chunk: string | Uint8Array) => {
+      written.push(typeof chunk === 'string' ? chunk : chunk.toString())
+      return true
+    })
+
+    try {
+      const { session, pty, raw } = createSession(tmpDir, { managed: false, scrollMode: 'managed', statusBarPosition: 'top' })
+      sessionsToCleanup.push(session)
+      await session.start()
+
+      // Standalone managed mode enters host alt-screen + SGR mouse tracking
+      expect(written.join('')).toContain('\x1b[?1049h\x1b[?1000h\x1b[?1006h')
+      expect(session.isManagedScrollActive()).toBe(true)
+
+      // Emit enough lines to build scrollback in the headless terminal
+      const manyLines = Array.from({ length: 60 }, (_, i) => `scroll-line-${i + 1}`).join('\r\n') + '\r\n'
+      pty.emitData(manyLines)
+      await new Promise<void>(resolve => raw.terminal.write('', resolve))
+      expect(raw.terminal.buffer.active.baseY).toBeGreaterThan(25)
+
+      // Mouse wheel up scrolls into scrollback and pins top bar
+      written.length = 0
+      await session.handleInput('\x1b[<64;10;12M')
+      expect(session.getScrollOffset()).toBe(3)
+      expect(written.join('')).toContain('\x1b[?25l')
+
+      // Shift+PageUp scrolls a full page up; Shift+Up/Down nudge by 1 line
+      await session.handleInput('\x1b[5;2~')
+      const afterPageUp = session.getScrollOffset()
+      expect(afterPageUp).toBeGreaterThan(3)
+      await session.handleInput('\x1b[1;2A')
+      expect(session.getScrollOffset()).toBe(Math.min(raw.terminal.buffer.active.baseY, afterPageUp + 1))
+      await session.handleInput('\x1b[1;2B')
+      expect(session.getScrollOffset()).toBe(afterPageUp)
+
+      // New PTY output while scrolled up is buffered without corrupting stdout and keeps view anchored
+      written.length = 0
+      pty.emitData('live-output-while-scrolled\r\n')
+      await new Promise<void>(resolve => raw.terminal.write('', resolve))
+      expect(written.join('')).not.toContain('live-output-while-scrolled')
+      expect(session.getScrollOffset()).toBeGreaterThanOrEqual(afterPageUp)
+
+      // Non-wheel mouse click is swallowed when inner app doesn't want mouse
+      pty.write.mockClear()
+      await session.handleInput('\x1b[<0;10;12M')
+      expect(pty.write).not.toHaveBeenCalled()
+
+      // Escape returns to live bottom
+      await session.handleInput('\x1b')
+      expect(session.getScrollOffset()).toBe(0)
+
+      // Mouse wheel while chat overlay is open: wheel inside overlay scrolls overlay, outside scrolls console
+      raw.spinner.openChatView([
+        { role: 'user', text: 'q1' },
+        { role: 'hal', text: Array.from({ length: 20 }, (_, i) => `chat-line-${i}`).join('\n') }
+      ])
+      const overlayHeight = raw.spinner.getBarHeight()
+      await session.handleInput(`\x1b[<64;10;${Math.min(2, overlayHeight)}M`)
+      expect(session.getScrollOffset()).toBe(0)
+      await session.handleInput(`\x1b[<64;10;${overlayHeight + 2}M`)
+      expect(session.getScrollOffset()).toBe(3)
+      raw.spinner.collapseChat()
+
+      // Normal typing snaps back to live bottom and forwards key to PTY
+      pty.write.mockClear()
+      await session.handleInput('a')
+      expect(session.getScrollOffset()).toBe(0)
+      expect(pty.write).toHaveBeenCalledWith('a')
+
+      // Inner app enabling mouse tracking forwards mouse events to PTY, and disabling re-enables Hal's mouse tracking
+      pty.emitData('\x1b[?1000h\x1b[?1006h')
+      expect(session.isPtyMouseTrackingEnabled()).toBe(true)
+      pty.write.mockClear()
+      await session.handleInput('\x1b[<64;10;12M')
+      expect(pty.write.mock.calls.map(c => c[0]).join('')).toContain('\x1b[<64;10;9M')
+
+      written.length = 0
+      pty.emitData('\x1b[?1000l\x1b[?1006l')
+      expect(session.isPtyMouseTrackingEnabled()).toBe(false)
+      expect(written.join('')).toContain('\x1b[?1000h\x1b[?1006h')
+
+      // Inner app alt-screen enter/exit does not leak ?1049l to host stdout
+      written.length = 0
+      pty.emitData('\x1b[?1049hINNER_TUI')
+      pty.emitData('\x1b[?1049l')
+      await new Promise<void>(resolve => raw.terminal.write('', resolve))
+      expect(written.join('')).not.toContain('\x1b[?1049l')
+
+      // Cleanup exits host alt-screen and disables mouse tracking
+      written.length = 0
+      session.terminate()
+      expect(written.join('')).toContain('\x1b[?1000l\x1b[?1006l\x1b[?1049l')
+    } finally {
+      writeSpy.mockRestore()
+      Object.defineProperty(process.stdout, 'isTTY', { value: origIsTTY, configurable: true })
+    }
+  })
+
+  it('disables managed alt-screen and mouse tracking when scrollMode is native', async () => {
+    const origIsTTY = process.stdout.isTTY
+    Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true })
+    const written: string[] = []
+    const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation((chunk: string | Uint8Array) => {
+      written.push(typeof chunk === 'string' ? chunk : chunk.toString())
+      return true
+    })
+
+    try {
+      const { session } = createSession(tmpDir, { scrollMode: 'native', statusBarPosition: 'top' })
+      sessionsToCleanup.push(session)
+      await session.start()
+      expect(session.isManagedScrollActive()).toBe(false)
+      expect(written.join('')).not.toContain('\x1b[?1049h\x1b[?1000h')
+      expect(session.scrollViewportBy(3)).toBe(false)
+      session.terminate()
+    } finally {
+      writeSpy.mockRestore()
+      Object.defineProperty(process.stdout, 'isTTY', { value: origIsTTY, configurable: true })
+    }
+  })
 })

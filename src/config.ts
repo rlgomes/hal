@@ -247,6 +247,7 @@ export function getSessionsConfig(config?: Config | SessionsConfig): ResolvedSes
 }
 
 export type StatusBarPosition = 'top' | 'bottom'
+export type ScrollMode = 'managed' | 'native'
 
 export interface StatusBarConfig {
   position?: StatusBarPosition
@@ -301,6 +302,8 @@ export interface Config {
   statusBarPosition?: StatusBarPosition
   status_bar?: StatusBarConfig
   statusBar?: StatusBarConfig
+  scroll_mode?: ScrollMode
+  scrollMode?: ScrollMode
   tab_modifier?: string | string[]
   tabModifier?: string | string[]
   tabs?: TabsConfig
@@ -514,6 +517,19 @@ export function getStatusBarPosition(config?: Config): StatusBarPosition {
     }
   }
   return DEFAULT_STATUS_BAR_POSITION
+}
+
+export const DEFAULT_SCROLL_MODE: ScrollMode = 'managed'
+
+export function getScrollMode(config?: Config): ScrollMode {
+  const raw = config?.scrollMode ?? config?.scroll_mode
+  if (typeof raw === 'string') {
+    const normalized = raw.trim().toLowerCase()
+    if (normalized === 'managed' || normalized === 'native') {
+      return normalized
+    }
+  }
+  return DEFAULT_SCROLL_MODE
 }
 
 export const DEFAULT_HIDDEN_APPS = ['agy']
