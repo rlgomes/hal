@@ -2,7 +2,7 @@ import chalk from 'chalk'
 import stripAnsi from 'strip-ansi'
 import { StatusBarPosition } from './config'
 
-export type SpinnerColor = 'green' | 'orange' | 'yellow' | 'red'
+export type SpinnerColor = 'green' | 'lightGreen' | 'orange' | 'yellow' | 'red'
 export type SpinnerStatus = 'Watching' | 'Working' | 'Thinking' | 'Waiting' | 'Ask' | 'Response' | 'Failed' | 'Listening' | 'Running' | 'Error' | 'Warning'
 export type ChatHistoryRole = 'user' | 'hal' | 'action'
 export type TerminalTheme = 'light' | 'dark'
@@ -37,6 +37,7 @@ interface ThemePalette {
   activeTabText: string
   activeTabBorder: string
   success: string
+  running: string
   muted: string
   rule: string
   warn: string
@@ -80,6 +81,7 @@ const THEMES: Record<TerminalTheme, ThemePalette> = {
     activeTabText: '#000000',
     activeTabBorder: '#1f90b8',
     success: '#1b7f37',
+    running: '#34c759',
     muted: '#5c5c5c',
     rule: '#a8a8a8',
     warn: '#a65100',
@@ -94,6 +96,7 @@ const THEMES: Record<TerminalTheme, ThemePalette> = {
     activeTabText: '#ffffff',
     activeTabBorder: '#9bf4fb',
     success: '#57d176',
+    running: '#a3f7b5',
     muted: '#a0a0a0',
     rule: '#5a5a5a',
     warn: '#f0a04b',
@@ -1137,6 +1140,14 @@ export class Spinner {
     return `${border} ${innerStyled}${' '.repeat(padLen)} ${border}`
   }
 
+  private getTabDotColor(color?: SpinnerColor): string {
+    const palette = this.palette()
+    if (color === 'red') return palette.danger
+    if (color === 'lightGreen') return palette.running
+    if (color === 'orange' || color === 'yellow') return palette.warn
+    return palette.success
+  }
+
   private formatSingleTab(item: TabBarItem, maxLabelLen: number | null): { styled: string, len: number } {
     const palette = this.palette()
     let rawLabel = item.label
@@ -1169,9 +1180,7 @@ export class Spinner {
         rawLabel = trimmed
       }
     }
-    const dotColor = item.color === 'red'
-      ? palette.danger
-      : (item.color === 'orange' || item.color === 'yellow' ? palette.warn : palette.success)
+    const dotColor = this.getTabDotColor(item.color)
     const dot = chalk.bold.hex(dotColor)(TAB_STATUS_DOT)
 
     text = rawLabel ? `${item.index}: ${rawLabel}` : `${item.index}`
@@ -1309,9 +1318,7 @@ export class Spinner {
       }
     }
 
-    const dotColor = item.color === 'red'
-      ? palette.danger
-      : (item.color === 'orange' || item.color === 'yellow' ? palette.warn : palette.success)
+    const dotColor = this.getTabDotColor(item.color)
     const dot = chalk.bold.hex(dotColor)(TAB_STATUS_DOT)
 
     text = rawLabel ? `${item.index}: ${rawLabel}` : `${item.index}`

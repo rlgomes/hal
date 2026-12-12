@@ -991,4 +991,39 @@ describe('ShellSession unit tests', () => {
       else process.env.REAL_LLM = origReal
     }
   })
+
+  it('reports tab status as green when idle, lightGreen for long-running apps, yellow on inactive output, and red on inactive failure', async () => {
+    const onStateChange = vi.fn()
+    const { session, pty, raw } = createSession(tmpDir, { onStateChange })
+    sessionsToCleanup.push(session)
+    await session.start()
+
+    const fgSpy = vi.spyOn(raw, 'isForegroundProcessRunning').mockReturnValue(false)
+    expect(session.getTabStatus().color).toBe('green')
+
+    // Long-running foreground app (e.g. agy, vim, ssh) -> lightGreen
+    fgSpy.mockReturnValue(true)
+    expect(session.getTabStatus().color).toBe('lightGreen')
+
+    // Detach (tab goes inactive): still lightGreen until output arrives
+    session.detach()
+    expect(session.getTabStatus().color).toBe('lightGreen')
+
+    // Output while inactive -> yellow
+    pty.emitData('background output\r\n')
+    expect(session.getTabStatus().color).toBe('yellow')
+    expect(session.getTabStatus().hasActivity).toBe(true)
+    expect(onStateChange).toHaveBeenCalled()
+
+    // Process exiting with failure while inactive -> red (takes precedence over prompt output)
+    fgSpy.mockReturnValue(false)
+    pty.emitData('\x1b]133;D;1\x07$ ')
+    expect(session.getTabStatus().color).toBe('red')
+
+    // Re-attaching clears unread failure/activity back to green when idle
+    session.attach()
+    expect(session.getTabStatus().color).toBe('green')
+
+    session.terminate()
+  })
 })

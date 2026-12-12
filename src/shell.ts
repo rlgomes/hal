@@ -382,6 +382,7 @@ export class ShellSession implements InteractionHandler {
   private tabsConfig: ResolvedTabsConfig
   private isActive = true
   private hasUnreadActivity = false
+  private hasUnreadFailure = false
   private onStateChangeCallback?: () => void
   private onExitCallback?: (session: ShellSession) => void
   private onReloadCallback?: (cwd: string) => void
@@ -1015,10 +1016,19 @@ export class ShellSession implements InteractionHandler {
 
   getTabStatus(): { color: SpinnerColor, hasActivity: boolean } {
     const spinnerColor = this.spinner.getStatusColor()
-    const color: SpinnerColor = (spinnerColor === 'green' && this.isForegroundProcessRunning())
-      ? 'orange'
-      : spinnerColor
-    const hasActivity = this.hasUnreadActivity || this.isProcessing || this.waitingForCommandConfirm || this.waitingForSecurityConfirm || Boolean(this.activeInteractionPrompt) || color !== 'green'
+    let color: SpinnerColor
+    if (spinnerColor === 'red' || (!this.isActive && this.hasUnreadFailure)) {
+      color = 'red'
+    } else if (!this.isActive && this.hasUnreadActivity) {
+      color = 'yellow'
+    } else if (spinnerColor === 'orange' || spinnerColor === 'yellow') {
+      color = spinnerColor
+    } else if (this.isForegroundProcessRunning()) {
+      color = 'lightGreen'
+    } else {
+      color = 'green'
+    }
+    const hasActivity = this.hasUnreadActivity || this.hasUnreadFailure || this.isProcessing || this.waitingForCommandConfirm || this.waitingForSecurityConfirm || Boolean(this.activeInteractionPrompt) || color !== 'green'
     return { color, hasActivity }
   }
 
@@ -1061,6 +1071,7 @@ export class ShellSession implements InteractionHandler {
 
     this.isActive = true
     this.hasUnreadActivity = false
+    this.hasUnreadFailure = false
     this.topBarTransformer.clearPending()
 
     if (this.terminal.cols !== cols || this.terminal.rows !== rows) {
@@ -1378,6 +1389,9 @@ export class ShellSession implements InteractionHandler {
               }
             }
           }
+        } else if (!this.hasUnreadActivity) {
+          this.hasUnreadActivity = true
+          this.onStateChangeCallback?.()
         }
       }
 
@@ -1574,6 +1588,11 @@ export class ShellSession implements InteractionHandler {
     this.lastExitCode = exitCode
     if (this.pendingRestoredCommand) {
       this.scheduleRestoredCommandFlush(isMockLLM() ? 50 : 200)
+    }
+    const isFailure = exitCode !== 0 && exitCode !== 130 && exitCode !== 143
+    if (!this.isActive) {
+      this.hasUnreadFailure = isFailure
+      this.onStateChangeCallback?.()
     }
     const input = stripAnsi(this.pendingInput).trim()
 

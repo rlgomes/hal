@@ -1473,6 +1473,28 @@ describe('spinner', () => {
       expect(darkBottomRaw).not.toContain('\x1b[48;2;28;62;72m')
       expect(darkBottomRaw).toContain('\x1b[1m\x1b[38;2;255;255;255m1: hal')
       expect(darkBottomRaw).toContain('\x1b[2m\x1b[38;2;160;160;160m2: api')
+
+      // Tab status dot colors: green (idle), lightGreen (running app), yellow (unread output), red (failed)
+      topSpinner.setTheme('light')
+      topSpinner.setTabBarProvider(() => [
+        { index: 1, label: 'idle', active: true, color: 'green' },
+        { index: 2, label: 'vim', active: false, color: 'lightGreen' },
+        { index: 3, label: 'logs', active: false, color: 'yellow' },
+        { index: 4, label: 'err', active: false, color: 'red' }
+      ])
+      topSpinner.idle(true)
+      const lightDotsRaw = writtenChunks[writtenChunks.length - 1]
+      expect(lightDotsRaw).toContain('\x1b[1m\x1b[38;2;27;127;55m●')   // green #1b7f37
+      expect(lightDotsRaw).toContain('\x1b[1m\x1b[38;2;52;199;89m●')  // lightGreen #34c759
+      expect(lightDotsRaw).toContain('\x1b[1m\x1b[38;2;166;81;0m●')   // yellow #a65100
+      expect(lightDotsRaw).toContain('\x1b[1m\x1b[38;2;192;28;40m●')  // red #c01c28
+
+      topSpinner.setTheme('dark')
+      const darkDotsRaw = writtenChunks[writtenChunks.length - 1]
+      expect(darkDotsRaw).toContain('\x1b[1m\x1b[38;2;87;209;118m●')  // green #57d176
+      expect(darkDotsRaw).toContain('\x1b[1m\x1b[38;2;163;247;181m●') // lightGreen #a3f7b5
+      expect(darkDotsRaw).toContain('\x1b[1m\x1b[38;2;240;160;75m●')  // yellow #f0a04b
+      expect(darkDotsRaw).toContain('\x1b[1m\x1b[38;2;255;107;107m●') // red #ff6b6b
     } finally {
       chalk.level = origChalkLevel
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
