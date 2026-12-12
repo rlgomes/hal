@@ -5,7 +5,7 @@ import * as fs from 'fs'
 
 export const TEST_TIMEOUT = process.env.TEST_TIMEOUT
   ? parseInt(process.env.TEST_TIMEOUT, 10)
-  : (process.env.CI ? 300_000 : 120_000)
+  : (process.env.CI ? 300_000 : 20_000)
 
 export function isMockLLM(): boolean {
   if (process.env.REAL_LLM === 'true') {

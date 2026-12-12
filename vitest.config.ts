@@ -9,7 +9,7 @@ const isCoverage = process.argv.includes('--coverage')
 const mockBinDir = path.resolve(import.meta.dirname ?? process.cwd(), 'tests/bin')
 const testTimeout = process.env.TEST_TIMEOUT
   ? parseInt(process.env.TEST_TIMEOUT, 10)
-  : (process.env.CI ? 300 * 1000 : 120 * 1000)
+  : (process.env.CI ? 300 * 1000 : 20 * 1000)
 
 if (isCoverage) {
   process.on('exit', () => {

@@ -1313,55 +1313,63 @@ describe('spinner', () => {
         { index: 2, label: 'logs', active: false, color: 'orange' }
       ])
 
-      // Prompt mode expands to 3 rows: framed prompt on row 1, framed 2-line tab header on rows 2-3
+      // Prompt mode expands to 4 rows: framed prompt on row 1, framed 3-line tab header on rows 2-4
       writtenChunks.length = 0
       spinner.prompt('list files')
-      expect(spinner.getBarHeight()).toBe(3)
+      expect(spinner.getBarHeight()).toBe(4)
       const promptRaw = writtenChunks[writtenChunks.length - 1]
       expect(extractRow(promptRaw, 1).startsWith('┃ > list files')).toBe(true)
       expect(extractRow(promptRaw, 1).endsWith('┃')).toBe(true)
-      expect(extractRow(promptRaw, 2).startsWith('┃ ┏━━━━━━━━━━━┓ ┌───────────┐')).toBe(true)
-      expect(extractRow(promptRaw, 2)).toContain('Ask')
+      expect(extractRow(promptRaw, 2).startsWith('┃ ┏━━━━━━━━━━━┓┌───────────┐')).toBe(true)
       expect(extractRow(promptRaw, 2).endsWith(' ┃')).toBe(true)
-      expect(extractRow(promptRaw, 3).startsWith('┗━┛ ● 1: bash ┗━┙ ● 2: logs ┕━')).toBe(true)
-      expect(extractRow(promptRaw, 3).endsWith('━┛')).toBe(true)
+      expect(extractRow(promptRaw, 3).startsWith('┃ ┃ ● 1: bash ┃│ ● 2: logs │')).toBe(true)
+      expect(extractRow(promptRaw, 3)).toContain('Ask')
+      expect(extractRow(promptRaw, 3).endsWith(' ┃')).toBe(true)
+      expect(extractRow(promptRaw, 4).startsWith('┗━┛           ┗┷━━━━━━━━━━━┷━')).toBe(true)
+      expect(extractRow(promptRaw, 4).endsWith('━┛')).toBe(true)
 
-      // Chat mode with history puts history above prompt and 2-line curled-up tab header at bottom
+      // Chat mode with history puts history above prompt and 3-line curled-up tab header at bottom
       writtenChunks.length = 0
       spinner.addChatPrompt('hello')
       spinner.addChatResponse('Hi there!')
-      expect(spinner.getBarHeight()).toBe(5)
+      expect(spinner.getBarHeight()).toBe(6)
       const chatRaw = writtenChunks[writtenChunks.length - 1]
       expect(extractRow(chatRaw, 1)).toContain('you › hello')
       expect(extractRow(chatRaw, 2)).toContain('Hi there!')
       expect(extractRow(chatRaw, 3).startsWith('┃ > ')).toBe(true)
-      expect(extractRow(chatRaw, 4).startsWith('┃ ┏━━━━━━━━━━━┓ ┌───────────┐')).toBe(true)
+      expect(extractRow(chatRaw, 4).startsWith('┃ ┏━━━━━━━━━━━┓┌───────────┐')).toBe(true)
       expect(extractRow(chatRaw, 4).endsWith(' ┃')).toBe(true)
-      expect(extractRow(chatRaw, 5).startsWith('┗━┛ ● 1: bash ┗━┙ ● 2: logs ┕━')).toBe(true)
-      expect(extractRow(chatRaw, 5).endsWith('━┛')).toBe(true)
+      expect(extractRow(chatRaw, 5).startsWith('┃ ┃ ● 1: bash ┃│ ● 2: logs │')).toBe(true)
+      expect(extractRow(chatRaw, 5).endsWith(' ┃')).toBe(true)
+      expect(extractRow(chatRaw, 6).startsWith('┗━┛           ┗┷━━━━━━━━━━━┷━')).toBe(true)
+      expect(extractRow(chatRaw, 6).endsWith('━┛')).toBe(true)
 
-      // Collapsing chat returns to 2-line top status bar with curled-up ends
+      // Collapsing chat returns to 3-line top status bar with curled-up ends
       writtenChunks.length = 0
       spinner.collapseChat()
-      expect(spinner.getBarHeight()).toBe(2)
+      expect(spinner.getBarHeight()).toBe(3)
       const collapsedRaw = writtenChunks[writtenChunks.length - 1]
-      expect(extractRow(collapsedRaw, 1).startsWith('┃ ┏━━━━━━━━━━━┓ ┌───────────┐')).toBe(true)
+      expect(extractRow(collapsedRaw, 1).startsWith('┃ ┏━━━━━━━━━━━┓┌───────────┐')).toBe(true)
       expect(extractRow(collapsedRaw, 1).endsWith(' ┃')).toBe(true)
-      expect(extractRow(collapsedRaw, 2).startsWith('┗━┛ ● 1: bash ┗━┙ ● 2: logs ┕━')).toBe(true)
-      expect(extractRow(collapsedRaw, 2).endsWith('━┛')).toBe(true)
+      expect(extractRow(collapsedRaw, 2).startsWith('┃ ┃ ● 1: bash ┃│ ● 2: logs │')).toBe(true)
+      expect(extractRow(collapsedRaw, 2).endsWith(' ┃')).toBe(true)
+      expect(extractRow(collapsedRaw, 3).startsWith('┗━┛           ┗┷━━━━━━━━━━━┷━')).toBe(true)
+      expect(extractRow(collapsedRaw, 3).endsWith('━┛')).toBe(true)
 
-      // Alert dialog also keeps 2-line tab header with curled-up sides
+      // Alert dialog also keeps 3-line tab header with curled-up sides
       writtenChunks.length = 0
       spinner.showAlert('Dangerous command detected', 'Proceed? [y/N]: ', 'Warning', 'red')
-      expect(spinner.getBarHeight()).toBe(4)
+      expect(spinner.getBarHeight()).toBe(5)
       const alertRaw = writtenChunks[writtenChunks.length - 1]
       expect(extractRow(alertRaw, 1)).toContain('Dangerous command detected')
       expect(extractRow(alertRaw, 2)).toContain('Proceed? [y/N]: ')
-      expect(extractRow(alertRaw, 3).startsWith('┃ ┏━━━━━━━━━━━┓ ┌───────────┐')).toBe(true)
-      expect(extractRow(alertRaw, 3)).toContain('Warning')
+      expect(extractRow(alertRaw, 3).startsWith('┃ ┏━━━━━━━━━━━┓┌───────────┐')).toBe(true)
       expect(extractRow(alertRaw, 3).endsWith(' ┃')).toBe(true)
-      expect(extractRow(alertRaw, 4).startsWith('┗━┛ ● 1: bash ┗━┙ ● 2: logs ┕━')).toBe(true)
-      expect(extractRow(alertRaw, 4).endsWith('━┛')).toBe(true)
+      expect(extractRow(alertRaw, 4).startsWith('┃ ┃ ● 1: bash ┃│ ● 2: logs │')).toBe(true)
+      expect(extractRow(alertRaw, 4)).toContain('Warning')
+      expect(extractRow(alertRaw, 4).endsWith(' ┃')).toBe(true)
+      expect(extractRow(alertRaw, 5).startsWith('┗━┛           ┗┷━━━━━━━━━━━┷━')).toBe(true)
+      expect(extractRow(alertRaw, 5).endsWith('━┛')).toBe(true)
       spinner.collapseAlert()
 
       // Collapsed top bar without tabs also curls up both ends
@@ -1369,8 +1377,8 @@ describe('spinner', () => {
       writtenChunks.length = 0
       spinner.idle(true)
       const collapsedNoTabsRaw = writtenChunks[writtenChunks.length - 1]
-      expect(extractRow(collapsedNoTabsRaw, 2).startsWith('┗━━')).toBe(true)
-      expect(extractRow(collapsedNoTabsRaw, 2).endsWith('━━┛')).toBe(true)
+      expect(extractRow(collapsedNoTabsRaw, 3).startsWith('┗━━')).toBe(true)
+      expect(extractRow(collapsedNoTabsRaw, 3).endsWith('━━┛')).toBe(true)
 
       // Expanded top prompt without tabs still curls up both sides
       writtenChunks.length = 0
@@ -1378,8 +1386,19 @@ describe('spinner', () => {
       const noTabsRaw = writtenChunks[writtenChunks.length - 1]
       expect(extractRow(noTabsRaw, 2).startsWith('┃ ')).toBe(true)
       expect(extractRow(noTabsRaw, 2).endsWith(' ┃')).toBe(true)
-      expect(extractRow(noTabsRaw, 3).startsWith('┗━━')).toBe(true)
-      expect(extractRow(noTabsRaw, 3).endsWith('━━┛')).toBe(true)
+      expect(extractRow(noTabsRaw, 3).startsWith('┃ ')).toBe(true)
+      expect(extractRow(noTabsRaw, 3).endsWith(' ┃')).toBe(true)
+      expect(extractRow(noTabsRaw, 4).startsWith('┗━━')).toBe(true)
+      expect(extractRow(noTabsRaw, 4).endsWith('━━┛')).toBe(true)
+
+      // Compact 3-row terminal fallback in top prompt mode
+      Object.defineProperty(process.stdout, 'rows', { value: 3, configurable: true })
+      writtenChunks.length = 0
+      spinner.prompt('compact')
+      const compactRaw = writtenChunks[writtenChunks.length - 1]
+      expect(extractRow(compactRaw, 1)).toContain('> compact')
+      expect(extractRow(compactRaw, 2)).toContain('Ask')
+      expect(extractRow(compactRaw, 3).startsWith('┗')).toBe(true)
 
       // Tiny 2-row terminal fallback in top prompt mode
       Object.defineProperty(process.stdout, 'rows', { value: 2, configurable: true })

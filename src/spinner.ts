@@ -61,15 +61,14 @@ const BORDER_VERTICAL = '┃'
 
 const TAB_INACTIVE_TOP_LEFT = '┌'
 const TAB_INACTIVE_TOP_RIGHT = '┐'
-const TAB_INACTIVE_BOTTOM_LEFT = '┕'
-const TAB_INACTIVE_BOTTOM_RIGHT = '┙'
+const TAB_INACTIVE_BOTTOM_JUNCTION = '┷'
 const TAB_INACTIVE_HORIZONTAL = '─'
 const TAB_INACTIVE_VERTICAL = '│'
 
 const BASE_BAR_HEIGHT = 1
-const TOP_BASE_BAR_HEIGHT = 2
+const TOP_BASE_BAR_HEIGHT = 3
 const BASE_DIALOG_HEIGHT = 2
-const TOP_BASE_DIALOG_HEIGHT = 3
+const TOP_BASE_DIALOG_HEIGHT = 4
 const USER_PREFIX = `you ${OVERFLOW_RIGHT} `
 
 const THEMES: Record<TerminalTheme, ThemePalette> = {
@@ -1194,9 +1193,9 @@ export class Spinner {
   private formatTabStrip(items: TabBarItem[], maxWidth: number): { styled: string, visibleLen: number } | null {
     const palette = this.palette()
     const modes: Array<{ maxLabelLen: number | null, sep: string }> = [
-      { maxLabelLen: null, sep: ' ' },
-      { maxLabelLen: 16, sep: ' ' },
-      { maxLabelLen: 0, sep: ' ' }
+      { maxLabelLen: null, sep: '' },
+      { maxLabelLen: 16, sep: '' },
+      { maxLabelLen: 0, sep: '' }
     ]
 
     if (!items || items.length === 0 || maxWidth < 3) return null
@@ -1214,7 +1213,7 @@ export class Spinner {
 
     const activeIdx = Math.max(0, items.findIndex(item => item.active))
     const compactParts = items.map(item => this.formatSingleTab(item, 0))
-    const sep = ' '
+    const sep = ''
     let start = activeIdx
     let end = activeIdx
     let currentLen = compactParts[activeIdx].len
@@ -1269,7 +1268,7 @@ export class Spinner {
     return { styled, visibleLen }
   }
 
-  private formatSingleTopTab(item: TabBarItem, maxLabelLen: number | null): { top: string, bottom: string, len: number } {
+  private formatSingleTopTab(item: TabBarItem, maxLabelLen: number | null): { top: string, middle: string, bottom: string, len: number } {
     const palette = this.palette()
     let rawLabel = item.label
     let text = ''
@@ -1278,21 +1277,25 @@ export class Spinner {
       text = `${item.index}`
       const cap = `${BORDER_TOP_LEFT}${BORDER_HORIZONTAL.repeat(text.length)}${BORDER_TOP_RIGHT}`
       if (item.active) {
+        const wall = chalk.bold.hex(palette.activeTabBorder)(BORDER_VERTICAL)
         const leftCorner = chalk.bold.hex(palette.activeTabBorder)(BORDER_BOTTOM_RIGHT)
         const rightCorner = chalk.bold.hex(palette.activeTabBorder)(BORDER_BOTTOM_LEFT)
         const activeText = chalk.bold.hex(palette.activeTabText)(text)
         return {
           top: chalk.bold.hex(palette.activeTabBorder)(cap),
-          bottom: `${leftCorner}${activeText}${rightCorner}`,
+          middle: `${wall}${activeText}${wall}`,
+          bottom: `${leftCorner}${' '.repeat(text.length)}${rightCorner}`,
           len: text.length + 2
         }
       }
-      const leftCorner = chalk.dim.hex(palette.rule)(TAB_INACTIVE_BOTTOM_RIGHT)
-      const rightCorner = chalk.dim.hex(palette.rule)(TAB_INACTIVE_BOTTOM_LEFT)
+      const wall = chalk.dim.hex(palette.rule)(TAB_INACTIVE_VERTICAL)
+      const junction = chalk.hex(palette.accent)(TAB_INACTIVE_BOTTOM_JUNCTION)
+      const bottomFill = chalk.hex(palette.accent)(BORDER_HORIZONTAL.repeat(text.length))
       const lightCap = `${TAB_INACTIVE_TOP_LEFT}${TAB_INACTIVE_HORIZONTAL.repeat(text.length)}${TAB_INACTIVE_TOP_RIGHT}`
       return {
         top: chalk.dim.hex(palette.rule)(lightCap),
-        bottom: `${leftCorner}${chalk.dim.hex(palette.muted)(text)}${rightCorner}`,
+        middle: `${wall}${chalk.dim.hex(palette.muted)(text)}${wall}`,
+        bottom: `${junction}${bottomFill}${junction}`,
         len: text.length + 2
       }
     }
@@ -1316,29 +1319,35 @@ export class Spinner {
     const cap = `${BORDER_TOP_LEFT}${BORDER_HORIZONTAL.repeat(innerLen)}${BORDER_TOP_RIGHT}`
 
     if (item.active) {
+      const wall = chalk.bold.hex(palette.activeTabBorder)(BORDER_VERTICAL)
       const leftCorner = chalk.bold.hex(palette.activeTabBorder)(BORDER_BOTTOM_RIGHT)
       const rightCorner = chalk.bold.hex(palette.activeTabBorder)(BORDER_BOTTOM_LEFT)
       return {
         top: chalk.bold.hex(palette.activeTabBorder)(cap),
-        bottom: `${leftCorner} ${dot} ${chalk.bold.hex(palette.activeTabText)(text)} ${rightCorner}`,
+        middle: `${wall} ${dot} ${chalk.bold.hex(palette.activeTabText)(text)} ${wall}`,
+        bottom: `${leftCorner}${' '.repeat(innerLen)}${rightCorner}`,
         len: innerLen + 2
       }
     }
 
-    const leftCorner = chalk.dim.hex(palette.rule)(TAB_INACTIVE_BOTTOM_RIGHT)
-    const rightCorner = chalk.dim.hex(palette.rule)(TAB_INACTIVE_BOTTOM_LEFT)
+    const wall = chalk.dim.hex(palette.rule)(TAB_INACTIVE_VERTICAL)
+    const junction = chalk.hex(palette.accent)(TAB_INACTIVE_BOTTOM_JUNCTION)
+    const bottomFill = chalk.hex(palette.accent)(BORDER_HORIZONTAL.repeat(innerLen))
     const lightCap = `${TAB_INACTIVE_TOP_LEFT}${TAB_INACTIVE_HORIZONTAL.repeat(innerLen)}${TAB_INACTIVE_TOP_RIGHT}`
     return {
       top: chalk.dim.hex(palette.rule)(lightCap),
-      bottom: `${leftCorner} ${dot} ${chalk.dim.hex(palette.muted)(text)} ${rightCorner}`,
+      middle: `${wall} ${dot} ${chalk.dim.hex(palette.muted)(text)} ${wall}`,
+      bottom: `${junction}${bottomFill}${junction}`,
       len: innerLen + 2
     }
   }
 
-  private formatTopTabStrip(items: TabBarItem[], maxWidth: number): { top: string, bottom: string, visibleLen: number } | null {
+  private formatTopTabStrip(items: TabBarItem[], maxWidth: number): { top: string, middle: string, bottom: string, visibleLen: number } | null {
     const palette = this.palette()
-    const topSep = ' '
-    const bottomSep = chalk.hex(palette.accent)(BORDER_HORIZONTAL)
+    const topSep = ''
+    const middleSep = ''
+    const bottomSep = ''
+    const overflowSep = chalk.hex(palette.accent)(BORDER_HORIZONTAL)
     const modes: Array<{ maxLabelLen: number | null }> = [
       { maxLabelLen: null },
       { maxLabelLen: 16 },
@@ -1349,10 +1358,11 @@ export class Spinner {
 
     for (const mode of modes) {
       const parts = items.map(item => this.formatSingleTopTab(item, mode.maxLabelLen))
-      const totalLen = parts.reduce((sum, part, idx) => sum + part.len + (idx > 0 ? 1 : 0), 0)
+      const totalLen = parts.reduce((sum, part) => sum + part.len, 0)
       if (totalLen <= maxWidth) {
         return {
           top: parts.map(part => part.top).join(topSep),
+          middle: parts.map(part => part.middle).join(middleSep),
           bottom: parts.map(part => part.bottom).join(bottomSep),
           visibleLen: totalLen
         }
@@ -1375,7 +1385,7 @@ export class Spinner {
       if (end < items.length - 1) {
         const nextRightInd = end + 1 < items.length - 1 ? 2 : 0
         const nextLeftInd = start > 0 ? 2 : 0
-        const candidate = currentLen + 1 + compactParts[end + 1].len
+        const candidate = currentLen + compactParts[end + 1].len
         if (candidate + nextLeftInd + nextRightInd <= maxWidth) {
           end++
           currentLen = candidate
@@ -1386,7 +1396,7 @@ export class Spinner {
       if (start > 0) {
         const nextLeftInd = start - 1 > 0 ? 2 : 0
         const nextRightInd = end < items.length - 1 ? 2 : 0
-        const candidate = currentLen + 1 + compactParts[start - 1].len
+        const candidate = currentLen + compactParts[start - 1].len
         if (candidate + nextLeftInd + nextRightInd <= maxWidth) {
           start--
           currentLen = candidate
@@ -1401,29 +1411,33 @@ export class Spinner {
 
     const visibleParts = compactParts.slice(start, end + 1)
     let top = visibleParts.map(part => part.top).join(topSep)
+    let middle = visibleParts.map(part => part.middle).join(middleSep)
     let bottom = visibleParts.map(part => part.bottom).join(bottomSep)
     let visibleLen = currentLen
 
     if (start > 0) {
       top = `  ${top}`
-      bottom = `${chalk.hex(palette.muted)(OVERFLOW_LEFT)}${bottomSep}${bottom}`
+      middle = `${chalk.hex(palette.muted)(OVERFLOW_LEFT)} ${middle}`
+      bottom = `${overflowSep}${overflowSep}${bottom}`
       visibleLen += 2
     }
     if (end < items.length - 1) {
       top = `${top}  `
-      bottom = `${bottom}${bottomSep}${chalk.hex(palette.muted)(OVERFLOW_RIGHT)}`
+      middle = `${middle} ${chalk.hex(palette.muted)(OVERFLOW_RIGHT)}`
+      bottom = `${bottom}${overflowSep}${overflowSep}`
       visibleLen += 2
     }
 
-    return { top, bottom, visibleLen }
+    return { top, middle, bottom, visibleLen }
   }
 
-  private buildTopStatusRows(targetWidth: number, leftSide: string): { topRow: string, bottomRow: string } {
+  private buildTopStatusRows(targetWidth: number, leftSide: string): { topRow: string, middleRow: string, bottomRow: string } {
     const palette = this.palette()
     const tabs = this.tabBarProvider?.() || []
     const statusLen = stripAnsi(leftSide).length
     const border = chalk.hex(palette.accent)(BORDER_VERTICAL)
     const leadTop = `${border} `
+    const leadMiddle = `${border} `
     const leadBottom = chalk.hex(palette.accent)(`${BORDER_BOTTOM_LEFT}${BORDER_HORIZONTAL}`)
     const rightWall = ` ${border}`
     const rightCorner = chalk.hex(palette.accent)(BORDER_BOTTOM_RIGHT)
@@ -1432,10 +1446,12 @@ export class Spinner {
 
     if (tabStrip) {
       const prefixLen = 2 + tabStrip.visibleLen
+      const topFillLen = Math.max(0, targetWidth - prefixLen - 2)
       const gapLen = Math.max(1, targetWidth - prefixLen - statusLen - 2)
       const bottomFillLen = Math.max(0, targetWidth - prefixLen - 1)
       return {
-        topRow: `${leadTop}${tabStrip.top}${' '.repeat(gapLen)}${leftSide}${rightWall}`,
+        topRow: `${leadTop}${tabStrip.top}${' '.repeat(topFillLen)}${rightWall}`,
+        middleRow: `${leadMiddle}${tabStrip.middle}${' '.repeat(gapLen)}${leftSide}${rightWall}`,
         bottomRow: `${leadBottom}${tabStrip.bottom}${chalk.hex(palette.accent)(BORDER_HORIZONTAL.repeat(bottomFillLen))}${rightCorner}`
       }
     }
@@ -1447,7 +1463,8 @@ export class Spinner {
     const padLen = Math.max(0, targetWidth - statusLen - 4)
 
     return {
-      topRow: `${leadTop}${' '.repeat(padLen)}${leftSide}${rightWall}`,
+      topRow: `${leadTop}${' '.repeat(Math.max(0, targetWidth - 4))}${rightWall}`,
+      middleRow: `${leadMiddle}${' '.repeat(padLen)}${leftSide}${rightWall}`,
       bottomRow
     }
   }
@@ -1542,8 +1559,9 @@ export class Spinner {
 
     const isTop = this.position === 'top'
     const headerIdx = isTop ? K - 1 : 0
-    const headerTopIdx = isTop ? K - 2 : -1
-    const promptIdx = isTop ? K - 3 : K - 1
+    const headerMidIdx = isTop ? K - 2 : -1
+    const headerTopIdx = isTop ? K - 3 : -1
+    const promptIdx = isTop ? K - 4 : K - 1
     const eyeGlyph = HAL_EYE
     const eye = this.alertColor === 'red' ? chalk.bold.hex(palette.danger)(eyeGlyph) : chalk.bold.hex(palette.warn)(eyeGlyph)
     const statusText = this.alertColor === 'red' ? chalk.bold.hex(palette.danger)(this.alertStatus) : chalk.bold.hex(palette.warn)(this.alertStatus)
@@ -1558,6 +1576,8 @@ export class Spinner {
 
       if (isTop && i === headerTopIdx && topHeaderRows) {
         content = topHeaderRows.topRow
+      } else if (isTop && i === headerMidIdx && topHeaderRows) {
+        content = topHeaderRows.middleRow
       } else if (i === headerIdx) {
         content = topHeaderRows
           ? topHeaderRows.bottomRow
@@ -1632,8 +1652,9 @@ export class Spinner {
 
     const isTop = this.position === 'top'
     const headerIdx = isTop ? K - 1 : 0
-    const headerTopIdx = isTop ? K - 2 : -1
-    const promptIdx = isTop ? K - 3 : K - 1
+    const headerMidIdx = isTop ? K - 2 : -1
+    const headerTopIdx = isTop ? K - 3 : -1
+    const promptIdx = isTop ? K - 4 : K - 1
     const eyeGlyph = HAL_EYE
     const eye = this.chatThinking ? chalk.bold.hex(palette.warn)(eyeGlyph) : chalk.bold.hex(palette.accent)(eyeGlyph)
     const statusText = this.chatThinking ? chalk.bold.hex(palette.warn)('Thinking') : chalk.bold.hex(palette.accent)('Ask')
@@ -1653,6 +1674,8 @@ export class Spinner {
 
       if (isTop && i === headerTopIdx && topHeaderRows) {
         content = topHeaderRows.topRow
+      } else if (isTop && i === headerMidIdx && topHeaderRows) {
+        content = topHeaderRows.middleRow
       } else if (i === headerIdx) {
         content = topHeaderRows
           ? topHeaderRows.bottomRow
@@ -1876,7 +1899,7 @@ export class Spinner {
     let leftSide = leftPrefix
 
     const tabs = this.tabBarProvider?.() || []
-    const tabsWidth = tabs.reduce((sum, tab, idx) => sum + tab.label.length + 7 + (idx > 0 ? 2 : 0), 0)
+    const tabsWidth = tabs.reduce((sum, tab) => sum + tab.label.length + 7, 0)
     const reservedForTabs = tabs.length > 0
       ? (!activeMsg
         ? Math.min(Math.floor(targetWidth * 0.6), tabsWidth)
@@ -1911,14 +1934,14 @@ export class Spinner {
     }
 
     if (this.position === 'top') {
-      this.renderTopTwoLineBar(leftSide)
+      this.renderTopThreeLineBar(leftSide)
       return
     }
 
     this.renderSingleLineBar(leftSide)
   }
 
-  private renderTopTwoLineBar(leftSide: string) {
+  private renderTopThreeLineBar(leftSide: string) {
     const palette = this.palette()
     const cols = process.stdout.columns || 80
     const rows = process.stdout.rows || 24
@@ -1932,13 +1955,15 @@ export class Spinner {
       return bgSeq ? `${colored}${bgSeq}\x1b[K\x1b[0m` : `${colored}\x1b[K`
     }
 
-    const { topRow, bottomRow } = this.buildTopStatusRows(targetWidth, leftSide)
+    const { topRow, middleRow, bottomRow } = this.buildTopStatusRows(targetWidth, leftSide)
     const finalTop = styleLine(topRow)
+    const finalMiddle = styleLine(middleRow)
     const finalBottom = styleLine(bottomRow)
     const showCursor = this.cursorHiddenProvider?.() ? '' : '\x1b[?25h'
-    const row2Seq = rows > 1 ? `\x1b[2;1H${finalBottom}` : ''
+    const row2Seq = rows > 1 ? `\x1b[2;1H${finalMiddle}` : ''
+    const row3Seq = rows > 2 ? `\x1b[3;1H${finalBottom}` : ''
 
-    process.stdout.write(`\x1b[?25l${save}\x1b[1;1H${finalTop}${row2Seq}${restore}${showCursor}`)
+    process.stdout.write(`\x1b[?25l${save}\x1b[1;1H${finalTop}${row2Seq}${row3Seq}${restore}${showCursor}`)
   }
 
   private renderSingleLineBar(leftSide: string) {
@@ -1981,11 +2006,14 @@ export class Spinner {
     let headerSeq = ''
 
     if (isTop) {
-      const { topRow, bottomRow } = this.buildTopStatusRows(targetWidth, leftSide || '')
+      const { topRow, middleRow, bottomRow } = this.buildTopStatusRows(targetWidth, leftSide || '')
       const finalHeaderTop = styleLine(topRow)
+      const finalHeaderMiddle = styleLine(middleRow)
       const finalHeaderBottom = styleLine(bottomRow)
-      if (rows >= 3) {
-        headerSeq = `\x1b[2;1H${finalHeaderTop}\x1b[3;1H${finalHeaderBottom}`
+      if (rows >= 4) {
+        headerSeq = `\x1b[2;1H${finalHeaderTop}\x1b[3;1H${finalHeaderMiddle}\x1b[4;1H${finalHeaderBottom}`
+      } else if (rows === 3) {
+        headerSeq = `\x1b[2;1H${finalHeaderMiddle}\x1b[3;1H${finalHeaderBottom}`
       } else if (rows === 2) {
         headerSeq = `\x1b[2;1H${finalHeaderBottom}`
       }

@@ -316,34 +316,41 @@ describe('spinner tab bar integration', () => {
       ])
 
       spinner.setupScrollRegion()
-      expect(writtenChunks[writtenChunks.length - 1]).toContain('\x1b[3;24r')
+      expect(writtenChunks[writtenChunks.length - 1]).toContain('\x1b[4;24r')
 
       spinner.idle(true)
       const lastRaw = writtenChunks[writtenChunks.length - 1]
       const collapsedTop = extractRow(lastRaw, 1)
-      const collapsedBottom = extractRow(lastRaw, 2)
-      expect(collapsedTop.startsWith('┃ ┏━━━━━━━━━━┓ ┌──────────┐')).toBe(true)
+      const collapsedMid = extractRow(lastRaw, 2)
+      const collapsedBottom = extractRow(lastRaw, 3)
+      expect(collapsedTop.startsWith('┃ ┏━━━━━━━━━━┓┌──────────┐')).toBe(true)
       expect(collapsedTop.endsWith(' ┃')).toBe(true)
-      expect(collapsedTop).toContain('Watching')
-      expect(collapsedBottom.startsWith('┗━┛ ● 1: hal ┗━┙ ● 2: api ┕━')).toBe(true)
+      expect(collapsedMid.startsWith('┃ ┃ ● 1: hal ┃│ ● 2: api │')).toBe(true)
+      expect(collapsedMid).toContain('Watching')
+      expect(collapsedMid.endsWith(' ┃')).toBe(true)
+      expect(collapsedBottom.startsWith('┗━┛          ┗┷━━━━━━━━━━┷━')).toBe(true)
       expect(collapsedBottom.endsWith('━┛')).toBe(true)
 
-      // Open chat dialog on top: prompt above, 2-line tab header at bottom with curled-up sides
+      // Open chat dialog on top: prompt above, 3-line tab header at bottom with curled-up sides
       spinner.openChatView('hello')
       const chatRaw = writtenChunks[writtenChunks.length - 1]
       const chatHeight = spinner.getBarHeight()
-      expect(chatHeight).toBe(3)
+      expect(chatHeight).toBe(4)
       const promptRow = extractRow(chatRaw, 1)
       const headerTop = extractRow(chatRaw, 2)
-      const headerBottom = extractRow(chatRaw, 3)
+      const headerMid = extractRow(chatRaw, 3)
+      const headerBottom = extractRow(chatRaw, 4)
       expect(promptRow.startsWith('┃ > hello')).toBe(true)
       expect(promptRow.endsWith('┃')).toBe(true)
-      expect(headerTop.startsWith('┃ ┏━━━━━━━━━━┓ ┌──────────┐')).toBe(true)
-      expect(headerTop).toContain('Ask')
+      expect(headerTop.startsWith('┃ ┏━━━━━━━━━━┓┌──────────┐')).toBe(true)
       expect(headerTop.endsWith(' ┃')).toBe(true)
-      expect(headerBottom.startsWith('┗━┛ ● 1: hal ┗━┙ ● 2: api ┕━')).toBe(true)
+      expect(headerMid.startsWith('┃ ┃ ● 1: hal ┃│ ● 2: api │')).toBe(true)
+      expect(headerMid).toContain('Ask')
+      expect(headerMid.endsWith(' ┃')).toBe(true)
+      expect(headerBottom.startsWith('┗━┛          ┗┷━━━━━━━━━━┷━')).toBe(true)
       expect(headerBottom.endsWith('━┛')).toBe(true)
       expect(headerTop.length).toBe(promptRow.length)
+      expect(headerMid.length).toBe(promptRow.length)
       expect(headerBottom.length).toBe(promptRow.length)
       expect(headerTop.indexOf('┏')).toBe(collapsedTop.indexOf('┏'))
     } finally {
@@ -612,11 +619,10 @@ describe('hal session tabs integration', () => {
         if (step === 0 && clean.includes('Starting Hal Shell [')) {
           const match = clean.match(/Starting Hal Shell \[([^\]]+)\]/)
           if (match) sessionId1 = match[1]
-          if (clean.includes(`┛ ● 1: ${startDirLabel} ┗`) && clean.includes('Watching')) {
+          if (clean.includes(`┃ ● 1: ${startDirLabel} ┃`) && clean.includes('Watching')) {
             const headerMatch = clean.match(/┗━[^\n]*┛/)
             expect(headerMatch).not.toBeNull()
-            const header = headerMatch![0]
-            expect(header).toContain(`┛ ● 1: ${startDirLabel} ┗`)
+            expect(clean).toContain(`┃ ● 1: ${startDirLabel} ┃`)
             step = 1
             // Change directory in tab 1 and print a unique marker
             setTimeout(() => {
@@ -646,7 +652,7 @@ describe('hal session tabs integration', () => {
           setTimeout(() => {
             proc.write('\x10')
           }, 150)
-        } else if (step === 4 && clean.includes(`┛ ● 1: ${tab1Label} ┗`)) {
+        } else if (step === 4 && clean.includes(`┃ ● 1: ${tab1Label} ┃`)) {
           step = 5
           // Close tab 1 with Ctrl+w, then exit remaining tab 2
           setTimeout(() => {
@@ -794,18 +800,18 @@ describe('hal session tabs integration', () => {
         output += data
         const clean = stripAnsi(output)
 
-        if (step === 0 && clean.includes(`┛ ● 1: ${startDirLabel} ┗`)) {
+        if (step === 0 && clean.includes(`┃ ● 1: ${startDirLabel} ┃`)) {
           step = 1
           setTimeout(() => {
             proc.write('sleep 5\r')
           }, 100)
-        } else if (step === 1 && clean.includes('┛ ● 1: sleep ┗')) {
+        } else if (step === 1 && clean.includes('┃ ● 1: sleep ┃')) {
           step = 2
           output = ''
           setTimeout(() => {
             proc.write('\x03')
           }, 100)
-        } else if (step === 2 && clean.includes(`┛ ● 1: ${startDirLabel} ┗`)) {
+        } else if (step === 2 && clean.includes(`┃ ● 1: ${startDirLabel} ┃`)) {
           cleanup()
         }
       })
