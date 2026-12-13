@@ -98,8 +98,8 @@ export class ShellHistory {
     let filtered = all
     if (query && query.trim() !== '') {
       const lowerQuery = query.toLowerCase()
-      filtered = all.filter(entry => 
-        entry.input.toLowerCase().includes(lowerQuery) || 
+      filtered = all.filter(entry =>
+        entry.input.toLowerCase().includes(lowerQuery) ||
         entry.output.toLowerCase().includes(lowerQuery)
       )
     }

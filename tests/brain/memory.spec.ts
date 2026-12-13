@@ -308,4 +308,3 @@ describe('getAll', () => {
     expect(all[0].timestamp).toBeLessThanOrEqual(all[1].timestamp)
   })
 })
-

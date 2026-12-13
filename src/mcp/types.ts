@@ -46,4 +46,3 @@ export interface SessionCommandResult {
   message?: string
   error?: string
 }
-

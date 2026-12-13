@@ -858,7 +858,6 @@ export class ShellSession implements InteractionHandler {
   async refreshAgyConversationId(): Promise<string | undefined> {
     const command = this.activeShellCommand ?? this.getRunningCommand()
     const parsed = command ? extractCommandProgram(command) : null
-    let explicitId: string | undefined
     let entries: Awaited<ReturnType<AgyListRunner>>
     let claimedIds: Set<string>
     let selected: string | undefined
@@ -867,7 +866,7 @@ export class ShellSession implements InteractionHandler {
       return undefined
     }
 
-    explicitId = extractAgyConversationIdFromArgs(splitCommandArgs(parsed.args))
+    const explicitId = extractAgyConversationIdFromArgs(splitCommandArgs(parsed.args))
     if (explicitId && !this.agyConversationId) {
       this.agyConversationId = explicitId
       if (this.tabStateDir) {
@@ -1550,6 +1549,7 @@ export class ShellSession implements InteractionHandler {
         }
       }
 
+      // eslint-disable-next-line no-control-regex
       const osc133Matches = [...data.matchAll(/\x1b\]133;D(?:;(-?\d+))?(?:\x07|\x1b\\)/g)]
       const lastOsc133DIndex = osc133Matches.length > 0 ? (osc133Matches[osc133Matches.length - 1].index ?? -1) : -1
       // eslint-disable-next-line no-control-regex
@@ -2271,7 +2271,6 @@ export class ShellSession implements InteractionHandler {
       }
     }
   }
-
 
 
   private flushHistory() {

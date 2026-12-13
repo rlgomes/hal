@@ -505,5 +505,3 @@ steps:
     expect(contentResponses.some(r => r.value?.includes('Interactive'))).toBe(false)
   })
 })
-
-

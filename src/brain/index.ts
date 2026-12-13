@@ -541,12 +541,12 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
               if (tc.type !== 'tool_call') return null
               let args = tc.args
               if (typeof args === 'string') {
-                args = JSON.parse(args) 
+                args = JSON.parse(args)
               }
               return { name: tc.name, args, id: tc.id! }
             }).filter(Boolean) as any
           })
-          
+
           latestTurnMessages.push(assistantMessage)
           /* eslint-enable @typescript-eslint/no-explicit-any */
 
@@ -556,7 +556,7 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
 
             let parsedArgs: Record<string, unknown> = {}
             if (typeof toolCall.args === 'string') {
-              parsedArgs = JSON.parse(toolCall.args) 
+              parsedArgs = JSON.parse(toolCall.args)
             } else {
               parsedArgs = toolCall.args as unknown as Record<string, unknown>
             }
@@ -569,7 +569,7 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
                 console.log(chalk.gray(`[DEBUG] Executing tool: ${toolCall.name} with args: ${JSON.stringify(parsedArgs)}`))
               }
               const toolStartTime = Date.now()
-              
+
               // Special case: if it's execute_command and not autonomous, we yield it back to the shell and don't continue the LLM loop
               if (toolCall.name === 'execute_command') {
                 let cmd = typeof parsedArgs.command === 'string' ? parsedArgs.command : JSON.stringify(parsedArgs)
@@ -610,7 +610,7 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
                   const tm = new ToolMessage({ content: `Command yielded to user shell: ${cmd}`, tool_call_id: callId })
                   latestTurnMessages.push(tm)
                 }
-                
+
                 if (process.env.DEBUG) {
                   const duration = Date.now() - toolStartTime
                   console.log(chalk.gray(`[DEBUG] Tool ${toolCall.name} execution time: ${duration}ms`))
@@ -630,7 +630,7 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
                   if (this.autonomous) {
                     yield { type: 'output', value: resultStr }
                   }
-                  
+
                   const tm = new ToolMessage({
                     content: formatToolOutputForLLM(resultStr),
                     tool_call_id: callId
@@ -685,7 +685,7 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
           })) {
             break
           }
-          
+
           // Reset messages to keep base messages and the latest turn's messages
           messages = [...baseMessages, ...latestTurnMessages]
 
@@ -808,7 +808,7 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
             const startIdx = streamBuffer.indexOf('<think>')
             if (startIdx !== -1) {
               // const yieldText = streamBuffer.substring(0, startIdx)
-              // Still yield conversational text before a think block if we aren't showing thinking? 
+              // Still yield conversational text before a think block if we aren't showing thinking?
               isThinking = true
               streamBuffer = streamBuffer.substring(startIdx + '<think>'.length)
             } else {

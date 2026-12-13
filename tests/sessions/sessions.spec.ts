@@ -746,6 +746,7 @@ describe('saved Hal sessions', () => {
         cprPty.emitData('\x1b]133;D;0\x07\x1b[6n')
         await new Promise(resolve => setTimeout(resolve, 25))
         await cprSession.handleInput('\x1b[20;30R')
+        // eslint-disable-next-line no-control-regex
         expect(cprPty.write).toHaveBeenCalledWith(expect.stringMatching(/^\x1b\[\d+;30R$/))
         expect(cprPty.write).not.toHaveBeenCalledWith('\x15agy --continue\r')
         await new Promise(resolve => setTimeout(resolve, 80))

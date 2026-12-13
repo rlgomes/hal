@@ -586,6 +586,3 @@ test.runIf(!!zshPath)('hal shell running zsh configures noglob alias so question
     })
   })
 }, 20000)
-
-
-

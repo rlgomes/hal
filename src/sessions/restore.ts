@@ -130,18 +130,14 @@ export function isValidConversationId(id: unknown): id is string {
 }
 
 export function normalizeAppState(raw: unknown): SavedTabAppState | undefined {
-  let obj: Record<string, unknown>
-  let vimSessionFile: string | undefined
-  let agyConversationId: string | undefined
-
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return undefined
   }
-  obj = raw as Record<string, unknown>
-  vimSessionFile = typeof obj.vimSessionFile === 'string' && obj.vimSessionFile.trim()
+  const obj = raw as Record<string, unknown>
+  const vimSessionFile = typeof obj.vimSessionFile === 'string' && obj.vimSessionFile.trim()
     ? obj.vimSessionFile.trim()
     : undefined
-  agyConversationId = isValidConversationId(obj.agyConversationId)
+  const agyConversationId = isValidConversationId(obj.agyConversationId)
     ? obj.agyConversationId.trim()
     : undefined
 
@@ -267,13 +263,10 @@ function hasAnyFlag(tokens: string[], flags: Set<string>, prefixFlags: string[] 
 }
 
 export function readStoredAgyConversationId(tabStateDir?: string): string | undefined {
-  let filePath: string
-  let content: string
-
   if (!tabStateDir) return undefined
-  filePath = path.join(tabStateDir, AGY_CONVERSATION_FILENAME)
+  const filePath = path.join(tabStateDir, AGY_CONVERSATION_FILENAME)
   if (!fs.existsSync(filePath)) return undefined
-  content = fs.readFileSync(filePath, 'utf-8').trim()
+  const content = fs.readFileSync(filePath, 'utf-8').trim()
   return isValidConversationId(content) ? content : undefined
 }
 
@@ -288,10 +281,8 @@ export function writeStoredAgyConversationId(tabStateDir: string, conversationId
 }
 
 export function clearStoredAgyConversationId(tabStateDir?: string): void {
-  let filePath: string
-
   if (!tabStateDir) return
-  filePath = path.join(tabStateDir, AGY_CONVERSATION_FILENAME)
+  const filePath = path.join(tabStateDir, AGY_CONVERSATION_FILENAME)
   if (fs.existsSync(filePath)) {
     fs.unlinkSync(filePath)
   }

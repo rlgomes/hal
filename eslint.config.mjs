@@ -18,6 +18,11 @@ export default [
       '@stylistic/indent': ['error', 2],
       '@stylistic/type-annotation-spacing': ['error'],
       '@stylistic/quotes': ['error', 'single', { avoidEscape: true }],
+      '@stylistic/no-trailing-spaces': ['error'],
+      '@stylistic/no-tabs': ['error'],
+      '@stylistic/no-multiple-empty-lines': ['error', { max: 2, maxEOF: 0 }],
+      '@stylistic/no-multi-spaces': ['error', { ignoreEOLComments: true }],
+      '@stylistic/eol-last': ['error', 'always'],
     }
   }
 ]

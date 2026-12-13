@@ -88,7 +88,7 @@ describe('Measure', () => {
   it('does not measure if DEBUG is not set', async () => {
     delete process.env.DEBUG
     const instance = new TestClass()
-    
+
     expect(instance.syncMethod()).toBe('sync')
     expect(await instance.promiseMethod()).toBe('promise')
     const gen = instance.asyncGeneratorMethod()
@@ -102,7 +102,7 @@ describe('Measure', () => {
   it('measures synchronous methods', () => {
     const instance = new TestClass()
     expect(instance.syncMethod()).toBe('sync')
-    
+
     expect(consoleSpy).toHaveBeenCalledTimes(1)
     expect(consoleSpy.mock.calls[0][0]).toContain('--- PERF: [TestClass.syncMethod]')
     expect(consoleSpy.mock.calls[0][0]).toContain('50.00ms')
@@ -111,7 +111,7 @@ describe('Measure', () => {
   it('measures promise methods and uses custom name', async () => {
     const instance = new TestClass()
     expect(await instance.promiseMethod()).toBe('promise')
-    
+
     expect(consoleSpy).toHaveBeenCalledTimes(1)
     expect(consoleSpy.mock.calls[0][0]).toContain('--- PERF: [TestClass.CustomName]')
   })
@@ -119,13 +119,13 @@ describe('Measure', () => {
   it('measures async generator methods', async () => {
     const instance = new TestClass()
     const gen = instance.asyncGeneratorMethod()
-    
+
     expect((await gen.next()).value).toBe('gen1')
     expect(consoleSpy).not.toHaveBeenCalled()
-    
+
     expect((await gen.next()).value).toBe('gen2')
     expect(consoleSpy).not.toHaveBeenCalled()
-    
+
     expect((await gen.next()).done).toBe(true)
     expect(consoleSpy).toHaveBeenCalledTimes(1)
     expect(consoleSpy.mock.calls[0][0]).toContain('--- PERF: [TestClass.asyncGeneratorMethod]')

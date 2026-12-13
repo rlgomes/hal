@@ -357,7 +357,7 @@ describe('config', () => {
     fs.unlinkSync(tempConfigFile)
     const emptyConf = loadConfig()
     expect(emptyConf).toEqual({})
-    
+
     delete process.env.HAL_CONFIG
   })
 

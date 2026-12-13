@@ -62,4 +62,3 @@ describe('stdin behavior', () => {
     }
   })
 })
-

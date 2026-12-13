@@ -316,7 +316,6 @@ describe('app restore adapters and helpers', () => {
     const reportPath = path.join(tmpDir, 'restore-report.txt')
     let vimAvailable = true
     let reportLines: string[] = []
-    let vimPty: pty.IPty
 
     try {
       execFileSync('vim', ['--version'], { stdio: 'ignore' })
@@ -333,7 +332,7 @@ describe('app restore adapters and helpers', () => {
     fs.writeFileSync(fileC, 'gamma line 1\ngamma line 2\n')
 
     // Launch Vim in a real PTY with 2 splits in tab 1 and a 2nd tab, then terminate with SIGHUP
-    vimPty = pty.spawn('vim', [
+    const vimPty = pty.spawn('vim', [
       '-Nu', 'NONE',
       '--cmd', 'execute "source " . fnameescape($HAL_VIM_HELPER)',
       '-c', `edit ${fileA}`,

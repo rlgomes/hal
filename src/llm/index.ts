@@ -46,7 +46,6 @@ export interface LLMOptions {
 }
 
 
-
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 export class LLM {

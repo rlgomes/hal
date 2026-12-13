@@ -283,4 +283,3 @@ describe('clear_command_history', () => {
     expect(result).toBe('No command history files found matching the criteria to delete.')
   })
 })
-

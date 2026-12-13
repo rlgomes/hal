@@ -1335,6 +1335,3 @@ export function updatePersonalityConfig(
     personality: resolved
   }
 }
-
-
-
