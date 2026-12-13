@@ -1,0 +1,56 @@
+src/brain.ts
+  h_f290e669d7cd1b 23
+src/index.ts
+  h_f290e669d7cd1b 62,267
+src/sessions/index.ts
+  h_f290e669d7cd1b 8,13,18
+src/sessions/restore.ts
+  h_f290e669d7cd1b 5,11,19,21,158-162,164-169,172,175-178,181,382,406,420,433,522,538,547,591-603,609-612,627-631
+src/shell/history.ts
+  h_f290e669d7cd1b 4-5
+src/shell/index.ts
+  h_f290e669d7cd1b 29-30,34,46-47,55,59-60,88,93-94,98,119-121,135,147,1397-1399,1619,1621,1687-1692,1704-1709,1721-1724
+src/shell/spinner.ts
+  h_f290e669d7cd1b 3
+src/shell/tabs.ts
+  h_f290e669d7cd1b 18-19,26,34-35,41,45,55
+src/tools/index.ts
+  h_f290e669d7cd1b 3
+src/tools/memory.ts
+  h_f290e669d7cd1b 7
+src/tools/screen.ts
+  h_f290e669d7cd1b 77-80
+tests/app-restore.spec.ts
+  h_f290e669d7cd1b 8,12,32,182-183,203,210,288-290,292-296,302,309-407
+tests/brain.spec.ts
+  h_f290e669d7cd1b 27
+tests/history.spec.ts
+  h_f290e669d7cd1b 11
+tests/routines.spec.ts
+  h_f290e669d7cd1b 462
+tests/sessions.spec.ts
+  h_f290e669d7cd1b 79
+tests/shell.unit.spec.ts
+  h_f290e669d7cd1b 1044-1045,1103-1104,1107,1115,1124,1127
+tests/spinner.spec.ts
+  h_f290e669d7cd1b 15
+tests/tabs.spec.ts
+  h_f290e669d7cd1b 19,26
+tests/tabs.unit.spec.ts
+  h_f290e669d7cd1b 39
+tests/tools.memory.spec.ts
+  h_f290e669d7cd1b 11
+tests/tools.screen.spec.ts
+  h_f290e669d7cd1b 382,384
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0d9b854f094d9226b4d948f18067d2f8cafeef1b",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
