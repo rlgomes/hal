@@ -72,6 +72,16 @@ export function isProcessAlive(pid: number, checkZombie = isZombieProcess): bool
   return !checkZombie(pid)
 }
 
+function writeManifestAtomically(manifestPath: string, manifest: SessionManifest): void {
+  const tmpPath = `${manifestPath}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`
+
+  fs.writeFileSync(tmpPath, JSON.stringify(manifest, null, 2), {
+    encoding: 'utf-8',
+    mode: 0o600
+  })
+  fs.renameSync(tmpPath, manifestPath)
+}
+
 export function registerSession(manifest: SessionManifest): void {
   const sessionsDir = getSessionsDir()
   const manifestPath = path.join(sessionsDir, `${manifest.id}.json`)
@@ -80,10 +90,7 @@ export function registerSession(manifest: SessionManifest): void {
     fs.mkdirSync(sessionsDir, { recursive: true, mode: 0o700 })
   }
 
-  fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), {
-    encoding: 'utf-8',
-    mode: 0o600
-  })
+  writeManifestAtomically(manifestPath, manifest)
 }
 
 export function unregisterSession(id: string): void {
@@ -106,10 +113,7 @@ export function updateSessionCwd(id: string, cwd: string): void {
     raw = fs.readFileSync(manifestPath, 'utf-8')
     manifest = JSON.parse(raw)
     manifest.cwd = cwd
-    fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), {
-      encoding: 'utf-8',
-      mode: 0o600
-    })
+    writeManifestAtomically(manifestPath, manifest)
   } catch {
     // If reading or parsing fails, let cleanStaleSessions prune it
   }
