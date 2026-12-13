@@ -1,0 +1,22 @@
+src/llm/index.ts
+  h_f290e669d7cd1b 6,64,66-67,212
+tests/brain.spec.ts
+  h_f290e669d7cd1b 23
+tests/llm.spec.ts
+  h_f290e669d7cd1b 11,70
+tests/memory.spec.ts
+  h_f290e669d7cd1b 11
+tests/shell.diagnostics.spec.ts
+  h_f290e669d7cd1b 19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9d191bbe5f657d5ae64e26ffde20ad6b3c52af92",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
