@@ -1,7 +1,7 @@
 import * as fs from 'fs'
 import * as path from 'path'
 import chalk from 'chalk'
-import { getHalDir } from './config'
+import { getHalDir } from '../config'
 import {
   createStore,
   Store
@@ -10,7 +10,7 @@ import {
   HumanMessage,
   SystemMessage
 } from '@langchain/core/messages'
-import type { LLM } from './llm'
+import type { LLM } from '../llm'
 
 export interface MemoryEntry {
   fact: string

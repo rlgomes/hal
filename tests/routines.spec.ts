@@ -457,7 +457,7 @@ steps:
   it('excludes create_routine and save_routine tools when autonomous mode is enabled', async () => {
     const { getRoutineTools } = await import('../src/tools/routines')
     const { getTools } = await import('../src/tools/index')
-    const { MemoryManager } = await import('../src/memory')
+    const { MemoryManager } = await import('../src/brain/memory')
     const { SkillManager } = await import('../src/skills')
     const { ShellHistory } = await import('../src/shell/history')
 

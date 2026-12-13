@@ -1,4 +1,4 @@
-import { MemoryManager } from '../memory'
+import { MemoryManager } from '../brain/memory'
 import { SkillManager } from '../skills'
 import { ShellHistory } from '../shell/history'
 import { InteractionHandler } from '../interaction'

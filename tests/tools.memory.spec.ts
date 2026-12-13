@@ -7,7 +7,7 @@ import {
   afterEach
 } from 'vitest'
 import { getMemoryTools } from '../src/tools/memory'
-import { MemoryManager } from '../src/memory'
+import { MemoryManager } from '../src/brain/memory'
 import { ShellHistory } from '../src/shell/history'
 
 let mockMemoryManager: Partial<MemoryManager>

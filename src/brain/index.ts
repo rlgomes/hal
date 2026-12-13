@@ -1,16 +1,16 @@
 import { MemoryManager } from './memory'
-import { SkillManager } from './skills'
+import { SkillManager } from '../skills'
 import {
   RecipeManager,
   RecipeRunResult,
   matchRecipeForRunIntent
-} from './recipes'
-import { LLM } from './llm'
+} from '../recipes'
+import { LLM } from '../llm'
 import chalk from 'chalk'
 import {
   Measure,
   logPerf
-} from './perf'
+} from '../perf'
 import {
   getTools,
   selectToolsForInput,
@@ -18,10 +18,10 @@ import {
   executeDirectTabIntent,
   ScreenReader,
   TabController
-} from './tools/index'
-import { listActiveSessions } from './mcp/registry'
-import { ShellHistory } from './shell/history'
-import { isRoutineCreationIntent } from './routines/prompts'
+} from '../tools/index'
+import { listActiveSessions } from '../mcp/registry'
+import { ShellHistory } from '../shell/history'
+import { isRoutineCreationIntent } from '../routines/prompts'
 import {
   AIMessage,
   HumanMessage,
@@ -37,16 +37,16 @@ import {
   InteractionHandler,
   ConsoleInteractionHandler,
   NoopInteractionHandler
-} from './interaction'
+} from '../interaction'
 import {
   analyzeCommandFailure,
   FailureAnalysis
-} from './diagnostics'
+} from '../diagnostics'
 import {
   getOllamaHost,
   getPersonalityConfig,
   loadConfig
-} from './config'
+} from '../config'
 import { buildPersonalityPrompt } from './personality'
 
 export interface BrainOptions {

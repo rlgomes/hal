@@ -10,7 +10,7 @@ import {
   resolvePersonality,
   isPersonalityPreset,
   clampTrait
-} from './personality'
+} from './brain/personality'
 import { ensureDefaultRecipes } from './recipes/defaults'
 
 export interface PermissionsConfig {

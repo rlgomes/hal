@@ -3,7 +3,7 @@ import { z } from 'zod'
 import {
   MemoryManager,
   MemoryEntry
-} from '../memory'
+} from '../brain/memory'
 import { ShellHistory } from '../shell/history'
 
 export function getMemoryTools(context: { memoryManager: MemoryManager, shellHistory: ShellHistory }) {

@@ -5,7 +5,7 @@ import {
   updatePersonalityConfig,
   loadConfig
 } from '../config'
-import { PersonalityPreset } from '../personality'
+import { PersonalityPreset } from '../brain/personality'
 
 export function getPersonalityTools(context: { configPath?: string } = {}) {
   const setPersonalityTool = tool(

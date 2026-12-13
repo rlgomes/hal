@@ -6,7 +6,7 @@ import {
   beforeEach,
   afterEach
 } from 'vitest'
-import { MemoryManager } from '../src/memory'
+import { MemoryManager } from '../src/brain/memory'
 import { LLM } from '../src/llm'
 import { MockChatModel } from '../src/llm/mock-llm'
 import { setHalDir } from '../src/config'

@@ -1,7 +1,7 @@
 import * as fs from 'fs'
 import * as path from 'path'
 import stripAnsi from 'strip-ansi'
-import { getHalDir } from './config'
+import { getHalDir } from '../config'
 
 export interface ConversationLoggerOptions {
   dir?: string

@@ -15,7 +15,7 @@ import {
   clampTrait,
   isPersonalityPreset,
   PERSONALITY_PRESETS
-} from '../src/personality'
+} from '../src/brain/personality'
 import {
   getPersonalityConfig,
   updatePersonalityConfig,

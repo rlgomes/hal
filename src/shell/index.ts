@@ -117,7 +117,7 @@ import {
   ScreenReadOptions,
   ScreenSnapshot
 } from '../tools/screen'
-import { ConversationLogger } from '../conversation'
+import { ConversationLogger } from '../brain/conversation'
 import { TabController } from '../tools/tabs'
 import {
   AgyListRunner,
