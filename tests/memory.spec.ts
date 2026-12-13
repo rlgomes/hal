@@ -8,7 +8,7 @@ import {
 } from 'vitest'
 import { MemoryManager } from '../src/memory'
 import { LLM } from '../src/llm'
-import { MockChatModel } from '../src/mock-llm'
+import { MockChatModel } from '../src/llm/mock-llm'
 import { setHalDir } from '../src/config'
 import * as fs from 'fs'
 import * as path from 'path'

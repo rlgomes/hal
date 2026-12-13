@@ -3,7 +3,7 @@ import { BaseChatModel } from '@langchain/core/language_models/chat_models'
 import { ChatGoogleGenerativeAI } from '@langchain/google-genai'
 import chalk from 'chalk'
 
-import { Measure } from './perf'
+import { Measure } from '../perf'
 import { MockChatModel } from './mock-llm'
 
 import * as fs from 'fs'
@@ -61,9 +61,10 @@ export class LLM {
   private preloadPromise: Promise<void> | null = null
 
   private getModelfilePath(agentName: string): string {
+    const projectRoot = path.basename(__dirname) === 'llm' ? path.resolve(__dirname, '..', '..') : path.resolve(__dirname, '..')
     return agentName === 'core'
-      ? path.resolve(__dirname, '..', 'src', 'Modelfile')
-      : path.resolve(__dirname, '..', 'src', 'agents', agentName, 'Modelfile')
+      ? path.resolve(projectRoot, 'src', 'llm', 'Modelfile')
+      : path.resolve(projectRoot, 'src', 'agents', agentName, 'Modelfile')
   }
 
   public getDelegate() {
@@ -208,7 +209,7 @@ export class LLM {
         if (!models.includes(targetModel)) {
           if (this.options.agentName && !this.isOverride) {
             console.log(chalk.blue(`Building agent model ${this.modelName} from Modelfile...`))
-            // fix path to point from project root since src/llm.ts or dist/llm.js could be different
+            // fix path to point from project root since src/llm/index.ts or dist/index.js could be different
             const modelfilePath = this.getModelfilePath(this.options.agentName)
             if (fs.existsSync(modelfilePath)) {
               const modelfileContent = fs.readFileSync(modelfilePath, 'utf8')

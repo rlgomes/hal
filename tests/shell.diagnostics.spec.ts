@@ -16,7 +16,7 @@ import {
   DiagnosticsConfig
 } from '../src/config'
 import { Brain } from '../src/brain'
-import { MockChatModel } from '../src/mock-llm'
+import { MockChatModel } from '../src/llm/mock-llm'
 
 test('getDiagnosticsConfig returns default and resolved options', () => {
   const def = getDiagnosticsConfig()

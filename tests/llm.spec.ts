@@ -8,7 +8,7 @@ import {
 } from 'vitest'
 import { HumanMessage } from '@langchain/core/messages'
 import { LLM, DEFAULT_OLLAMA_BASE_URL, resolveOllamaBaseUrl } from '../src/llm'
-import { MockChatModel } from '../src/mock-llm'
+import { MockChatModel } from '../src/llm/mock-llm'
 import { ChatOllama } from '@langchain/ollama'
 import { ChatGoogleGenerativeAI } from '@langchain/google-genai'
 import * as fs from 'fs'
@@ -67,6 +67,7 @@ describe('LLM instantiation', () => {
     vi.mocked(fs.readFileSync).mockReturnValue('SYSTEM """You are a helpful assistant."""')
 
     const llm = new LLM({ agentName: 'core' })
+    expect(fs.existsSync).toHaveBeenCalledWith(expect.stringMatching(/src\/llm\/Modelfile$/))
     expect(llm.getSystemPrompt()).toBe('You are a helpful assistant.')
     expect((llm as unknown as { modelName: string }).modelName).toMatch(/^hal:[a-f0-9]{8}$/)
   })

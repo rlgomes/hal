@@ -20,7 +20,7 @@ import {
   mentionsScreen
 } from '../src/brain'
 import { LLM } from '../src/llm'
-import { MockChatModel } from '../src/mock-llm'
+import { MockChatModel } from '../src/llm/mock-llm'
 import { isMockLLM } from './util'
 import { setHalDir } from '../src/config'
 import { InteractionHandler } from '../src/interaction'
