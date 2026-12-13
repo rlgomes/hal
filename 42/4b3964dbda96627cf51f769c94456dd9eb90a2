@@ -1,0 +1,32 @@
+src/brain/personality.ts
+  h_f290e669d7cd1b 10,14,25,77-86,92-95,99,192-499
+src/config.ts
+  h_f290e669d7cd1b 11,1301-1308
+src/config.yaml
+  h_f290e669d7cd1b 91-97
+src/shell/index.ts
+  h_f290e669d7cd1b 31-35,74,537-539,920,2071-2073,2076,2087-2088,2091,2096-2098,2103-2131
+src/shell/spinner.ts
+  h_f290e669d7cd1b 194-195,518,546,565,579,591-655,657,682-683,1661,1665-1666,1673,1678-1680,1689-1691,1702-1704,1708-1710,2196,2200,2202,2215-2229,2231-2248,2250-2251,2253-2281,2288,2295,2309
+tests/brain/personality.spec.ts
+  h_f290e669d7cd1b 17-20,278-339
+tests/shell/diagnostics.spec.ts
+  h_f290e669d7cd1b 10,332,383,430-431
+tests/shell/shell.spec.ts
+  h_f290e669d7cd1b 122,173,233,300,363,422,494,560,587,624,640,693,726,774,800,846,869,912,967,1036,1059,1131,1149,1205,1235,1292,1358,1385,1428,1445,1487,1514,1566,1650,1673,1730,1818,1901,1925,2006,2030,2077,2163,2236,2337,2463
+tests/shell/spinner.spec.ts
+  h_f290e669d7cd1b 1537,1540-1541,1548,1552-1559,1562-1564,1569,1641,1672-1733
+tests/shell/tabs.spec.ts
+  h_f290e669d7cd1b 329,622
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "424b3964dbda96627cf51f769c94456dd9eb90a2",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
