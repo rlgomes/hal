@@ -597,4 +597,63 @@ describe('TabManager unit tests', () => {
       fs.rmSync(tmpConfigDir, { recursive: true, force: true })
     }
   })
+
+  it('switches tabs when clicking on a top tab header without leaking mouse events to the PTY', async () => {
+    const origColumns = process.stdout.columns
+    const origRows = process.stdout.rows
+    const manager = new TabManager({ statusBarPosition: 'top' })
+    const rawManager = manager as unknown as {
+      handleInput: (chunk: string) => Promise<void>
+      exitHandler: () => void
+    }
+    let activeSpinner: {
+      idle: (force?: boolean) => void
+      getTabBarHitTargets: () => Array<{ index: number, startCol: number, endCol: number, startRow: number, endRow: number }>
+    }
+    let targets: Array<{ index: number, startCol: number, endCol: number, startRow: number, endRow: number }>
+
+    Object.defineProperty(process.stdout, 'columns', { value: 120, configurable: true })
+    Object.defineProperty(process.stdout, 'rows', { value: 30, configurable: true })
+
+    try {
+      await manager.start()
+      await manager.createTab('/tmp')
+      expect(manager.getSessions()).toHaveLength(2)
+      expect(manager.getActiveIndex()).toBe(1)
+
+      activeSpinner = (manager.getActiveSession() as unknown as { spinner: typeof activeSpinner }).spinner
+      activeSpinner.idle(true)
+      targets = activeSpinner.getTabBarHitTargets()
+      expect(targets).toHaveLength(2)
+
+      // Left-click press + drag + release on tab 1 (index 0) switches to tab 0 and is consumed
+      inputSpy.mockClear()
+      await rawManager.handleInput(`\x1b[<0;${targets[0].startCol};${targets[0].startRow}M`)
+      expect(manager.getActiveIndex()).toBe(0)
+      await rawManager.handleInput(`\x1b[<32;${targets[0].startCol + 1};${targets[0].startRow}M`)
+      await rawManager.handleInput(`\x1b[<0;${targets[0].startCol + 1};${targets[0].startRow}m`)
+      expect(inputSpy).not.toHaveBeenCalled()
+
+      // Click on tab 2 (index 1) switches back to tab 1
+      activeSpinner = (manager.getActiveSession() as unknown as { spinner: typeof activeSpinner }).spinner
+      activeSpinner.idle(true)
+      targets = activeSpinner.getTabBarHitTargets()
+      await rawManager.handleInput(`\x1b[<0;${targets[1].startCol};2M\x1b[<0;${targets[1].startCol};2m`)
+      expect(manager.getActiveIndex()).toBe(1)
+      expect(inputSpy).not.toHaveBeenCalled()
+
+      // Viewport click (row 10) and mouse wheel still pass through to the active session
+      await rawManager.handleInput('\x1b[<0;10;10M\x1b[<0;10;10m')
+      expect(inputSpy).toHaveBeenCalledWith('\x1b[<0;10;10M\x1b[<0;10;10m')
+
+      inputSpy.mockClear()
+      await rawManager.handleInput('\x1b[<64;10;2M')
+      expect(inputSpy).toHaveBeenCalledWith('\x1b[<64;10;2M')
+
+      rawManager.exitHandler()
+    } finally {
+      Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
+    }
+  })
 })

@@ -1591,4 +1591,81 @@ describe('spinner', () => {
       Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
     }
   })
+
+  it('tracks clickable tab header hit targets for top bar, bottom bar, overflow arrows, and overlays', () => {
+    const origColumns = process.stdout.columns
+    const origRows = process.stdout.rows
+    const topSpinner = new Spinner('top')
+    const bottomSpinner = new Spinner('bottom')
+    const twoTabs = [
+      { index: 1, label: 'hal', active: true, color: 'green' as const },
+      { index: 2, label: 'vim', active: false, color: 'green' as const }
+    ]
+    const manyTabs = Array.from({ length: 12 }, (_, idx) => ({
+      index: idx + 1,
+      label: `tab-${idx + 1}`,
+      active: idx === 5,
+      color: 'green' as const
+    }))
+    let topTargets: ReturnType<Spinner['getTabBarHitTargets']>
+    let bottomTargets: ReturnType<Spinner['getTabBarHitTargets']>
+    let overflowTargets: ReturnType<Spinner['getTabBarHitTargets']>
+
+    Object.defineProperty(process.stdout, 'columns', { value: 120, configurable: true })
+    Object.defineProperty(process.stdout, 'rows', { value: 30, configurable: true })
+
+    try {
+      topSpinner.setTabBarProvider(() => twoTabs)
+      topSpinner.idle(true)
+      topTargets = topSpinner.getTabBarHitTargets()
+      expect(topTargets).toHaveLength(2)
+      expect(topTargets[0].index).toBe(0)
+      expect(topTargets[0].startRow).toBe(1)
+      expect(topTargets[0].endRow).toBe(3)
+      expect(topTargets[0].startCol).toBe(3)
+      expect(topTargets[1].index).toBe(1)
+      expect(topTargets[1].startCol).toBe(topTargets[0].endCol + 1)
+      expect(topSpinner.getTabIndexAt(topTargets[0].startCol, 2)).toBe(0)
+      expect(topSpinner.getTabIndexAt(topTargets[1].startCol, 1)).toBe(1)
+      expect(topSpinner.getTabIndexAt(topTargets[1].endCol, 3)).toBe(1)
+      expect(topSpinner.getTabIndexAt(1, 2)).toBeNull()
+      expect(topSpinner.getTabIndexAt(topTargets[0].startCol, 4)).toBeNull()
+
+      // Prompt mode shifts top tab bar down to rows 2..4
+      topSpinner.prompt('hello', 5)
+      expect(topSpinner.getTabIndexAt(topTargets[1].startCol, 3)).toBe(1)
+      expect(topSpinner.getTabIndexAt(topTargets[1].startCol, 1)).toBeNull()
+
+      // Narrow width with many tabs adds overflow arrow targets
+      Object.defineProperty(process.stdout, 'columns', { value: 45, configurable: true })
+      topSpinner.setTabBarProvider(() => manyTabs)
+      topSpinner.idle(true)
+      overflowTargets = topSpinner.getTabBarHitTargets()
+      expect(overflowTargets.length).toBeGreaterThanOrEqual(3)
+      expect(overflowTargets[0].startCol).toBe(3)
+      expect(overflowTargets[0].endCol).toBe(4)
+
+      // Bottom bar tracks tab hit targets on row 30
+      Object.defineProperty(process.stdout, 'columns', { value: 120, configurable: true })
+      bottomSpinner.setTabBarProvider(() => twoTabs)
+      bottomSpinner.idle(true)
+      bottomTargets = bottomSpinner.getTabBarHitTargets()
+      expect(bottomTargets).toHaveLength(2)
+      expect(bottomTargets[0].startRow).toBe(30)
+      expect(bottomTargets[0].endRow).toBe(30)
+      expect(bottomSpinner.getTabIndexAt(bottomTargets[1].startCol, 30)).toBe(1)
+      expect(bottomSpinner.getTabIndexAt(bottomTargets[1].startCol, 29)).toBeNull()
+
+      // Hiding or clearing provider clears hit targets
+      topSpinner.hide()
+      expect(topSpinner.getTabBarHitTargets()).toEqual([])
+      bottomSpinner.setTabBarProvider(undefined)
+      expect(bottomSpinner.getTabBarHitTargets()).toEqual([])
+    } finally {
+      topSpinner.hide()
+      bottomSpinner.hide()
+      Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
+    }
+  })
 })

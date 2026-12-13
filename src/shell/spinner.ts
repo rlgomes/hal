@@ -21,6 +21,26 @@ export interface TabBarItem {
   hasActivity?: boolean
 }
 
+export interface TabBarHitTarget {
+  index: number
+  startCol: number
+  endCol: number
+  startRow: number
+  endRow: number
+}
+
+interface TabBarColSpan {
+  index: number
+  startCol: number
+  endCol: number
+}
+
+interface TabStripSpan {
+  index: number
+  offset: number
+  len: number
+}
+
 export interface SpinnerStatusSnapshot {
   state: 'idle' | 'busy' | 'done'
   status: SpinnerStatus
@@ -164,6 +184,7 @@ export class Spinner {
   private cursorPositionProvider?: () => { row: number, col: number } | null
   private cursorHiddenProvider?: () => boolean
   private tabBarProvider?: () => TabBarItem[]
+  private tabBarHitTargets: TabBarHitTarget[] = []
   private stateChangeHandler?: () => void
   private savedCursorPos: { row: number, col: number } | null = null
   private consoleScrollOffset = 0
@@ -248,6 +269,36 @@ export class Spinner {
 
   setTabBarProvider(provider?: () => TabBarItem[]) {
     this.tabBarProvider = provider
+    if (!provider) {
+      this.tabBarHitTargets = []
+    }
+  }
+
+  getTabBarHitTargets(): TabBarHitTarget[] {
+    return this.tabBarHitTargets.map(target => ({ ...target }))
+  }
+
+  getTabIndexAt(col: number, row: number): number | null {
+    for (const target of this.tabBarHitTargets) {
+      if (row >= target.startRow && row <= target.endRow && col >= target.startCol && col <= target.endCol) {
+        return target.index
+      }
+    }
+    return null
+  }
+
+  private setTabBarHitTargets(spans: TabBarColSpan[], startRow: number, endRow: number) {
+    if (spans.length === 0 || endRow < startRow) {
+      this.tabBarHitTargets = []
+      return
+    }
+    this.tabBarHitTargets = spans.map(span => ({
+      index: span.index,
+      startCol: span.startCol,
+      endCol: span.endCol,
+      startRow,
+      endRow
+    }))
   }
 
   setStateChangeHandler(handler?: () => void) {
@@ -563,6 +614,7 @@ export class Spinner {
     this.paused = false
     this.promptMode = false
     this.runningCmd = ''
+    this.tabBarHitTargets = []
     if (wasPaused) return
     const startBarRow = this.position === 'top' ? 1 : Math.max(1, rows - baseHeight + 1)
     const endBarRow = this.position === 'top' ? Math.min(rows, baseHeight) : rows
@@ -1111,6 +1163,7 @@ export class Spinner {
     const K = this.barHeight
     const bgSeq = chalk.bgHex(palette.bg)(' ').replace(' ', '').replace('\x1b[49m', '')
 
+    this.tabBarHitTargets = []
     let buffer = '\x1b[?25l'
 
     for (let i = 0; i < K; i++) {
@@ -1259,7 +1312,7 @@ export class Spinner {
     }
   }
 
-  private formatTabStrip(items: TabBarItem[], maxWidth: number): { styled: string, visibleLen: number } | null {
+  private formatTabStrip(items: TabBarItem[], maxWidth: number): { styled: string, visibleLen: number, spans: TabStripSpan[] } | null {
     const palette = this.palette()
     const modes: Array<{ maxLabelLen: number | null, sep: string }> = [
       { maxLabelLen: null, sep: '' },
@@ -1273,9 +1326,17 @@ export class Spinner {
       const parts = items.map(item => this.formatSingleTab(item, mode.maxLabelLen))
       const totalLen = parts.reduce((sum, part, idx) => sum + part.len + (idx > 0 ? mode.sep.length : 0), 0)
       if (totalLen <= maxWidth) {
+        const spans: TabStripSpan[] = []
+        let offset = 0
+        for (let idx = 0; idx < parts.length; idx++) {
+          if (idx > 0) offset += mode.sep.length
+          spans.push({ index: idx, offset, len: parts[idx].len })
+          offset += parts[idx].len
+        }
         return {
           styled: parts.map(part => part.styled).join(mode.sep),
-          visibleLen: totalLen
+          visibleLen: totalLen,
+          spans
         }
       }
     }
@@ -1322,19 +1383,28 @@ export class Spinner {
     }
 
     const visibleParts = compactParts.slice(start, end + 1)
+    const spans: TabStripSpan[] = []
     let styled = visibleParts.map(part => part.styled).join(sep)
     let visibleLen = currentLen
+    let offset = 0
 
     if (start > 0) {
       styled = `${chalk.hex(palette.muted)(OVERFLOW_LEFT)} ${styled}`
+      spans.push({ index: start - 1, offset: 0, len: 2 })
+      offset += 2
       visibleLen += 2
+    }
+    for (let idx = start; idx <= end; idx++) {
+      spans.push({ index: idx, offset, len: compactParts[idx].len })
+      offset += compactParts[idx].len
     }
     if (end < items.length - 1) {
       styled = `${styled} ${chalk.hex(palette.muted)(OVERFLOW_RIGHT)}`
+      spans.push({ index: end + 1, offset, len: 2 })
       visibleLen += 2
     }
 
-    return { styled, visibleLen }
+    return { styled, visibleLen, spans }
   }
 
   private formatSingleTopTab(item: TabBarItem, maxLabelLen: number | null): { top: string, middle: string, bottom: string, len: number } {
@@ -1409,7 +1479,7 @@ export class Spinner {
     }
   }
 
-  private formatTopTabStrip(items: TabBarItem[], maxWidth: number): { top: string, middle: string, bottom: string, visibleLen: number } | null {
+  private formatTopTabStrip(items: TabBarItem[], maxWidth: number): { top: string, middle: string, bottom: string, visibleLen: number, spans: TabStripSpan[] } | null {
     const palette = this.palette()
     const topSep = ''
     const middleSep = ''
@@ -1427,11 +1497,18 @@ export class Spinner {
       const parts = items.map(item => this.formatSingleTopTab(item, mode.maxLabelLen))
       const totalLen = parts.reduce((sum, part) => sum + part.len, 0)
       if (totalLen <= maxWidth) {
+        const spans: TabStripSpan[] = []
+        let offset = 0
+        for (let idx = 0; idx < parts.length; idx++) {
+          spans.push({ index: idx, offset, len: parts[idx].len })
+          offset += parts[idx].len
+        }
         return {
           top: parts.map(part => part.top).join(topSep),
           middle: parts.map(part => part.middle).join(middleSep),
           bottom: parts.map(part => part.bottom).join(bottomSep),
-          visibleLen: totalLen
+          visibleLen: totalLen,
+          spans
         }
       }
     }
@@ -1477,28 +1554,37 @@ export class Spinner {
     }
 
     const visibleParts = compactParts.slice(start, end + 1)
+    const spans: TabStripSpan[] = []
     let top = visibleParts.map(part => part.top).join(topSep)
     let middle = visibleParts.map(part => part.middle).join(middleSep)
     let bottom = visibleParts.map(part => part.bottom).join(bottomSep)
     let visibleLen = currentLen
+    let offset = 0
 
     if (start > 0) {
       top = `  ${top}`
       middle = `${chalk.hex(palette.muted)(OVERFLOW_LEFT)} ${middle}`
       bottom = `${overflowSep}${overflowSep}${bottom}`
+      spans.push({ index: start - 1, offset: 0, len: 2 })
+      offset += 2
       visibleLen += 2
+    }
+    for (let idx = start; idx <= end; idx++) {
+      spans.push({ index: idx, offset, len: compactParts[idx].len })
+      offset += compactParts[idx].len
     }
     if (end < items.length - 1) {
       top = `${top}  `
       middle = `${middle} ${chalk.hex(palette.muted)(OVERFLOW_RIGHT)}`
       bottom = `${bottom}${overflowSep}${overflowSep}`
+      spans.push({ index: end + 1, offset, len: 2 })
       visibleLen += 2
     }
 
-    return { top, middle, bottom, visibleLen }
+    return { top, middle, bottom, visibleLen, spans }
   }
 
-  private buildTopStatusRows(targetWidth: number, leftSide: string): { topRow: string, middleRow: string, bottomRow: string } {
+  private buildTopStatusRows(targetWidth: number, leftSide: string): { topRow: string, middleRow: string, bottomRow: string, tabSpans: TabBarColSpan[] } {
     const palette = this.palette()
     const tabs = this.tabBarProvider?.() || []
     const statusLen = stripAnsi(leftSide).length
@@ -1516,10 +1602,16 @@ export class Spinner {
       const topFillLen = Math.max(0, targetWidth - prefixLen - 2)
       const gapLen = Math.max(1, targetWidth - prefixLen - statusLen - 2)
       const bottomFillLen = Math.max(0, targetWidth - prefixLen - 1)
+      const tabSpans = tabStrip.spans.map(span => ({
+        index: span.index,
+        startCol: 3 + span.offset,
+        endCol: 3 + span.offset + span.len - 1
+      }))
       return {
         topRow: `${leadTop}${tabStrip.top}${' '.repeat(topFillLen)}${rightWall}`,
         middleRow: `${leadMiddle}${tabStrip.middle}${' '.repeat(gapLen)}${leftSide}${rightWall}`,
-        bottomRow: `${leadBottom}${tabStrip.bottom}${chalk.hex(palette.accent)(BORDER_HORIZONTAL.repeat(bottomFillLen))}${rightCorner}`
+        bottomRow: `${leadBottom}${tabStrip.bottom}${chalk.hex(palette.accent)(BORDER_HORIZONTAL.repeat(bottomFillLen))}${rightCorner}`,
+        tabSpans
       }
     }
 
@@ -1532,11 +1624,12 @@ export class Spinner {
     return {
       topRow: `${leadTop}${' '.repeat(Math.max(0, targetWidth - 4))}${rightWall}`,
       middleRow: `${leadMiddle}${' '.repeat(padLen)}${leftSide}${rightWall}`,
-      bottomRow
+      bottomRow,
+      tabSpans: []
     }
   }
 
-  private buildHeaderBorderRow(targetWidth: number, leftSide?: string): string {
+  private buildHeaderBorderRowWithSpans(targetWidth: number, leftSide?: string): { line: string, tabSpans: TabBarColSpan[] } {
     const palette = this.palette()
     const tabs = this.tabBarProvider?.() || []
     const rightCap = chalk.hex(palette.accent)(BORDER_TOP_RIGHT)
@@ -1544,7 +1637,10 @@ export class Spinner {
 
     if (!leftSide) {
       const innerWidth = Math.max(0, targetWidth - 2)
-      return chalk.hex(palette.accent)(`${BORDER_TOP_LEFT}${BORDER_HORIZONTAL.repeat(innerWidth)}${BORDER_TOP_RIGHT}`)
+      return {
+        line: chalk.hex(palette.accent)(`${BORDER_TOP_LEFT}${BORDER_HORIZONTAL.repeat(innerWidth)}${BORDER_TOP_RIGHT}`),
+        tabSpans: []
+      }
     }
 
     const leftCap = chalk.hex(palette.accent)(`${BORDER_TOP_LEFT}${BORDER_HORIZONTAL} `)
@@ -1559,7 +1655,16 @@ export class Spinner {
         if (fillLen >= 1) {
           const ruleFill = chalk.hex(palette.accent)(BORDER_HORIZONTAL.repeat(fillLen))
           const rightRule = chalk.hex(palette.accent)(BORDER_HORIZONTAL)
-          return `${leftCap}${leftSide} ${ruleFill} ${tabStrip.styled} ${rightRule}${rightCap}`
+          const baseCol = 1 + leftCapLen + statusLen + 1 + fillLen + 1
+          const tabSpans = tabStrip.spans.map(span => ({
+            index: span.index,
+            startCol: baseCol + span.offset,
+            endCol: baseCol + span.offset + span.len - 1
+          }))
+          return {
+            line: `${leftCap}${leftSide} ${ruleFill} ${tabStrip.styled} ${rightRule}${rightCap}`,
+            tabSpans
+          }
         }
       }
     }
@@ -1567,10 +1672,16 @@ export class Spinner {
     const remaining = targetWidth - leftCapLen - statusLen - rightCapLen
     if (remaining >= 2) {
       const ruleFill = chalk.hex(palette.accent)(BORDER_HORIZONTAL.repeat(remaining - 1))
-      return `${leftCap}${leftSide} ${ruleFill}${rightCap}`
+      return {
+        line: `${leftCap}${leftSide} ${ruleFill}${rightCap}`,
+        tabSpans: []
+      }
     }
     const padLen = Math.max(0, remaining)
-    return `${leftCap}${leftSide}${' '.repeat(padLen)}${rightCap}`
+    return {
+      line: `${leftCap}${leftSide}${' '.repeat(padLen)}${rightCap}`,
+      tabSpans: []
+    }
   }
 
   showAlert(
@@ -1637,6 +1748,18 @@ export class Spinner {
     const hintStyled = hint ? chalk.hex(palette.muted)(hint) : ''
     const headerLeftSide = this.formatStatusWithDetail(`${eye}  ${statusText}`, hintStyled)
     const topHeaderRows = isTop ? this.buildTopStatusRows(targetWidth, headerLeftSide) : null
+    const bottomHeaderRow = !topHeaderRows ? this.buildHeaderBorderRowWithSpans(targetWidth, headerLeftSide) : null
+
+    if (isTop && topHeaderRows) {
+      this.setTabBarHitTargets(
+        topHeaderRows.tabSpans,
+        this.getRowForIndex(headerTopIdx, K, totalRows),
+        this.getRowForIndex(headerIdx, K, totalRows)
+      )
+    } else if (bottomHeaderRow) {
+      const headerRow = this.getRowForIndex(headerIdx, K, totalRows)
+      this.setTabBarHitTargets(bottomHeaderRow.tabSpans, headerRow, headerRow)
+    }
 
     for (let i = 0; i < K; i++) {
       const r = this.getRowForIndex(i, K, totalRows)
@@ -1649,7 +1772,7 @@ export class Spinner {
       } else if (i === headerIdx) {
         content = topHeaderRows
           ? topHeaderRows.bottomRow
-          : this.buildHeaderBorderRow(targetWidth, headerLeftSide)
+          : (bottomHeaderRow?.line ?? '')
       } else if (i === promptIdx) {
         promptRow = r
         const promptText = this.alertPrompt.slice(0, Math.max(0, innerWidth))
@@ -1736,6 +1859,18 @@ export class Spinner {
     const hintStyled = hint ? chalk.hex(palette.muted)(hint) : ''
     const headerLeftSide = this.formatStatusWithDetail(`${eye}  ${statusText}`, hintStyled)
     const topHeaderRows = isTop ? this.buildTopStatusRows(targetWidth, headerLeftSide) : null
+    const bottomHeaderRow = !topHeaderRows ? this.buildHeaderBorderRowWithSpans(targetWidth, headerLeftSide) : null
+
+    if (isTop && topHeaderRows) {
+      this.setTabBarHitTargets(
+        topHeaderRows.tabSpans,
+        this.getRowForIndex(headerTopIdx, K, totalRows),
+        this.getRowForIndex(headerIdx, K, totalRows)
+      )
+    } else if (bottomHeaderRow) {
+      const headerRow = this.getRowForIndex(headerIdx, K, totalRows)
+      this.setTabBarHitTargets(bottomHeaderRow.tabSpans, headerRow, headerRow)
+    }
 
     for (let i = 0; i < K; i++) {
       const r = this.getRowForIndex(i, K, totalRows)
@@ -1748,7 +1883,7 @@ export class Spinner {
       } else if (i === headerIdx) {
         content = topHeaderRows
           ? topHeaderRows.bottomRow
-          : this.buildHeaderBorderRow(targetWidth, headerLeftSide)
+          : (bottomHeaderRow?.line ?? '')
       } else if (i === promptIdx) {
         if (this.chatThinking) {
           const leftText = `... ${this.chatThinkingMsg || 'Thinking'}`
@@ -2038,7 +2173,8 @@ export class Spinner {
       return bgSeq ? `${colored}${bgSeq}\x1b[K\x1b[0m` : `${colored}\x1b[K`
     }
 
-    const { topRow, middleRow, bottomRow } = this.buildTopStatusRows(targetWidth, leftSide)
+    const { topRow, middleRow, bottomRow, tabSpans } = this.buildTopStatusRows(targetWidth, leftSide)
+    this.setTabBarHitTargets(tabSpans, 1, Math.min(3, rows))
     const finalTop = styleLine(topRow)
     const finalMiddle = styleLine(middleRow)
     const finalBottom = styleLine(bottomRow)
@@ -2063,7 +2199,8 @@ export class Spinner {
       return bgSeq ? `${colored}${bgSeq}\x1b[K\x1b[0m` : `${colored}\x1b[K`
     }
 
-    const lineRaw = this.buildHeaderBorderRow(targetWidth, leftSide)
+    const { line: lineRaw, tabSpans } = this.buildHeaderBorderRowWithSpans(targetWidth, leftSide)
+    this.setTabBarHitTargets(tabSpans, rows, rows)
     const finalLine = styleLine(lineRaw)
     const showCursor = this.cursorHiddenProvider?.() ? '' : '\x1b[?25h'
 
@@ -2089,22 +2226,32 @@ export class Spinner {
     let headerSeq = ''
 
     if (isTop) {
-      const { topRow, middleRow, bottomRow } = this.buildTopStatusRows(targetWidth, leftSide || '')
+      const { topRow, middleRow, bottomRow, tabSpans } = this.buildTopStatusRows(targetWidth, leftSide || '')
       const finalHeaderTop = styleLine(topRow)
       const finalHeaderMiddle = styleLine(middleRow)
       const finalHeaderBottom = styleLine(bottomRow)
       if (rows >= 4) {
         headerSeq = `\x1b[2;1H${finalHeaderTop}\x1b[3;1H${finalHeaderMiddle}\x1b[4;1H${finalHeaderBottom}`
+        this.setTabBarHitTargets(tabSpans, 2, 4)
       } else if (rows === 3) {
         headerSeq = `\x1b[2;1H${finalHeaderMiddle}\x1b[3;1H${finalHeaderBottom}`
+        this.setTabBarHitTargets(tabSpans, 2, 3)
       } else if (rows === 2) {
         headerSeq = `\x1b[2;1H${finalHeaderBottom}`
+        this.setTabBarHitTargets(tabSpans, 2, 2)
+      } else {
+        this.tabBarHitTargets = []
       }
     } else {
-      const topBorderRaw = this.buildHeaderBorderRow(targetWidth, leftSide)
+      const { line: topBorderRaw, tabSpans } = this.buildHeaderBorderRowWithSpans(targetWidth, leftSide)
       const finalTop = styleLine(topBorderRaw)
       const headerRow = Math.max(1, rows - 1)
       headerSeq = rows > 1 ? `\x1b[${headerRow};1H${finalTop}` : ''
+      if (rows > 1) {
+        this.setTabBarHitTargets(tabSpans, headerRow, headerRow)
+      } else {
+        this.tabBarHitTargets = []
+      }
     }
 
     if (cursorCol !== undefined) {

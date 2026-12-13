@@ -218,6 +218,7 @@ export class TabManager {
   private persistentSession: PersistentSessionOptions | undefined
   private isRestoringTabs = false
   private primaryTabCreated = false
+  private suppressTabBarMouseUntilRelease = false
 
   private exitHandler = () => {
     this.cleanup()
@@ -773,6 +774,48 @@ export class TabManager {
     }
   }
 
+  private handleTabBarMouseInput(chunk: string, active: ShellSession): { consumed: boolean, remaining: string } {
+    let consumed = false
+
+    // eslint-disable-next-line no-control-regex
+    const remaining = chunk.replace(/\x1b\[<(\d+);(\d+);(\d+)([Mm])/g, (match, btnStr: string, colStr: string, rowStr: string, kind: string) => {
+      const button = parseInt(btnStr, 10)
+      const col = parseInt(colStr, 10)
+      const row = parseInt(rowStr, 10)
+      const isRelease = kind === 'm'
+      const isMotion = (button & 32) !== 0
+      const isWheel = (button & 64) !== 0
+      const baseButton = button & 0b11
+
+      if (isWheel || baseButton !== 0) {
+        return match
+      }
+
+      if (!isRelease && !isMotion) {
+        const hitIndex = active.getTabIndexAt(col, row)
+        if (hitIndex !== null) {
+          this.suppressTabBarMouseUntilRelease = true
+          this.switchToTab(hitIndex)
+          consumed = true
+          return ''
+        }
+        return match
+      }
+
+      if (this.suppressTabBarMouseUntilRelease) {
+        if (isRelease) {
+          this.suppressTabBarMouseUntilRelease = false
+        }
+        consumed = true
+        return ''
+      }
+
+      return match
+    })
+
+    return { consumed, remaining }
+  }
+
   private async handleInput(rawChunk: string): Promise<void> {
     let chunk = rawChunk
 
@@ -809,6 +852,19 @@ export class TabManager {
       chunk = cleaned
       if (!chunk) {
         return
+      }
+    }
+
+    if (chunk.includes('\x1b[<')) {
+      const active = this.getActiveSession()
+      if (active) {
+        const handled = this.handleTabBarMouseInput(chunk, active)
+        if (handled.consumed) {
+          chunk = handled.remaining
+          if (!chunk) {
+            return
+          }
+        }
       }
     }
 

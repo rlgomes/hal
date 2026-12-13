@@ -1339,6 +1339,11 @@ export class ShellSession implements InteractionHandler {
     return { color, hasActivity }
   }
 
+  getTabIndexAt(col: number, row: number): number | null {
+    if (!this.isActive || this.isHiddenForApp) return null
+    return this.spinner.getTabIndexAt(col, row)
+  }
+
   refreshStatusBar() {
     if (!this.isActive || this.isHiddenForApp) return
     this.terminal.write('', () => {
