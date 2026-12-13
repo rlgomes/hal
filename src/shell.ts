@@ -2,6 +2,7 @@ import * as pty from 'node-pty'
 import headless from '@xterm/headless'
 import {
   existsSync,
+  mkdirSync,
   unlinkSync,
   readFileSync,
   readlinkSync,
@@ -92,6 +93,15 @@ import {
 } from './security'
 import { analyzeCommandFailure } from './diagnostics'
 import {
+  MANAGED_MOUSE_DISABLE,
+  MANAGED_MOUSE_ENABLE,
+  SgrMouseEvent,
+  TerminalSelectionPoint,
+  TerminalSelectionRange,
+  buildOsc52CopySequence,
+  extractSelectionText,
+  getLineBoundsAt,
+  getWordBoundsAt,
   readTerminalScreen,
   renderTerminalBufferLine,
   renderTerminalRows,
@@ -109,10 +119,26 @@ import {
 import { ConversationLogger } from './conversation'
 import { TabController } from './tools/tabs'
 import {
+  AgyListRunner,
+  SavedTabAppState,
+  buildShellVimWrappers,
+  clearStoredAgyConversationId,
+  ensureVimHelperScript,
+  extractAgyConversationIdFromArgs,
+  findExistingVimSessionFile,
+  listAgyConversationsAsync,
+  readStoredAgyConversationId,
+  selectAgyConversationForTab,
+  splitCommandArgs,
+  writeStoredAgyConversationId
+} from './app-restore'
+import {
   PersistentSessionOptions,
   buildReloadArgs,
+  extractCommandProgram,
   formatSessionRestoreHint,
   formatShellArgs,
+  getSessionAppsDir,
   getSessionConversationsDir,
   normalizeRunningCommand,
   resolveRestoredCommand,
@@ -120,6 +146,7 @@ import {
 } from './sessions'
 
 const { Terminal } = headless
+let sharedPrimarySelection = ''
 // eslint-disable-next-line no-control-regex
 const ALT_SCREEN_ENTER_REGEX = /\x1b\[\?(?:\d+;)*(?:1049|1047|47)(?:;\d+)*h/g
 // eslint-disable-next-line no-control-regex
@@ -272,9 +299,14 @@ export interface ShellOptions extends LLMOptions {
   persistentSession?: PersistentSessionOptions
   persistentSessionId?: string
   sessions?: SessionsConfig
+  tabStateDir?: string
   restoredScreen?: string
   restoredPromptHistory?: string[]
   restoredCommand?: string
+  restoredAppState?: SavedTabAppState
+  onSessionDirty?: (includeScreen?: boolean) => void
+  agyListRunner?: AgyListRunner
+  getClaimedAgyConversationIds?: (excludeSessionId: string) => Set<string>
 }
 
 function normalizeSingleEnhancedKey(
@@ -374,6 +406,7 @@ export class ShellSession implements InteractionHandler {
   private ipcServer: net.Server | null = null
   private socketPath: string | null = null
   private zshIntegrationDir?: string
+  private bashIntegrationDir?: string
   private brain: Brain
   private history: ShellHistory
   private routineScheduler: RoutineScheduler | null = null
@@ -388,6 +421,13 @@ export class ShellSession implements InteractionHandler {
   private scrollOffset = 0
   private ptyMouseModes = new Set<number>()
   private pendingAltExitRepaint = false
+  private selectionAnchor: TerminalSelectionPoint | null = null
+  private selectionEnd: TerminalSelectionPoint | null = null
+  private isSelecting = false
+  private selectionDragged = false
+  private lastClickAt = 0
+  private lastClickPoint: TerminalSelectionPoint | null = null
+  private clickStreak = 0
   private tabsConfig: ResolvedTabsConfig
   private isActive = true
   private hasUnreadActivity = false
@@ -470,6 +510,17 @@ export class ShellSession implements InteractionHandler {
   private persistentSessionId: string | null = null
   private persistOwnSession = false
   private sessionsConfig: ResolvedSessionsConfig
+  private tabStateDir?: string
+  private agyConversationId?: string
+  private agyPreLaunchIds?: Set<string>
+  private agyTrackingInFlight = false
+  private agyFollowUpTimer: NodeJS.Timeout | null = null
+  private agyListRunner: AgyListRunner
+  private hasCustomAgyListRunner = false
+  private getClaimedAgyConversationIds?: (excludeSessionId: string) => Set<string>
+  private onSessionDirtyCallback?: (includeScreen?: boolean) => void
+  private checkpointTimer: NodeJS.Timeout | null = null
+  private dirtyPersistTimer: NodeJS.Timeout | null = null
   private restoredScreen = ''
   private lastSerializedScreen = ''
   private pendingRestoredCommand: string | null = null
@@ -513,11 +564,25 @@ export class ShellSession implements InteractionHandler {
     this.persistentSessionId = options.persistentSessionId ?? options.persistentSession?.id ?? null
     this.persistOwnSession = Boolean(options.persistentSession)
     this.sessionsConfig = getSessionsConfig(options.sessions ?? config.sessions)
+    this.tabStateDir = options.tabStateDir ?? (this.persistOwnSession && this.persistentSessionId ? getSessionAppsDir(this.persistentSessionId) : undefined)
+    this.agyListRunner = options.agyListRunner ?? listAgyConversationsAsync
+    this.hasCustomAgyListRunner = Boolean(options.agyListRunner)
+    this.getClaimedAgyConversationIds = options.getClaimedAgyConversationIds
+    this.onSessionDirtyCallback = options.onSessionDirty
     this.restoredScreen = options.restoredScreen ?? options.persistentSession?.saved?.screen ?? ''
     this.promptHistory = [...(options.restoredPromptHistory ?? options.persistentSession?.saved?.promptHistory ?? [])]
+    const rawRestoredCommand = options.restoredCommand ?? options.persistentSession?.saved?.runningCommand
+    const restoredAppState = options.restoredAppState ?? options.persistentSession?.saved?.appState
+    const parsedRestored = rawRestoredCommand ? extractCommandProgram(rawRestoredCommand) : null
+    if (parsedRestored?.program === 'agy') {
+      this.agyConversationId = restoredAppState?.agyConversationId ??
+        extractAgyConversationIdFromArgs(splitCommandArgs(parsedRestored.args)) ??
+        readStoredAgyConversationId(this.tabStateDir)
+    }
     this.pendingRestoredCommand = resolveRestoredCommand(
-      options.restoredCommand ?? options.persistentSession?.saved?.runningCommand,
-      this.sessionsConfig
+      rawRestoredCommand,
+      this.sessionsConfig,
+      { tabStateDir: this.tabStateDir, appState: restoredAppState }
     )
     this.sessionToken = generateSessionToken()
     this.initialCwd = options.cwd || process.cwd()
@@ -570,7 +635,7 @@ export class ShellSession implements InteractionHandler {
       const repaintStart = this.ptyOutputWhileOverlayOpen ? 1 : Math.max(1, startRow - rowOffset)
       const repaintEnd = this.ptyOutputWhileOverlayOpen ? this.terminal.rows : Math.min(this.terminal.rows, endRow - rowOffset)
       this.ptyOutputWhileOverlayOpen = false
-      const rendered = renderTerminalRows(this.terminal, repaintStart, repaintEnd, rowOffset, this.scrollOffset)
+      const rendered = renderTerminalRows(this.terminal, repaintStart, repaintEnd, rowOffset, this.scrollOffset, this.getActiveSelectionRange())
       if (this.scrollOffset > 0) {
         process.stdout.write(`\x1b[?25l${rendered}`)
       } else {
@@ -604,8 +669,22 @@ export class ShellSession implements InteractionHandler {
       }
     }
 
+    const isBash = path.basename(shell).includes('bash')
+    let vimHelperPath: string | undefined
+
+    if (this.tabStateDir && this.sessionsConfig.restoreApps) {
+      mkdirSync(this.tabStateDir, { recursive: true, mode: 0o700 })
+      vimHelperPath = ensureVimHelperScript()
+      cleanEnv.HAL_TAB_STATE_DIR = this.tabStateDir
+      cleanEnv.HAL_VIM_HELPER = vimHelperPath
+      cleanEnv.HAL_VIM_SESSION_INTERVAL = String(this.sessionsConfig.vimSessionIntervalSeconds)
+      cleanEnv.HAL_VIM_RESTORE_SWAP = this.sessionsConfig.vimRestoreSwap ? '1' : '0'
+    }
+
     if (isZsh) {
       this.setupZshIntegration(cleanEnv)
+    } else if (isBash && !isMockLLM()) {
+      this.setupBashIntegration(cleanEnv, shellArgs)
     } else {
       const pc = 'printf "\\033]133;D;%d\\007" "$?"'
       cleanEnv.PROMPT_COMMAND = cleanEnv.PROMPT_COMMAND ? `${pc}; history -a; ${cleanEnv.PROMPT_COMMAND}` : `${pc}; history -a`
@@ -651,6 +730,7 @@ export class ShellSession implements InteractionHandler {
 
   handleResize(cols: number, totalRows: number) {
     const rows = this.isHiddenForApp ? totalRows : Math.max(1, totalRows - this.spinner.getBaseBarHeight())
+    this.clearSelection(false)
     this.ptyProcess.resize(cols, rows)
     this.terminal.resize(cols, rows)
     this.lastScrollbackBaseY = this.terminal.buffer.active.baseY
@@ -690,16 +770,220 @@ export class ShellSession implements InteractionHandler {
     return serializeTerminalBuffer(this.terminal)
   }
 
+  getTabStateDir(): string | undefined {
+    return this.tabStateDir
+  }
+
+  getAgyConversationId(): string | undefined {
+    return this.agyConversationId
+  }
+
+  getAppState(runningCommandOverride?: string): SavedTabAppState | undefined {
+    const runningCommand = runningCommandOverride ?? this.getRunningCommand()
+    const parsed = runningCommand ? extractCommandProgram(runningCommand) : null
+    let vimSessionFile: string | undefined
+    let agyConversationId: string | undefined
+
+    if (!parsed) return undefined
+
+    if (parsed.program === 'vim' || parsed.program === 'nvim') {
+      vimSessionFile = findExistingVimSessionFile(this.tabStateDir)
+    } else if (parsed.program === 'agy') {
+      agyConversationId = this.agyConversationId ??
+        extractAgyConversationIdFromArgs(splitCommandArgs(parsed.args)) ??
+        readStoredAgyConversationId(this.tabStateDir)
+    }
+
+    if (!vimSessionFile && !agyConversationId) {
+      return undefined
+    }
+
+    return {
+      ...(vimSessionFile ? { vimSessionFile } : {}),
+      ...(agyConversationId ? { agyConversationId } : {})
+    }
+  }
+
+  signalForegroundVimSave(): boolean {
+    let statStr = ''
+    let closeParen = -1
+    let rest: string[] = []
+    let pgrp = ''
+    let tpgid = ''
+    let comm = ''
+    let childPids: string[] = []
+    let lastPid = ''
+
+    if (!this.ptyProcess || !this.ptyProcess.pid) return false
+
+    if (process.platform === 'linux') {
+      try {
+        statStr = readFileSync(`/proc/${this.ptyProcess.pid}/stat`, 'utf8')
+        closeParen = statStr.lastIndexOf(')')
+        rest = statStr.slice(closeParen + 2).split(' ')
+        pgrp = rest[2]
+        tpgid = rest[5]
+        if (!tpgid || tpgid === '-1' || tpgid === '0' || pgrp === tpgid) return false
+        comm = readFileSync(`/proc/${tpgid}/comm`, 'utf8').trim().toLowerCase()
+        if (comm !== 'vim' && comm !== 'nvim') return false
+        process.kill(parseInt(tpgid, 10), 'SIGUSR1')
+        return true
+      } catch {
+        return false
+      }
+    }
+
+    if (process.platform === 'darwin' && !isMockLLM()) {
+      try {
+        childPids = execSync(`pgrep -P ${this.ptyProcess.pid}`, { stdio: ['pipe', 'pipe', 'ignore'] })
+          .toString()
+          .trim()
+          .split(/\s+/)
+          .filter(Boolean)
+        if (childPids.length === 0) return false
+        lastPid = childPids[childPids.length - 1]
+        comm = path.basename(execSync(`ps -o comm= -p ${lastPid}`, { stdio: ['pipe', 'pipe', 'ignore'] }).toString().trim()).toLowerCase()
+        if (comm !== 'vim' && comm !== 'nvim') return false
+        process.kill(parseInt(lastPid, 10), 'SIGUSR1')
+        return true
+      } catch {
+        return false
+      }
+    }
+
+    return false
+  }
+
+  async refreshAgyConversationId(): Promise<string | undefined> {
+    const command = this.activeShellCommand ?? this.getRunningCommand()
+    const parsed = command ? extractCommandProgram(command) : null
+    let explicitId: string | undefined
+    let entries: Awaited<ReturnType<AgyListRunner>>
+    let claimedIds: Set<string>
+    let selected: string | undefined
+
+    if (this.isCleanedUp || !parsed || parsed.program !== 'agy') {
+      return undefined
+    }
+
+    explicitId = extractAgyConversationIdFromArgs(splitCommandArgs(parsed.args))
+    if (explicitId && !this.agyConversationId) {
+      this.agyConversationId = explicitId
+      if (this.tabStateDir) {
+        writeStoredAgyConversationId(this.tabStateDir, explicitId)
+      }
+      this.notifySessionDirty(false)
+      return explicitId
+    }
+
+    if (this.agyTrackingInFlight || (isMockLLM() && !this.hasCustomAgyListRunner)) {
+      return this.agyConversationId
+    }
+
+    this.agyTrackingInFlight = true
+    try {
+      entries = await this.agyListRunner()
+      if (this.isCleanedUp) return undefined
+      claimedIds = this.getClaimedAgyConversationIds?.(this.sessionId) ?? new Set<string>()
+      selected = selectAgyConversationForTab(entries, {
+        claimedIds,
+        previousIds: this.agyPreLaunchIds,
+        currentId: this.agyConversationId
+      })
+      if (selected && selected !== this.agyConversationId) {
+        this.agyConversationId = selected
+        if (this.tabStateDir) {
+          writeStoredAgyConversationId(this.tabStateDir, selected)
+        }
+        this.notifySessionDirty(false)
+      }
+      return this.agyConversationId
+    } finally {
+      this.agyTrackingInFlight = false
+    }
+  }
+
+  private handleShellCommandStart(command: string): void {
+    const parsed = extractCommandProgram(command)
+    let explicitId: string | undefined
+
+    this.activeShellCommand = command
+    if (this.agyFollowUpTimer) {
+      clearTimeout(this.agyFollowUpTimer)
+      this.agyFollowUpTimer = null
+    }
+
+    if (parsed?.program === 'agy') {
+      explicitId = extractAgyConversationIdFromArgs(splitCommandArgs(parsed.args))
+      if (explicitId) {
+        this.agyConversationId = explicitId
+        this.agyPreLaunchIds = undefined
+        if (this.tabStateDir) {
+          writeStoredAgyConversationId(this.tabStateDir, explicitId)
+        }
+      } else if (!isMockLLM() || this.hasCustomAgyListRunner) {
+        this.agyListRunner().then((entries) => {
+          if (this.isCleanedUp) return
+          this.agyPreLaunchIds = new Set(entries.map(entry => entry.id))
+          this.agyFollowUpTimer = setTimeout(() => {
+            this.agyFollowUpTimer = null
+            this.refreshAgyConversationId().catch(() => {})
+          }, this.hasCustomAgyListRunner ? 25 : 2000)
+          this.agyFollowUpTimer.unref?.()
+        }).catch(() => {})
+      }
+    } else {
+      this.agyConversationId = undefined
+      this.agyPreLaunchIds = undefined
+    }
+
+    this.notifySessionDirty(false)
+  }
+
+  private notifySessionDirty(includeScreen = false): void {
+    if (this.isCleanedUp) return
+    if (this.onSessionDirtyCallback) {
+      this.onSessionDirtyCallback(includeScreen)
+      return
+    }
+    if (!this.persistOwnSession || !this.persistentSessionId) return
+    if (this.dirtyPersistTimer) {
+      clearTimeout(this.dirtyPersistTimer)
+    }
+    this.dirtyPersistTimer = setTimeout(() => {
+      this.dirtyPersistTimer = null
+      if (!this.isCleanedUp) {
+        this.persistSessionState(includeScreen)
+      }
+    }, isMockLLM() ? 10 : 250)
+    this.dirtyPersistTimer.unref?.()
+  }
+
   private persistSessionState(includeScreen: boolean): void {
     if (!this.persistOwnSession || !this.persistentSessionId) return
     const runningCommand = this.getRunningCommand()
+    const appState = this.getAppState(runningCommand)
     saveSession({
       id: this.persistentSessionId,
       cwd: this.getShellCwd(),
       promptHistory: this.promptHistory,
       ...(runningCommand ? { runningCommand } : {}),
+      ...(appState ? { appState } : {}),
       ...(includeScreen ? { screen: this.getSerializedScreen() } : {})
     })
+  }
+
+  private startCheckpointTimer(): void {
+    const intervalSec = this.sessionsConfig.checkpointIntervalSeconds
+    if (this.managed || !this.persistOwnSession || !this.persistentSessionId || intervalSec <= 0 || this.checkpointTimer) {
+      return
+    }
+    this.checkpointTimer = setInterval(() => {
+      if (this.isCleanedUp) return
+      this.refreshAgyConversationId().catch(() => {})
+      this.persistSessionState(true)
+    }, intervalSec * 1000)
+    this.checkpointTimer.unref?.()
   }
 
   private scheduleRestoredCommandFlush(delayMs: number): void {
@@ -724,8 +1008,8 @@ export class ShellSession implements InteractionHandler {
     }
     const command = this.pendingRestoredCommand
     this.pendingRestoredCommand = null
-    this.activeShellCommand = command
     this.pendingInput = command
+    this.handleShellCommandStart(command)
     this.ptyProcess.write(`\x15${command}\r`)
   }
 
@@ -1041,12 +1325,12 @@ export class ShellSession implements InteractionHandler {
     let color: SpinnerColor
     if (spinnerColor === 'red' || (!this.isActive && this.hasUnreadFailure)) {
       color = 'red'
-    } else if (!this.isActive && this.hasUnreadActivity) {
-      color = 'yellow'
-    } else if (spinnerColor === 'orange' || spinnerColor === 'yellow') {
-      color = spinnerColor
-    } else if (this.isForegroundProcessRunning()) {
-      color = 'lightGreen'
+    } else if (
+      (!this.isActive && this.hasUnreadActivity) ||
+      spinnerColor === 'orange' ||
+      spinnerColor === 'yellow'
+    ) {
+      color = 'orange'
     } else {
       color = 'green'
     }
@@ -1069,6 +1353,7 @@ export class ShellSession implements InteractionHandler {
   detach() {
     if (!this.isActive) return
     this.isActive = false
+    this.clearSelection(false)
     this.clearOverlayBackgroundRepaintTimer()
     this.clearNativeScrollbackFlush()
     this.spinner.pause()
@@ -1105,10 +1390,10 @@ export class ShellSession implements InteractionHandler {
     this.terminal.write('', () => {
       if (!this.isActive) return
       const rowOffset = this.getViewportRowOffset()
-      const rendered = renderTerminalRows(this.terminal, 1, this.terminal.rows, rowOffset, this.scrollOffset)
+      const rendered = renderTerminalRows(this.terminal, 1, this.terminal.rows, rowOffset, this.scrollOffset, this.getActiveSelectionRange())
       const cursor = this.getPhysicalCursorPosition()
       const pasteModeSeq = (this.isPromptMode || this.ptyBracketedPasteEnabled) ? '\x1b[?2004h' : '\x1b[?2004l'
-      const mouseModeSeq = (this.isManagedScrollActive() && !this.isPtyMouseTrackingEnabled()) ? '\x1b[?1000h\x1b[?1006h' : ''
+      const mouseModeSeq = (this.isManagedScrollActive() && !this.isPtyMouseTrackingEnabled()) ? MANAGED_MOUSE_ENABLE : ''
 
       if (process.stdout.isTTY) {
         process.stdout.write(`\x1b[?25l\x1b[r${pasteModeSeq}${mouseModeSeq}${rendered}\x1b[${cursor.row};${cursor.col}H`)
@@ -1213,7 +1498,7 @@ export class ShellSession implements InteractionHandler {
     if (process.stdout.isTTY) {
       const startRow = 1 + this.getViewportRowOffset()
       if (!this.managed) {
-        const managedInit = this.scrollMode === 'managed' ? '\x1b[?1049h\x1b[?1000h\x1b[?1006h' : ''
+        const managedInit = this.scrollMode === 'managed' ? `\x1b[?1049h${MANAGED_MOUSE_ENABLE}` : ''
         process.stdout.write(`${managedInit}\x1b[?1004h\x1b[=0u\x1b[<u\x1b[<2u\x1b[>4;0m\x1b[2J\x1b[${startRow};1H`)
       } else if (this.isActive) {
         process.stdout.write(`\x1b[r\x1b[2J\x1b[${startRow};1H`)
@@ -1332,6 +1617,7 @@ export class ShellSession implements InteractionHandler {
 
         if (enteringAltScreen) {
           this.inAlternateScreen = true
+          this.clearSelection(false)
           if (this.scrollOffset > 0) {
             this.scrollOffset = 0
             this.spinner.setConsoleScrollIndicator(0, this.terminal.buffer.active.baseY, false)
@@ -1394,7 +1680,7 @@ export class ShellSession implements InteractionHandler {
             process.stdout.write(output)
           } else if (this.scrollOffset > 0) {
             if (this.isManagedScrollActive() && ptyDisabledMouse && !this.isPtyMouseTrackingEnabled() && process.stdout.isTTY) {
-              process.stdout.write('\x1b[?1000h\x1b[?1006h')
+              process.stdout.write(MANAGED_MOUSE_ENABLE)
             }
           } else {
             const isOverlayOpen = this.spinner.isChatMode() || this.spinner.isAlertMode() || this.spinner.isPrompting()
@@ -1407,7 +1693,7 @@ export class ShellSession implements InteractionHandler {
                 this.spinner.refresh()
               }
               if (this.isManagedScrollActive() && ptyDisabledMouse && !this.isPtyMouseTrackingEnabled() && process.stdout.isTTY) {
-                process.stdout.write('\x1b[?1000h\x1b[?1006h')
+                process.stdout.write(MANAGED_MOUSE_ENABLE)
               }
               this.ptyOutputWhileOverlayOpen = true
               this.scheduleOverlayBackgroundRepaint()
@@ -1420,7 +1706,7 @@ export class ShellSession implements InteractionHandler {
               const { output: stdoutData, endedWithCR } = preserveBareLineFeeds(transformed, this.lastStdoutEndedWithCR)
               this.lastStdoutEndedWithCR = endedWithCR
               const mouseRestoreSeq = (this.isManagedScrollActive() && ptyDisabledMouse && !this.isPtyMouseTrackingEnabled())
-                ? '\x1b[?1000h\x1b[?1006h'
+                ? MANAGED_MOUSE_ENABLE
                 : ''
               if (stdoutData || mouseRestoreSeq) {
                 process.stdout.write(`${stdoutData}${mouseRestoreSeq}`)
@@ -1454,7 +1740,7 @@ export class ShellSession implements InteractionHandler {
         this.handleExitCode(code)
       }
       if (capturedShellCommand) {
-        this.activeShellCommand = capturedShellCommand
+        this.handleShellCommandStart(capturedShellCommand)
       }
 
       if (!processData && exitCodesToHandle.length === 0) return
@@ -1562,6 +1848,8 @@ export class ShellSession implements InteractionHandler {
       this.scheduleRestoredCommandFlush(isMockLLM() ? 400 : 1500)
     }
 
+    this.startCheckpointTimer()
+
     // Warm up the configured LLM (e.g. load Ollama model into memory) asynchronously in the background
     if (!isMockLLM()) {
       this.brain.init().catch(() => {})
@@ -1592,6 +1880,7 @@ export class ShellSession implements InteractionHandler {
       'add-zsh-hook precmd __hal_precmd 2>/dev/null || precmd_functions+=(__hal_precmd)',
       'add-zsh-hook preexec __hal_preexec 2>/dev/null || preexec_functions+=(__hal_preexec)',
       'alias hal=\'noglob hal\'',
+      buildShellVimWrappers(),
       'if [ -z "$HISTFILE" ]; then',
       `  export HISTFILE="${histfile}"`,
       'fi',
@@ -1631,6 +1920,57 @@ export class ShellSession implements InteractionHandler {
     }
   }
 
+  private setupBashIntegration(cleanEnv: Record<string, string>, shellArgs: string[]) {
+    const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'hal-bash-'))
+    const userHome = process.env.HOME || os.homedir()
+    const userBashrc = path.join(userHome, '.bashrc')
+    const rcPath = path.join(tmpDir, '.bashrc')
+    const bashrcContent = [
+      `if [ -f "${userBashrc}" ]; then`,
+      `  source "${userBashrc}"`,
+      'fi',
+      '__hal_in_prompt=1',
+      '__hal_prompt_cmd() {',
+      '  local __hal_ec=$?',
+      '  __hal_in_prompt=1',
+      '  printf "\\033]133;D;%d\\007" "$__hal_ec"',
+      '  history -a 2>/dev/null || true',
+      '  return "$__hal_ec"',
+      '}',
+      '__hal_preexec_bash() {',
+      '  if [ "$__hal_in_prompt" = "1" ]; then',
+      '    case "$BASH_COMMAND" in',
+      '      __hal_prompt_cmd*|__hal_preexec_bash*|history\\ -a*) return ;;',
+      '    esac',
+      '    __hal_in_prompt=0',
+      '    printf "\\033]133;C;%s\\007" "${BASH_COMMAND//$\'\\n\'/ }"',
+      '  fi',
+      '}',
+      'if [ -n "$PROMPT_COMMAND" ]; then',
+      '  PROMPT_COMMAND="__hal_prompt_cmd; $PROMPT_COMMAND"',
+      'else',
+      '  PROMPT_COMMAND="__hal_prompt_cmd"',
+      'fi',
+      'trap \'__hal_preexec_bash\' DEBUG',
+      buildShellVimWrappers(),
+      ''
+    ].join('\n')
+
+    this.bashIntegrationDir = tmpDir
+    writeFileSync(rcPath, bashrcContent)
+    shellArgs.push('--rcfile', rcPath)
+
+    if (!cleanEnv.HISTFILE) {
+      cleanEnv.HISTFILE = path.join(userHome, '.bash_history')
+    }
+    if (!cleanEnv.HISTSIZE) {
+      cleanEnv.HISTSIZE = '10000'
+    }
+    if (!cleanEnv.HISTFILESIZE) {
+      cleanEnv.HISTFILESIZE = '20000'
+    }
+  }
+
   private handleExitCode(exitCode: number) {
     if (this.isHiddenForApp) {
       this.restoreFromHiddenApp()
@@ -1639,10 +1979,21 @@ export class ShellSession implements InteractionHandler {
     this.cachedForegroundRunningAt = Date.now()
     this.cachedForegroundProgram = undefined
     this.cachedForegroundProgramAt = this.cachedForegroundRunningAt
+    const hadActiveCommand = Boolean(this.activeShellCommand || this.agyConversationId)
     this.activeShellCommand = undefined
+    this.agyConversationId = undefined
+    this.agyPreLaunchIds = undefined
+    if (this.agyFollowUpTimer) {
+      clearTimeout(this.agyFollowUpTimer)
+      this.agyFollowUpTimer = null
+    }
+    clearStoredAgyConversationId(this.tabStateDir)
     this.lastExitCode = exitCode
     if (this.pendingRestoredCommand) {
       this.scheduleRestoredCommandFlush(isMockLLM() ? 50 : 200)
+    }
+    if (hadActiveCommand) {
+      this.notifySessionDirty(false)
     }
     const isFailure = exitCode !== 0 && exitCode !== 130 && exitCode !== 143
     if (!this.isActive) {
@@ -2065,33 +2416,33 @@ export class ShellSession implements InteractionHandler {
       return
     }
 
-    if (this.isManagedScrollActive() && !this.isPtyMouseTrackingEnabled() && !this.inAlternateScreen && chunk.includes('\x1b[<')) {
+    if (this.isManagedScrollActive() && !this.isPtyMouseTrackingEnabled() && chunk.includes('\x1b[<')) {
       const { events, remaining } = extractSgrMouseEvents(chunk)
       if (events.length > 0) {
         const totalRows = process.stdout.rows || 24
         const isOverlayOpen = this.spinner.isChatMode() || this.spinner.isAlertMode() || this.spinner.isPrompting() || this.spinner.isShowingResponse()
         const barHeight = this.spinner.getBarHeight()
+        let needsRepaint = false
         for (const ev of events) {
-          if (ev.isRelease) continue
-          const isWheelUp = (ev.button & 67) === 64
-          const isWheelDown = (ev.button & 67) === 65
-          if (!isWheelUp && !isWheelDown) continue
-          const insideOverlay = isOverlayOpen && (
-            this.statusBarPosition === 'top'
-              ? ev.row <= barHeight
-              : ev.row > totalRows - barHeight
-          )
-          if (insideOverlay) {
-            if (isWheelUp) this.spinner.scrollUp(3)
-            else this.spinner.scrollDown(3)
-          } else {
-            this.scrollViewportBy(isWheelUp ? 3 : -3)
+          if (this.handleManagedMouseEvent(ev, isOverlayOpen, barHeight, totalRows)) {
+            needsRepaint = true
           }
+        }
+        if (needsRepaint) {
+          this.repaintConsoleViewport()
         }
         chunk = remaining
         if (!chunk) {
           return
         }
+      }
+    }
+
+    if (this.getActiveSelectionRange()) {
+      const isOverlayOpen = this.spinner.isChatMode() || this.spinner.isAlertMode() || this.spinner.isPrompting() || this.spinner.isShowingResponse()
+      this.clearSelection(true)
+      if (this.isEscapeKey(chunk) && !isOverlayOpen) {
+        return
       }
     }
 
@@ -2762,42 +3113,61 @@ export class ShellSession implements InteractionHandler {
       this.onReloadCallback(cwd)
       return
     }
+    const stripEnvKeys = new Set([
+      'HAL_SHELL',
+      'HAL_SHELL_SOCKET',
+      'HAL_SESSION_ID',
+      'HAL_TAB_STATE_DIR',
+      'HAL_VIM_HELPER',
+      'HAL_VIM_SESSION_INTERVAL',
+      'HAL_VIM_RESTORE_SWAP',
+      'HAL_VIM_RESTORING'
+    ])
     const reloadEnv: Record<string, string> = {}
     for (const [key, value] of Object.entries(process.env)) {
-      if (value !== undefined && key !== 'HAL_SHELL' && key !== 'HAL_SHELL_SOCKET' && key !== 'HAL_SESSION_ID') {
+      if (value !== undefined && !stripEnvKeys.has(key)) {
         reloadEnv[key] = value
       }
     }
 
-    this.isReloading = true
-    this.flushHistory()
-    this.cleanup()
-    this.terminal.dispose()
-    try {
-      this.ptyProcess.kill()
-    } catch {
-      // ignore if PTY already exited
-    }
-
-    if (process.stdout.isTTY) {
-      process.stdout.write('\x1b[2J\x1b[H')
-    }
-
-    process.on('SIGINT', () => {})
-    const reloadArgs = this.persistentSessionId
-      ? buildReloadArgs(process.argv.slice(1), this.persistentSessionId)
-      : process.argv.slice(1)
-    const child = spawn(process.execPath, reloadArgs, {
-      cwd,
-      env: reloadEnv,
-      stdio: 'inherit'
-    })
-    child.on('exit', (code, signal) => {
-      if (signal) {
-        process.exit(1)
+    const signaledVim = this.signalForegroundVimSave()
+    const finishReload = () => {
+      this.isReloading = true
+      this.flushHistory()
+      this.cleanup()
+      this.terminal.dispose()
+      try {
+        this.ptyProcess.kill()
+      } catch {
+        // ignore if PTY already exited
       }
-      process.exit(code ?? 0)
-    })
+
+      if (process.stdout.isTTY) {
+        process.stdout.write('\x1b[2J\x1b[H')
+      }
+
+      process.on('SIGINT', () => {})
+      const reloadArgs = this.persistentSessionId
+        ? buildReloadArgs(process.argv.slice(1), this.persistentSessionId)
+        : process.argv.slice(1)
+      const child = spawn(process.execPath, reloadArgs, {
+        cwd,
+        env: reloadEnv,
+        stdio: 'inherit'
+      })
+      child.on('exit', (code, signal) => {
+        if (signal) {
+          process.exit(1)
+        }
+        process.exit(code ?? 0)
+      })
+    }
+
+    if (signaledVim) {
+      setTimeout(finishReload, 100)
+      return
+    }
+    finishReload()
   }
 
   private scheduleOverlayBackgroundRepaint() {
@@ -2866,6 +3236,331 @@ export class ShellSession implements InteractionHandler {
     return disabledHalMouse
   }
 
+  private getActiveSelectionRange(): TerminalSelectionRange | null {
+    if (!this.selectionDragged || !this.selectionAnchor || !this.selectionEnd) {
+      return null
+    }
+    return {
+      start: this.selectionAnchor,
+      end: this.selectionEnd
+    }
+  }
+
+  private clearSelection(repaint = true): void {
+    const hadVisible = Boolean(this.getActiveSelectionRange())
+    this.selectionAnchor = null
+    this.selectionEnd = null
+    this.isSelecting = false
+    this.selectionDragged = false
+    if (repaint && hadVisible) {
+      this.repaintConsoleViewport()
+    }
+  }
+
+  private writeToExternalClipboard(
+    text: string,
+    candidates: Array<{ cmd: string, args: string[] }>
+  ): void {
+    const tryNext = (index: number) => {
+      if (index >= candidates.length) return
+      const { cmd, args } = candidates[index]
+      const child = spawn(cmd, args, { stdio: ['pipe', 'ignore', 'ignore'] })
+      let failed = false
+      child.on('error', () => {
+        if (!failed) {
+          failed = true
+          tryNext(index + 1)
+        }
+      })
+      child.stdin?.on('error', () => {})
+      child.stdin?.end(text)
+    }
+
+    tryNext(0)
+  }
+
+  private copyTextToClipboard(text: string): void {
+    if (!text) return
+    sharedPrimarySelection = text
+    if (process.stdout.isTTY) {
+      process.stdout.write(`${buildOsc52CopySequence(text, 'c')}${buildOsc52CopySequence(text, 'p')}`)
+    }
+    if (isMockLLM()) return
+
+    if (process.platform === 'darwin') {
+      this.writeToExternalClipboard(text, [{ cmd: 'pbcopy', args: [] }])
+    } else if (process.platform === 'linux') {
+      const clipboardTargets = process.env.WAYLAND_DISPLAY
+        ? [
+          { cmd: 'wl-copy', args: [] },
+          { cmd: 'xclip', args: ['-selection', 'clipboard'] },
+          { cmd: 'xsel', args: ['--clipboard', '--input'] }
+        ]
+        : [
+          { cmd: 'xclip', args: ['-selection', 'clipboard'] },
+          { cmd: 'xsel', args: ['--clipboard', '--input'] }
+        ]
+      const primaryTargets = process.env.WAYLAND_DISPLAY
+        ? [
+          { cmd: 'wl-copy', args: ['--primary'] },
+          { cmd: 'xclip', args: ['-selection', 'primary'] },
+          { cmd: 'xsel', args: ['--primary', '--input'] }
+        ]
+        : [
+          { cmd: 'xclip', args: ['-selection', 'primary'] },
+          { cmd: 'xsel', args: ['--primary', '--input'] }
+        ]
+      this.writeToExternalClipboard(text, clipboardTargets)
+      this.writeToExternalClipboard(text, primaryTargets)
+    }
+  }
+
+  private readExternalPrimarySelection(): Promise<string> {
+    if (isMockLLM()) {
+      return Promise.resolve('')
+    }
+
+    const candidates: Array<{ cmd: string, args: string[] }> = process.platform === 'darwin'
+      ? [{ cmd: 'pbpaste', args: [] }]
+      : (process.platform === 'linux'
+        ? (process.env.WAYLAND_DISPLAY
+          ? [
+            { cmd: 'wl-paste', args: ['--primary', '--no-newline'] },
+            { cmd: 'xclip', args: ['-o', '-selection', 'primary'] },
+            { cmd: 'xsel', args: ['-o', '-p'] }
+          ]
+          : [
+            { cmd: 'xclip', args: ['-o', '-selection', 'primary'] },
+            { cmd: 'xsel', args: ['-o', '-p'] }
+          ])
+        : [])
+
+    return new Promise((resolve) => {
+      const tryNext = (index: number) => {
+        if (index >= candidates.length) {
+          resolve('')
+          return
+        }
+        const { cmd, args } = candidates[index]
+        execFile(cmd, args, { encoding: 'utf-8', timeout: 250 }, (err, stdout) => {
+          if (!err && stdout) {
+            resolve(stdout)
+            return
+          }
+          tryNext(index + 1)
+        })
+      }
+      tryNext(0)
+    })
+  }
+
+  private pasteTextToActiveTarget(text: string): void {
+    if (!text || this.isCleanedUp) return
+    this.clearSelection(true)
+    if (this.scrollOffset > 0) {
+      this.resetScrollViewport()
+    }
+    if (this.isPromptMode) {
+      this.insertPastedText(text)
+      return
+    }
+    if (this.activeInteractionPrompt) {
+      const sanitized = text.replace(/[\r\n]+/g, ' ')
+      this.interactionBuffer += sanitized
+      if (!this.spinner.isChatMode()) {
+        process.stdout.write(sanitized)
+      }
+      return
+    }
+    if (this.ptyBracketedPasteEnabled) {
+      this.ptyProcess.write(`\x1b[200~${text}\x1b[201~`)
+    } else {
+      this.ptyProcess.write(text)
+    }
+  }
+
+  private pastePrimarySelection(): void {
+    if (isMockLLM()) {
+      if (sharedPrimarySelection) {
+        this.pasteTextToActiveTarget(sharedPrimarySelection)
+      }
+      return
+    }
+    this.readExternalPrimarySelection().then((externalText) => {
+      const text = externalText || sharedPrimarySelection
+      if (text) {
+        this.pasteTextToActiveTarget(text)
+      }
+    }).catch(() => {
+      if (sharedPrimarySelection) {
+        this.pasteTextToActiveTarget(sharedPrimarySelection)
+      }
+    })
+  }
+
+  private mapMouseToBufferPoint(row: number, col: number): { point: TerminalSelectionPoint, logicalRow: number } {
+    const rowOffset = this.getViewportRowOffset()
+    const logicalRow = row - rowOffset
+    const clampedRow = Math.max(1, Math.min(this.terminal.rows, logicalRow))
+    const buffer = this.terminal.buffer.active
+    const clampedScroll = Math.max(0, Math.min(buffer.baseY, Math.floor(this.scrollOffset)))
+    const bufferLine = Math.max(0, Math.min(buffer.length - 1, (buffer.baseY - clampedScroll) + (clampedRow - 1)))
+    const bufferCol = Math.max(0, Math.min(this.terminal.cols - 1, col - 1))
+    return {
+      point: { line: bufferLine, col: bufferCol },
+      logicalRow
+    }
+  }
+
+  private handleManagedMouseEvent(
+    ev: SgrMouseEvent,
+    isOverlayOpen: boolean,
+    barHeight: number,
+    totalRows: number
+  ): boolean {
+    const isWheel = (ev.button & 64) !== 0
+    const isMotion = (ev.button & 32) !== 0
+    const baseButton = ev.button & 3
+    const insideOverlay = isOverlayOpen && (
+      this.statusBarPosition === 'top'
+        ? ev.row <= barHeight
+        : ev.row > totalRows - barHeight
+    )
+
+    if (isWheel) {
+      if (ev.isRelease) return false
+      const isWheelUp = (ev.button & 67) === 64
+      const isWheelDown = (ev.button & 67) === 65
+      if (!isWheelUp && !isWheelDown) return false
+      if (insideOverlay) {
+        if (isWheelUp) this.spinner.scrollUp(3)
+        else this.spinner.scrollDown(3)
+      } else if (!this.inAlternateScreen) {
+        this.scrollViewportBy(isWheelUp ? 3 : -3)
+      }
+      return false
+    }
+
+    // Middle button press: paste primary selection
+    if (baseButton === 1) {
+      if (!ev.isRelease && !isMotion) {
+        this.pastePrimarySelection()
+      }
+      return false
+    }
+
+    // Right button press: copy & clear active selection if one is highlighted
+    if (baseButton === 2) {
+      if (!ev.isRelease && !isMotion) {
+        const range = this.getActiveSelectionRange()
+        if (range) {
+          const text = extractSelectionText(this.terminal, range)
+          if (text) {
+            this.copyTextToClipboard(text)
+          }
+          this.clearSelection(false)
+          return true
+        }
+      }
+      return false
+    }
+
+    if (baseButton !== 0) return false
+
+    // Left button press
+    if (!ev.isRelease && !isMotion) {
+      if (insideOverlay) {
+        const hadVisible = Boolean(this.getActiveSelectionRange())
+        this.clearSelection(false)
+        return hadVisible
+      }
+      const { point, logicalRow } = this.mapMouseToBufferPoint(ev.row, ev.col)
+      if (logicalRow < 1 || logicalRow > this.terminal.rows) {
+        const hadVisible = Boolean(this.getActiveSelectionRange())
+        this.clearSelection(false)
+        return hadVisible
+      }
+
+      const now = Date.now()
+      const samePoint = Boolean(
+        this.lastClickPoint &&
+        this.lastClickPoint.line === point.line &&
+        this.lastClickPoint.col === point.col &&
+        (now - this.lastClickAt) <= 400
+      )
+      this.clickStreak = samePoint ? ((this.clickStreak % 3) + 1) : 1
+      this.lastClickAt = now
+      this.lastClickPoint = point
+
+      if (this.clickStreak === 2) {
+        const bounds = getWordBoundsAt(this.terminal, point)
+        this.selectionAnchor = bounds.start
+        this.selectionEnd = bounds.end
+        this.isSelecting = true
+        this.selectionDragged = true
+        return true
+      }
+      if (this.clickStreak === 3) {
+        const bounds = getLineBoundsAt(this.terminal, point.line)
+        this.selectionAnchor = bounds.start
+        this.selectionEnd = bounds.end
+        this.isSelecting = true
+        this.selectionDragged = true
+        return true
+      }
+
+      const hadVisible = Boolean(this.getActiveSelectionRange())
+      this.selectionAnchor = point
+      this.selectionEnd = point
+      this.isSelecting = true
+      this.selectionDragged = false
+      return hadVisible
+    }
+
+    // Left button drag
+    if (!ev.isRelease && isMotion && this.isSelecting) {
+      const initial = this.mapMouseToBufferPoint(ev.row, ev.col)
+      if (!this.inAlternateScreen) {
+        if (initial.logicalRow < 1) {
+          this.scrollViewportBy(1)
+        } else if (initial.logicalRow > this.terminal.rows) {
+          this.scrollViewportBy(-1)
+        }
+      }
+      const { point } = this.mapMouseToBufferPoint(ev.row, ev.col)
+      this.selectionEnd = point
+      this.selectionDragged = true
+      return true
+    }
+
+    // Left button release
+    if (ev.isRelease && this.isSelecting) {
+      this.isSelecting = false
+      let needsRepaint = false
+      if (!this.selectionDragged && this.selectionAnchor) {
+        const { point } = this.mapMouseToBufferPoint(ev.row, ev.col)
+        if (point.line !== this.selectionAnchor.line || point.col !== this.selectionAnchor.col) {
+          this.selectionEnd = point
+          this.selectionDragged = true
+          needsRepaint = true
+        }
+      }
+      const range = this.getActiveSelectionRange()
+      if (range) {
+        const text = extractSelectionText(this.terminal, range)
+        if (text) {
+          this.copyTextToClipboard(text)
+        }
+      } else {
+        this.selectionAnchor = null
+        this.selectionEnd = null
+      }
+      return needsRepaint
+    }
+
+    return false
+  }
+
   private repaintConsoleViewport() {
     if (!this.isActive || this.isHiddenForApp || !process.stdout.isTTY) return
     const totalRows = process.stdout.rows || 24
@@ -2879,7 +3574,7 @@ export class ShellSession implements InteractionHandler {
       ? (this.statusBarPosition === 'top' ? this.terminal.rows : Math.max(0, totalRows - barHeight))
       : this.terminal.rows
     if (endRow < startRow) return
-    const rendered = renderTerminalRows(this.terminal, startRow, endRow, rowOffset, this.scrollOffset)
+    const rendered = renderTerminalRows(this.terminal, startRow, endRow, rowOffset, this.scrollOffset, this.getActiveSelectionRange())
     if (isOverlayOpen) {
       const cursorShow = this.isProcessing ? '' : '\x1b[?25h'
       process.stdout.write(`\x1b7\x1b[?25l${rendered}\x1b8${cursorShow}`)
@@ -3213,6 +3908,7 @@ export class ShellSession implements InteractionHandler {
       }
 
       this.promptHistory.push(query)
+      this.notifySessionDirty(false)
 
       if (this.handleSlashCommand(query)) {
         return
@@ -3435,10 +4131,11 @@ export class ShellSession implements InteractionHandler {
   private hideForForegroundApp() {
     if (this.isHiddenForApp) return
     this.isHiddenForApp = true
+    this.clearSelection(false)
     this.scrollOffset = 0
     this.spinner.setConsoleScrollIndicator(0, 0, false)
     if (this.scrollMode === 'managed' && this.isActive && process.stdout.isTTY) {
-      process.stdout.write('\x1b[?1000l\x1b[?1006l')
+      process.stdout.write(MANAGED_MOUSE_DISABLE)
     }
     this.topBarTransformer.reset()
     this.clearOverlayBackgroundRepaintTimer()
@@ -3464,7 +4161,7 @@ export class ShellSession implements InteractionHandler {
     this.lastScrollbackBaseY = this.terminal.buffer.active.baseY
     if (this.isActive) {
       if (this.scrollMode === 'managed' && !this.isPtyMouseTrackingEnabled() && process.stdout.isTTY) {
-        process.stdout.write('\x1b[?1000h\x1b[?1006h')
+        process.stdout.write(MANAGED_MOUSE_ENABLE)
       }
       this.spinner.resume()
     }
@@ -3882,7 +4579,7 @@ export class ShellSession implements InteractionHandler {
     if (!this.managed) {
       try {
         if (process.stdout.isTTY) {
-          const managedCleanup = this.scrollMode === 'managed' ? '\x1b[?1000l\x1b[?1006l\x1b[?1049l' : ''
+          const managedCleanup = this.scrollMode === 'managed' ? `${MANAGED_MOUSE_DISABLE}\x1b[?1049l` : ''
           process.stdout.write(`\x1b[?2004l\x1b[?1004l\x1b[=0u\x1b[<u\x1b[<2u\x1b[>4;0m${managedCleanup}`)
         }
         if (process.stdin.isTTY) {
@@ -3906,6 +4603,18 @@ export class ShellSession implements InteractionHandler {
       clearTimeout(this.restoredCommandTimer)
       this.restoredCommandTimer = null
     }
+    if (this.checkpointTimer) {
+      clearInterval(this.checkpointTimer)
+      this.checkpointTimer = null
+    }
+    if (this.dirtyPersistTimer) {
+      clearTimeout(this.dirtyPersistTimer)
+      this.dirtyPersistTimer = null
+    }
+    if (this.agyFollowUpTimer) {
+      clearTimeout(this.agyFollowUpTimer)
+      this.agyFollowUpTimer = null
+    }
     if (this.responseDeliveryTimer) {
       clearTimeout(this.responseDeliveryTimer)
       this.responseDeliveryTimer = null
@@ -3918,6 +4627,9 @@ export class ShellSession implements InteractionHandler {
     }
     if (this.zshIntegrationDir && existsSync(this.zshIntegrationDir)) {
       rmSync(this.zshIntegrationDir, { recursive: true, force: true })
+    }
+    if (this.bashIntegrationDir && existsSync(this.bashIntegrationDir)) {
+      rmSync(this.bashIntegrationDir, { recursive: true, force: true })
     }
     if (this.commandPollTimer) {
       clearInterval(this.commandPollTimer)

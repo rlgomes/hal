@@ -11,6 +11,7 @@ import {
   buildReloadArgs,
   clearSessionActive,
   formatSessionRestoreHint,
+  getSessionTabAppsDir,
   getSessionTabConversationsDir,
   markSessionActive,
   saveSession
@@ -39,10 +40,16 @@ import {
   TabMoveResult
 } from './tools/tabs'
 import {
+  MANAGED_MOUSE_DISABLE,
+  MANAGED_MOUSE_ENABLE
+} from './tools/screen'
+import {
+  ResolvedSessionsConfig,
   ResolvedTabsConfig,
   ScrollMode,
   TabModifier,
   getScrollMode,
+  getSessionsConfig,
   getTabsConfig,
   loadConfig
 } from './config'
@@ -192,6 +199,7 @@ export function getTabKeyboardInitSequence(tabsConfig: ResolvedTabsConfig): stri
 export class TabManager {
   private options: ShellOptions
   private tabsConfig: ResolvedTabsConfig
+  private sessionsConfig: ResolvedSessionsConfig
   private scrollMode: ScrollMode
   private sessions: ShellSession[] = []
   private activeIndex = -1
@@ -204,6 +212,9 @@ export class TabManager {
   private stdinListener?: (chunk: string | Buffer) => void
   private resizeListener?: () => void
   private tabRefreshTimer: NodeJS.Timeout | null = null
+  private checkpointTimer: NodeJS.Timeout | null = null
+  private dirtyPersistTimer: NodeJS.Timeout | null = null
+  private dirtyIncludeScreen = false
   private persistentSession: PersistentSessionOptions | undefined
   private isRestoringTabs = false
   private primaryTabCreated = false
@@ -226,6 +237,7 @@ export class TabManager {
       tabs: options.tabs ?? config.tabs,
       tabModifier: options.tabModifier ?? config.tabModifier ?? config.tab_modifier
     })
+    this.sessionsConfig = getSessionsConfig(options.sessions ?? config.sessions)
     this.scrollMode = options.scrollMode ?? getScrollMode(config)
     this.routineScheduler = new RoutineScheduler()
   }
@@ -263,7 +275,7 @@ export class TabManager {
 
     if (process.stdout.isTTY) {
       if (this.scrollMode === 'managed') {
-        process.stdout.write('\x1b[?1049h\x1b[?1000h\x1b[?1006h')
+        process.stdout.write(`\x1b[?1049h${MANAGED_MOUSE_ENABLE}`)
       }
       process.stdout.write(getTabKeyboardInitSequence(this.tabsConfig))
     }
@@ -306,6 +318,7 @@ export class TabManager {
 
     if (this.persistentSession) {
       markSessionActive(this.persistentSession.id, process.pid)
+      this.startCheckpointTimer()
     }
 
     const savedTabs = this.persistentSession?.saved?.tabs ?? []
@@ -352,6 +365,9 @@ export class TabManager {
       const conversationsDir = (this.persistentSession && !process.env.HAL_CONVERSATIONS_DIR)
         ? getSessionTabConversationsDir(this.persistentSession.id, tabId)
         : this.options.conversationsDir
+      const tabStateDir = this.persistentSession
+        ? getSessionTabAppsDir(this.persistentSession.id, tabId)
+        : this.options.tabStateDir
 
       if (shouldActivate && current) {
         current.detach()
@@ -365,12 +381,16 @@ export class TabManager {
         sessionId: tabId,
         persistentSessionId: this.persistentSession?.id,
         conversationsDir,
+        tabStateDir,
         isolateConversation: !this.persistentSession && this.sessions.length > 0,
         restoredScreen: restoredTab?.screen,
         restoredPromptHistory: restoredTab?.promptHistory,
         restoredCommand: restoredTab?.runningCommand,
+        restoredAppState: restoredTab?.appState,
         tabBarProvider: () => this.getTabBarItems(),
         onStateChange: () => this.scheduleTabBarRefresh(),
+        onSessionDirty: (includeScreen = false) => this.scheduleDirtyPersist(includeScreen),
+        getClaimedAgyConversationIds: (excludeId) => this.getClaimedAgyConversationIds(excludeId),
         onExit: (exitedSession) => this.handleSessionExit(exitedSession),
         onReload: (reloadCwd) => this.reloadAll(reloadCwd),
         onQuit: () => this.exitAll(),
@@ -402,6 +422,52 @@ export class TabManager {
     }
   }
 
+  private getClaimedAgyConversationIds(excludeSessionId: string): Set<string> {
+    const claimed = new Set<string>()
+    for (const session of this.sessions) {
+      if (session.getSessionId() === excludeSessionId) continue
+      const convId = session.getAgyConversationId()
+      if (convId) {
+        claimed.add(convId)
+      }
+    }
+    return claimed
+  }
+
+  private scheduleDirtyPersist(includeScreen = false): void {
+    if (!this.persistentSession || this.isCleanedUp || this.isRestoringTabs) return
+    if (includeScreen) {
+      this.dirtyIncludeScreen = true
+    }
+    if (this.dirtyPersistTimer) {
+      clearTimeout(this.dirtyPersistTimer)
+    }
+    this.dirtyPersistTimer = setTimeout(() => {
+      this.dirtyPersistTimer = null
+      const withScreen = this.dirtyIncludeScreen
+      this.dirtyIncludeScreen = false
+      if (!this.isCleanedUp && this.sessions.length > 0) {
+        this.persistSession(withScreen)
+      }
+    }, isMockLLM() ? 10 : 250)
+    this.dirtyPersistTimer.unref?.()
+  }
+
+  private startCheckpointTimer(): void {
+    const intervalSec = this.sessionsConfig.checkpointIntervalSeconds
+    if (!this.persistentSession || intervalSec <= 0 || this.checkpointTimer) {
+      return
+    }
+    this.checkpointTimer = setInterval(() => {
+      if (this.isCleanedUp || this.sessions.length === 0) return
+      for (const session of this.sessions) {
+        session.refreshAgyConversationId().catch(() => {})
+      }
+      this.persistSession(true)
+    }, intervalSec * 1000)
+    this.checkpointTimer.unref?.()
+  }
+
   private persistSession(
     includeScreens: boolean,
     sessionsOverride?: ShellSession[],
@@ -415,11 +481,13 @@ export class TabManager {
     const activeTabIndex = Math.max(0, Math.min(targetSessions.length - 1, rawActiveIndex))
     const tabs: SessionTabSaveRequest[] = targetSessions.map(session => {
       const runningCommand = session.getRunningCommand()
+      const appState = session.getAppState(runningCommand)
       return {
         id: session.getSessionId(),
         cwd: session.getCwd(),
         promptHistory: session.getPromptHistory(),
         ...(runningCommand ? { runningCommand } : {}),
+        ...(appState ? { appState } : {}),
         ...(includeScreens ? { screen: session.getSerializedScreen() } : {})
       }
     })
@@ -769,36 +837,61 @@ export class TabManager {
   }
 
   private reloadAll(cwd: string): void {
+    const stripEnvKeys = new Set([
+      'HAL_SHELL',
+      'HAL_SHELL_SOCKET',
+      'HAL_SESSION_ID',
+      'HAL_TAB_STATE_DIR',
+      'HAL_VIM_HELPER',
+      'HAL_VIM_SESSION_INTERVAL',
+      'HAL_VIM_RESTORE_SWAP',
+      'HAL_VIM_RESTORING'
+    ])
     const reloadEnv: Record<string, string> = {}
 
     for (const [key, value] of Object.entries(process.env)) {
-      if (value !== undefined && key !== 'HAL_SHELL' && key !== 'HAL_SHELL_SOCKET' && key !== 'HAL_SESSION_ID') {
+      if (value !== undefined && !stripEnvKeys.has(key)) {
         reloadEnv[key] = value
       }
     }
 
-    this.isReloading = true
-    this.cleanup()
-
-    if (process.stdout.isTTY) {
-      process.stdout.write('\x1b[2J\x1b[H')
+    let signaledVim = false
+    for (const session of this.sessions) {
+      if (session.signalForegroundVimSave()) {
+        signaledVim = true
+      }
     }
 
-    process.on('SIGINT', () => {})
-    const reloadArgs = this.persistentSession
-      ? buildReloadArgs(process.argv.slice(1), this.persistentSession.id)
-      : process.argv.slice(1)
-    const child = spawn(process.execPath, reloadArgs, {
-      cwd,
-      env: reloadEnv,
-      stdio: 'inherit'
-    })
-    child.on('exit', (code, signal) => {
-      if (signal) {
-        process.exit(1)
+    const finishReload = () => {
+      this.isReloading = true
+      this.cleanup()
+
+      if (process.stdout.isTTY) {
+        process.stdout.write('\x1b[2J\x1b[H')
       }
-      process.exit(code ?? 0)
-    })
+
+      process.on('SIGINT', () => {})
+      const reloadArgs = this.persistentSession
+        ? buildReloadArgs(process.argv.slice(1), this.persistentSession.id)
+        : process.argv.slice(1)
+      const child = spawn(process.execPath, reloadArgs, {
+        cwd,
+        env: reloadEnv,
+        stdio: 'inherit'
+      })
+      child.on('exit', (code, signal) => {
+        if (signal) {
+          process.exit(1)
+        }
+        process.exit(code ?? 0)
+      })
+    }
+
+    if (signaledVim) {
+      setTimeout(finishReload, 100)
+      return
+    }
+    finishReload()
   }
 
   private cleanup(): void {
@@ -808,6 +901,14 @@ export class TabManager {
     if (this.tabRefreshTimer) {
       clearTimeout(this.tabRefreshTimer)
       this.tabRefreshTimer = null
+    }
+    if (this.checkpointTimer) {
+      clearInterval(this.checkpointTimer)
+      this.checkpointTimer = null
+    }
+    if (this.dirtyPersistTimer) {
+      clearTimeout(this.dirtyPersistTimer)
+      this.dirtyPersistTimer = null
     }
 
     if (this.sessions.length > 0) {
@@ -836,7 +937,7 @@ export class TabManager {
 
     try {
       if (process.stdout.isTTY) {
-        const managedCleanup = this.scrollMode === 'managed' ? '\x1b[?1000l\x1b[?1006l\x1b[?1049l' : ''
+        const managedCleanup = this.scrollMode === 'managed' ? `${MANAGED_MOUSE_DISABLE}\x1b[?1049l` : ''
         process.stdout.write(`\x1b[?2004l\x1b[?1004l\x1b[=0u\x1b[<u\x1b[<2u\x1b[>4;0m${managedCleanup}`)
       }
       if (process.stdin.isTTY) {

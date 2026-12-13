@@ -29,6 +29,11 @@ if (!currentPath.split(':').includes(mockBinDir)) {
 delete process.env.HAL_SHELL
 delete process.env.HAL_SHELL_SOCKET
 delete process.env.HAL_SESSION_ID
+delete process.env.HAL_TAB_STATE_DIR
+delete process.env.HAL_VIM_HELPER
+delete process.env.HAL_VIM_SESSION_INTERVAL
+delete process.env.HAL_VIM_RESTORE_SWAP
+delete process.env.HAL_VIM_RESTORING
 delete process.env.HAL_CONFIG
 delete process.env.HAL_CONFIG_FILE
 

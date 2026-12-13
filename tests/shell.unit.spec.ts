@@ -992,7 +992,7 @@ describe('ShellSession unit tests', () => {
     }
   })
 
-  it('reports tab status as green when idle, lightGreen for long-running apps, yellow on inactive output, and red on inactive failure', async () => {
+  it('reports tab status as green when idle or running long-lived apps, orange on inactive output, and red on inactive failure', async () => {
     const onStateChange = vi.fn()
     const { session, pty, raw } = createSession(tmpDir, { onStateChange })
     sessionsToCleanup.push(session)
@@ -1001,17 +1001,17 @@ describe('ShellSession unit tests', () => {
     const fgSpy = vi.spyOn(raw, 'isForegroundProcessRunning').mockReturnValue(false)
     expect(session.getTabStatus().color).toBe('green')
 
-    // Long-running foreground app (e.g. agy, vim, ssh) -> lightGreen
+    // Long-running foreground app (e.g. agy, vim, ssh) -> green like an idle terminal
     fgSpy.mockReturnValue(true)
-    expect(session.getTabStatus().color).toBe('lightGreen')
+    expect(session.getTabStatus().color).toBe('green')
 
-    // Detach (tab goes inactive): still lightGreen until output arrives
+    // Detach (tab goes inactive): still green until output arrives
     session.detach()
-    expect(session.getTabStatus().color).toBe('lightGreen')
+    expect(session.getTabStatus().color).toBe('green')
 
-    // Output while inactive -> yellow
+    // Output while inactive -> orange with activity
     pty.emitData('background output\r\n')
-    expect(session.getTabStatus().color).toBe('yellow')
+    expect(session.getTabStatus().color).toBe('orange')
     expect(session.getTabStatus().hasActivity).toBe(true)
     expect(onStateChange).toHaveBeenCalled()
 
@@ -1041,8 +1041,8 @@ describe('ShellSession unit tests', () => {
       sessionsToCleanup.push(session)
       await session.start()
 
-      // Standalone managed mode enters host alt-screen + SGR mouse tracking
-      expect(written.join('')).toContain('\x1b[?1049h\x1b[?1000h\x1b[?1006h')
+      // Standalone managed mode enters host alt-screen + SGR button-drag mouse tracking
+      expect(written.join('')).toContain('\x1b[?1049h\x1b[?1000h\x1b[?1002h\x1b[?1006h')
       expect(session.isManagedScrollActive()).toBe(true)
 
       // Emit enough lines to build scrollback in the headless terminal
@@ -1110,7 +1110,7 @@ describe('ShellSession unit tests', () => {
       written.length = 0
       pty.emitData('\x1b[?1000l\x1b[?1006l')
       expect(session.isPtyMouseTrackingEnabled()).toBe(false)
-      expect(written.join('')).toContain('\x1b[?1000h\x1b[?1006h')
+      expect(written.join('')).toContain('\x1b[?1000h\x1b[?1002h\x1b[?1006h')
 
       // Inner app alt-screen enter/exit does not leak ?1049l to host stdout
       written.length = 0
@@ -1122,7 +1122,98 @@ describe('ShellSession unit tests', () => {
       // Cleanup exits host alt-screen and disables mouse tracking
       written.length = 0
       session.terminate()
-      expect(written.join('')).toContain('\x1b[?1000l\x1b[?1006l\x1b[?1049l')
+      expect(written.join('')).toContain('\x1b[?1002l\x1b[?1000l\x1b[?1006l\x1b[?1049l')
+    } finally {
+      writeSpy.mockRestore()
+      Object.defineProperty(process.stdout, 'isTTY', { value: origIsTTY, configurable: true })
+    }
+  })
+
+  it('supports mouse drag, double-click, and triple-click text selection with OSC 52 copy in managed mode', async () => {
+    const origIsTTY = process.stdout.isTTY
+    Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true })
+    const written: string[] = []
+    const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation((chunk: string | Uint8Array) => {
+      written.push(typeof chunk === 'string' ? chunk : chunk.toString())
+      return true
+    })
+
+    try {
+      const { session, pty, raw } = createSession(tmpDir, { managed: false, scrollMode: 'managed', statusBarPosition: 'top' })
+      sessionsToCleanup.push(session)
+      await session.start()
+
+      const rowOffset = raw.getViewportRowOffset() as number
+      pty.emitData('\x1b[2J\x1b[Hhello world from hal\r\nsecond console line\r\n')
+      await new Promise<void>(resolve => raw.terminal.write('', resolve))
+
+      // 1. Click and drag across "hello" on logical row 1 (physical row = rowOffset + 1)
+      written.length = 0
+      const physRow1 = rowOffset + 1
+      await session.handleInput(`\x1b[<0;1;${physRow1}M`)
+      await session.handleInput(`\x1b[<32;5;${physRow1}M`)
+      expect(written.join('')).toContain('\x1b[0;7mhello')
+
+      // Release copies "hello" via OSC 52 (both clipboard 'c' and primary 'p')
+      written.length = 0
+      await session.handleInput(`\x1b[<0;5;${physRow1}m`)
+      const helloB64 = Buffer.from('hello', 'utf8').toString('base64')
+      expect(written.join('')).toContain(`\x1b]52;c;${helloB64}\x07`)
+      expect(written.join('')).toContain(`\x1b]52;p;${helloB64}\x07`)
+
+      // Middle-click pastes primary selection directly into PTY and clears selection
+      pty.write.mockClear()
+      await session.handleInput(`\x1b[<1;5;${physRow1}M\x1b[<1;5;${physRow1}m`)
+      expect(pty.write).toHaveBeenCalledWith('hello')
+      expect(raw.getActiveSelectionRange()).toBeNull()
+
+      // Middle-click wraps in bracketed paste when PTY enables ?2004h
+      pty.emitData('\x1b[?2004h')
+      pty.write.mockClear()
+      await session.handleInput(`\x1b[<1;5;${physRow1}M`)
+      expect(pty.write).toHaveBeenCalledWith('\x1b[200~hello\x1b[201~')
+      pty.emitData('\x1b[?2004l')
+
+      // Fast drag (press + release at different col without motion event) still selects and copies
+      written.length = 0
+      await session.handleInput(`\x1b[<0;1;${physRow1}M\x1b[<0;5;${physRow1}m`)
+      expect(written.join('')).toContain(`\x1b]52;p;${helloB64}\x07`)
+
+      // Right-click while selection is highlighted copies and clears highlight
+      written.length = 0
+      await session.handleInput(`\x1b[<2;3;${physRow1}M`)
+      expect(written.join('')).toContain(`\x1b]52;c;${helloB64}\x07`)
+      expect(raw.getActiveSelectionRange()).toBeNull()
+
+      // Escape clears active selection without forwarding to PTY
+      await session.handleInput(`\x1b[<0;1;${physRow1}M\x1b[<32;5;${physRow1}M\x1b[<0;5;${physRow1}m`)
+      pty.write.mockClear()
+      await session.handleInput('\x1b')
+      expect(raw.getActiveSelectionRange()).toBeNull()
+      expect(pty.write).not.toHaveBeenCalled()
+
+      // 2. Double-click selects word "world" and copies on release
+      written.length = 0
+      await session.handleInput(`\x1b[<0;8;${physRow1}M\x1b[<0;8;${physRow1}m`)
+      await session.handleInput(`\x1b[<0;8;${physRow1}M\x1b[<0;8;${physRow1}m`)
+      expect(written.join('')).toContain(`\x1b]52;c;${Buffer.from('world', 'utf8').toString('base64')}\x07`)
+
+      // Middle-click in Hal chat prompt mode inserts the primary selection into prompt buffer
+      raw.startPromptMode()
+      await session.handleInput(`\x1b[<1;8;${physRow1}M`)
+      expect(raw.promptBuffer).toBe('world')
+      raw.cancelPromptMode()
+
+      // 3. Triple-click selects full line and copies on release
+      written.length = 0
+      await session.handleInput(`\x1b[<0;8;${physRow1}M\x1b[<0;8;${physRow1}m`)
+      expect(written.join('')).toContain(`\x1b]52;c;${Buffer.from('hello world from hal', 'utf8').toString('base64')}\x07`)
+
+      // Clicking inside status bar clears selection
+      await session.handleInput('\x1b[<0;2;1M')
+      expect(raw.getActiveSelectionRange()).toBeNull()
+
+      session.terminate()
     } finally {
       writeSpy.mockRestore()
       Object.defineProperty(process.stdout, 'isTTY', { value: origIsTTY, configurable: true })

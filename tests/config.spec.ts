@@ -755,9 +755,26 @@ describe('config', () => {
     expect(defaults.restorePrograms).toContain('vim')
     expect(defaults.restorePrograms).toContain('ssh')
     expect(defaults.restoreCommands).toEqual({})
+    expect(defaults.checkpointIntervalSeconds).toBe(15)
+    expect(defaults.vimSessionIntervalSeconds).toBe(15)
+    expect(defaults.vimRestoreSwap).toBe(true)
 
     expect(getSessionsConfig({ sessions: { restore_apps: false } }).restoreApps).toBe(false)
     expect(getSessionsConfig({ restoreApps: false }).restoreApps).toBe(false)
+    expect(getSessionsConfig({ checkpoint_interval_seconds: 30, vim_session_interval_seconds: 0, vim_restore_swap: false })).toMatchObject({
+      checkpointIntervalSeconds: 30,
+      vimSessionIntervalSeconds: 0,
+      vimRestoreSwap: false
+    })
+    expect(getSessionsConfig({ checkpointIntervalSeconds: 0, vimSessionIntervalSeconds: 20, vimRestoreSwap: false })).toMatchObject({
+      checkpointIntervalSeconds: 0,
+      vimSessionIntervalSeconds: 20,
+      vimRestoreSwap: false
+    })
+    expect(getSessionsConfig({ checkpoint_interval_seconds: -5, vim_session_interval_seconds: Number.NaN })).toMatchObject({
+      checkpointIntervalSeconds: 15,
+      vimSessionIntervalSeconds: 15
+    })
 
     const custom = getSessionsConfig({
       sessions: {

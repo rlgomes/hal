@@ -2,6 +2,11 @@ import * as fs from 'fs'
 import * as path from 'path'
 
 import {
+  SavedTabAppState,
+  normalizeAppState,
+  resolveBuiltInAppRestoreCommand
+} from './app-restore'
+import {
   ResolvedSessionsConfig,
   getHalDir,
   getSessionsConfig
@@ -11,6 +16,8 @@ import {
   getSessionManifest,
   isProcessAlive
 } from './mcp/registry'
+
+export type { SavedTabAppState }
 
 const SESSION_FILE = 'session.json'
 const SCREEN_FILE = 'screen.ansi'
@@ -42,6 +49,7 @@ export interface SavedTabMeta {
   cwd: string
   promptHistory: string[]
   runningCommand?: string
+  appState?: SavedTabAppState
 }
 
 export interface SavedTab extends SavedTabMeta {
@@ -54,6 +62,7 @@ export interface SessionTabSaveRequest {
   promptHistory: string[]
   screen?: string
   runningCommand?: string
+  appState?: SavedTabAppState
 }
 
 export interface SessionMeta {
@@ -61,6 +70,7 @@ export interface SessionMeta {
   cwd: string
   promptHistory: string[]
   runningCommand?: string
+  appState?: SavedTabAppState
   activeTabIndex: number
   tabs: SavedTabMeta[]
   createdAt: string
@@ -78,8 +88,14 @@ export interface SessionSaveRequest {
   promptHistory?: string[]
   screen?: string
   runningCommand?: string
+  appState?: SavedTabAppState
   activeTabIndex?: number
   tabs?: SessionTabSaveRequest[]
+}
+
+export interface ResolveRestoredCommandOptions {
+  tabStateDir?: string
+  appState?: SavedTabAppState
 }
 
 export interface PersistentSessionOptions {
@@ -115,6 +131,10 @@ export function getSessionConversationsDir(id: string): string {
   return path.join(getSessionDir(id), 'conversations')
 }
 
+export function getSessionAppsDir(id: string): string {
+  return path.join(getSessionDir(id), 'apps')
+}
+
 export function getSessionTabDir(sessionId: string, tabId: string): string {
   if (!isValidSessionId(tabId)) {
     throw new Error(`Invalid tab id "${tabId}": use letters, digits, '.', '_' or '-' (max 64 chars)`)
@@ -124,6 +144,21 @@ export function getSessionTabDir(sessionId: string, tabId: string): string {
 
 export function getSessionTabConversationsDir(sessionId: string, tabId: string): string {
   return path.join(getSessionTabDir(sessionId, tabId), 'conversations')
+}
+
+export function getSessionTabAppsDir(sessionId: string, tabId: string): string {
+  return path.join(getSessionTabDir(sessionId, tabId), 'apps')
+}
+
+let atomicWriteCounter = 0
+
+export function writeFileAtomic(filePath: string, content: string, mode = 0o600): void {
+  const dir = path.dirname(filePath)
+  const tmpPath = `${filePath}.tmp.${process.pid}.${++atomicWriteCounter}`
+
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+  fs.writeFileSync(tmpPath, content, { encoding: 'utf-8', mode })
+  fs.renameSync(tmpPath, filePath)
 }
 
 function normalizePromptHistory(history: unknown): string[] {
@@ -248,7 +283,8 @@ export function extractCommandProgram(command: string): { program: string, args:
 
 export function resolveRestoredCommand(
   runningCommand: string | undefined,
-  config?: ResolvedSessionsConfig
+  config?: ResolvedSessionsConfig,
+  options?: ResolveRestoredCommandOptions
 ): string | null {
   const resolvedConfig = config ?? getSessionsConfig()
   if (!resolvedConfig.restoreApps) {
@@ -274,7 +310,15 @@ export function resolveRestoredCommand(
     return override
   }
   if (resolvedConfig.restorePrograms.includes('*') || resolvedConfig.restorePrograms.includes(parsed.program)) {
-    return normalized
+    const builtIn = resolveBuiltInAppRestoreCommand({
+      program: parsed.program,
+      args: parsed.args,
+      rawCommand: normalized,
+      tabStateDir: options?.tabStateDir,
+      appState: options?.appState,
+      vimRestoreSwap: resolvedConfig.vimRestoreSwap
+    })
+    return builtIn ?? normalized
   }
   return null
 }
@@ -283,16 +327,19 @@ function normalizeSessionMeta(raw: Partial<SessionMeta> & { id: string, cwd?: st
   const fallbackCwd = typeof raw.cwd === 'string' ? raw.cwd : process.cwd()
   const fallbackHistory = normalizePromptHistory(raw.promptHistory)
   const fallbackRunningCommand = normalizeRunningCommand(raw.runningCommand)
+  const fallbackAppState = normalizeAppState(raw.appState)
   const rawTabs = Array.isArray(raw.tabs)
     ? raw.tabs
       .filter((tab): tab is SavedTabMeta => Boolean(tab && typeof tab === 'object' && typeof tab.id === 'string' && isValidSessionId(tab.id)))
       .map(tab => {
         const runningCommand = normalizeRunningCommand(tab.runningCommand)
+        const appState = normalizeAppState(tab.appState)
         return {
           id: tab.id,
           cwd: typeof tab.cwd === 'string' ? tab.cwd : fallbackCwd,
           promptHistory: normalizePromptHistory(tab.promptHistory),
-          ...(runningCommand ? { runningCommand } : {})
+          ...(runningCommand ? { runningCommand } : {}),
+          ...(appState ? { appState } : {})
         }
       })
     : []
@@ -302,7 +349,8 @@ function normalizeSessionMeta(raw: Partial<SessionMeta> & { id: string, cwd?: st
       id: raw.id,
       cwd: fallbackCwd,
       promptHistory: fallbackHistory,
-      ...(fallbackRunningCommand ? { runningCommand: fallbackRunningCommand } : {})
+      ...(fallbackRunningCommand ? { runningCommand: fallbackRunningCommand } : {}),
+      ...(fallbackAppState ? { appState: fallbackAppState } : {})
     }]
   const rawActiveIndex = typeof raw.activeTabIndex === 'number' && Number.isInteger(raw.activeTabIndex)
     ? raw.activeTabIndex
@@ -315,6 +363,7 @@ function normalizeSessionMeta(raw: Partial<SessionMeta> & { id: string, cwd?: st
     cwd: activeTab.cwd,
     promptHistory: activeTab.promptHistory,
     ...(activeTab.runningCommand ? { runningCommand: activeTab.runningCommand } : {}),
+    ...(activeTab.appState ? { appState: activeTab.appState } : {}),
     activeTabIndex,
     tabs,
     createdAt: raw.createdAt,
@@ -355,11 +404,13 @@ export function saveSession(request: SessionSaveRequest): SessionMeta {
         throw new Error(`Invalid tab id "${tab.id}": use letters, digits, '.', '_' or '-' (max 64 chars)`)
       }
       const runningCommand = normalizeRunningCommand(tab.runningCommand)
+      const appState = normalizeAppState(tab.appState)
       return {
         id: tab.id,
         cwd: tab.cwd,
         promptHistory: tab.promptHistory.slice(-MAX_PROMPT_HISTORY),
         ...(runningCommand ? { runningCommand } : {}),
+        ...(appState ? { appState } : {}),
         ...(tab.screen !== undefined ? { screen: tab.screen } : {})
       }
     })
@@ -368,6 +419,7 @@ export function saveSession(request: SessionSaveRequest): SessionMeta {
       cwd: request.cwd ?? process.cwd(),
       promptHistory: (request.promptHistory ?? []).slice(-MAX_PROMPT_HISTORY),
       ...(normalizeRunningCommand(request.runningCommand) ? { runningCommand: normalizeRunningCommand(request.runningCommand) } : {}),
+      ...(normalizeAppState(request.appState) ? { appState: normalizeAppState(request.appState) } : {}),
       ...(request.screen !== undefined ? { screen: request.screen } : {})
     }]
   const activeTabIndex = Math.max(0, Math.min(normalizedTabs.length - 1, request.activeTabIndex ?? 0))
@@ -377,19 +429,21 @@ export function saveSession(request: SessionSaveRequest): SessionMeta {
     cwd: activeTab.cwd,
     promptHistory: activeTab.promptHistory,
     ...(activeTab.runningCommand ? { runningCommand: activeTab.runningCommand } : {}),
+    ...(activeTab.appState ? { appState: activeTab.appState } : {}),
     activeTabIndex,
-    tabs: normalizedTabs.map(({ id, cwd, promptHistory, runningCommand }) => ({
+    tabs: normalizedTabs.map(({ id, cwd, promptHistory, runningCommand, appState }) => ({
       id,
       cwd,
       promptHistory,
-      ...(runningCommand ? { runningCommand } : {})
+      ...(runningCommand ? { runningCommand } : {}),
+      ...(appState ? { appState } : {})
     })),
     createdAt: existing?.createdAt ?? now,
     updatedAt: now
   }
 
   fs.mkdirSync(sessionDir, { recursive: true, mode: 0o700 })
-  fs.writeFileSync(path.join(sessionDir, SESSION_FILE), JSON.stringify(meta, null, 2), { encoding: 'utf-8', mode: 0o600 })
+  writeFileAtomic(path.join(sessionDir, SESSION_FILE), JSON.stringify(meta, null, 2))
 
   if (hasMultiTabs) {
     const activeTabIds = new Set(normalizedTabs.map(tab => tab.id))
@@ -397,15 +451,15 @@ export function saveSession(request: SessionSaveRequest): SessionMeta {
       const tabDir = getSessionTabDir(request.id, tab.id)
       fs.mkdirSync(tabDir, { recursive: true, mode: 0o700 })
       if (tab.screen !== undefined) {
-        fs.writeFileSync(path.join(tabDir, SCREEN_FILE), tab.screen, { encoding: 'utf-8', mode: 0o600 })
+        writeFileAtomic(path.join(tabDir, SCREEN_FILE), tab.screen)
       }
     }
     pruneRemovedTabDirs(sessionDir, activeTabIds)
   } else if (request.screen !== undefined) {
-    fs.writeFileSync(path.join(sessionDir, SCREEN_FILE), request.screen, { encoding: 'utf-8', mode: 0o600 })
+    writeFileAtomic(path.join(sessionDir, SCREEN_FILE), request.screen)
   }
 
-  fs.writeFileSync(path.join(getSavedSessionsDir(), LAST_SESSION_FILE), request.id, { encoding: 'utf-8', mode: 0o600 })
+  writeFileAtomic(path.join(getSavedSessionsDir(), LAST_SESSION_FILE), request.id)
   return meta
 }
 
@@ -441,8 +495,7 @@ export function loadSession(id: string): SavedSession | null {
 
 export function markSessionActive(id: string, pid: number = process.pid): void {
   const sessionDir = getSessionDir(id)
-  fs.mkdirSync(sessionDir, { recursive: true, mode: 0o700 })
-  fs.writeFileSync(path.join(sessionDir, ACTIVE_PID_FILE), String(pid), { encoding: 'utf-8', mode: 0o600 })
+  writeFileAtomic(path.join(sessionDir, ACTIVE_PID_FILE), String(pid))
 }
 
 export function clearSessionActive(id: string): void {

@@ -65,9 +65,18 @@ routines:
 # sessions:
 #   # Re-run allowlisted foreground apps that were active when the session was saved (default: true)
 #   restore_apps: true
+#   # Periodic session checkpoint interval in seconds for abrupt-exit recovery (default: 15, 0 to disable)
+#   checkpoint_interval_seconds: 15
+#   # Periodic Vim/Neovim :mksession! interval in seconds (default: 15, 0 to disable)
+#   vim_session_interval_seconds: 15
+#   # Automatically recover unsaved Vim/Neovim swap buffers on Hal restore (default: true)
+#   vim_restore_swap: true
 #   # Override the default allowlist of restorable apps (use ['*'] to restore any running command)
 #   restore_programs:
 #     - agy
+#     - claude
+#     - codex
+#     - gemini
 #     - vim
 #     - nvim
 #     - ssh
@@ -75,7 +84,7 @@ routines:
 #     - less
 #   # Optional per-app restore command overrides (supports {{command}} and {{args}} placeholders)
 #   restore_commands:
-#     agy: agy --resume
+#     agy: agy --continue
 
 # Personality configuration (Adjustable tone & humor, inspired by TARS)
 # personality:

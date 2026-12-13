@@ -145,6 +145,12 @@ export interface SessionsConfig {
   restorePrograms?: string[]
   restore_commands?: Record<string, string>
   restoreCommands?: Record<string, string>
+  checkpoint_interval_seconds?: number
+  checkpointIntervalSeconds?: number
+  vim_session_interval_seconds?: number
+  vimSessionIntervalSeconds?: number
+  vim_restore_swap?: boolean
+  vimRestoreSwap?: boolean
   [key: string]: unknown
 }
 
@@ -152,7 +158,13 @@ export interface ResolvedSessionsConfig {
   restoreApps: boolean
   restorePrograms: string[]
   restoreCommands: Record<string, string>
+  checkpointIntervalSeconds: number
+  vimSessionIntervalSeconds: number
+  vimRestoreSwap: boolean
 }
+
+export const DEFAULT_SESSION_CHECKPOINT_INTERVAL_SECONDS = 15
+export const DEFAULT_VIM_SESSION_INTERVAL_SECONDS = 15
 
 export const DEFAULT_RESTORE_PROGRAMS: readonly string[] = [
   'agy',
@@ -239,10 +251,23 @@ export function getSessionsConfig(config?: Config | SessionsConfig): ResolvedSes
     }
   }
 
+  const rawCheckpointInterval = sessions.checkpointIntervalSeconds ?? sessions.checkpoint_interval_seconds
+  const checkpointIntervalSeconds = (typeof rawCheckpointInterval === 'number' && !isNaN(rawCheckpointInterval) && rawCheckpointInterval >= 0)
+    ? rawCheckpointInterval
+    : DEFAULT_SESSION_CHECKPOINT_INTERVAL_SECONDS
+  const rawVimInterval = sessions.vimSessionIntervalSeconds ?? sessions.vim_session_interval_seconds
+  const vimSessionIntervalSeconds = (typeof rawVimInterval === 'number' && !isNaN(rawVimInterval) && rawVimInterval >= 0)
+    ? rawVimInterval
+    : DEFAULT_VIM_SESSION_INTERVAL_SECONDS
+  const vimRestoreSwap = sessions.vimRestoreSwap !== false && sessions.vim_restore_swap !== false
+
   return {
     restoreApps,
     restorePrograms,
-    restoreCommands
+    restoreCommands,
+    checkpointIntervalSeconds,
+    vimSessionIntervalSeconds,
+    vimRestoreSwap
   }
 }
 

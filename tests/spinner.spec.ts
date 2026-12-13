@@ -1474,26 +1474,23 @@ describe('spinner', () => {
       expect(darkBottomRaw).toContain('\x1b[1m\x1b[38;2;255;255;255m1: hal')
       expect(darkBottomRaw).toContain('\x1b[2m\x1b[38;2;160;160;160m2: api')
 
-      // Tab status dot colors: green (idle), lightGreen (running app), yellow (unread output), red (failed)
+      // Tab status dot colors: green (idle/long-running), orange (busy/changed), red (failed)
       topSpinner.setTheme('light')
       topSpinner.setTabBarProvider(() => [
         { index: 1, label: 'idle', active: true, color: 'green' },
-        { index: 2, label: 'vim', active: false, color: 'lightGreen' },
-        { index: 3, label: 'logs', active: false, color: 'yellow' },
-        { index: 4, label: 'err', active: false, color: 'red' }
+        { index: 2, label: 'logs', active: false, color: 'orange' },
+        { index: 3, label: 'err', active: false, color: 'red' }
       ])
       topSpinner.idle(true)
       const lightDotsRaw = writtenChunks[writtenChunks.length - 1]
       expect(lightDotsRaw).toContain('\x1b[1m\x1b[38;2;27;127;55m●')   // green #1b7f37
-      expect(lightDotsRaw).toContain('\x1b[1m\x1b[38;2;52;199;89m●')  // lightGreen #34c759
-      expect(lightDotsRaw).toContain('\x1b[1m\x1b[38;2;217;119;6m●')  // yellow #d97706
+      expect(lightDotsRaw).toContain('\x1b[1m\x1b[38;2;217;119;6m●')  // orange #d97706
       expect(lightDotsRaw).toContain('\x1b[1m\x1b[38;2;192;28;40m●')  // red #c01c28
 
       topSpinner.setTheme('dark')
       const darkDotsRaw = writtenChunks[writtenChunks.length - 1]
       expect(darkDotsRaw).toContain('\x1b[1m\x1b[38;2;87;209;118m●')  // green #57d176
-      expect(darkDotsRaw).toContain('\x1b[1m\x1b[38;2;163;247;181m●') // lightGreen #a3f7b5
-      expect(darkDotsRaw).toContain('\x1b[1m\x1b[38;2;240;160;75m●')  // yellow #f0a04b
+      expect(darkDotsRaw).toContain('\x1b[1m\x1b[38;2;240;160;75m●')  // orange #f0a04b
       expect(darkDotsRaw).toContain('\x1b[1m\x1b[38;2;255;107;107m●') // red #ff6b6b
 
       // Console scroll indicator in status bar
@@ -1507,6 +1504,88 @@ describe('spinner', () => {
       const liveBar = stripAnsi(writtenChunks[writtenChunks.length - 1])
       expect(liveBar).not.toContain('↑12/80')
     } finally {
+      chalk.level = origChalkLevel
+      Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
+    }
+  })
+
+  it('keeps top-bar status anchored on the right with diagnostic messages to its left and blinks Waiting status', () => {
+    const origColumns = process.stdout.columns
+    const origRows = process.stdout.rows
+    const origChalkLevel = chalk.level
+    const spinner = new Spinner('top')
+    const extractRow = (raw: string, row: number): string => {
+      const marker = `\x1b[${row};1H`
+      const start = raw.indexOf(marker)
+      if (start === -1) return ''
+      const rest = raw.slice(start + marker.length)
+      const end = rest.indexOf('\x1b[K')
+      return stripAnsi(end === -1 ? rest : rest.slice(0, end))
+    }
+
+    vi.useFakeTimers()
+    try {
+      chalk.level = 3
+      Object.defineProperty(process.stdout, 'columns', { value: 100, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: 24, configurable: true })
+      spinner.setTheme('light')
+      spinner.setTabBarProvider(() => [
+        { index: 1, label: 'hal', active: true, color: 'green' }
+      ])
+
+      // Idle: hint is to the left of Watching, status stays at the right wall
+      spinner.idle(true)
+      const idleRow = extractRow(writtenChunks[writtenChunks.length - 1], 2)
+      expect(idleRow).toContain('<Ctrl + Space> to chat • ⦿  Watching ┃')
+      const watchingEyeCol = idleRow.indexOf('⦿')
+
+      // Running: command message is to the left of Working
+      spinner.running('git status', true)
+      const runningRow = extractRow(writtenChunks[writtenChunks.length - 1], 2)
+      expect(runningRow).toContain("Running 'git status' • ⦿  Working ┃")
+
+      // Diagnostic fix: suggestion is to the left of Waiting, and status stays anchored near the same column
+      writtenChunks.length = 0
+      spinner.fix('Fix: git status • Tab to accept • Ctrl+Enter to run')
+      const fixOnRaw = writtenChunks[writtenChunks.length - 1]
+      const fixOnRow = extractRow(fixOnRaw, 2)
+      expect(fixOnRow).toContain('Fix: git status • Tab to accept • Ctrl+Enter to run • ⦿  Waiting ┃')
+      const waitingEyeCol = fixOnRow.indexOf('⦿')
+      expect(Math.abs(waitingEyeCol - watchingEyeCol)).toBeLessThanOrEqual(2)
+      // Initial blink phase is ON: bold warn (#d97706 -> 217;119;6)
+      expect(fixOnRaw).toContain('\x1b[1m\x1b[38;2;217;119;6mWaiting')
+
+      // Next interval tick toggles blink OFF: dim rule (#a8a8a8 -> 168;168;168)
+      vi.advanceTimersByTime(550)
+      const fixOffRaw = writtenChunks[writtenChunks.length - 1]
+      expect(fixOffRaw).toContain('\x1b[2m\x1b[38;2;168;168;168mWaiting')
+      expect(extractRow(fixOffRaw, 2)).toContain('Fix: git status • Tab to accept • Ctrl+Enter to run • ⦿  Waiting ┃')
+
+      // Next tick toggles blink back ON
+      vi.advanceTimersByTime(550)
+      const fixOnAgainRaw = writtenChunks[writtenChunks.length - 1]
+      expect(fixOnAgainRaw).toContain('\x1b[1m\x1b[38;2;217;119;6mWaiting')
+
+      // Pausing stops blinking; resuming restarts it while still Waiting
+      spinner.pause()
+      const countAfterPause = writtenChunks.length
+      vi.advanceTimersByTime(1100)
+      expect(writtenChunks.length).toBe(countAfterPause)
+
+      spinner.resume()
+      const countAfterResume = writtenChunks.length
+      vi.advanceTimersByTime(550)
+      expect(writtenChunks.length).toBeGreaterThan(countAfterResume)
+
+      // Transitioning back to idle stops the blink timer
+      spinner.idle(true)
+      const countAfterIdle = writtenChunks.length
+      vi.advanceTimersByTime(1650)
+      expect(writtenChunks.length).toBe(countAfterIdle)
+    } finally {
+      spinner.hide()
+      vi.useRealTimers()
       chalk.level = origChalkLevel
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
       Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })

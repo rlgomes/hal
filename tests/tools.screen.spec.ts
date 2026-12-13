@@ -6,8 +6,16 @@ import {
 } from 'vitest'
 import headless from '@xterm/headless'
 import {
+  MANAGED_MOUSE_DISABLE,
+  MANAGED_MOUSE_ENABLE,
+  buildOsc52CopySequence,
+  extractSelectionText,
+  getLineBoundsAt,
   getScreenTools,
+  getWordBoundsAt,
+  normalizeSelectionRange,
   readTerminalScreen,
+  renderTerminalBufferLine,
   renderTerminalRows,
   getTerminalCursorPosition,
   TopBarAnsiTransformer,
@@ -276,6 +284,105 @@ describe('Screen Tools', () => {
         { button: 65, col: 12, row: 8, isRelease: false },
         { button: 0, col: 5, row: 4, isRelease: true }
       ])
+    })
+
+    it('normalizes selection ranges, extracts single/multi/wrapped text, finds word/line bounds, and renders selection highlights', async () => {
+      const terminal = new Terminal({ cols: 12, rows: 5, scrollback: 20, allowProposedApi: true })
+      try {
+        await new Promise<void>(resolve => {
+          terminal.write('hello world!\r\nabcdefghijklmnop\r\n\x1b[7minv\x1b[0m plain\r\n', resolve)
+        })
+
+        // Normalization flips reverse drag ranges
+        expect(normalizeSelectionRange({
+          start: { line: 2, col: 5 },
+          end: { line: 0, col: 2 }
+        })).toEqual({
+          start: { line: 0, col: 2 },
+          end: { line: 2, col: 5 }
+        })
+
+        // Single-line selection (forward & reversed)
+        expect(extractSelectionText(terminal, {
+          start: { line: 0, col: 0 },
+          end: { line: 0, col: 4 }
+        })).toBe('hello')
+        expect(extractSelectionText(terminal, {
+          start: { line: 0, col: 10 },
+          end: { line: 0, col: 6 }
+        })).toBe('world')
+
+        // Wrapped line joins seamlessly without extra newline
+        expect(extractSelectionText(terminal, {
+          start: { line: 1, col: 0 },
+          end: { line: 2, col: 3 }
+        })).toBe('abcdefghijklmnop')
+
+        // Multi-line selection across logical lines
+        expect(extractSelectionText(terminal, {
+          start: { line: 0, col: 6 },
+          end: { line: 3, col: 2 }
+        })).toBe('world!\nabcdefghijklmnop\ninv')
+
+        // Out-of-bounds range returns empty string
+        expect(extractSelectionText(terminal, {
+          start: { line: 99, col: 0 },
+          end: { line: 100, col: 5 }
+        })).toBe('')
+
+        // Word bounds: word chars, whitespace, punctuation, and missing line
+        expect(getWordBoundsAt(terminal, { line: 0, col: 8 })).toEqual({
+          start: { line: 0, col: 6 },
+          end: { line: 0, col: 10 }
+        })
+        expect(getWordBoundsAt(terminal, { line: 0, col: 5 })).toEqual({
+          start: { line: 0, col: 5 },
+          end: { line: 0, col: 5 }
+        })
+        expect(getWordBoundsAt(terminal, { line: 0, col: 11 })).toEqual({
+          start: { line: 0, col: 11 },
+          end: { line: 0, col: 11 }
+        })
+        expect(getWordBoundsAt(terminal, { line: 99, col: 2 })).toEqual({
+          start: { line: 99, col: 2 },
+          end: { line: 99, col: 2 }
+        })
+
+        // Line bounds include wrapped continuations
+        expect(getLineBoundsAt(terminal, 2)).toEqual({
+          start: { line: 1, col: 0 },
+          end: { line: 2, col: 3 }
+        })
+
+        // Highlighting toggles inverse attribute (adds 7 to normal cells, removes 7 from already-inverse cells)
+        const highlighted = renderTerminalBufferLine(terminal, 0, terminal.buffer.active, {
+          start: { line: 0, col: 0 },
+          end: { line: 0, col: 4 }
+        })
+        expect(highlighted).toContain('\x1b[0;7mhello\x1b[0m world!')
+
+        const invHighlighted = renderTerminalBufferLine(terminal, 3, terminal.buffer.active, {
+          start: { line: 3, col: 0 },
+          end: { line: 3, col: 2 }
+        })
+        expect(invHighlighted).toContain('inv plain')
+        expect(invHighlighted).not.toContain('\x1b[0;7minv')
+
+        // renderTerminalRows propagates selection highlight
+        const rowsWithSelection = renderTerminalRows(terminal, 1, 2, 0, 0, {
+          start: { line: 0, col: 0 },
+          end: { line: 0, col: 4 }
+        })
+        expect(rowsWithSelection).toContain('\x1b[0;7mhello')
+
+        // OSC 52 and mouse mode constants
+        expect(buildOsc52CopySequence('hello')).toBe(`\x1b]52;c;${Buffer.from('hello', 'utf8').toString('base64')}\x07`)
+        expect(buildOsc52CopySequence('hello', 'p')).toBe(`\x1b]52;p;${Buffer.from('hello', 'utf8').toString('base64')}\x07`)
+        expect(MANAGED_MOUSE_ENABLE).toContain('\x1b[?1002h')
+        expect(MANAGED_MOUSE_DISABLE).toContain('\x1b[?1002l')
+      } finally {
+        terminal.dispose()
+      }
     })
   })
 })

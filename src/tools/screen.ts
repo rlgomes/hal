@@ -74,14 +74,163 @@ export async function readTerminalScreen(
   }
 }
 
-function buildCellStyle(cell: IBufferCell): string {
+export const MANAGED_MOUSE_ENABLE = '\x1b[?1000h\x1b[?1002h\x1b[?1006h'
+export const MANAGED_MOUSE_DISABLE = '\x1b[?1002l\x1b[?1000l\x1b[?1006l'
+
+export function buildOsc52CopySequence(text: string, target: 'c' | 'p' | 'cp' = 'c'): string {
+  return `\x1b]52;${target};${Buffer.from(text, 'utf8').toString('base64')}\x07`
+}
+
+export interface TerminalSelectionPoint {
+  line: number
+  col: number
+}
+
+export interface TerminalSelectionRange {
+  start: TerminalSelectionPoint
+  end: TerminalSelectionPoint
+}
+
+const WORD_CHAR_REGEX = /[A-Za-z0-9_./:~@-]/
+
+export function normalizeSelectionRange(range: TerminalSelectionRange): TerminalSelectionRange {
+  if (
+    range.start.line < range.end.line ||
+    (range.start.line === range.end.line && range.start.col <= range.end.col)
+  ) {
+    return {
+      start: { line: range.start.line, col: range.start.col },
+      end: { line: range.end.line, col: range.end.col }
+    }
+  }
+  return {
+    start: { line: range.end.line, col: range.end.col },
+    end: { line: range.start.line, col: range.start.col }
+  }
+}
+
+export function getWordBoundsAt(
+  terminal: TerminalType,
+  point: TerminalSelectionPoint,
+  buffer: IBuffer = terminal.buffer.active
+): TerminalSelectionRange {
+  const line = buffer.getLine(point.line)
+  let startCol = Math.max(0, Math.min(terminal.cols - 1, point.col))
+  let endCol = startCol
+  let text = ''
+  let targetChar = ''
+  let matchesClass: (ch: string) => boolean
+
+  if (!line) {
+    return {
+      start: { line: point.line, col: startCol },
+      end: { line: point.line, col: endCol }
+    }
+  }
+
+  text = line.translateToString(false)
+  if (startCol >= text.length) {
+    return {
+      start: { line: point.line, col: startCol },
+      end: { line: point.line, col: endCol }
+    }
+  }
+
+  targetChar = text[startCol]
+  if (/\s/.test(targetChar)) {
+    matchesClass = (ch: string) => /\s/.test(ch)
+  } else if (WORD_CHAR_REGEX.test(targetChar)) {
+    matchesClass = (ch: string) => WORD_CHAR_REGEX.test(ch)
+  } else {
+    matchesClass = (ch: string) => !/\s/.test(ch) && !WORD_CHAR_REGEX.test(ch)
+  }
+
+  while (startCol > 0 && matchesClass(text[startCol - 1])) {
+    startCol--
+  }
+  while (endCol + 1 < text.length && matchesClass(text[endCol + 1])) {
+    endCol++
+  }
+
+  return {
+    start: { line: point.line, col: startCol },
+    end: { line: point.line, col: endCol }
+  }
+}
+
+export function getLineBoundsAt(
+  terminal: TerminalType,
+  lineIndex: number,
+  buffer: IBuffer = terminal.buffer.active
+): TerminalSelectionRange {
+  let startLine = Math.max(0, Math.min(buffer.length - 1, lineIndex))
+  let endLine = startLine
+  let endLineObj = buffer.getLine(endLine)
+  let endCol = Math.max(0, terminal.cols - 1)
+
+  while (startLine > 0 && buffer.getLine(startLine)?.isWrapped) {
+    startLine--
+  }
+  while (endLine + 1 < buffer.length && buffer.getLine(endLine + 1)?.isWrapped) {
+    endLine++
+  }
+
+  endLineObj = buffer.getLine(endLine)
+  if (endLineObj) {
+    const trimmed = endLineObj.translateToString(true)
+    endCol = trimmed.length > 0 ? trimmed.length - 1 : 0
+  }
+
+  return {
+    start: { line: startLine, col: 0 },
+    end: { line: endLine, col: endCol }
+  }
+}
+
+export function extractSelectionText(
+  terminal: TerminalType,
+  range: TerminalSelectionRange,
+  buffer: IBuffer = terminal.buffer.active
+): string {
+  const normalized = normalizeSelectionRange(range)
+  const startLine = Math.max(0, normalized.start.line)
+  const endLine = Math.min(buffer.length - 1, normalized.end.line)
+  const logicalLines: string[] = []
+
+  if (startLine > endLine) {
+    return ''
+  }
+
+  for (let y = startLine; y <= endLine; y++) {
+    const line = buffer.getLine(y)
+    if (!line) continue
+
+    const colStart = y === startLine ? Math.max(0, normalized.start.col) : 0
+    const colEnd = y === endLine ? Math.min(terminal.cols, normalized.end.col + 1) : terminal.cols
+    const nextLine = y + 1 <= endLine ? buffer.getLine(y + 1) : undefined
+    const continuesOnNextLine = Boolean(nextLine && nextLine.isWrapped)
+    const shouldTrimRight = !continuesOnNextLine && (y < endLine || colEnd >= line.translateToString(true).length)
+    const chunk = line.translateToString(shouldTrimRight, colStart, colEnd)
+
+    if (line.isWrapped && y > startLine && logicalLines.length > 0) {
+      logicalLines[logicalLines.length - 1] += chunk
+    } else {
+      logicalLines.push(chunk)
+    }
+  }
+
+  return logicalLines.join('\n')
+}
+
+function buildCellStyle(cell: IBufferCell, invertSelection = false): string {
   const codes: string[] = []
+  const isInverse = invertSelection ? !cell.isInverse() : cell.isInverse()
 
   if (cell.isBold()) codes.push('1')
   if (cell.isDim()) codes.push('2')
   if (cell.isItalic()) codes.push('3')
   if (cell.isUnderline()) codes.push('4')
-  if (cell.isInverse()) codes.push('7')
+  if (isInverse) codes.push('7')
   if (cell.isInvisible()) codes.push('8')
   if (cell.isStrikethrough()) codes.push('9')
 
@@ -116,12 +265,34 @@ function buildCellStyle(cell: IBufferCell): string {
   return codes.join(';')
 }
 
+function getLineSelectionCols(
+  lineIndex: number,
+  maxCols: number,
+  selection?: TerminalSelectionRange | null
+): { startCol: number, endCol: number } | null {
+  if (!selection) return null
+  const normalized = normalizeSelectionRange(selection)
+  if (lineIndex < normalized.start.line || lineIndex > normalized.end.line) {
+    return null
+  }
+  const startCol = lineIndex === normalized.start.line ? Math.max(0, normalized.start.col) : 0
+  const endCol = lineIndex === normalized.end.line
+    ? Math.min(maxCols - 1, normalized.end.col)
+    : maxCols - 1
+  if (startCol > endCol) {
+    return null
+  }
+  return { startCol, endCol }
+}
+
 export function renderTerminalBufferLine(
   terminal: TerminalType,
   lineIndex: number,
-  buffer: IBuffer = terminal.buffer.active
+  buffer: IBuffer = terminal.buffer.active,
+  selection?: TerminalSelectionRange | null
 ): string {
   const line = buffer.getLine(lineIndex)
+  const lineSelection = getLineSelectionCols(lineIndex, terminal.cols, selection)
   let lastNonEmptyCol = -1
   let currentStyle = ''
   let output = ''
@@ -141,11 +312,16 @@ export function renderTerminalBufferLine(
     }
   }
 
+  if (lineSelection) {
+    lastNonEmptyCol = Math.max(lastNonEmptyCol, lineSelection.endCol)
+  }
+
   for (let col = 0; col <= lastNonEmptyCol; col++) {
     const cell = line.getCell(col)
     if (!cell || cell.getWidth() === 0) continue
 
-    const nextStyle = buildCellStyle(cell)
+    const isSelected = Boolean(lineSelection && col >= lineSelection.startCol && col <= lineSelection.endCol)
+    const nextStyle = buildCellStyle(cell, isSelected)
     if (nextStyle !== currentStyle) {
       output += nextStyle ? `\x1b[0;${nextStyle}m` : '\x1b[0m'
       currentStyle = nextStyle
@@ -181,7 +357,8 @@ export function renderTerminalRows(
   startRow: number,
   endRow: number,
   rowOffset = 0,
-  scrollOffset = 0
+  scrollOffset = 0,
+  selection?: TerminalSelectionRange | null
 ): string {
   const buffer = terminal.buffer.active
   const clampedStart = Math.max(1, startRow)
@@ -199,7 +376,7 @@ export function renderTerminalRows(
       continue
     }
 
-    output += renderTerminalBufferLine(terminal, lineIndex) + '\x1b[0m\x1b[K'
+    output += renderTerminalBufferLine(terminal, lineIndex, buffer, selection) + '\x1b[0m\x1b[K'
   }
 
   return output

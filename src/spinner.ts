@@ -2,7 +2,7 @@ import chalk from 'chalk'
 import stripAnsi from 'strip-ansi'
 import { StatusBarPosition } from './config'
 
-export type SpinnerColor = 'green' | 'lightGreen' | 'orange' | 'yellow' | 'red'
+export type SpinnerColor = 'green' | 'orange' | 'yellow' | 'red'
 export type SpinnerStatus = 'Watching' | 'Working' | 'Thinking' | 'Waiting' | 'Ask' | 'Response' | 'Failed' | 'Listening' | 'Running' | 'Error' | 'Warning'
 export type ChatHistoryRole = 'user' | 'hal' | 'action'
 export type TerminalTheme = 'light' | 'dark'
@@ -37,7 +37,6 @@ interface ThemePalette {
   activeTabText: string
   activeTabBorder: string
   success: string
-  running: string
   muted: string
   rule: string
   warn: string
@@ -71,6 +70,7 @@ const TOP_BASE_BAR_HEIGHT = 3
 const BASE_DIALOG_HEIGHT = 2
 const TOP_BASE_DIALOG_HEIGHT = 4
 const USER_PREFIX = `you ${OVERFLOW_RIGHT} `
+const WAIT_BLINK_INTERVAL_MS = 550
 
 const THEMES: Record<TerminalTheme, ThemePalette> = {
   light: {
@@ -81,7 +81,6 @@ const THEMES: Record<TerminalTheme, ThemePalette> = {
     activeTabText: '#000000',
     activeTabBorder: '#1f90b8',
     success: '#1b7f37',
-    running: '#34c759',
     muted: '#5c5c5c',
     rule: '#a8a8a8',
     warn: '#d97706',
@@ -96,7 +95,6 @@ const THEMES: Record<TerminalTheme, ThemePalette> = {
     activeTabText: '#ffffff',
     activeTabBorder: '#9bf4fb',
     success: '#57d176',
-    running: '#a3f7b5',
     muted: '#a0a0a0',
     rule: '#5a5a5a',
     warn: '#f0a04b',
@@ -170,6 +168,8 @@ export class Spinner {
   private savedCursorPos: { row: number, col: number } | null = null
   private consoleScrollOffset = 0
   private consoleScrollTotal = 0
+  private blinkTimer: ReturnType<typeof setInterval> | null = null
+  private blinkOn = true
 
   constructor(position: StatusBarPosition = 'bottom') {
     this.position = position
@@ -339,12 +339,52 @@ export class Spinner {
 
   pause() {
     this.paused = true
+    this.stopBlinkTimer()
   }
 
   resume() {
     this.paused = false
     this.applyScrollRegion()
     this.refresh()
+  }
+
+  private stopBlinkTimer() {
+    if (this.blinkTimer) {
+      clearInterval(this.blinkTimer)
+      this.blinkTimer = null
+    }
+    this.blinkOn = true
+  }
+
+  private syncBlinkTimer() {
+    const shouldBlink = !this.paused &&
+      !this.chatMode &&
+      !this.alertMode &&
+      !this.responseMode &&
+      !this.promptMode &&
+      this.status === 'Waiting'
+
+    if (shouldBlink) {
+      if (!this.blinkTimer) {
+        this.blinkOn = true
+        this.blinkTimer = setInterval(() => {
+          this.blinkOn = !this.blinkOn
+          this.refresh()
+        }, WAIT_BLINK_INTERVAL_MS)
+        this.blinkTimer.unref?.()
+      }
+    } else {
+      this.stopBlinkTimer()
+    }
+  }
+
+  private formatStatusWithDetail(statusPart: string, detailStyled?: string): string {
+    const bullet = chalk.hex(this.palette().rule)(BULLET)
+    if (!detailStyled) return statusPart
+    if (this.position === 'top') {
+      return `${detailStyled} ${bullet} ${statusPart}`
+    }
+    return `${statusPart} ${bullet} ${detailStyled}`
   }
 
   isIdleWatching(): boolean {
@@ -515,6 +555,7 @@ export class Spinner {
     const baseHeight = this.getBaseBarHeight()
     const { save, restore } = this.getCursorSaveRestore()
 
+    this.stopBlinkTimer()
     this.clearExtraRows(baseHeight)
     this.responseMode = false
     this.responseLines = []
@@ -1058,6 +1099,7 @@ export class Spinner {
   }
 
   private renderResponse() {
+    this.stopBlinkTimer()
     if (this.paused) {
       this.notifyStateChange()
       return
@@ -1162,7 +1204,6 @@ export class Spinner {
   private getTabDotColor(color?: SpinnerColor): string {
     const palette = this.palette()
     if (color === 'red') return palette.danger
-    if (color === 'lightGreen') return palette.running
     if (color === 'orange' || color === 'yellow') return palette.warn
     return palette.success
   }
@@ -1564,6 +1605,7 @@ export class Spinner {
   }
 
   private renderAlert() {
+    this.stopBlinkTimer()
     if (this.paused) {
       this.notifyStateChange()
       return
@@ -1592,8 +1634,8 @@ export class Spinner {
     const eye = this.alertColor === 'red' ? chalk.bold.hex(palette.danger)(eyeGlyph) : chalk.bold.hex(palette.warn)(eyeGlyph)
     const statusText = this.alertColor === 'red' ? chalk.bold.hex(palette.danger)(this.alertStatus) : chalk.bold.hex(palette.warn)(this.alertStatus)
     const hint = (targetWidth >= 50 && isScrollable) ? `${ARROW_UP}${ARROW_DOWN} to scroll` : ''
-    const hintStyled = hint ? ` ${chalk.hex(palette.rule)(BULLET)} ${chalk.hex(palette.muted)(hint)}` : ''
-    const headerLeftSide = `${eye}  ${statusText}${hintStyled}`
+    const hintStyled = hint ? chalk.hex(palette.muted)(hint) : ''
+    const headerLeftSide = this.formatStatusWithDetail(`${eye}  ${statusText}`, hintStyled)
     const topHeaderRows = isTop ? this.buildTopStatusRows(targetWidth, headerLeftSide) : null
 
     for (let i = 0; i < K; i++) {
@@ -1658,6 +1700,7 @@ export class Spinner {
   }
 
   private renderChat() {
+    this.stopBlinkTimer()
     if (this.paused) {
       this.notifyStateChange()
       return
@@ -1690,8 +1733,8 @@ export class Spinner {
     } else if (targetWidth >= 35) {
       hint = '<Escape> to exit'
     }
-    const hintStyled = hint ? ` ${chalk.hex(palette.rule)(BULLET)} ${chalk.hex(palette.muted)(hint)}` : ''
-    const headerLeftSide = `${eye}  ${statusText}${hintStyled}`
+    const hintStyled = hint ? chalk.hex(palette.muted)(hint) : ''
+    const headerLeftSide = this.formatStatusWithDetail(`${eye}  ${statusText}`, hintStyled)
     const topHeaderRows = isTop ? this.buildTopStatusRows(targetWidth, headerLeftSide) : null
 
     for (let i = 0; i < K; i++) {
@@ -1832,6 +1875,7 @@ export class Spinner {
 
   refresh(char?: string, color?: SpinnerColor, message?: string, status?: SpinnerStatus | string) {
     if (this.paused) {
+      this.stopBlinkTimer()
       this.notifyStateChange()
       return
     }
@@ -1860,13 +1904,14 @@ export class Spinner {
     const innerWidth = Math.max(0, targetWidth - 4)
 
     if (this.promptMode) {
+      this.stopBlinkTimer()
       const eyeGlyph = char || HAL_EYE
       let hint = ''
       if (targetWidth >= 35) {
         hint = '<Escape> to exit'
       }
-      const hintStyled = hint ? ` ${chalk.hex(palette.rule)(BULLET)} ${chalk.hex(palette.muted)(hint)}` : ''
-      const leftSide = `${chalk.bold.hex(palette.accent)(eyeGlyph)}  ${chalk.bold.hex(palette.accent)('Ask')}${hintStyled}`
+      const hintStyled = hint ? chalk.hex(palette.muted)(hint) : ''
+      const leftSide = this.formatStatusWithDetail(`${chalk.bold.hex(palette.accent)(eyeGlyph)}  ${chalk.bold.hex(palette.accent)('Ask')}`, hintStyled)
       const prefix = '> '
       const prefixLen = prefix.length
       const maxTextLen = Math.max(0, innerWidth - prefixLen)
@@ -1906,10 +1951,15 @@ export class Spinner {
     const activeMsg = (rawMsg && ['Watching', 'Working', 'Thinking', 'Waiting', 'Ask', 'Response', 'Failed', 'Listening', 'Running', 'Error'].includes(rawMsg)) ? '' : rawMsg
     const eyeGlyph = char || HAL_EYE
 
+    this.syncBlinkTimer()
+    const isWaitingBlinkOff = activeStatus === 'Waiting' && !this.blinkOn
     let eye = ''
     let statusText = ''
 
-    if (activeColor === 'green') {
+    if (isWaitingBlinkOff) {
+      eye = chalk.dim.hex(palette.rule)(eyeGlyph)
+      statusText = chalk.dim.hex(palette.rule)(activeStatus)
+    } else if (activeColor === 'green') {
       eye = chalk.bold.hex(palette.success)(eyeGlyph)
       statusText = chalk.bold.hex(palette.success)(activeStatus)
     } else if (activeColor === 'orange' || activeColor === 'yellow') {
@@ -1937,7 +1987,7 @@ export class Spinner {
       const maxMsgLen = Math.max(0, targetWidth - 4 - leftPrefixLen - 3 - reservedForTabs)
       if (maxMsgLen >= 6) {
         const displayScroll = scrollLabel.length > maxMsgLen ? `↑${this.consoleScrollOffset}` : scrollLabel
-        leftSide = `${leftPrefix} ${chalk.hex(palette.rule)(BULLET)} ${chalk.bold.hex(palette.warn)(displayScroll)}`
+        leftSide = this.formatStatusWithDetail(leftPrefix, chalk.bold.hex(palette.warn)(displayScroll))
       }
     } else if (activeMsg) {
       const maxMsgLen = Math.max(0, targetWidth - 4 - leftPrefixLen - 3 - reservedForTabs)
@@ -1959,11 +2009,11 @@ export class Spinner {
           }
         }
 
-        leftSide = `${leftPrefix} ${chalk.hex(palette.rule)(BULLET)} ${leftStyled}`
+        leftSide = this.formatStatusWithDetail(leftPrefix, leftStyled)
       }
     } else if (targetWidth - reservedForTabs >= (tabs.length > 0 ? 44 : 35)) {
       const hint = `<${this.shortcutHint}> to chat`
-      leftSide = `${leftPrefix} ${chalk.hex(palette.rule)(BULLET)} ${chalk.hex(palette.muted)(hint)}`
+      leftSide = this.formatStatusWithDetail(leftPrefix, chalk.hex(palette.muted)(hint))
     }
 
     if (this.position === 'top') {
