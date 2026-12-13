@@ -88,10 +88,11 @@ routines:
 
 # Personality configuration (Adjustable tone & humor, inspired by TARS)
 # personality:
-#   preset: default # default, tars, hal9000, unix_purist, mentor
-#   humor: 20       # 0 - 100
-#   sarcasm: 10     # 0 - 100
-#   honesty: 90     # 0 - 100
-#   verbosity: 40   # 0 - 100
-#   warmth: 50      # 0 - 100
+#   preset: default   # default, tars, hal9000, unix_purist, mentor
+#   commentary: subtle # off, subtle, active (ambient status bar opinions while watching)
+#   humor: 20         # 0 - 100
+#   sarcasm: 10       # 0 - 100
+#   honesty: 90       # 0 - 100
+#   verbosity: 40     # 0 - 100
+#   warmth: 50        # 0 - 100
 

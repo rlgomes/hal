@@ -326,7 +326,7 @@ describe('spinner tab bar integration', () => {
       expect(collapsedTop.startsWith('┃ ┏━━━━━━━━━━┓┌──────────┐')).toBe(true)
       expect(collapsedTop.endsWith(' ┃')).toBe(true)
       expect(collapsedMid.startsWith('┃ ┃ ● 1: hal ┃│ ● 2: api │')).toBe(true)
-      expect(collapsedMid).toContain('Watching')
+      expect(collapsedMid).toContain('⦿  <Ctrl + Space> to chat')
       expect(collapsedMid.endsWith(' ┃')).toBe(true)
       expect(collapsedBottom.startsWith('┗━┛          ┗┷━━━━━━━━━━┷━')).toBe(true)
       expect(collapsedBottom.endsWith('━┛')).toBe(true)
@@ -619,7 +619,7 @@ describe('hal session tabs integration', () => {
         if (step === 0 && clean.includes('Starting Hal Shell [')) {
           const match = clean.match(/Starting Hal Shell \[([^\]]+)\]/)
           if (match) sessionId1 = match[1]
-          if (clean.includes(`┃ ● 1: ${startDirLabel} ┃`) && clean.includes('Watching')) {
+          if (clean.includes(`┃ ● 1: ${startDirLabel} ┃`) && clean.includes('to chat')) {
             const headerMatch = clean.match(/┗━[^\n]*┛/)
             expect(headerMatch).not.toBeNull()
             expect(clean).toContain(`┃ ● 1: ${startDirLabel} ┃`)

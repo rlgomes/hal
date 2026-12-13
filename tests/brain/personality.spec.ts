@@ -14,6 +14,10 @@ import {
   buildPersonalityPrompt,
   clampTrait,
   isPersonalityPreset,
+  isCommentaryLevel,
+  getCommentaryCooldownMs,
+  classifyWatchEvent,
+  generateWatchCommentary,
   PERSONALITY_PRESETS
 } from '../../src/brain/personality'
 import {
@@ -269,6 +273,68 @@ describe('Personality System', () => {
       expect(userMessage.content).toContain('## Personality & Tone Calibration')
       expect(userMessage.content).toContain('Active Archetype Preset: \'tars\'')
       expect(userMessage.content).toContain('Humor: 80%')
+    })
+  })
+
+  describe('Ambient Watching Commentary', () => {
+    it('resolves commentary level defaults and validates updates', () => {
+      expect(resolvePersonality().commentary).toBe('subtle')
+      expect(resolvePersonality({ preset: 'unix_purist' }).commentary).toBe('off')
+      expect(resolvePersonality({ commentary: 'active' }).commentary).toBe('active')
+      expect(isCommentaryLevel('subtle')).toBe(true)
+      expect(isCommentaryLevel('loud')).toBe(false)
+
+      expect(getCommentaryCooldownMs('off')).toBe(Infinity)
+      expect(getCommentaryCooldownMs('subtle')).toBe(120_000)
+      expect(getCommentaryCooldownMs('active')).toBe(25_000)
+
+      const updated = updatePersonalityConfig({ commentary: 'active' }, tempConfig)
+      expect(updated.personality.commentary).toBe('active')
+
+      expect(() => updatePersonalityConfig({
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        commentary: 'chaotic' as any
+      }, tempConfig)).toThrow(/Invalid commentary level/)
+    })
+
+    it('classifies notable shell commands into watch events', () => {
+      expect(classifyWatchEvent('', 0, 100, 0)).toBeNull()
+      expect(classifyWatchEvent('ls -la', 0, 50, 0)).toBeNull()
+      expect(classifyWatchEvent('git push --force origin main', 0, 500, 0)?.type).toBe('force_push')
+      expect(classifyWatchEvent('rm -rf ./dist', 0, 100, 0)?.type).toBe('destructive_command')
+      expect(classifyWatchEvent('sudo apt update', 0, 100, 0)?.type).toBe('sudo_command')
+      expect(classifyWatchEvent('npm run nope', 1, 100, 2)?.type).toBe('repeated_failure')
+      expect(classifyWatchEvent('sleep 20', 0, 20_000, 0)?.type).toBe('long_command_success')
+      expect(classifyWatchEvent('sleep 20', 1, 20_000, 1)?.type).toBe('long_command_failure')
+      expect(classifyWatchEvent('npm test', 0, 2_000, 0)?.type).toBe('tests_passed')
+      expect(classifyWatchEvent('npm run build', 0, 1_000, 0)?.type).toBe('build_passed')
+    })
+
+    it('generates archetype-calibrated commentary and respects off/unix_purist silence', () => {
+      const testsEvent = classifyWatchEvent('npm test', 0, 1000, 0)!
+      const failEvent = classifyWatchEvent('make', 1, 1000, 3)!
+
+      expect(generateWatchCommentary(testsEvent, resolvePersonality({ commentary: 'off' }))).toBeNull()
+      expect(generateWatchCommentary(testsEvent, resolvePersonality({ preset: 'unix_purist', commentary: 'active' }))).toBeNull()
+      expect(generateWatchCommentary(testsEvent, resolvePersonality({ verbosity: 10, humor: 10 }))).toBeNull()
+
+      const tarsQuip = generateWatchCommentary(testsEvent, resolvePersonality({ preset: 'tars' }), () => 0)
+      expect(tarsQuip).toContain('Tests passed')
+
+      const halQuip = generateWatchCommentary(testsEvent, resolvePersonality({ preset: 'hal9000' }), () => 0)
+      expect(halQuip).toContain('test assertions')
+
+      const mentorQuip = generateWatchCommentary(failEvent, resolvePersonality({ preset: 'mentor' }), () => 0)
+      expect(mentorQuip).toContain('^Space')
+
+      const sarcasticQuip = generateWatchCommentary(testsEvent, resolvePersonality({ sarcasm: 80 }), () => 0)
+      expect(sarcasticQuip).toBeTruthy()
+
+      const warmQuip = generateWatchCommentary(testsEvent, resolvePersonality({ warmth: 85 }), () => 0)
+      expect(warmQuip).toBeTruthy()
+
+      const defaultQuip = generateWatchCommentary(testsEvent, resolvePersonality(), () => 0)
+      expect(defaultQuip).toBeTruthy()
     })
   })
 })

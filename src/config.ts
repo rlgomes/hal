@@ -8,6 +8,7 @@ import {
   PersonalityConfig,
   ResolvedPersonality,
   resolvePersonality,
+  isCommentaryLevel,
   isPersonalityPreset,
   clampTrait
 } from './brain/personality'
@@ -1294,6 +1295,14 @@ export function updatePersonalityConfig(
       doc.setIn(['personality', 'preset'], updates.preset)
     } else {
       throw new Error(`Invalid personality preset: "${updates.preset}". Valid presets: default, tars, hal9000, unix_purist, mentor`)
+    }
+  }
+
+  if (updates.commentary !== undefined) {
+    if (isCommentaryLevel(updates.commentary)) {
+      doc.setIn(['personality', 'commentary'], updates.commentary)
+    } else {
+      throw new Error(`Invalid commentary level: "${updates.commentary}". Valid levels: off, subtle, active`)
     }
   }
 

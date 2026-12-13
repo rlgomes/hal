@@ -29,6 +29,11 @@ import {
 } from '../llm'
 import { Brain } from '../brain'
 import {
+  classifyWatchEvent,
+  generateWatchCommentary,
+  getCommentaryCooldownMs
+} from '../brain/personality'
+import {
   RecipeRunResult,
   formatRecipeCompletionMessage
 } from '../recipes'
@@ -66,6 +71,7 @@ import {
   SecurityConfig,
   ResolvedSecurityConfig,
   getSecurityConfig,
+  getPersonalityConfig,
   DiagnosticsConfig,
   ResolvedDiagnosticsConfig,
   getDiagnosticsConfig,
@@ -528,6 +534,9 @@ export class ShellSession implements InteractionHandler {
   private restoredCommandTimer: NodeJS.Timeout | null = null
   private pendingDsrCount = 0
   private activeShellCommand: string | undefined = undefined
+  private lastCommandStartMs = 0
+  private consecutiveFailureCount = 0
+  private lastCommentaryAtMs = 0
 
   private exitHandler = () => {
     this.cleanup()
@@ -908,6 +917,7 @@ export class ShellSession implements InteractionHandler {
     let explicitId: string | undefined
 
     this.activeShellCommand = command
+    this.lastCommandStartMs = Date.now()
     if (this.agyFollowUpTimer) {
       clearTimeout(this.agyFollowUpTimer)
       this.agyFollowUpTimer = null
@@ -2058,8 +2068,12 @@ export class ShellSession implements InteractionHandler {
       this.onStateChangeCallback?.()
     }
 
+    const durationMs = this.lastCommandStartMs > 0 ? Math.max(0, Date.now() - this.lastCommandStartMs) : 0
+    this.lastCommandStartMs = 0
+
     // Ignore success (0) and user cancellation via Ctrl+C (130) or SIGTERM (143)
     if (exitCode !== 0 && exitCode !== 130 && exitCode !== 143) {
+      this.consecutiveFailureCount++
       this.lastFailedCommand = commandInfo
       if (this.diagnosticsConfig.enabled) {
         if (this.diagnosticsConfig.autoDiagnose && !this.isProcessing) {
@@ -2070,14 +2084,49 @@ export class ShellSession implements InteractionHandler {
         } else {
           this.spinner.error(`Failed (${exitCode})`)
         }
+      } else {
+        this.maybeEmitWatchCommentary(input, exitCode, durationMs)
       }
     } else {
+      this.consecutiveFailureCount = 0
       this.lastFailedCommand = null
       this.pendingFixCommand = ''
       if (!this.isProcessing && !this.waitingForCommandConfirm && !this.waitingForSecurityConfirm && !this.activeInteractionPrompt && !this.spinner.isShowingResponse() && !this.isPromptMode) {
         this.spinner.idle(true)
+        if (exitCode === 0) {
+          this.maybeEmitWatchCommentary(input, exitCode, durationMs)
+        }
       }
     }
+  }
+
+  private maybeEmitWatchCommentary(command: string, exitCode: number, durationMs: number): void {
+    const now = Date.now()
+    const personality = getPersonalityConfig(loadConfig())
+    const cooldownMs = getCommentaryCooldownMs(personality.commentary)
+
+    if (!this.isActive || this.isProcessing || this.waitingForCommandConfirm || this.waitingForSecurityConfirm || this.activeInteractionPrompt || this.spinner.isShowingResponse() || this.isPromptMode) {
+      return
+    }
+    if (personality.commentary === 'off' || (this.lastCommentaryAtMs > 0 && now - this.lastCommentaryAtMs < cooldownMs)) {
+      return
+    }
+
+    const event = classifyWatchEvent(command, exitCode, durationMs, this.consecutiveFailureCount)
+    if (!event) {
+      return
+    }
+
+    const quip = generateWatchCommentary(event, personality)
+    if (!quip) {
+      return
+    }
+
+    this.lastCommentaryAtMs = now
+    this.spinner.say(quip, {
+      color: exitCode !== 0 ? 'orange' : 'green',
+      ttlMs: 8000
+    })
   }
 
   getLastFailedCommand(): LastCommandInfo | null {

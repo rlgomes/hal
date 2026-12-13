@@ -1534,38 +1534,39 @@ describe('spinner', () => {
         { index: 1, label: 'hal', active: true, color: 'green' }
       ])
 
-      // Idle: hint is to the left of Watching, status stays at the right wall
+      // Idle: compact eye + shortcut hint at the right wall (no redundant "Watching" label)
       spinner.idle(true)
       const idleRow = extractRow(writtenChunks[writtenChunks.length - 1], 2)
-      expect(idleRow).toContain('<Ctrl + Space> to chat • ⦿  Watching ┃')
-      const watchingEyeCol = idleRow.indexOf('⦿')
+      expect(idleRow).toContain('⦿  <Ctrl + Space> to chat ┃')
+      expect(idleRow).not.toContain('Watching')
 
       // Running: command message is to the left of Working
       spinner.running('git status', true)
       const runningRow = extractRow(writtenChunks[writtenChunks.length - 1], 2)
       expect(runningRow).toContain("Running 'git status' • ⦿  Working ┃")
 
-      // Diagnostic fix: suggestion is to the left of Waiting, and status stays anchored near the same column
+      // Diagnostic fix: renders across 2 rows on the right (Row 1: blinking eye + Fix:, Row 2: key hints)
       writtenChunks.length = 0
       spinner.fix('Fix: git status • Tab to accept • Ctrl+Enter to run')
       const fixOnRaw = writtenChunks[writtenChunks.length - 1]
-      const fixOnRow = extractRow(fixOnRaw, 2)
-      expect(fixOnRow).toContain('Fix: git status • Tab to accept • Ctrl+Enter to run • ⦿  Waiting ┃')
-      const waitingEyeCol = fixOnRow.indexOf('⦿')
-      expect(Math.abs(waitingEyeCol - watchingEyeCol)).toBeLessThanOrEqual(2)
-      // Initial blink phase is ON: bold warn (#d97706 -> 217;119;6)
-      expect(fixOnRaw).toContain('\x1b[1m\x1b[38;2;217;119;6mWaiting')
+      const fixOnTopRow = extractRow(fixOnRaw, 1)
+      const fixOnMidRow = extractRow(fixOnRaw, 2)
+      expect(fixOnTopRow).toContain('⦿  Fix: git status ┃')
+      expect(fixOnMidRow).toContain('Tab to accept • Ctrl+Enter to run ┃')
+      // Initial blink phase is ON: bold warn (#d97706 -> 217;119;6) on the eye
+      expect(fixOnRaw).toContain('\x1b[1m\x1b[38;2;217;119;6m⦿')
 
-      // Next interval tick toggles blink OFF: dim rule (#a8a8a8 -> 168;168;168)
+      // Next interval tick toggles blink OFF: dim rule (#a8a8a8 -> 168;168;168) on the eye
       vi.advanceTimersByTime(550)
       const fixOffRaw = writtenChunks[writtenChunks.length - 1]
-      expect(fixOffRaw).toContain('\x1b[2m\x1b[38;2;168;168;168mWaiting')
-      expect(extractRow(fixOffRaw, 2)).toContain('Fix: git status • Tab to accept • Ctrl+Enter to run • ⦿  Waiting ┃')
+      expect(fixOffRaw).toContain('\x1b[2m\x1b[38;2;168;168;168m⦿')
+      expect(extractRow(fixOffRaw, 1)).toContain('⦿  Fix: git status ┃')
+      expect(extractRow(fixOffRaw, 2)).toContain('Tab to accept • Ctrl+Enter to run ┃')
 
       // Next tick toggles blink back ON
       vi.advanceTimersByTime(550)
       const fixOnAgainRaw = writtenChunks[writtenChunks.length - 1]
-      expect(fixOnAgainRaw).toContain('\x1b[1m\x1b[38;2;217;119;6mWaiting')
+      expect(fixOnAgainRaw).toContain('\x1b[1m\x1b[38;2;217;119;6m⦿')
 
       // Pausing stops blinking; resuming restarts it while still Waiting
       spinner.pause()
@@ -1637,7 +1638,7 @@ describe('spinner', () => {
       expect(topSpinner.getTabIndexAt(topTargets[1].startCol, 1)).toBeNull()
 
       // Narrow width with many tabs adds overflow arrow targets
-      Object.defineProperty(process.stdout, 'columns', { value: 45, configurable: true })
+      Object.defineProperty(process.stdout, 'columns', { value: 30, configurable: true })
       topSpinner.setTabBarProvider(() => manyTabs)
       topSpinner.idle(true)
       overflowTargets = topSpinner.getTabBarHitTargets()
@@ -1664,6 +1665,68 @@ describe('spinner', () => {
     } finally {
       topSpinner.hide()
       bottomSpinner.hide()
+      Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
+    }
+  })
+
+  it('renders 1-line and 2-line ambient voice messages on the right side and auto-clears after TTL', () => {
+    vi.useFakeTimers()
+    const origColumns = process.stdout.columns
+    const origRows = process.stdout.rows
+    const topSpinner = new Spinner('top')
+    const bottomSpinner = new Spinner('bottom')
+    const extractRow = (raw: string, row: number) => {
+      const match = raw.match(new RegExp(`\\x1b\\[${row};1H([\\s\\S]*?)(?=\\x1b\\[${row + 1};1H|\\x1b\\[u|$)`))
+      return match ? stripAnsi(match[1]) : ''
+    }
+
+    try {
+      Object.defineProperty(process.stdout, 'columns', { value: 90, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: 24, configurable: true })
+      topSpinner.setTabBarProvider(() => [
+        { index: 1, label: 'hal', active: true, color: 'green' },
+        { index: 2, label: 'api', active: false, color: 'green' }
+      ])
+
+      // Short voice message fits on row 2
+      writtenChunks.length = 0
+      topSpinner.say('Tests passed. Suspiciously clean.', { color: 'green', ttlMs: 3000 })
+      expect(topSpinner.getVoiceMessage()).toBe('Tests passed. Suspiciously clean.')
+      const shortRaw = writtenChunks[writtenChunks.length - 1]
+      expect(extractRow(shortRaw, 2)).toContain('⦿  Tests passed. Suspiciously clean. ┃')
+
+      // Longer voice message wraps across row 1 and row 2 on the right side
+      writtenChunks.length = 0
+      topSpinner.say('Force pushing again. Bold strategy, I will keep the reflog warm for you today.', { color: 'orange', ttlMs: 3000 })
+      const longRaw = writtenChunks[writtenChunks.length - 1]
+      expect(extractRow(longRaw, 1)).toContain('⦿  Force pushing again.')
+      expect(extractRow(longRaw, 2)).toContain('warm for you today. ┃')
+
+      // TTL expiration clears the voice message and restores compact idle hint
+      vi.advanceTimersByTime(3000)
+      expect(topSpinner.getVoiceMessage()).toBeNull()
+      const afterExpireRaw = writtenChunks[writtenChunks.length - 1]
+      expect(extractRow(afterExpireRaw, 2)).toContain('⦿  <Ctrl + Space> to chat ┃')
+
+      // Empty say clears voice immediately; clearVoice(true) redraws
+      topSpinner.say('Temporary note', { ttlMs: 0 })
+      expect(topSpinner.getVoiceMessage()).toBe('Temporary note')
+      topSpinner.clearVoice(true)
+      expect(topSpinner.getVoiceMessage()).toBeNull()
+
+      topSpinner.say('   ')
+      expect(topSpinner.getVoiceMessage()).toBeNull()
+
+      // Bottom bar renders single-line voice message
+      writtenChunks.length = 0
+      bottomSpinner.say('Clean build.', { color: 'green', ttlMs: 0 })
+      const bottomOut = stripAnsi(writtenChunks[writtenChunks.length - 1])
+      expect(bottomOut).toContain('⦿  Clean build.')
+    } finally {
+      topSpinner.hide()
+      bottomSpinner.hide()
+      vi.useRealTimers()
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
       Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
     }

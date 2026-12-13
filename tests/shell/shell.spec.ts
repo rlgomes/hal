@@ -119,7 +119,7 @@ test('prevent nested hal shells', async () => {
       output += data
       const cleanOutput = stripAnsi(output)
 
-      if (!initialized && (cleanOutput.includes('Watching') || cleanOutput.includes('Listening') || cleanOutput.includes('Idle'))) {
+      if (!initialized && (cleanOutput.includes('to chat') || cleanOutput.includes('Listening') || cleanOutput.includes('Idle'))) {
         initialized = true
         setTimeout(() => {
           proc.write('hal\r')
@@ -170,7 +170,7 @@ test('hal shell can query history interactively', async () => {
       output += data
       const cleanOutput = stripAnsi(output)
 
-      if (!initialized && (cleanOutput.includes('Watching') || cleanOutput.includes('Listening') || cleanOutput.includes('Idle'))) {
+      if (!initialized && (cleanOutput.includes('to chat') || cleanOutput.includes('Listening') || cleanOutput.includes('Idle'))) {
         initialized = true
         setTimeout(() => {
           proc.write('ls src && echo "LS_SRC_""DONE"\r')
@@ -230,7 +230,7 @@ test('hal shell can process short queries and records them in shell history', as
       output += data
       const cleanOutput = stripAnsi(output)
 
-      if (!initialized && (cleanOutput.includes('Watching') || cleanOutput.includes('Listening') || cleanOutput.includes('Idle'))) {
+      if (!initialized && (cleanOutput.includes('to chat') || cleanOutput.includes('Listening') || cleanOutput.includes('Idle'))) {
         initialized = true
         setTimeout(() => {
           proc.write('hal hi\r')
@@ -297,7 +297,7 @@ test('hal shell supports executing commands from peer sessions via execute_peer_
     proc.onData(async (data) => {
       output += data
 
-      if (!executed && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
+      if (!executed && (output.includes('Starting Hal Shell') || output.includes('to chat') || output.includes('Listening') || output.includes('Idle'))) {
         executed = true
 
         try {
@@ -360,7 +360,7 @@ test('hal shell alerts on homoglyph command and aborts on user decline', async (
     proc.onData((data) => {
       output += data
 
-      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
+      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('to chat') || output.includes('Listening') || output.includes('Idle'))) {
         initialized = true
         setTimeout(() => {
           // Send command with Cyrillic 'а' (\u0430)
@@ -419,7 +419,7 @@ test('hal shell rejects dangerous remote commands via MCP tool', async () => {
     proc.onData(async (data) => {
       output += data
 
-      if (!executed && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
+      if (!executed && (output.includes('Starting Hal Shell') || output.includes('to chat') || output.includes('Listening') || output.includes('Idle'))) {
         executed = true
 
         try {
@@ -491,7 +491,7 @@ test('hal shell prompts suggested command in status bar as pending fix', async (
     proc.onData(data => {
       output += data
 
-      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
+      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('to chat') || output.includes('Listening') || output.includes('Idle'))) {
         initialized = true
         setTimeout(() => {
           proc.write('hal make a test marker\r')
@@ -557,7 +557,7 @@ test('hal shell supports prompt input directly in status bar via ctrl+space shor
     proc.onData(data => {
       output += data
 
-      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
+      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('to chat') || output.includes('Listening') || output.includes('Idle'))) {
         initialized = true
         // Trigger Ctrl+Space shortcut (\x00)
         setTimeout(() => {
@@ -584,7 +584,7 @@ test('hal shell supports prompt input directly in status bar via ctrl+space shor
         }, 20)
       }
 
-      if (responseChecked && (output.slice(output.lastIndexOf('Hal status bar prompt works!')).includes('Watching') || output.slice(output.lastIndexOf('Hal status bar prompt works!')).includes('Listening'))) {
+      if (responseChecked && (output.slice(output.lastIndexOf('Hal status bar prompt works!')).includes('to chat') || output.slice(output.lastIndexOf('Hal status bar prompt works!')).includes('Listening'))) {
         clearTimeout(timeout)
         proc.onExit(() => {
           fs.rmSync(tmpConfigDir, { recursive: true, force: true })
@@ -621,7 +621,7 @@ test('hal shell prompt mode can be cancelled via escape key', async () => {
     proc.onData(data => {
       output += data
 
-      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
+      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('to chat') || output.includes('Listening') || output.includes('Idle'))) {
         initialized = true
         setTimeout(() => {
           proc.write('\x00')
@@ -637,7 +637,7 @@ test('hal shell prompt mode can be cancelled via escape key', async () => {
         }, 20)
       }
 
-      if (cancelled && (output.slice(output.lastIndexOf('Ask')).includes('Watching') || output.slice(output.lastIndexOf('Prompt')).includes('Watching') || output.includes('Listening'))) {
+      if (cancelled && (output.slice(output.lastIndexOf('Ask')).includes('to chat') || output.slice(output.lastIndexOf('Prompt')).includes('to chat') || output.includes('Listening'))) {
         clearTimeout(timeout)
         proc.onExit(() => {
           fs.rmSync(tmpConfigDir, { recursive: true, force: true })
@@ -690,7 +690,7 @@ test('hal shell stays in prompt mode across queries until escape is pressed', as
     proc.onData(data => {
       output += data
 
-      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
+      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('to chat') || output.includes('Listening') || output.includes('Idle'))) {
         initialized = true
         setTimeout(() => {
           proc.write('\x00')
@@ -723,7 +723,7 @@ test('hal shell stays in prompt mode across queries until escape is pressed', as
         }, 30)
       }
 
-      if (escaped && (output.slice(output.lastIndexOf('Second answer received!')).includes('Watching') || output.slice(output.lastIndexOf('Second answer received!')).includes('Listening'))) {
+      if (escaped && (output.slice(output.lastIndexOf('Second answer received!')).includes('to chat') || output.slice(output.lastIndexOf('Second answer received!')).includes('Listening'))) {
         clearTimeout(timeout)
         proc.onExit(() => {
           fs.rmSync(tmpConfigDir, { recursive: true, force: true })
@@ -771,7 +771,7 @@ test('hal shell chat window expands up to 10 lines and supports cursor key scrol
     proc.onData(data => {
       output += data
 
-      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
+      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('to chat') || output.includes('Listening') || output.includes('Idle'))) {
         initialized = true
         setTimeout(() => {
           proc.write('\x00')
@@ -797,7 +797,7 @@ test('hal shell chat window expands up to 10 lines and supports cursor key scrol
         }, 30)
       }
 
-      if (escaped && (output.slice(output.lastIndexOf('Response detail line 8')).includes('Watching') || output.slice(output.lastIndexOf('Response detail line 8')).includes('Listening'))) {
+      if (escaped && (output.slice(output.lastIndexOf('Response detail line 8')).includes('to chat') || output.slice(output.lastIndexOf('Response detail line 8')).includes('Listening'))) {
         clearTimeout(timeout)
         proc.onExit(() => {
           fs.rmSync(tmpConfigDir, { recursive: true, force: true })
@@ -843,7 +843,7 @@ test('hal shell supports bracketed paste in chat prompt mode', async () => {
     proc.onData(data => {
       output += data
 
-      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
+      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('to chat') || output.includes('Listening') || output.includes('Idle'))) {
         initialized = true
         setTimeout(() => {
           proc.write('\x00')
@@ -866,7 +866,7 @@ test('hal shell supports bracketed paste in chat prompt mode', async () => {
         }, 30)
       }
 
-      if (escaped && (output.slice(output.lastIndexOf('Bracketed paste processed successfully!')).includes('Watching') || output.slice(output.lastIndexOf('Bracketed paste processed successfully!')).includes('Listening'))) {
+      if (escaped && (output.slice(output.lastIndexOf('Bracketed paste processed successfully!')).includes('to chat') || output.slice(output.lastIndexOf('Bracketed paste processed successfully!')).includes('Listening'))) {
         clearTimeout(timeout)
         proc.onExit(() => {
           fs.rmSync(tmpConfigDir, { recursive: true, force: true })
@@ -909,7 +909,7 @@ test('hal shell loads pre-existing zsh history on startup', async () => {
     proc.onData(data => {
       output += data
 
-      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
+      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('to chat') || output.includes('Listening') || output.includes('Idle'))) {
         initialized = true
         setTimeout(() => {
           if (!commandSent) {
@@ -964,7 +964,7 @@ test('hal shell initializes zsh history from bash_history when zsh_history does 
     proc.onData(data => {
       output += data
 
-      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
+      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('to chat') || output.includes('Listening') || output.includes('Idle'))) {
         initialized = true
         setTimeout(() => {
           if (!commandSent) {
@@ -1033,7 +1033,7 @@ test('hal shell logs conversations to daily rotating log under conversations dir
     proc.onData(data => {
       output += data
 
-      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
+      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('to chat') || output.includes('Listening') || output.includes('Idle'))) {
         initialized = true
         setTimeout(() => {
           proc.write('\x00')
@@ -1056,7 +1056,7 @@ test('hal shell logs conversations to daily rotating log under conversations dir
         }, 30)
       }
 
-      if (escaped && (output.slice(output.lastIndexOf('Conversation logged successfully!')).includes('Watching') || output.slice(output.lastIndexOf('Conversation logged successfully!')).includes('Listening'))) {
+      if (escaped && (output.slice(output.lastIndexOf('Conversation logged successfully!')).includes('to chat') || output.slice(output.lastIndexOf('Conversation logged successfully!')).includes('Listening'))) {
         escaped = false
         clearTimeout(timeout)
         exitShellGracefully(proc, () => {
@@ -1128,7 +1128,7 @@ test('hal shell shows previous prompts and responses when summoning hal and pres
     proc.onData(data => {
       output += data
 
-      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
+      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('to chat') || output.includes('Listening') || output.includes('Idle'))) {
         initialized = true
         setTimeout(() => {
           proc.write('\x00')
@@ -1146,7 +1146,7 @@ test('hal shell shows previous prompts and responses when summoning hal and pres
 
       checkHistoryAndEscape()
 
-      if (escaped && (output.slice(output.lastIndexOf('Use df -h to see free disk space.')).includes('Watching') || output.slice(output.lastIndexOf('Use df -h to see free disk space.')).includes('Listening'))) {
+      if (escaped && (output.slice(output.lastIndexOf('Use df -h to see free disk space.')).includes('to chat') || output.slice(output.lastIndexOf('Use df -h to see free disk space.')).includes('Listening'))) {
         escaped = false
         clearTimeout(timeout)
         exitShellGracefully(proc, () => {
@@ -1202,7 +1202,7 @@ test('hal shell multi-turn chat window allows hitting escape to return to active
     proc.onData(data => {
       output += data
 
-      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
+      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('to chat') || output.includes('Listening') || output.includes('Idle'))) {
         initialized = true
         setTimeout(() => {
           proc.write('\x00')
@@ -1232,7 +1232,7 @@ test('hal shell multi-turn chat window allows hitting escape to return to active
         }, 30)
       }
 
-      if (escapeSent && !chatCollapsed && (output.slice(output.lastIndexOf('Turn two answered cleanly')).includes('Watching') || output.slice(output.lastIndexOf('Turn two answered cleanly')).includes('Listening'))) {
+      if (escapeSent && !chatCollapsed && (output.slice(output.lastIndexOf('Turn two answered cleanly')).includes('to chat') || output.slice(output.lastIndexOf('Turn two answered cleanly')).includes('Listening'))) {
         chatCollapsed = true
         setTimeout(() => {
           proc.write('echo active_in_terminal\r')
@@ -1289,7 +1289,7 @@ test('hal shell auto-executes safe read-only commands and outputs results to ter
     proc.onData(data => {
       output += data
 
-      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Watching') || output.includes('Listening') || output.includes('Idle'))) {
+      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('to chat') || output.includes('Listening') || output.includes('Idle'))) {
         initialized = true
         setTimeout(() => {
           proc.write('\x00')
@@ -1355,7 +1355,7 @@ test('hal shell opens 10-line chat overlay on ctrl+space with history and restor
     proc.onData(data => {
       output += data
 
-      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('Watching'))) {
+      if (!initialized && (output.includes('Starting Hal Shell') || output.includes('to chat'))) {
         initialized = true
         setTimeout(() => {
           // Print enough lines so the sentinel lands in the bottom 10 rows covered by the overlay
@@ -1382,7 +1382,7 @@ test('hal shell opens 10-line chat overlay on ctrl+space with history and restor
 
       if (escapeSent && !completed) {
         const afterOverlay = cleanOutput.slice(cleanOutput.lastIndexOf('⦿  Ask'))
-        if (afterOverlay.includes('BG_ROW_') && afterOverlay.includes('Watching')) {
+        if (afterOverlay.includes('BG_ROW_') && afterOverlay.includes('to chat')) {
           completed = true
           clearTimeout(timeout)
           exitShellGracefully(proc, () => {
@@ -1425,7 +1425,7 @@ test('hal shell toggles chat overlay closed when pressing ctrl+space while open'
       output += data
       const cleanOutput = stripAnsi(output)
 
-      if (!initialized && (cleanOutput.includes('Starting Hal Shell') || cleanOutput.includes('Watching'))) {
+      if (!initialized && (cleanOutput.includes('Starting Hal Shell') || cleanOutput.includes('to chat'))) {
         initialized = true
         setTimeout(() => {
           proc.write('\x00')
@@ -1442,7 +1442,7 @@ test('hal shell toggles chat overlay closed when pressing ctrl+space while open'
 
       if (toggleSent && !completed) {
         const afterOverlay = cleanOutput.slice(cleanOutput.lastIndexOf('⦿  Ask'))
-        if (afterOverlay.includes('Watching')) {
+        if (afterOverlay.includes('to chat')) {
           completed = true
           clearTimeout(timeout)
           exitShellGracefully(proc, () => {
@@ -1484,7 +1484,7 @@ test('hal shell streams live background console output above the chat overlay wh
       output += data
       const cleanOutput = stripAnsi(output)
 
-      if (!initialized && (cleanOutput.includes('Starting Hal Shell') || cleanOutput.includes('Watching'))) {
+      if (!initialized && (cleanOutput.includes('Starting Hal Shell') || cleanOutput.includes('to chat'))) {
         initialized = true
         setTimeout(() => {
           // Start a short delayed background print so it outputs while the chat overlay is open
@@ -1511,7 +1511,7 @@ test('hal shell streams live background console output above the chat overlay wh
 
       if (liveOutputSeen && !completed) {
         const afterLive = cleanOutput.slice(cleanOutput.lastIndexOf('LIVE_BG_LINE_2'))
-        if (afterLive.includes('Watching')) {
+        if (afterLive.includes('to chat')) {
           completed = true
           clearTimeout(timeout)
           exitShellGracefully(proc, () => {
@@ -1563,7 +1563,7 @@ test('hal shell supports /clear and /help slash commands in chat overlay', async
       output += data
       const cleanOutput = stripAnsi(output)
 
-      if (!initialized && (cleanOutput.includes('Starting Hal Shell') || cleanOutput.includes('Watching'))) {
+      if (!initialized && (cleanOutput.includes('Starting Hal Shell') || cleanOutput.includes('to chat'))) {
         initialized = true
         setTimeout(() => {
           proc.write('\x00')
@@ -1647,7 +1647,7 @@ test('hal shell supports /reload slash command to restart hal in place, restorin
       const sessionMatches = [...cleanOutput.matchAll(/Hal Shell \[(hal-[a-f0-9]+)\]/g)]
       const uniqueSessions = [...new Set(sessionMatches.map(m => m[1]))]
 
-      if (!initialized && uniqueSessions.length >= 1 && cleanOutput.includes('Watching')) {
+      if (!initialized && uniqueSessions.length >= 1 && cleanOutput.includes('to chat')) {
         initialized = true
         setTimeout(() => {
           proc.write('echo reload-marker-$((20+1))\r')
@@ -1670,7 +1670,7 @@ test('hal shell supports /reload slash command to restart hal in place, restorin
       }
 
       const afterReload = reloadSent && outputBeforeReload ? cleanOutput.slice(outputBeforeReload.length) : ''
-      if (reloadSent && !completed && afterReload.includes('Starting Hal Shell') && afterReload.includes('reload-marker-21') && afterReload.includes('Watching')) {
+      if (reloadSent && !completed && afterReload.includes('Starting Hal Shell') && afterReload.includes('reload-marker-21') && afterReload.includes('to chat')) {
         completed = true
         clearTimeout(timeout)
         try {
@@ -1727,7 +1727,7 @@ test('hal shell intercepts harmful commands recalled via up-arrow history before
       output += data
       const cleanOutput = stripAnsi(output)
 
-      if (!initialized && cleanOutput.includes('Watching')) {
+      if (!initialized && cleanOutput.includes('to chat')) {
         initialized = true
         setTimeout(() => {
           proc.write('\x1b[A')
@@ -1815,7 +1815,7 @@ test('hal status bar and chat overlay work over alternate-screen CLI apps (e.g. 
       output += data
       const cleanOutput = stripAnsi(output)
 
-      if (!launchedTui && cleanOutput.includes('Watching')) {
+      if (!launchedTui && cleanOutput.includes('to chat')) {
         launchedTui = true
         setTimeout(() => {
           proc.write(`node ${tuiScript}\r`)
@@ -1898,7 +1898,7 @@ test('hal keeps running a prompt after Escape and reopens the dialog when the re
       output += data
       const cleanOutput = stripAnsi(output)
 
-      if (!openedPrompt && cleanOutput.includes('Watching')) {
+      if (!openedPrompt && cleanOutput.includes('to chat')) {
         openedPrompt = true
         setTimeout(() => {
           proc.write('\x00')
@@ -1922,7 +1922,7 @@ test('hal keeps running a prompt after Escape and reopens the dialog when the re
 
       if (escapedWhileThinking && !sawMinimizedThinking && stripAnsi(output).includes('Thinking')) {
         sawMinimizedThinking = true
-        expect(stripAnsi(output)).not.toContain('Watching')
+        expect(stripAnsi(output)).not.toContain('to chat')
       }
 
       if (escapedWhileThinking && !completed && cleanOutput.includes('There are 2 other Hal sessions active.') && cleanOutput.includes('⦿  Ask')) {
@@ -2003,7 +2003,7 @@ test('hal hides status bar and passes shortcut through for configured hide_for_a
       output += data
       const cleanOutput = stripAnsi(output)
 
-      if (!launched && cleanOutput.includes('Watching')) {
+      if (!launched && cleanOutput.includes('to chat')) {
         launched = true
         setTimeout(() => {
           proc.write('fake-agy\r')
@@ -2027,7 +2027,7 @@ test('hal hides status bar and passes shortcut through for configured hide_for_a
         }, 50)
       }
 
-      if (sentQuit && !completed && stripAnsi(output).includes('Watching')) {
+      if (sentQuit && !completed && stripAnsi(output).includes('to chat')) {
         completed = true
         clearTimeout(timeout)
         exitShellGracefully(proc, () => {
@@ -2074,7 +2074,7 @@ test('hal shell forwards password prompt input without displaying or logging the
       output += data
       const cleanOutput = stripAnsi(output)
 
-      if (!initialized && (cleanOutput.includes('Watching') || cleanOutput.includes('Listening') || cleanOutput.includes('Idle'))) {
+      if (!initialized && (cleanOutput.includes('to chat') || cleanOutput.includes('Listening') || cleanOutput.includes('Idle'))) {
         initialized = true
         setTimeout(() => {
           proc.write('read -s -p "Password: " pw && echo "" && echo "PW_LEN=${#pw}"\r')
@@ -2160,7 +2160,7 @@ test('hal shell /exit prints restore hint and hal -r restores cwd, screen, chat,
           sessionId = match[1]
         }
 
-        if (!initialized && sessionId && cleanOutput.includes('Watching')) {
+        if (!initialized && sessionId && cleanOutput.includes('to chat')) {
           initialized = true
           setTimeout(() => {
             proc.write(`cd "${resolvedWorkDir}" && echo restore-marker-$((40+2))\r`)
@@ -2233,7 +2233,7 @@ test('hal shell /exit prints restore hint and hal -r restores cwd, screen, chat,
         output += data
         const cleanOutput = stripAnsi(output)
 
-        if (!initialized && cleanOutput.includes(`Starting Hal Shell [${firstSessionId}]`) && cleanOutput.includes('Watching')) {
+        if (!initialized && cleanOutput.includes(`Starting Hal Shell [${firstSessionId}]`) && cleanOutput.includes('to chat')) {
           initialized = true
           setTimeout(() => {
             proc.write('pwd\r')
@@ -2334,7 +2334,7 @@ test('hal shell captures a running allowlisted app on exit and re-runs it on hal
           sessionId = match[1]
         }
 
-        if (!initialized && sessionId && cleanOutput.includes('Watching')) {
+        if (!initialized && sessionId && cleanOutput.includes('to chat')) {
           initialized = true
           setTimeout(() => {
             proc.write('mockapp --profile demo\r')
@@ -2460,7 +2460,7 @@ test('hal redraws top status bar after synchronized clear screen across chunks',
         output += data
         const cleanOutput = stripAnsi(output)
 
-        if (!launched && cleanOutput.includes('Watching')) {
+        if (!launched && cleanOutput.includes('to chat')) {
           launched = true
           proc.write('fake-sync-clear\r')
           return
