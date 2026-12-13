@@ -1,0 +1,30 @@
+eslint.config.mjs
+  h_f290e669d7cd1b 21-25
+src/brain/index.ts
+  h_f290e669d7cd1b 544,549,559,572,613,633,688,811
+src/sessions/restore.ts
+  h_f290e669d7cd1b 136-137,140,267,269,285
+src/shell/history.ts
+  h_f290e669d7cd1b 101-102
+src/shell/index.ts
+  h_f290e669d7cd1b 869,1552
+tests/config.spec.ts
+  h_f290e669d7cd1b 360
+tests/perf.spec.ts
+  h_f290e669d7cd1b 91,105,114,122,125,128
+tests/sessions/app-restore.spec.ts
+  h_f290e669d7cd1b 335
+tests/sessions/sessions.spec.ts
+  h_f290e669d7cd1b 749
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7ed5bb6f3ceed101419a2617f55f5f59a116b4f2",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
