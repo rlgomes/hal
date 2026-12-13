@@ -9,12 +9,12 @@ import {
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { setHalDir } from '../src/config'
-import { registerSession } from '../src/mcp/registry'
-import * as registryModule from '../src/mcp/registry'
-import { getPeerTools } from '../src/tools/peers'
-import { SessionManifest } from '../src/mcp/types'
-import * as clientModule from '../src/mcp/client'
+import { setHalDir } from '../../src/config'
+import { registerSession } from '../../src/mcp/registry'
+import * as registryModule from '../../src/mcp/registry'
+import { getPeerTools } from '../../src/tools/peers'
+import { SessionManifest } from '../../src/mcp/types'
+import * as clientModule from '../../src/mcp/client'
 
 let tmpDir: string
 

@@ -73,8 +73,8 @@ vi.mock('node-pty', () => ({
   }
 }))
 
-import { ShellSession, normalizeKeyboardSequence } from '../src/shell'
-import type { BrainEvent } from '../src/brain'
+import { ShellSession, normalizeKeyboardSequence } from '../../src/shell'
+import type { BrainEvent } from '../../src/brain'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnySession = any

@@ -29,7 +29,7 @@ import {
   selectAgyConversationForTab,
   splitCommandArgs,
   writeStoredAgyConversationId
-} from '../src/sessions/restore'
+} from '../../src/sessions/restore'
 
 const CONV_A = '11111111-2222-3333-4444-555555555555'
 const CONV_B = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'

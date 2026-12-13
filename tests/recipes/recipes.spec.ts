@@ -24,24 +24,24 @@ import {
   resolveRecipeCommand,
   runRecipeInBackground,
   runRecipeSync
-} from '../src/recipes'
-import { getRecipeTools } from '../src/tools/recipes'
-import { selectToolsForInput } from '../src/tools/router'
-import { isRoutineCreationIntent } from '../src/routines/prompts'
+} from '../../src/recipes'
+import { getRecipeTools } from '../../src/tools/recipes'
+import { selectToolsForInput } from '../../src/tools/router'
+import { isRoutineCreationIntent } from '../../src/routines/prompts'
 import {
   parseParamPairs,
   registerRecipesCommands
-} from '../src/recipes/cli'
-import { Brain } from '../src/brain'
+} from '../../src/recipes/cli'
+import { Brain } from '../../src/brain'
 import {
   InteractionHandler,
   ConsoleInteractionHandler
-} from '../src/interaction'
+} from '../../src/interaction'
 import {
   getHalDir,
   initHal,
   setHalDir
-} from '../src/config'
+} from '../../src/config'
 
 function createMockInteraction(confirmResult: boolean): InteractionHandler & { confirmedPrompts: string[] } {
   const confirmedPrompts: string[] = []

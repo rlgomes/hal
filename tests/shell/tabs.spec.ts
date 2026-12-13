@@ -16,18 +16,18 @@ import {
   extractProgramName,
   formatTabLabel,
   parseTabShortcut
-} from '../src/shell/tabs'
+} from '../../src/shell/tabs'
 import {
   parseTabCommand
-} from '../src/shell'
+} from '../../src/shell'
 import {
   Spinner,
   TabBarItem
-} from '../src/shell/spinner'
+} from '../../src/shell/spinner'
 import {
   getStatusBarPosition,
   getTabsConfig
-} from '../src/config'
+} from '../../src/config'
 import {
   TopBarAnsiTransformer,
   buildNativeScrollbackPushSequence,
@@ -37,11 +37,11 @@ import {
   renderTerminalRows,
   shiftAnsiRowsForTopBar,
   shiftInputRowsForTopBar
-} from '../src/tools/screen'
+} from '../../src/tools/screen'
 import {
   spawnHal,
   TEST_TIMEOUT
-} from './util'
+} from '../util'
 
 describe('tabs helpers', () => {
   it('defaults tab shortcuts to Ctrl and supports reconfiguring modifiers and per-action shortcuts', () => {

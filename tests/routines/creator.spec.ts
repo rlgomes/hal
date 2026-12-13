@@ -20,19 +20,19 @@ import {
   extractCancelTag,
   isConfirmationInput,
   isExitInput
-} from '../src/routines/creator'
+} from '../../src/routines/creator'
 import {
   loadRoutine,
   listRoutines
-} from '../src/routines/storage'
-import { setHalDir } from '../src/config'
+} from '../../src/routines/storage'
+import { setHalDir } from '../../src/config'
 import {
   InteractionHandler,
   ConsoleInteractionHandler
-} from '../src/interaction'
-import { Brain } from '../src/brain'
-import { LLM } from '../src/llm'
-import { TEST_TIMEOUT } from './util'
+} from '../../src/interaction'
+import { Brain } from '../../src/brain'
+import { LLM } from '../../src/llm'
+import { TEST_TIMEOUT } from '../util'
 
 class TestInteractionHandler implements InteractionHandler {
   public written: string[] = []

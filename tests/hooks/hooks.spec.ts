@@ -20,9 +20,9 @@ import {
   handleShellHook,
   HOOK_START_MARKER,
   HOOK_END_MARKER
-} from '../src/hooks/shell'
-import { registerHooksCommands } from '../src/hooks/cli'
-import { InteractionHandler } from '../src/interaction'
+} from '../../src/hooks/shell'
+import { registerHooksCommands } from '../../src/hooks/cli'
+import { InteractionHandler } from '../../src/interaction'
 
 describe('Shell Hooks', () => {
   const testDir = path.join(os.tmpdir(), `hal-hooks-test-${Date.now()}`)

@@ -3,7 +3,7 @@ import {
   it,
   expect
 } from 'vitest'
-import { selectToolsForInput } from '../src/tools/index'
+import { selectToolsForInput } from '../../src/tools/index'
 
 const ALL_MOCK_TOOLS = [
   'execute_command',

@@ -10,7 +10,7 @@ import {
   extractCronFromCadence,
   matchesCron,
   normalizeCadence
-} from '../src/routines/cron'
+} from '../../src/routines/cron'
 
 describe('isValidCron', () => {
   it('validates standard 5-part cron expressions', () => {

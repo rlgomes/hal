@@ -10,7 +10,7 @@ import stripAnsi from 'strip-ansi'
 import {
   spawnHal,
   TEST_TIMEOUT
-} from './util'
+} from '../util'
 
 describe('Echo Task Creation', () => {
   test('creates task to run echo "hello world" every 5 minutes without template placeholders', async () => {

@@ -7,7 +7,7 @@ import {
 import {
   analyzeCommandFailure,
   extractLastOutputLines
-} from '../src/diagnostics'
+} from '../../src/diagnostics'
 
 describe('analyzeCommandFailure', () => {
   test('extractLastOutputLines extracts the trailing non-empty lines', () => {

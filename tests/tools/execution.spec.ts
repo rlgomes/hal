@@ -21,9 +21,9 @@ vi.mock('child_process', async (importOriginal) => {
   }
 })
 
-import { getExecutionTools } from '../src/tools/execution'
-import { executeBrainStream } from '../src/executor'
-import { BrainResponse } from '../src/brain'
+import { getExecutionTools } from '../../src/tools/execution'
+import { executeBrainStream } from '../../src/executor'
+import { BrainResponse } from '../../src/brain'
 
 describe('Execution Tools', () => {
   beforeEach(() => {
@@ -119,7 +119,7 @@ describe('Execution Tools', () => {
       const success = await executeBrainStream(mockStream(), { interactive: true })
       expect(success).toBe(true)
       expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('Added "touch'))
-      const { listAllowedCommands } = await import('../src/config')
+      const { listAllowedCommands } = await import('../../src/config')
       expect(listAllowedCommands(tempConfig).configured).toContain('touch ' + path.join(tempDir, 'test.txt'))
 
       logSpy.mockRestore()
@@ -161,7 +161,7 @@ describe('Execution Tools', () => {
       const success = await executeBrainStream(mockStream(), { interactive: true })
       expect(success).toBe(true)
       expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('Added "touch'))
-      const { listBlockedCommands } = await import('../src/config')
+      const { listBlockedCommands } = await import('../../src/config')
       expect(listBlockedCommands(tempConfig)).toContain('touch ' + path.join(tempDir, 'blocked.txt'))
 
       logSpy.mockRestore()

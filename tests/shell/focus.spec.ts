@@ -9,10 +9,10 @@ import * as path from 'path'
 import {
   spawnHal,
   TEST_TIMEOUT
-} from './util'
-import { setHalDir } from '../src/config'
-import { queryPeerActivity } from '../src/mcp/client'
-import { SessionManifest } from '../src/mcp/types'
+} from '../util'
+import { setHalDir } from '../../src/config'
+import { queryPeerActivity } from '../../src/mcp/client'
+import { SessionManifest } from '../../src/mcp/types'
 
 describe('Hal Shell Focus Tracking', () => {
   it('enables terminal focus reporting, tracks focus in/out events, and disables reporting on exit', async () => {

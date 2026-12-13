@@ -9,7 +9,7 @@ import http from 'http'
 import {
   startHalMcpServer,
   RunningMcpServer
-} from '../src/mcp/server'
+} from '../../src/mcp/server'
 import {
   queryPeerActivity,
   queryPeerHistory,
@@ -18,8 +18,8 @@ import {
   queryPeerActiveCommand,
   executePeerCommand,
   withPeerClient
-} from '../src/mcp/client'
-import { SessionManifest } from '../src/mcp/types'
+} from '../../src/mcp/client'
+import { SessionManifest } from '../../src/mcp/types'
 
 let server: RunningMcpServer | null = null
 
@@ -236,7 +236,7 @@ describe('Hal MCP Server & Client', () => {
       startedAt: new Date().toISOString()
     }
 
-    const { withPeerClient } = await import('../src/mcp/client')
+    const { withPeerClient } = await import('../../src/mcp/client')
     await expect(withPeerClient(manifest, async () => true, 50)).rejects.toThrow('Timeout connecting')
 
     await new Promise<void>((resolve) => fakeServer.close(() => resolve()))

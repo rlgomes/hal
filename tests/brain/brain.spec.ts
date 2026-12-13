@@ -18,14 +18,14 @@ import {
   extractFallbackToolCall,
   formatToolOutputForLLM,
   mentionsScreen
-} from '../src/brain'
-import { LLM } from '../src/llm'
-import { MockChatModel } from '../src/llm/mock-llm'
-import { isMockLLM } from './util'
-import { setHalDir } from '../src/config'
-import { InteractionHandler } from '../src/interaction'
-import { ShellHistory } from '../src/shell/history'
-import * as creatorModule from '../src/routines/creator'
+} from '../../src/brain'
+import { LLM } from '../../src/llm'
+import { MockChatModel } from '../../src/llm/mock-llm'
+import { isMockLLM } from '../util'
+import { setHalDir } from '../../src/config'
+import { InteractionHandler } from '../../src/interaction'
+import { ShellHistory } from '../../src/shell/history'
+import * as creatorModule from '../../src/routines/creator'
 
 class MockInteractionHandler implements InteractionHandler {
   public closed = false
@@ -447,7 +447,7 @@ describe('think execution', () => {
 
   it('handles tool execution errors gracefully', async () => {
     const brain = new Brain({ autonomous: true })
-    const storageModule = await import('../src/routines/storage')
+    const storageModule = await import('../../src/routines/storage')
     vi.spyOn(storageModule, 'loadRoutine').mockImplementation(() => {
       throw new Error('Disk read error')
     })
@@ -744,7 +744,7 @@ describe('think execution', () => {
     process.env.DEBUG = 'true'
     const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
     const brain = new Brain({ autonomous: true })
-    const storageModule = await import('../src/routines/storage')
+    const storageModule = await import('../../src/routines/storage')
     let callCount = 0
     vi.spyOn(storageModule, 'loadRoutine').mockImplementation(() => {
       callCount++

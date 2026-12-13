@@ -19,14 +19,14 @@ import {
   cleanRoutineDailyLogs,
   cleanAllRoutineDailyLogs,
   sendDesktopNotification
-} from '../src/routines/scheduler'
+} from '../../src/routines/scheduler'
 import {
   saveRoutine,
   getRoutinesBaseDir,
   loadRoutine,
   listRoutines
-} from '../src/routines/storage'
-import { setHalDir } from '../src/config'
+} from '../../src/routines/storage'
+import { setHalDir } from '../../src/config'
 
 let tmpDir: string
 
@@ -527,7 +527,7 @@ steps:
       steps: ['echo fail']
     }
 
-    const { Brain } = await import('../src/brain')
+    const { Brain } = await import('../../src/brain')
     vi.spyOn(Brain.prototype, 'think').mockImplementation(async function* () {
       yield { type: 'command', value: 'echo fail' }
       yield { type: 'output', value: 'command output' }

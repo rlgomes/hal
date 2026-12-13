@@ -11,7 +11,7 @@ import {
   hal,
   spawnHal,
   TEST_TIMEOUT
-} from './util'
+} from '../util'
 
 test('hal can remember and recall information using config between sessions', async () => {
   const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-memory-'))

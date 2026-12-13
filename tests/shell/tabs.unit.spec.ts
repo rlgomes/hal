@@ -36,16 +36,16 @@ vi.mock('node-pty', () => ({
   }
 }))
 
-import { TabManager, getTabKeyboardInitSequence } from '../src/shell/tabs'
-import { getTabsConfig } from '../src/config'
-import { ShellSession } from '../src/shell'
+import { TabManager, getTabKeyboardInitSequence } from '../../src/shell/tabs'
+import { getTabsConfig } from '../../src/config'
+import { ShellSession } from '../../src/shell'
 import {
   executeDirectTabIntent,
   getTabTools,
   matchDirectTabIntent
-} from '../src/tools/tabs'
-import { selectToolsForInput } from '../src/tools/router'
-import { ToolContext } from '../src/tools/index'
+} from '../../src/tools/tabs'
+import { selectToolsForInput } from '../../src/tools/router'
+import { ToolContext } from '../../src/tools/index'
 
 describe('TabManager unit tests', () => {
   const origColorFgBg = process.env.COLORFGBG

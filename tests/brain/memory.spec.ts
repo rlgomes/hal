@@ -6,14 +6,14 @@ import {
   beforeEach,
   afterEach
 } from 'vitest'
-import { MemoryManager } from '../src/brain/memory'
-import { LLM } from '../src/llm'
-import { MockChatModel } from '../src/llm/mock-llm'
-import { setHalDir } from '../src/config'
+import { MemoryManager } from '../../src/brain/memory'
+import { LLM } from '../../src/llm'
+import { MockChatModel } from '../../src/llm/mock-llm'
+import { setHalDir } from '../../src/config'
 import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'
-import { isMockLLM } from './util'
+import { isMockLLM } from '../util'
 
 let tmpDir: string
 const originalEnv = { ...process.env }

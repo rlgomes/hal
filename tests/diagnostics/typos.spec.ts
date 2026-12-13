@@ -8,7 +8,7 @@ import {
   damerauLevenshteinDistance,
   findCommandTypoCorrection,
   clearCommandCache
-} from '../src/diagnostics/typos'
+} from '../../src/diagnostics/typos'
 
 beforeEach(() => {
   clearCommandCache()

@@ -12,7 +12,7 @@ import {
   Spinner,
   detectThemeFromColorFgBg,
   parseOsc11Theme
-} from '../src/shell/spinner'
+} from '../../src/shell/spinner'
 
 describe('spinner', () => {
   let stdoutWriteSpy: ReturnType<typeof vi.spyOn>

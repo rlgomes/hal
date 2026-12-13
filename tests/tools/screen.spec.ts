@@ -21,8 +21,8 @@ import {
   TopBarAnsiTransformer,
   stripAltScreenSequences,
   extractSgrMouseEvents
-} from '../src/tools/screen'
-import { extractRegexToolCall } from '../src/brain'
+} from '../../src/tools/screen'
+import { extractRegexToolCall } from '../../src/brain'
 
 const { Terminal } = headless
 

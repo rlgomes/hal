@@ -10,13 +10,13 @@ import * as path from 'path'
 
 import {
   spawnHal
-} from './util'
+} from '../util'
 import {
   getDiagnosticsConfig,
   DiagnosticsConfig
-} from '../src/config'
-import { Brain } from '../src/brain'
-import { MockChatModel } from '../src/llm/mock-llm'
+} from '../../src/config'
+import { Brain } from '../../src/brain'
+import { MockChatModel } from '../../src/llm/mock-llm'
 
 test('getDiagnosticsConfig returns default and resolved options', () => {
   const def = getDiagnosticsConfig()

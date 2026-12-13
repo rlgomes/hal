@@ -12,10 +12,10 @@ import {
   hal,
   spawnHal,
   TEST_TIMEOUT
-} from './util'
-import { setHalDir } from '../src/config'
-import { getPeerTools } from '../src/tools/peers'
-import { isPasswordPromptText } from '../src/security'
+} from '../util'
+import { setHalDir } from '../../src/config'
+import { getPeerTools } from '../../src/tools/peers'
+import { isPasswordPromptText } from '../../src/security'
 
 function exitShellGracefully(
   proc: ReturnType<typeof spawnHal>,
@@ -477,7 +477,7 @@ test('hal shell prompts suggested command in status bar as pending fix', async (
     const proc = spawnHal(['--config', tmpConfigDir], {
       env: {
         SHELL: 'bash',
-        PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`,
+        PATH: `${path.resolve(__dirname, '../../node_modules/.bin')}:${process.env.PATH}`,
         HAL_MOCK_RULES: JSON.stringify([
           {
             match: 'make a test marker',
@@ -543,7 +543,7 @@ test('hal shell supports prompt input directly in status bar via ctrl+space shor
         SHELL: 'bash',
         MODEL: 'mock/default',
         MOCK_LLM: 'true',
-        PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`,
+        PATH: `${path.resolve(__dirname, '../../node_modules/.bin')}:${process.env.PATH}`,
         HAL_MOCK_RULES: JSON.stringify([
           {
             match: 'what is status bar',
@@ -614,7 +614,7 @@ test('hal shell prompt mode can be cancelled via escape key', async () => {
         SHELL: 'bash',
         MODEL: 'mock/default',
         MOCK_LLM: 'true',
-        PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`
+        PATH: `${path.resolve(__dirname, '../../node_modules/.bin')}:${process.env.PATH}`
       }
     })
 
@@ -671,7 +671,7 @@ test('hal shell stays in prompt mode across queries until escape is pressed', as
         SHELL: 'bash',
         MODEL: 'mock/default',
         MOCK_LLM: 'true',
-        PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`,
+        PATH: `${path.resolve(__dirname, '../../node_modules/.bin')}:${process.env.PATH}`,
         HAL_MOCK_RULES: JSON.stringify([
           {
             match: 'first query',
@@ -757,7 +757,7 @@ test('hal shell chat window expands up to 10 lines and supports cursor key scrol
         SHELL: 'bash',
         MODEL: 'mock/default',
         MOCK_LLM: 'true',
-        PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`,
+        PATH: `${path.resolve(__dirname, '../../node_modules/.bin')}:${process.env.PATH}`,
         HAL_MOCK_RULES: JSON.stringify([
           {
             match: 'chat query',
@@ -829,7 +829,7 @@ test('hal shell supports bracketed paste in chat prompt mode', async () => {
         SHELL: 'bash',
         MODEL: 'mock/default',
         MOCK_LLM: 'true',
-        PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`,
+        PATH: `${path.resolve(__dirname, '../../node_modules/.bin')}:${process.env.PATH}`,
         HAL_MOCK_RULES: JSON.stringify([
           {
             match: 'pasted query with multiple lines',
@@ -902,7 +902,7 @@ test('hal shell loads pre-existing zsh history on startup', async () => {
         HOME: tmpHomeDir,
         MODEL: 'mock/default',
         MOCK_LLM: 'true',
-        PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`
+        PATH: `${path.resolve(__dirname, '../../node_modules/.bin')}:${process.env.PATH}`
       }
     })
 
@@ -957,7 +957,7 @@ test('hal shell initializes zsh history from bash_history when zsh_history does 
         HOME: tmpHomeDir,
         MODEL: 'mock/default',
         MOCK_LLM: 'true',
-        PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`
+        PATH: `${path.resolve(__dirname, '../../node_modules/.bin')}:${process.env.PATH}`
       }
     })
 
@@ -1018,7 +1018,7 @@ test('hal shell logs conversations to daily rotating log under conversations dir
         SHELL: 'bash',
         MODEL: 'mock/default',
         MOCK_LLM: 'true',
-        PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`,
+        PATH: `${path.resolve(__dirname, '../../node_modules/.bin')}:${process.env.PATH}`,
         HAL_CONVERSATIONS_DIR: tmpConversationsDir,
         HAL_MOCK_RULES: JSON.stringify([
           {
@@ -1110,7 +1110,7 @@ test('hal shell shows previous prompts and responses when summoning hal and pres
         SHELL: 'bash',
         MODEL: 'mock/default',
         MOCK_LLM: 'true',
-        PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`,
+        PATH: `${path.resolve(__dirname, '../../node_modules/.bin')}:${process.env.PATH}`,
         HAL_CONVERSATIONS_DIR: tmpConversationsDir
       }
     })
@@ -1182,7 +1182,7 @@ test('hal shell multi-turn chat window allows hitting escape to return to active
         SHELL: 'bash',
         MODEL: 'mock/default',
         MOCK_LLM: 'true',
-        PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`,
+        PATH: `${path.resolve(__dirname, '../../node_modules/.bin')}:${process.env.PATH}`,
         HAL_MOCK_RULES: JSON.stringify([
           {
             match: 'turn one query',
@@ -1275,7 +1275,7 @@ test('hal shell auto-executes safe read-only commands and outputs results to ter
         SHELL: 'bash',
         MODEL: 'mock/default',
         MOCK_LLM: 'true',
-        PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`,
+        PATH: `${path.resolve(__dirname, '../../node_modules/.bin')}:${process.env.PATH}`,
         HAL_MOCK_RULES: JSON.stringify([
           {
             match: 'list files in target dir',
@@ -1347,7 +1347,7 @@ test('hal shell opens 10-line chat overlay on ctrl+space with history and restor
         SHELL: 'bash',
         MODEL: 'mock/default',
         MOCK_LLM: 'true',
-        PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`,
+        PATH: `${path.resolve(__dirname, '../../node_modules/.bin')}:${process.env.PATH}`,
         HAL_CONVERSATIONS_DIR: tmpConversationsDir
       }
     })
@@ -1417,7 +1417,7 @@ test('hal shell toggles chat overlay closed when pressing ctrl+space while open'
         SHELL: 'bash',
         MODEL: 'mock/default',
         MOCK_LLM: 'true',
-        PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`
+        PATH: `${path.resolve(__dirname, '../../node_modules/.bin')}:${process.env.PATH}`
       }
     })
 
@@ -1476,7 +1476,7 @@ test('hal shell streams live background console output above the chat overlay wh
         SHELL: 'bash',
         MODEL: 'mock/default',
         MOCK_LLM: 'true',
-        PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`
+        PATH: `${path.resolve(__dirname, '../../node_modules/.bin')}:${process.env.PATH}`
       }
     })
 
@@ -1554,7 +1554,7 @@ test('hal shell supports /clear and /help slash commands in chat overlay', async
         SHELL: 'bash',
         MODEL: 'mock/default',
         MOCK_LLM: 'true',
-        PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`,
+        PATH: `${path.resolve(__dirname, '../../node_modules/.bin')}:${process.env.PATH}`,
         HAL_CONVERSATIONS_DIR: tmpConversationsDir
       }
     })
@@ -1637,7 +1637,7 @@ test('hal shell supports /reload slash command to restart hal in place, restorin
         SHELL: 'bash',
         MODEL: 'mock/default',
         MOCK_LLM: 'true',
-        PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`
+        PATH: `${path.resolve(__dirname, '../../node_modules/.bin')}:${process.env.PATH}`
       }
     })
 
@@ -1719,7 +1719,7 @@ test('hal shell intercepts harmful commands recalled via up-arrow history before
         HISTFILE: histFile,
         MODEL: 'mock/default',
         MOCK_LLM: 'true',
-        PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`
+        PATH: `${path.resolve(__dirname, '../../node_modules/.bin')}:${process.env.PATH}`
       }
     })
 
@@ -1807,7 +1807,7 @@ test('hal status bar and chat overlay work over alternate-screen CLI apps (e.g. 
             once: true
           }
         ]),
-        PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`
+        PATH: `${path.resolve(__dirname, '../../node_modules/.bin')}:${process.env.PATH}`
       }
     })
 
@@ -1890,7 +1890,7 @@ test('hal keeps running a prompt after Escape and reopens the dialog when the re
             once: true
           }
         ]),
-        PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`
+        PATH: `${path.resolve(__dirname, '../../node_modules/.bin')}:${process.env.PATH}`
       }
     })
 
@@ -1995,7 +1995,7 @@ test('hal hides status bar and passes shortcut through for configured hide_for_a
         SHELL: 'bash',
         MODEL: 'mock/default',
         MOCK_LLM: 'true',
-        PATH: `${binDir}:${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`
+        PATH: `${binDir}:${path.resolve(__dirname, '../../node_modules/.bin')}:${process.env.PATH}`
       }
     })
 
@@ -2141,7 +2141,7 @@ test('hal shell /exit prints restore hint and hal -r restores cwd, screen, chat,
           SHELL: 'bash',
           MODEL: 'mock/default',
           MOCK_LLM: 'true',
-          PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`,
+          PATH: `${path.resolve(__dirname, '../../node_modules/.bin')}:${process.env.PATH}`,
           HAL_MOCK_RULES: JSON.stringify([
             {
               match: 'remember this chat',
@@ -2225,7 +2225,7 @@ test('hal shell /exit prints restore hint and hal -r restores cwd, screen, chat,
           SHELL: 'bash',
           MODEL: 'mock/default',
           MOCK_LLM: 'true',
-          PATH: `${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`
+          PATH: `${path.resolve(__dirname, '../../node_modules/.bin')}:${process.env.PATH}`
         }
       })
 
@@ -2322,7 +2322,7 @@ test('hal shell captures a running allowlisted app on exit and re-runs it on hal
           SHELL: 'bash',
           MODEL: 'mock/default',
           MOCK_LLM: 'true',
-          PATH: `${tmpBinDir}:${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`
+          PATH: `${tmpBinDir}:${path.resolve(__dirname, '../../node_modules/.bin')}:${process.env.PATH}`
         }
       })
 
@@ -2382,7 +2382,7 @@ test('hal shell captures a running allowlisted app on exit and re-runs it on hal
           SHELL: 'bash',
           MODEL: 'mock/default',
           MOCK_LLM: 'true',
-          PATH: `${tmpBinDir}:${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`
+          PATH: `${tmpBinDir}:${path.resolve(__dirname, '../../node_modules/.bin')}:${process.env.PATH}`
         }
       })
 
@@ -2452,7 +2452,7 @@ test('hal redraws top status bar after synchronized clear screen across chunks',
           SHELL: 'bash',
           MODEL: 'mock/default',
           MOCK_LLM: 'true',
-          PATH: `${tmpBinDir}:${path.resolve(__dirname, '../node_modules/.bin')}:${process.env.PATH}`
+          PATH: `${tmpBinDir}:${path.resolve(__dirname, '../../node_modules/.bin')}:${process.env.PATH}`
         }
       })
 

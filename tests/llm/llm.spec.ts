@@ -7,8 +7,8 @@ import {
   afterEach
 } from 'vitest'
 import { HumanMessage } from '@langchain/core/messages'
-import { LLM, DEFAULT_OLLAMA_BASE_URL, resolveOllamaBaseUrl } from '../src/llm'
-import { MockChatModel } from '../src/llm/mock-llm'
+import { LLM, DEFAULT_OLLAMA_BASE_URL, resolveOllamaBaseUrl } from '../../src/llm'
+import { MockChatModel } from '../../src/llm/mock-llm'
 import { ChatOllama } from '@langchain/ollama'
 import { ChatGoogleGenerativeAI } from '@langchain/google-genai'
 import * as fs from 'fs'

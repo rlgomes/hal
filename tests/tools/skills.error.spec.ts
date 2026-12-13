@@ -4,7 +4,7 @@ import {
   expect,
   vi
 } from 'vitest'
-import { getSkillTools } from '../src/tools/skills'
+import { getSkillTools } from '../../src/tools/skills'
 
 const mockExecImpl = vi.hoisted(() => ({
   handler: (cmd: string, options: unknown, callback: unknown) => {
@@ -24,7 +24,7 @@ vi.mock('child_process', () => {
 
 describe('skills tool errors', () => {
   test('returns formatted error messages on exec failures', async () => {
-    const tools = getSkillTools({ skillManager: {} as unknown as import('../src/skills').SkillManager })
+    const tools = getSkillTools({ skillManager: {} as unknown as import('../../src/skills').SkillManager })
 
     const installTool = tools.find(t => t.name === 'install_skill')!
     const installRes = await installTool.invoke({ skill: 'fake' })
@@ -48,7 +48,7 @@ describe('skills tool errors', () => {
 
   test('falls back to registry search when install_skill fails to clone a nonexistent repo', async () => {
     const prevHandler = mockExecImpl.handler
-    const tools = getSkillTools({ skillManager: {} as unknown as import('../src/skills').SkillManager })
+    const tools = getSkillTools({ skillManager: {} as unknown as import('../../src/skills').SkillManager })
     const installTool = tools.find(t => t.name === 'install_skill')!
 
     try {

@@ -9,7 +9,7 @@ import {
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { setHalDir } from '../src/config'
+import { setHalDir } from '../../src/config'
 import {
   generateSessionId,
   generateSessionToken,
@@ -23,8 +23,8 @@ import {
   isZombieProcess,
   cleanStaleSessions,
   listActiveSessions
-} from '../src/mcp/registry'
-import { SessionManifest } from '../src/mcp/types'
+} from '../../src/mcp/registry'
+import { SessionManifest } from '../../src/mcp/types'
 
 let tmpDir: string
 

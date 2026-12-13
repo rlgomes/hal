@@ -15,15 +15,15 @@ import {
   clampTrait,
   isPersonalityPreset,
   PERSONALITY_PRESETS
-} from '../src/brain/personality'
+} from '../../src/brain/personality'
 import {
   getPersonalityConfig,
   updatePersonalityConfig,
   loadConfig
-} from '../src/config'
-import { getPersonalityTools } from '../src/tools/personality'
-import { selectToolsForInput } from '../src/tools/router'
-import { Brain } from '../src/brain'
+} from '../../src/config'
+import { getPersonalityTools } from '../../src/tools/personality'
+import { selectToolsForInput } from '../../src/tools/router'
+import { Brain } from '../../src/brain'
 
 describe('Personality System', () => {
   let tempDir: string

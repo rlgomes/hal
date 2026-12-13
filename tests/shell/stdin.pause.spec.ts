@@ -4,8 +4,8 @@ import {
   expect,
   vi
 } from 'vitest'
-import { Brain } from '../src/brain'
-import { isMockLLM } from './util'
+import { Brain } from '../../src/brain'
+import { isMockLLM } from '../util'
 
 describe('stdin behavior', () => {
   it('does not pause process.stdin when autonomous brain completes', async () => {
@@ -36,7 +36,7 @@ describe('stdin behavior', () => {
   })
 
   it('does not pause process.stdin when RoutineScheduler executes a routine', async () => {
-    const { RoutineScheduler } = await import('../src/routines/scheduler')
+    const { RoutineScheduler } = await import('../../src/routines/scheduler')
     const scheduler = new RoutineScheduler({ notificationEnabled: false })
 
     process.stdin.resume()

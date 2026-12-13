@@ -16,15 +16,15 @@ import {
   parseRoutineFallback,
   extractRoutineDefinition,
   isTemplatePlaceholder
-} from '../src/routines/format'
+} from '../../src/routines/format'
 import {
   saveRoutine,
   loadRoutine,
   listRoutines,
   getRoutineFilePath
-} from '../src/routines/storage'
-import { isRoutineCreationIntent } from '../src/routines/prompts'
-import { RoutineDefinition } from '../src/routines/types'
+} from '../../src/routines/storage'
+import { isRoutineCreationIntent } from '../../src/routines/prompts'
+import { RoutineDefinition } from '../../src/routines/types'
 
 describe('routines', () => {
   let tmpDir: string
@@ -394,8 +394,8 @@ steps:
   })
 
   it('lists and inspects configured routines using list_routines and get_routine tools', async () => {
-    const { setHalDir } = await import('../src/config')
-    const { getRoutineTools } = await import('../src/tools/routines')
+    const { setHalDir } = await import('../../src/config')
+    const { getRoutineTools } = await import('../../src/tools/routines')
     setHalDir(tmpDir)
 
     const tools = getRoutineTools()
@@ -455,11 +455,11 @@ steps:
   })
 
   it('excludes create_routine and save_routine tools when autonomous mode is enabled', async () => {
-    const { getRoutineTools } = await import('../src/tools/routines')
-    const { getTools } = await import('../src/tools/index')
-    const { MemoryManager } = await import('../src/brain/memory')
-    const { SkillManager } = await import('../src/skills')
-    const { ShellHistory } = await import('../src/shell/history')
+    const { getRoutineTools } = await import('../../src/tools/routines')
+    const { getTools } = await import('../../src/tools/index')
+    const { MemoryManager } = await import('../../src/brain/memory')
+    const { SkillManager } = await import('../../src/skills')
+    const { ShellHistory } = await import('../../src/shell/history')
 
     // Autonomous routine tools
     const routineTools = getRoutineTools({ autonomous: true })
@@ -488,8 +488,8 @@ steps:
   })
 
   it('does not trigger routine creation path in Brain when autonomous mode is true', async () => {
-    const { Brain } = await import('../src/brain')
-    const { setHalDir } = await import('../src/config')
+    const { Brain } = await import('../../src/brain')
+    const { setHalDir } = await import('../../src/config')
     setHalDir(tmpDir)
 
     const brain = new Brain({ autonomous: true })

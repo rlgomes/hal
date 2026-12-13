@@ -5,7 +5,7 @@ import {
   beforeEach,
   afterEach
 } from 'vitest'
-import { getPermissionTools } from '../src/tools/permissions'
+import { getPermissionTools } from '../../src/tools/permissions'
 import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'

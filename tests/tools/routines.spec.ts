@@ -9,10 +9,10 @@ import {
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { getRoutineTools } from '../src/tools/routines'
-import { setHalDir } from '../src/config'
-import * as creatorModule from '../src/routines/creator'
-import * as storageModule from '../src/routines/storage'
+import { getRoutineTools } from '../../src/tools/routines'
+import { setHalDir } from '../../src/config'
+import * as creatorModule from '../../src/routines/creator'
+import * as storageModule from '../../src/routines/storage'
 const { saveRoutine } = storageModule
 
 let tmpDir: string
@@ -270,7 +270,7 @@ steps:
 
 describe('helpers', () => {
   it('resolveStatePath handles null, ~, absolute, and relative paths', async () => {
-    const { resolveStatePath } = await import('../src/tools/routines')
+    const { resolveStatePath } = await import('../../src/tools/routines')
 
     expect(resolveStatePath('my-routine')).toBeNull()
     expect(resolveStatePath('my-routine', '~/state.json')).toBe(path.join(os.homedir(), 'state.json'))
@@ -280,7 +280,7 @@ describe('helpers', () => {
   })
 
   it('readRoutineState returns parsed object or null when missing/corrupted', async () => {
-    const { readRoutineState } = await import('../src/tools/routines')
+    const { readRoutineState } = await import('../../src/tools/routines')
 
     const customStatePath = path.join(tmpDir, 'custom-state.json')
     fs.writeFileSync(customStatePath, JSON.stringify({ ok: true }))
