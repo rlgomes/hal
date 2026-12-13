@@ -16,14 +16,14 @@ import {
   extractProgramName,
   formatTabLabel,
   parseTabShortcut
-} from '../src/tabs'
+} from '../src/shell/tabs'
 import {
   parseTabCommand
 } from '../src/shell'
 import {
   Spinner,
   TabBarItem
-} from '../src/spinner'
+} from '../src/shell/spinner'
 import {
   getStatusBarPosition,
   getTabsConfig

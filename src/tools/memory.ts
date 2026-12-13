@@ -4,7 +4,7 @@ import {
   MemoryManager,
   MemoryEntry
 } from '../memory'
-import { ShellHistory } from '../history'
+import { ShellHistory } from '../shell/history'
 
 export function getMemoryTools(context: { memoryManager: MemoryManager, shellHistory: ShellHistory }) {
   const storeMemoryTool = tool(

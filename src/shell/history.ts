@@ -1,8 +1,8 @@
 import * as fs from 'fs'
 import * as path from 'path'
 
-import { getHalDir } from './config'
-import { Measure } from './perf'
+import { getHalDir } from '../config'
+import { Measure } from '../perf'
 import {
   createStore,
   Store

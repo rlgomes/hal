@@ -1041,8 +1041,8 @@ describe('ShellSession unit tests', () => {
       sessionsToCleanup.push(session)
       await session.start()
 
-      // Standalone managed mode enters host alt-screen + SGR button-drag mouse tracking
-      expect(written.join('')).toContain('\x1b[?1049h\x1b[?1000h\x1b[?1002h\x1b[?1006h')
+      // Standalone managed mode enters host alt-screen + SGR button-drag mouse tracking + OSC 22 text cursor
+      expect(written.join('')).toContain('\x1b[?1049h\x1b[?1000h\x1b[?1002h\x1b[?1006h\x1b]22;text\x07')
       expect(session.isManagedScrollActive()).toBe(true)
 
       // Emit enough lines to build scrollback in the headless terminal
@@ -1100,9 +1100,11 @@ describe('ShellSession unit tests', () => {
       expect(session.getScrollOffset()).toBe(0)
       expect(pty.write).toHaveBeenCalledWith('a')
 
-      // Inner app enabling mouse tracking forwards mouse events to PTY, and disabling re-enables Hal's mouse tracking
+      // Inner app enabling mouse tracking resets OSC 22 cursor and forwards mouse events to PTY, and disabling re-enables Hal's mouse tracking + text cursor
+      written.length = 0
       pty.emitData('\x1b[?1000h\x1b[?1006h')
       expect(session.isPtyMouseTrackingEnabled()).toBe(true)
+      expect(written.join('')).toContain('\x1b]22;\x07')
       pty.write.mockClear()
       await session.handleInput('\x1b[<64;10;12M')
       expect(pty.write.mock.calls.map(c => c[0]).join('')).toContain('\x1b[<64;10;9M')
@@ -1110,7 +1112,7 @@ describe('ShellSession unit tests', () => {
       written.length = 0
       pty.emitData('\x1b[?1000l\x1b[?1006l')
       expect(session.isPtyMouseTrackingEnabled()).toBe(false)
-      expect(written.join('')).toContain('\x1b[?1000h\x1b[?1002h\x1b[?1006h')
+      expect(written.join('')).toContain('\x1b[?1000h\x1b[?1002h\x1b[?1006h\x1b]22;text\x07')
 
       // Inner app alt-screen enter/exit does not leak ?1049l to host stdout
       written.length = 0
@@ -1119,10 +1121,10 @@ describe('ShellSession unit tests', () => {
       await new Promise<void>(resolve => raw.terminal.write('', resolve))
       expect(written.join('')).not.toContain('\x1b[?1049l')
 
-      // Cleanup exits host alt-screen and disables mouse tracking
+      // Cleanup resets OSC 22 cursor, disables mouse tracking, and exits host alt-screen
       written.length = 0
       session.terminate()
-      expect(written.join('')).toContain('\x1b[?1002l\x1b[?1000l\x1b[?1006l\x1b[?1049l')
+      expect(written.join('')).toContain('\x1b]22;\x07\x1b[?1002l\x1b[?1000l\x1b[?1006l\x1b[?1049l')
     } finally {
       writeSpy.mockRestore()
       Object.defineProperty(process.stdout, 'isTTY', { value: origIsTTY, configurable: true })

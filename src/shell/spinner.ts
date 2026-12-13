@@ -1,6 +1,6 @@
 import chalk from 'chalk'
 import stripAnsi from 'strip-ansi'
-import { StatusBarPosition } from './config'
+import { StatusBarPosition } from '../config'
 
 export type SpinnerColor = 'green' | 'orange' | 'yellow' | 'red'
 export type SpinnerStatus = 'Watching' | 'Working' | 'Thinking' | 'Waiting' | 'Ask' | 'Response' | 'Failed' | 'Listening' | 'Running' | 'Error' | 'Warning'

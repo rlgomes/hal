@@ -5,17 +5,17 @@ import {
   SavedTabAppState,
   normalizeAppState,
   resolveBuiltInAppRestoreCommand
-} from './app-restore'
+} from './restore'
 import {
   ResolvedSessionsConfig,
   getHalDir,
   getSessionsConfig
-} from './config'
+} from '../config'
 import {
   generateSessionId,
   getSessionManifest,
   isProcessAlive
-} from './mcp/registry'
+} from '../mcp/registry'
 
 export type { SavedTabAppState }
 

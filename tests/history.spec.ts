@@ -8,7 +8,7 @@ import {
 import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'
-import { ShellHistory } from '../src/history'
+import { ShellHistory } from '../src/shell/history'
 import { hal } from './util'
 
 describe('ShellHistory', () => {

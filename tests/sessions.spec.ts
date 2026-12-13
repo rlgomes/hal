@@ -76,7 +76,7 @@ import {
 import { getSessionsConfig } from '../src/config'
 import { serializeTerminalBuffer } from '../src/tools/screen'
 import { ShellSession } from '../src/shell'
-import { TabManager } from '../src/tabs'
+import { TabManager } from '../src/shell/tabs'
 import { registerSession, unregisterSession } from '../src/mcp/registry'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

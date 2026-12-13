@@ -26,12 +26,12 @@ import chalk from 'chalk'
 import {
   LLMOptions,
   isMockLLM
-} from './llm'
-import { Brain } from './brain'
+} from '../llm'
+import { Brain } from '../brain'
 import {
   RecipeRunResult,
   formatRecipeCompletionMessage
-} from './recipes'
+} from '../recipes'
 import { ShellHistory } from './history'
 import {
   OSC_11_QUERY,
@@ -43,8 +43,8 @@ import {
   detectThemeFromColorFgBg,
   parseOsc11Theme
 } from './spinner'
-import { InteractionHandler } from './interaction'
-import { RoutineScheduler } from './routines/scheduler'
+import { InteractionHandler } from '../interaction'
+import { RoutineScheduler } from '../routines/scheduler'
 import {
   cleanStaleSessions,
   generateSessionId,
@@ -52,12 +52,12 @@ import {
   registerSession,
   unregisterSession,
   updateSessionCwd
-} from './mcp/registry'
+} from '../mcp/registry'
 import {
   startHalMcpServer,
   RunningMcpServer
-} from './mcp/server'
-import { SessionState } from './mcp/types'
+} from '../mcp/server'
+import { SessionState } from '../mcp/types'
 import {
   loadConfig,
   isCommandAllowed,
@@ -85,16 +85,17 @@ import {
   SessionsConfig,
   ResolvedSessionsConfig,
   getSessionsConfig
-} from './config'
+} from '../config'
 import {
   SecurityAgent,
   SecurityCheckResult,
   isPasswordPromptText
-} from './security'
-import { analyzeCommandFailure } from './diagnostics'
+} from '../security'
+import { analyzeCommandFailure } from '../diagnostics'
 import {
   MANAGED_MOUSE_DISABLE,
   MANAGED_MOUSE_ENABLE,
+  OSC_22_RESET_CURSOR,
   SgrMouseEvent,
   TerminalSelectionPoint,
   TerminalSelectionRange,
@@ -115,9 +116,9 @@ import {
   preserveBareLineFeeds,
   ScreenReadOptions,
   ScreenSnapshot
-} from './tools/screen'
-import { ConversationLogger } from './conversation'
-import { TabController } from './tools/tabs'
+} from '../tools/screen'
+import { ConversationLogger } from '../conversation'
+import { TabController } from '../tools/tabs'
 import {
   AgyListRunner,
   SavedTabAppState,
@@ -131,7 +132,7 @@ import {
   selectAgyConversationForTab,
   splitCommandArgs,
   writeStoredAgyConversationId
-} from './app-restore'
+} from '../sessions/restore'
 import {
   PersistentSessionOptions,
   buildReloadArgs,
@@ -143,7 +144,7 @@ import {
   normalizeRunningCommand,
   resolveRestoredCommand,
   saveSession
-} from './sessions'
+} from '../sessions'
 
 const { Terminal } = headless
 let sharedPrimarySelection = ''
@@ -1393,7 +1394,9 @@ export class ShellSession implements InteractionHandler {
       const rendered = renderTerminalRows(this.terminal, 1, this.terminal.rows, rowOffset, this.scrollOffset, this.getActiveSelectionRange())
       const cursor = this.getPhysicalCursorPosition()
       const pasteModeSeq = (this.isPromptMode || this.ptyBracketedPasteEnabled) ? '\x1b[?2004h' : '\x1b[?2004l'
-      const mouseModeSeq = (this.isManagedScrollActive() && !this.isPtyMouseTrackingEnabled()) ? MANAGED_MOUSE_ENABLE : ''
+      const mouseModeSeq = this.isManagedScrollActive()
+        ? (this.isPtyMouseTrackingEnabled() ? OSC_22_RESET_CURSOR : MANAGED_MOUSE_ENABLE)
+        : ''
 
       if (process.stdout.isTTY) {
         process.stdout.write(`\x1b[?25l\x1b[r${pasteModeSeq}${mouseModeSeq}${rendered}\x1b[${cursor.row};${cursor.col}H`)
@@ -1613,7 +1616,9 @@ export class ShellSession implements InteractionHandler {
           this.ptyBracketedPasteEnabled = false
         }
 
+        const hadPtyMouse = this.isPtyMouseTrackingEnabled()
         const ptyDisabledMouse = this.updatePtyMouseModes(processData)
+        const ptyEnabledMouse = !hadPtyMouse && this.isPtyMouseTrackingEnabled()
 
         if (enteringAltScreen) {
           this.inAlternateScreen = true
@@ -1679,8 +1684,12 @@ export class ShellSession implements InteractionHandler {
             this.lastStdoutEndedWithCR = endedWithCR
             process.stdout.write(output)
           } else if (this.scrollOffset > 0) {
-            if (this.isManagedScrollActive() && ptyDisabledMouse && !this.isPtyMouseTrackingEnabled() && process.stdout.isTTY) {
-              process.stdout.write(MANAGED_MOUSE_ENABLE)
+            if (this.isManagedScrollActive() && process.stdout.isTTY) {
+              if (ptyEnabledMouse) {
+                process.stdout.write(OSC_22_RESET_CURSOR)
+              } else if (ptyDisabledMouse && !this.isPtyMouseTrackingEnabled()) {
+                process.stdout.write(MANAGED_MOUSE_ENABLE)
+              }
             }
           } else {
             const isOverlayOpen = this.spinner.isChatMode() || this.spinner.isAlertMode() || this.spinner.isPrompting()
@@ -1692,8 +1701,12 @@ export class ShellSession implements InteractionHandler {
                 this.spinner.applyScrollRegion()
                 this.spinner.refresh()
               }
-              if (this.isManagedScrollActive() && ptyDisabledMouse && !this.isPtyMouseTrackingEnabled() && process.stdout.isTTY) {
-                process.stdout.write(MANAGED_MOUSE_ENABLE)
+              if (this.isManagedScrollActive() && process.stdout.isTTY) {
+                if (ptyEnabledMouse) {
+                  process.stdout.write(OSC_22_RESET_CURSOR)
+                } else if (ptyDisabledMouse && !this.isPtyMouseTrackingEnabled()) {
+                  process.stdout.write(MANAGED_MOUSE_ENABLE)
+                }
               }
               this.ptyOutputWhileOverlayOpen = true
               this.scheduleOverlayBackgroundRepaint()
@@ -1705,8 +1718,10 @@ export class ShellSession implements InteractionHandler {
                 : (this.scrollMode === 'managed' ? stripAltScreenSequences(processData) : processData)
               const { output: stdoutData, endedWithCR } = preserveBareLineFeeds(transformed, this.lastStdoutEndedWithCR)
               this.lastStdoutEndedWithCR = endedWithCR
-              const mouseRestoreSeq = (this.isManagedScrollActive() && ptyDisabledMouse && !this.isPtyMouseTrackingEnabled())
-                ? MANAGED_MOUSE_ENABLE
+              const mouseRestoreSeq = this.isManagedScrollActive()
+                ? (ptyEnabledMouse
+                  ? OSC_22_RESET_CURSOR
+                  : (ptyDisabledMouse && !this.isPtyMouseTrackingEnabled() ? MANAGED_MOUSE_ENABLE : ''))
                 : ''
               if (stdoutData || mouseRestoreSeq) {
                 process.stdout.write(`${stdoutData}${mouseRestoreSeq}`)

@@ -36,7 +36,7 @@ vi.mock('node-pty', () => ({
   }
 }))
 
-import { TabManager, getTabKeyboardInitSequence } from '../src/tabs'
+import { TabManager, getTabKeyboardInitSequence } from '../src/shell/tabs'
 import { getTabsConfig } from '../src/config'
 import { ShellSession } from '../src/shell'
 import {

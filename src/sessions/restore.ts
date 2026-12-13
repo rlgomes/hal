@@ -2,102 +2,24 @@ import { execFile } from 'child_process'
 import * as fs from 'fs'
 import * as path from 'path'
 
-import { getHalDir } from './config'
+import { getHalDir } from '../config'
 
 const SAFE_ARG_REGEX = /^[a-zA-Z0-9_./:@%+=,-]+$/
 const UUID_REGEX = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/
 const AGY_LIST_LINE_REGEX = /^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\s+\S+(?:\s+\S+)?\s+\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\s+(\S+)/
 
-const AGY_NON_INTERACTIVE_SUBCOMMANDS = new Set([
-  'acp',
-  'agent',
-  'agents',
-  'changelog',
-  'conversations',
-  'help',
-  'install',
-  'login',
-  'logout',
-  'mcp',
-  'mic-serve',
-  'models',
-  'plugin',
-  'plugins',
-  'remote-control',
-  'update',
-  'usage'
-])
-
-const AGY_NON_INTERACTIVE_FLAGS = new Set([
+const NON_INTERACTIVE_CLI_FLAGS = new Set([
   '-h',
   '--help',
-  '-p',
-  '--print',
-  '--prompt',
-  '--version',
-  '-v'
-])
-
-const CLAUDE_NON_INTERACTIVE_SUBCOMMANDS = new Set([
-  'config',
-  'doctor',
-  'help',
-  'install',
-  'mcp',
-  'migrate-installer',
-  'setup-token',
-  'update'
-])
-
-const CLAUDE_NON_INTERACTIVE_FLAGS = new Set([
-  '-h',
-  '--help',
-  '-p',
-  '--print',
   '-v',
-  '--version'
-])
-
-const CODEX_SKIP_SUBCOMMANDS = new Set([
-  'app-server',
-  'apply',
-  'cloud',
-  'completion',
-  'continue',
-  'e',
-  'exec',
-  'fork',
-  'help',
-  'login',
-  'logout',
-  'mcp',
-  'mcp-server',
-  'resume',
-  'review',
-  'sandbox'
-])
-
-const CODEX_NON_INTERACTIVE_FLAGS = new Set([
-  '-h',
-  '--help',
   '-V',
   '--version'
 ])
 
-const GEMINI_NON_INTERACTIVE_SUBCOMMANDS = new Set([
-  'extensions',
-  'help',
-  'hooks',
-  'mcp'
-])
-
-const GEMINI_NON_INTERACTIVE_FLAGS = new Set([
-  '-h',
-  '--help',
+const NON_INTERACTIVE_PROMPT_FLAGS = new Set([
   '-p',
+  '--print',
   '--prompt',
-  '-v',
-  '--version',
   '--list-sessions'
 ])
 
@@ -233,24 +155,30 @@ export function normalizeAppState(raw: unknown): SavedTabAppState | undefined {
   }
 }
 
-function getFirstPositionalToken(tokens: string[], valueFlags: Set<string>): string | undefined {
-  let i = 0
+function isInteractiveCliInvocation(
+  tokens: string[],
+  extraNonInteractiveFlags?: Set<string>
+): boolean {
+  let canBeFlagValue = false
 
-  while (i < tokens.length) {
-    const tok = tokens[i]
-    if (tok === '--') return undefined
-    if (valueFlags.has(tok)) {
-      i += 2
-      continue
+  for (const tok of tokens) {
+    if (tok === '--') break
+    const eqIndex = tok.indexOf('=')
+    const flagName = eqIndex > 0 ? tok.slice(0, eqIndex) : tok
+    if (NON_INTERACTIVE_CLI_FLAGS.has(flagName) || extraNonInteractiveFlags?.has(flagName)) {
+      return false
     }
     if (tok.startsWith('-')) {
-      i++
+      canBeFlagValue = eqIndex === -1
       continue
     }
-    return tok
+    if (!canBeFlagValue) {
+      return false
+    }
+    canBeFlagValue = false
   }
 
-  return undefined
+  return true
 }
 
 function stripFlagsFromTokens(
@@ -446,35 +374,12 @@ export function listAgyConversationsAsync(timeoutMs = 2000): Promise<AgyConversa
 
 function resolveAgyRestoreCommand(ctx: AppRestoreContext): string {
   const tokens = splitCommandArgs(ctx.args)
-  const agyValueFlags = new Set([
-    '--add-dir',
-    '--agent',
-    '--conversation',
-    '--effort',
-    '--input-format',
-    '--json-schema',
-    '--log-file',
-    '--mode',
-    '--model',
-    '--output-format',
-    '--print-timeout',
-    '--project',
-    '--prompt-interactive',
-    '-i',
-    '-r',
-    '--resume',
-    '--settings'
-  ])
-  const firstPositional = getFirstPositionalToken(tokens, agyValueFlags)
   const storedId = ctx.appState?.agyConversationId ?? readStoredAgyConversationId(ctx.tabStateDir)
   const explicitId = extractAgyConversationIdFromArgs(tokens)
   const targetId = storedId ?? explicitId
   let cleanedTokens: string[] = []
 
-  if (
-    (firstPositional && AGY_NON_INTERACTIVE_SUBCOMMANDS.has(firstPositional.toLowerCase())) ||
-    hasAnyFlag(tokens, AGY_NON_INTERACTIVE_FLAGS, ['--print=', '--prompt='])
-  ) {
+  if (!isInteractiveCliInvocation(tokens, NON_INTERACTIVE_PROMPT_FLAGS)) {
     return ctx.rawCommand
   }
 
@@ -497,13 +402,8 @@ function resolveAgyRestoreCommand(ctx: AppRestoreContext): string {
 
 function resolveClaudeRestoreCommand(ctx: AppRestoreContext): string {
   const tokens = splitCommandArgs(ctx.args)
-  const claudeValueFlags = new Set(['--model', '--resume', '-r', '--session-id', '--permission-mode', '--add-dir'])
-  const firstPositional = getFirstPositionalToken(tokens, claudeValueFlags)
 
-  if (
-    (firstPositional && CLAUDE_NON_INTERACTIVE_SUBCOMMANDS.has(firstPositional.toLowerCase())) ||
-    hasAnyFlag(tokens, CLAUDE_NON_INTERACTIVE_FLAGS, ['--print='])
-  ) {
+  if (!isInteractiveCliInvocation(tokens, NON_INTERACTIVE_PROMPT_FLAGS)) {
     return ctx.rawCommand
   }
 
@@ -516,13 +416,8 @@ function resolveClaudeRestoreCommand(ctx: AppRestoreContext): string {
 
 function resolveCodexRestoreCommand(ctx: AppRestoreContext): string {
   const tokens = splitCommandArgs(ctx.args)
-  const codexValueFlags = new Set(['-m', '--model', '-p', '--profile', '-C', '--cd', '-s', '--sandbox', '-a', '--ask-for-approval', '-c', '--config'])
-  const firstPositional = getFirstPositionalToken(tokens, codexValueFlags)
 
-  if (
-    (firstPositional && CODEX_SKIP_SUBCOMMANDS.has(firstPositional.toLowerCase())) ||
-    hasAnyFlag(tokens, CODEX_NON_INTERACTIVE_FLAGS)
-  ) {
+  if (!isInteractiveCliInvocation(tokens)) {
     return ctx.rawCommand
   }
 
@@ -534,13 +429,8 @@ function resolveCodexRestoreCommand(ctx: AppRestoreContext): string {
 
 function resolveGeminiRestoreCommand(ctx: AppRestoreContext): string {
   const tokens = splitCommandArgs(ctx.args)
-  const geminiValueFlags = new Set(['-m', '--model', '-r', '--resume', '-p', '--prompt', '--include-directories'])
-  const firstPositional = getFirstPositionalToken(tokens, geminiValueFlags)
 
-  if (
-    (firstPositional && GEMINI_NON_INTERACTIVE_SUBCOMMANDS.has(firstPositional.toLowerCase())) ||
-    hasAnyFlag(tokens, GEMINI_NON_INTERACTIVE_FLAGS, ['--prompt='])
-  ) {
+  if (!isInteractiveCliInvocation(tokens, NON_INTERACTIVE_PROMPT_FLAGS)) {
     return ctx.rawCommand
   }
 
@@ -629,6 +519,7 @@ export function getVimHelperScriptContent(): string {
     'let s:hal_recovered_swaps = []',
     'let s:hal_cleanup_scheduled = 0',
     'let s:hal_save_timer = -1',
+    'let s:hal_ready = 0',
     '',
     'if !isdirectory(s:hal_swap_dir)',
     '  silent! call mkdir(s:hal_swap_dir, \'p\', 0700)',
@@ -644,7 +535,7 @@ export function getVimHelperScriptContent(): string {
     'call s:HalEnsureSwapDir()',
     '',
     'function! s:HalSaveSession(...) abort',
-    '  if empty(s:hal_state_dir) || !exists(\':mksession\')',
+    '  if !s:hal_ready || exists(\'g:SessionLoad\') || empty(s:hal_state_dir) || !exists(\':mksession\')',
     '    return',
     '  endif',
     '  silent! call mkdir(s:hal_state_dir, \'p\', 0700)',
@@ -653,6 +544,7 @@ export function getVimHelperScriptContent(): string {
     '  let l:saved_ssop = &sessionoptions',
     '  try',
     '    set sessionoptions-=options',
+    '    set sessionoptions+=blank,buffers,curdir,folds,help,tabpages,winsize',
     '    silent! execute \'mksession! \' . fnameescape(l:tmp)',
     '    if filereadable(l:tmp)',
     '      silent! call rename(l:tmp, s:hal_session_file)',
@@ -696,10 +588,27 @@ export function getVimHelperScriptContent(): string {
     '  endif',
     'endfunction',
     '',
+    'function! s:HalOnVimEnter() abort',
+    '  let s:hal_ready = 1',
+    '  if !s:hal_cleanup_scheduled',
+    '    augroup HalSessionSwapRestore',
+    '      autocmd!',
+    '    augroup END',
+    '    let $HAL_VIM_RESTORING = \'\'',
+    '  endif',
+    '  call s:HalEnsureSwapDir()',
+    '  call s:HalStartTimer()',
+    '  call s:HalSaveSession()',
+    'endfunction',
+    '',
     'function! s:HalOnVimLeave() abort',
     '  if has(\'timers\') && s:hal_save_timer != -1',
     '    silent! call timer_stop(s:hal_save_timer)',
     '    let s:hal_save_timer = -1',
+    '  endif',
+    '  if v:dying > 0',
+    '    call s:HalSaveSession()',
+    '    return',
     '  endif',
     '  if filereadable(s:hal_session_file)',
     '    silent! call delete(s:hal_session_file)',
@@ -715,8 +624,11 @@ export function getVimHelperScriptContent(): string {
     '',
     'augroup HalSessionRestore',
     '  autocmd!',
-    '  autocmd VimEnter * call s:HalEnsureSwapDir() | call s:HalStartTimer() | call s:HalSaveSession()',
-    '  autocmd BufWritePost,BufEnter,WinEnter,TabEnter,FocusLost,CursorHold,CursorHoldI * call s:HalSaveSession()',
+    '  autocmd VimEnter * call s:HalOnVimEnter()',
+    '  autocmd BufWritePost,BufEnter,WinEnter,TabEnter,VimResized,FocusLost,CursorHold,CursorHoldI * call s:HalSaveSession()',
+    '  if exists(\'##TabClosed\')',
+    '    autocmd TabClosed * call s:HalSaveSession()',
+    '  endif',
     '  if exists(\'##SigUSR1\')',
     '    autocmd SigUSR1 * call s:HalSaveSession()',
     '  endif',

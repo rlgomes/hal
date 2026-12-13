@@ -74,8 +74,10 @@ export async function readTerminalScreen(
   }
 }
 
-export const MANAGED_MOUSE_ENABLE = '\x1b[?1000h\x1b[?1002h\x1b[?1006h'
-export const MANAGED_MOUSE_DISABLE = '\x1b[?1002l\x1b[?1000l\x1b[?1006l'
+export const OSC_22_TEXT_CURSOR = '\x1b]22;text\x07'
+export const OSC_22_RESET_CURSOR = '\x1b]22;\x07'
+export const MANAGED_MOUSE_ENABLE = `\x1b[?1000h\x1b[?1002h\x1b[?1006h${OSC_22_TEXT_CURSOR}`
+export const MANAGED_MOUSE_DISABLE = `${OSC_22_RESET_CURSOR}\x1b[?1002l\x1b[?1000l\x1b[?1006l`
 
 export function buildOsc52CopySequence(text: string, target: 'c' | 'p' | 'cp' = 'c'): string {
   return `\x1b]52;${target};${Buffer.from(text, 'utf8').toString('base64')}\x07`

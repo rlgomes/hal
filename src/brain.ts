@@ -20,7 +20,7 @@ import {
   TabController
 } from './tools/index'
 import { listActiveSessions } from './mcp/registry'
-import { ShellHistory } from './history'
+import { ShellHistory } from './shell/history'
 import { isRoutineCreationIntent } from './routines/prompts'
 import {
   AIMessage,

@@ -15,15 +15,15 @@ import {
   getSessionTabConversationsDir,
   markSessionActive,
   saveSession
-} from './sessions'
-import { generateSessionId } from './mcp/registry'
+} from '../sessions'
+import { generateSessionId } from '../mcp/registry'
 
 import {
   ShellOptions,
   ShellSession,
   TabAction,
   extractProgramName
-} from './shell'
+} from './index'
 import {
   OSC_11_QUERY,
   TabBarItem,
@@ -31,18 +31,18 @@ import {
   detectThemeFromColorFgBg,
   parseOsc11Theme
 } from './spinner'
-import { RoutineScheduler } from './routines/scheduler'
-import { isMockLLM } from './llm'
+import { RoutineScheduler } from '../routines/scheduler'
+import { isMockLLM } from '../llm'
 import {
   TabCloseResult,
   TabController,
   TabInfo,
   TabMoveResult
-} from './tools/tabs'
+} from '../tools/tabs'
 import {
   MANAGED_MOUSE_DISABLE,
   MANAGED_MOUSE_ENABLE
-} from './tools/screen'
+} from '../tools/screen'
 import {
   ResolvedSessionsConfig,
   ResolvedTabsConfig,
@@ -52,7 +52,7 @@ import {
   getSessionsConfig,
   getTabsConfig,
   loadConfig
-} from './config'
+} from '../config'
 
 export type TabShortcutAction = TabAction
 

@@ -5,9 +5,11 @@ import {
   beforeEach,
   afterEach
 } from 'vitest'
+import { execFileSync } from 'child_process'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
+import * as pty from 'node-pty'
 
 import {
   buildShellVimWrappers,
@@ -27,7 +29,7 @@ import {
   selectAgyConversationForTab,
   splitCommandArgs,
   writeStoredAgyConversationId
-} from '../src/app-restore'
+} from '../src/sessions/restore'
 
 const CONV_A = '11111111-2222-3333-4444-555555555555'
 const CONV_B = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
@@ -177,6 +179,8 @@ describe('app restore adapters and helpers', () => {
       appState: { agyConversationId: CONV_B }
     })).toBe(`agy -- --extra --conversation ${CONV_B}`)
     expect(resolveBuiltInAppRestoreCommand({ program: 'agy', args: 'conversations list', rawCommand: 'agy conversations list' })).toBe('agy conversations list')
+    expect(resolveBuiltInAppRestoreCommand({ program: 'agy', args: '--model pro conversations list', rawCommand: 'agy --model pro conversations list' })).toBe('agy --model pro conversations list')
+    expect(resolveBuiltInAppRestoreCommand({ program: 'agy', args: '--model=pro unknown-subcmd', rawCommand: 'agy --model=pro unknown-subcmd' })).toBe('agy --model=pro unknown-subcmd')
     expect(resolveBuiltInAppRestoreCommand({ program: 'agy', args: '-p "hello"', rawCommand: 'agy -p "hello"' })).toBe('agy -p "hello"')
     expect(resolveBuiltInAppRestoreCommand({ program: 'agy', args: '--resume', rawCommand: 'agy --resume' })).toBe('agy --resume')
 
@@ -196,12 +200,14 @@ describe('app restore adapters and helpers', () => {
     expect(resolveBuiltInAppRestoreCommand({ program: 'claude', args: '--continue', rawCommand: 'claude --continue' })).toBe('claude --continue')
     expect(resolveBuiltInAppRestoreCommand({ program: 'claude', args: '--resume abc', rawCommand: 'claude --resume abc' })).toBe('claude --resume abc')
     expect(resolveBuiltInAppRestoreCommand({ program: 'claude', args: '-p "hi"', rawCommand: 'claude -p "hi"' })).toBe('claude -p "hi"')
+    expect(resolveBuiltInAppRestoreCommand({ program: 'claude', args: '--print="hi"', rawCommand: 'claude --print="hi"' })).toBe('claude --print="hi"')
     expect(resolveBuiltInAppRestoreCommand({ program: 'claude', args: 'mcp list', rawCommand: 'claude mcp list' })).toBe('claude mcp list')
     expect(resolveBuiltInAppRestoreCommand({ program: 'claude', args: '-- --flag', rawCommand: 'claude -- --flag' })).toBe('claude --continue -- --flag')
 
     // codex
     expect(resolveBuiltInAppRestoreCommand({ program: 'codex', args: '', rawCommand: 'codex' })).toBe('codex resume --last')
     expect(resolveBuiltInAppRestoreCommand({ program: 'codex', args: '--model o3', rawCommand: 'codex --model o3' })).toBe('codex resume --last --model o3')
+    expect(resolveBuiltInAppRestoreCommand({ program: 'codex', args: '-p work', rawCommand: 'codex -p work' })).toBe('codex resume --last -p work')
     expect(resolveBuiltInAppRestoreCommand({ program: 'codex', args: 'resume --last', rawCommand: 'codex resume --last' })).toBe('codex resume --last')
     expect(resolveBuiltInAppRestoreCommand({ program: 'codex', args: 'exec "test"', rawCommand: 'codex exec "test"' })).toBe('codex exec "test"')
     expect(resolveBuiltInAppRestoreCommand({ program: 'codex', args: '--help', rawCommand: 'codex --help' })).toBe('codex --help')
@@ -279,19 +285,124 @@ describe('app restore adapters and helpers', () => {
 
   it('writes idempotent vim helper script and builds shell wrappers', () => {
     const helperPath = ensureVimHelperScript(tmpDir)
+    const content = getVimHelperScriptContent()
+    const wrappers = buildShellVimWrappers()
+
     expect(fs.existsSync(helperPath)).toBe(true)
-    expect(fs.readFileSync(helperPath, 'utf-8')).toBe(getVimHelperScriptContent())
+    expect(fs.readFileSync(helperPath, 'utf-8')).toBe(content)
+    expect(content).toContain('let s:hal_ready = 0')
+    expect(content).toContain('!s:hal_ready || exists(\'g:SessionLoad\')')
+    expect(content).toContain('set sessionoptions+=blank,buffers,curdir,folds,help,tabpages,winsize')
+    expect(content).toContain('if v:dying > 0')
     // Second call is idempotent
     expect(ensureVimHelperScript(tmpDir)).toBe(helperPath)
     // Rewrites if content drifted
     fs.writeFileSync(helperPath, 'stale')
     expect(ensureVimHelperScript(tmpDir)).toBe(helperPath)
-    expect(fs.readFileSync(helperPath, 'utf-8')).toBe(getVimHelperScriptContent())
+    expect(fs.readFileSync(helperPath, 'utf-8')).toBe(content)
 
-    const wrappers = buildShellVimWrappers()
     expect(wrappers).toContain('vim() { __hal_wrap_vim vim "$@"; }')
     expect(wrappers).toContain('nvim() { __hal_wrap_vim nvim "$@"; }')
     expect(wrappers).toContain('HAL_VIM_HELPER')
+  })
+
+  it('preserves and restores vim splits and tabs across SIGHUP without startup clobbering', async () => {
+    const stateDir = path.join(tmpDir, 'vim-e2e-state')
+    const helperPath = ensureVimHelperScript(tmpDir)
+    const sessionPath = getTabVimSessionPath(stateDir)!
+    const fileA = path.join(tmpDir, 'alpha.txt')
+    const fileB = path.join(tmpDir, 'beta.txt')
+    const fileC = path.join(tmpDir, 'gamma.txt')
+    const reportPath = path.join(tmpDir, 'restore-report.txt')
+    let vimAvailable = true
+    let reportLines: string[] = []
+    let vimPty: pty.IPty
+
+    try {
+      execFileSync('vim', ['--version'], { stdio: 'ignore' })
+    } catch {
+      vimAvailable = false
+    }
+    if (!vimAvailable) {
+      return
+    }
+
+    fs.mkdirSync(stateDir, { recursive: true })
+    fs.writeFileSync(fileA, 'alpha line 1\nalpha line 2\n')
+    fs.writeFileSync(fileB, 'beta line 1\nbeta line 2\n')
+    fs.writeFileSync(fileC, 'gamma line 1\ngamma line 2\n')
+
+    // Launch Vim in a real PTY with 2 splits in tab 1 and a 2nd tab, then terminate with SIGHUP
+    vimPty = pty.spawn('vim', [
+      '-Nu', 'NONE',
+      '--cmd', 'execute "source " . fnameescape($HAL_VIM_HELPER)',
+      '-c', `edit ${fileA}`,
+      '-c', `vsplit ${fileB}`,
+      '-c', `tabnew ${fileC}`,
+      '-c', 'tabfirst'
+    ], {
+      name: 'xterm-256color',
+      cols: 100,
+      rows: 30,
+      cwd: tmpDir,
+      env: {
+        ...process.env,
+        HAL_TAB_STATE_DIR: stateDir,
+        HAL_VIM_HELPER: helperPath,
+        HAL_VIM_SESSION_INTERVAL: '15'
+      }
+    })
+
+    await new Promise<void>((resolve, reject) => {
+      const deadline = Date.now() + 5000
+      const poll = setInterval(() => {
+        if (fs.existsSync(sessionPath) && fs.statSync(sessionPath).size > 0) {
+          clearInterval(poll)
+          resolve()
+        } else if (Date.now() > deadline) {
+          clearInterval(poll)
+          reject(new Error('Timed out waiting for vim.session to be created'))
+        }
+      }, 50)
+    })
+
+    await new Promise<void>((resolve) => {
+      vimPty.onExit(() => resolve())
+      vimPty.kill('SIGHUP')
+    })
+
+    // SIGHUP (v:dying > 0) must keep vim.session intact rather than deleting it
+    expect(fs.existsSync(sessionPath)).toBe(true)
+    expect(fs.statSync(sessionPath).size).toBeGreaterThan(0)
+
+    // Restore Vim via the same --cmd helper + -c silent! source flow Hal uses
+    execFileSync('vim', [
+      '-Nu', 'NONE',
+      '--not-a-term',
+      '--cmd', 'execute "source " . fnameescape($HAL_VIM_HELPER)',
+      '-c', `silent! source ${sessionPath}`,
+      '-c', `call writefile([string(tabpagenr('$')), string(winnr('$')), join(map(range(1, winnr('$')), 'fnamemodify(bufname(winbufnr(v:val)), ":t")'), ','), fnamemodify(bufname(tabpagebuflist(2)[0]), ':t')], '${reportPath}')`,
+      '-c', 'qa!'
+    ], {
+      cwd: tmpDir,
+      stdio: 'ignore',
+      env: {
+        ...process.env,
+        HAL_TAB_STATE_DIR: stateDir,
+        HAL_VIM_HELPER: helperPath,
+        HAL_VIM_RESTORING: '1',
+        HAL_VIM_RESTORE_SWAP: '1'
+      }
+    })
+
+    reportLines = fs.readFileSync(reportPath, 'utf-8').trim().split(/\r?\n/)
+    expect(reportLines[0]).toBe('2')
+    expect(reportLines[1]).toBe('2')
+    expect(reportLines[2].split(',').sort()).toEqual(['alpha.txt', 'beta.txt'])
+    expect(reportLines[3]).toBe('gamma.txt')
+
+    // Clean user quit (:qa!, v:dying == 0) deletes vim.session
+    expect(fs.existsSync(sessionPath)).toBe(false)
   })
 
   it('handles listAgyConversationsAsync gracefully even if agy fails', async () => {

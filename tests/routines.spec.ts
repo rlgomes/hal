@@ -459,7 +459,7 @@ steps:
     const { getTools } = await import('../src/tools/index')
     const { MemoryManager } = await import('../src/memory')
     const { SkillManager } = await import('../src/skills')
-    const { ShellHistory } = await import('../src/history')
+    const { ShellHistory } = await import('../src/shell/history')
 
     // Autonomous routine tools
     const routineTools = getRoutineTools({ autonomous: true })

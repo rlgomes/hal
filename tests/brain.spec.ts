@@ -24,7 +24,7 @@ import { MockChatModel } from '../src/mock-llm'
 import { isMockLLM } from './util'
 import { setHalDir } from '../src/config'
 import { InteractionHandler } from '../src/interaction'
-import { ShellHistory } from '../src/history'
+import { ShellHistory } from '../src/shell/history'
 import * as creatorModule from '../src/routines/creator'
 
 class MockInteractionHandler implements InteractionHandler {

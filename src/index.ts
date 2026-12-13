@@ -59,7 +59,7 @@ program
   .option('--older-than <days>', 'Clear history older than specified days (e.g. 7 for a week)')
   .option('--before <date>', 'Clear history before date in YYYY-MM-DD format')
   .action(async (cmdOptions) => {
-    const { ShellHistory } = await import('./history')
+    const { ShellHistory } = await import('./shell/history')
     const history = new ShellHistory()
     let olderThanDays: number | undefined
     if (cmdOptions.olderThan !== undefined) {
@@ -264,7 +264,7 @@ program
         process.exit(1)
       }
       const [{ TabManager }, { resolveStartupSession }] = await Promise.all([
-        import('./tabs'),
+        import('./shell/tabs'),
         import('./sessions')
       ])
       const startup = resolveStartupSession({ restore: options.restore, session: options.session })
