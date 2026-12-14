@@ -1649,6 +1649,10 @@ export class ShellSession implements InteractionHandler {
             this.scrollOffset = 0
             this.spinner.setConsoleScrollIndicator(0, this.terminal.buffer.active.baseY, false)
           }
+          if (this.spinner.getStatus() === 'Working') {
+            this.spinner.idle(true)
+            this.onStateChangeCallback?.()
+          }
           this.cachedForegroundRunning = true
           this.cachedForegroundRunningAt = Date.now()
           this.refreshForegroundProgramAsync()
@@ -3524,7 +3528,8 @@ export class ShellSession implements InteractionHandler {
       return false
     }
 
-    // Right button press: copy & clear active selection if one is highlighted
+    // Right button press: copy & clear active selection if one is highlighted,
+    // otherwise show a hint for opening the terminal's native context menu.
     if (baseButton === 2) {
       if (!ev.isRelease && !isMotion) {
         const range = this.getActiveSelectionRange()
@@ -3536,6 +3541,7 @@ export class ShellSession implements InteractionHandler {
           this.clearSelection(false)
           return true
         }
+        this.spinner.say('hint: shift + right click for terminal alt menu', { color: 'green', ttlMs: 5000 })
       }
       return false
     }
@@ -3850,9 +3856,9 @@ export class ShellSession implements InteractionHandler {
       const cursor = this.getPhysicalCursorPosition()
       process.stdout.write(`\x1b[${cursor.row};${cursor.col}H\x1b[?25h`)
     }
-    if (snapshot && snapshot.status !== 'Watching' && !(snapshot.status === 'Working' && !this.isForegroundProcessRunning())) {
+    if (snapshot && snapshot.status !== 'Watching' && !(snapshot.status === 'Working' && (!this.isForegroundProcessRunning() || this.inAlternateScreen || this.isHiddenForApp))) {
       this.spinner.restoreStatusSnapshot(snapshot)
-    } else if (this.isForegroundProcessRunning()) {
+    } else if (this.isForegroundProcessRunning() && !this.inAlternateScreen && !this.isHiddenForApp) {
       const cmdLabel = this.cachedForegroundProgram || stripAnsi(this.pendingInput).trim() || 'command'
       this.spinner.running(cmdLabel, true)
     } else {
@@ -4215,6 +4221,10 @@ export class ShellSession implements InteractionHandler {
     this.topBarTransformer.reset()
     this.clearOverlayBackgroundRepaintTimer()
     this.clearNativeScrollbackFlush()
+    if (this.spinner.getStatus() === 'Working') {
+      this.spinner.idle(true)
+      this.onStateChangeCallback?.()
+    }
     this.spinner.hide()
     this.spinner.pause()
     const cols = process.stdout.columns || 80

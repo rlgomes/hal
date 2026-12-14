@@ -75,6 +75,7 @@ const TAB_TOOLS = new Set([
   'open_tab',
   'switch_tab',
   'move_tab',
+  'rename_tab',
   'close_tabs'
 ])
 

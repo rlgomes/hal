@@ -331,7 +331,7 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
       }
 
       if (!this.autonomous && this.tabController) {
-        promptSections.push('Tabs:\nWhen the user asks to add, open, create, switch, move, reorder, list, close, or remove Hal session tabs (e.g. "add another tab and switch to it", "switch to tab 2", "move this tab to position 1", "move this tab left by 1", "close this tab", "remove all tabs but this one"), IMMEDIATELY call the matching tab tool (list_tabs, open_tab, switch_tab, move_tab, close_tabs) without asking for confirmation. NEVER use execute_command for Hal tab management.')
+        promptSections.push('Tabs:\nWhen the user asks to add, open, create, switch, move, reorder, rename, list, close, or remove Hal session tabs (e.g. "add another tab and switch to it", "switch to tab 2", "move this tab to position 1", "move this tab left by 1", "rename this tab to \'blah\'", "close this tab", "remove all tabs but this one"), IMMEDIATELY call the matching tab tool (list_tabs, open_tab, switch_tab, move_tab, rename_tab, close_tabs) without asking for confirmation. NEVER use execute_command for Hal tab management.')
       }
 
       promptSections.push('Recipes:\nWhen the user teaches you a command to run for a phrase or task (e.g. "when I ask you <task>, run <command>" or "this is how I <task>: <command>"), ALWAYS call save_recipe (do NOT use store_memory or execute_command). Use list_recipes to show saved recipes, delete_recipe to remove or forget a recipe, and run_recipe (passing any <param> values if needed) when the user asks to run a task matching a Saved Recipe.')

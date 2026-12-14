@@ -357,11 +357,11 @@ describe('TabManager unit tests', () => {
 
     await manager.start()
     const tools = getTabTools({ tabController: manager.getTabController() } as unknown as ToolContext)
-    expect(tools.map(t => t.name)).toEqual(['list_tabs', 'open_tab', 'switch_tab', 'move_tab', 'close_tabs'])
+    expect(tools.map(t => t.name)).toEqual(['list_tabs', 'open_tab', 'switch_tab', 'move_tab', 'rename_tab', 'close_tabs'])
 
     // Router selects tab tools only when input mentions tab/tabs
-    expect(selectToolsForInput(tools, { input: 'add another tab and switch to it' }).map(t => t.name)).toEqual(['list_tabs', 'open_tab', 'switch_tab', 'move_tab', 'close_tabs'])
-    expect(selectToolsForInput(tools, { input: 'move this tab to position 1' }).map(t => t.name)).toEqual(['list_tabs', 'open_tab', 'switch_tab', 'move_tab', 'close_tabs'])
+    expect(selectToolsForInput(tools, { input: 'add another tab and switch to it' }).map(t => t.name)).toEqual(['list_tabs', 'open_tab', 'switch_tab', 'move_tab', 'rename_tab', 'close_tabs'])
+    expect(selectToolsForInput(tools, { input: 'move this tab to position 1' }).map(t => t.name)).toEqual(['list_tabs', 'open_tab', 'switch_tab', 'move_tab', 'rename_tab', 'close_tabs'])
     expect(selectToolsForInput(tools, { input: 'list files in this directory' })).toEqual([])
 
     const listTool = tools.find(t => t.name === 'list_tabs')!
@@ -450,6 +450,13 @@ describe('TabManager unit tests', () => {
     expect(matchDirectTabIntent('move tab 2 left by 1')).toEqual({ type: 'move_direction', direction: 'left', steps: 1, index: 2 })
     expect(matchDirectTabIntent('remove all tabs but this one')).toEqual({ type: 'close_others' })
     expect(matchDirectTabIntent('close this tab')).toEqual({ type: 'close_current' })
+    expect(matchDirectTabIntent("rename the current prompt to 'blah blah'")).toEqual({ type: 'rename', name: 'blah blah' })
+    expect(matchDirectTabIntent('rename the 3rd prompt to "something else"')).toEqual({ type: 'rename', index: 3, name: 'something else' })
+    expect(matchDirectTabIntent('renmae the 3rd tab to "hal cli"')).toEqual({ type: 'rename', index: 3, name: 'hal cli' })
+    expect(matchDirectTabIntent('rename tab 2 to logs')).toEqual({ type: 'rename', index: 2, name: 'logs' })
+    expect(matchDirectTabIntent('rename this tab to deploy')).toEqual({ type: 'rename', name: 'deploy' })
+    expect(matchDirectTabIntent('reset tab name')).toEqual({ type: 'rename', name: '' })
+    expect(matchDirectTabIntent('reset the 2nd tab name')).toEqual({ type: 'rename', index: 2, name: '' })
     expect(matchDirectTabIntent('open a tab and run npm test')).toBeNull()
 
     const directAdd = await executeDirectTabIntent('add another tab', manager.getTabController())
@@ -460,6 +467,29 @@ describe('TabManager unit tests', () => {
     const directSwitch = await executeDirectTabIntent('swith to tab 1', manager.getTabController())
     expect(directSwitch).toContain('Switched to tab 1')
     expect(manager.getActiveIndex()).toBe(0)
+
+    const directRenameCurrent = await executeDirectTabIntent("rename the current prompt to 'blah blah'", manager.getTabController())
+    expect(directRenameCurrent).toContain("Renamed tab 1")
+    expect(directRenameCurrent).toContain("'blah blah'")
+    expect(manager.getTabBarItems()[0].label).toBe('blah blah')
+
+    const directRenameSecond = await executeDirectTabIntent('rename the 2nd prompt to "something else"', manager.getTabController())
+    expect(directRenameSecond).toContain("Renamed tab 2")
+    expect(directRenameSecond).toContain("'something else'")
+    expect(manager.getTabBarItems()[1].label).toBe('something else')
+
+    const directRenameMissing = await executeDirectTabIntent('rename the 9th tab to nope', manager.getTabController())
+    expect(directRenameMissing).toContain('Could not rename tab')
+
+    const directReset = await executeDirectTabIntent('reset tab name', manager.getTabController())
+    expect(directReset).toContain('Reset tab 1 name')
+    expect(manager.getTabBarItems()[0].label).not.toBe('blah blah')
+
+    const renameTool = getTabTools({ tabController: manager.getTabController() } as unknown as ToolContext).find(t => t.name === 'rename_tab')
+    expect(renameTool).toBeDefined()
+    const toolRenameRes = await renameTool!.invoke({ index: 2, name: 'api-server' })
+    expect(toolRenameRes).toContain("to 'api-server'")
+    expect(manager.getTabBarItems()[1].label).toBe('api-server')
 
     const sessionsBeforeDirectMove = manager.getSessions()
     const directMoveRight = await executeDirectTabIntent('move this tab right by 1', manager.getTabController())

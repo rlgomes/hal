@@ -31,11 +31,24 @@ export interface TabMoveResult {
   moved: boolean
 }
 
+export interface TabRenameTarget {
+  index?: number
+  label?: string
+  name: string
+}
+
+export interface TabRenameResult {
+  tab: TabInfo
+  previousLabel: string
+  newLabel: string
+}
+
 export interface TabController {
   listTabs: () => TabInfo[]
   openTab: (options?: { cwd?: string, switchTo?: boolean, count?: number }) => Promise<TabInfo[]>
   switchTab: (target: { index?: number, direction?: 'next' | 'previous', label?: string }) => TabInfo | null
   moveTab: (target: TabMoveTarget) => TabMoveResult | null
+  renameTab: (target: TabRenameTarget) => TabRenameResult | null
   closeTab: (target?: { index?: number, label?: string }) => TabCloseResult
   closeOtherTabs: (keep?: { index?: number, label?: string }) => TabCloseResult
 }
@@ -58,6 +71,7 @@ export type DirectTabIntent =
   | { type: 'switch_direction', direction: 'next' | 'previous' }
   | { type: 'move_position', position: number | 'last', index?: number }
   | { type: 'move_direction', direction: 'left' | 'right', steps: number, index?: number }
+  | { type: 'rename', name: string, index?: number }
   | { type: 'close_current' }
   | { type: 'close_index', index: number }
   | { type: 'close_others', index?: number }
@@ -87,11 +101,34 @@ const TAB_NUMBER_WORDS: Record<string, number> = {
 function parseTabNumberToken(token?: string): number | null {
   if (!token) return null
   const normalized = token.trim().toLowerCase()
-  if (/^\d+$/.test(normalized)) {
-    const parsed = parseInt(normalized, 10)
+  const numericOrOrdinal = normalized.match(/^(\d+)(?:st|nd|rd|th)?$/)
+  if (numericOrOrdinal) {
+    const parsed = parseInt(numericOrOrdinal[1], 10)
     return parsed >= 1 ? parsed : null
   }
   return TAB_NUMBER_WORDS[normalized] ?? null
+}
+
+function stripSurroundingQuotes(value: string): string {
+  const trimmed = value.trim()
+  if (trimmed.length >= 2) {
+    const first = trimmed[0]
+    const last = trimmed[trimmed.length - 1]
+    if ((first === '\'' && last === '\'') || (first === '"' && last === '"') || (first === '`' && last === '`')) {
+      return trimmed.slice(1, -1).trim()
+    }
+  }
+  return trimmed
+}
+
+function formatRenameResult(result: TabRenameResult | null, controller: TabController, requestedName: string): string {
+  if (!result) {
+    return `Could not rename tab. Open tabs:\n${formatTabList(controller.listTabs())}`
+  }
+  if (!requestedName.trim()) {
+    return `Reset tab ${result.tab.index} name to '${result.newLabel}'.`
+  }
+  return `Renamed tab ${result.tab.index} from '${result.previousLabel}' to '${result.newLabel}'.`
 }
 
 function formatMoveResult(result: TabMoveResult | null, controller: TabController): string {
@@ -106,7 +143,41 @@ function formatMoveResult(result: TabMoveResult | null, controller: TabControlle
 
 export function matchDirectTabIntent(input: string): DirectTabIntent | null {
   const trimmed = input.trim()
-  if (!trimmed || !/\btabs?\b/i.test(trimmed)) {
+  if (!trimmed) {
+    return null
+  }
+
+  // Rename tab (supports "tab" or "prompt", e.g. "rename the current prompt to 'blah blah'", "rename the 3rd tab to \"something else\"", "rename tab 2 to logs")
+  const renameMatch = trimmed.match(
+    /^(?:(?:please|can\s+you|could\s+you)\s+)*(?:rename|renmae|renam|name|label)\s+(?:(?:the\s+)?(?:(\d+(?:st|nd|rd|th)?|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth)\s+)?(?:this|the|current|active)?\s*(?:tab|prompt)(?:\s*#?(\d+))?)\s+(?:to|as)\s+(.+)$/i
+  )
+  if (renameMatch) {
+    const indexToken = renameMatch[1] ?? renameMatch[2]
+    const index = parseTabNumberToken(indexToken)
+    const name = stripSurroundingQuotes(renameMatch[3])
+    if (name) {
+      return {
+        type: 'rename',
+        name,
+        ...(index !== null ? { index } : {})
+      }
+    }
+  }
+
+  const resetNameMatch = trimmed.match(
+    /^(?:please\s+)?(?:reset|clear)\s+(?:the\s+)?(?:(\d+(?:st|nd|rd|th)?|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth)\s+)?(?:(?:this|the|current|active)\s+)?(?:tab|prompt)(?:\s*#?(\d+))?(?:'s)?\s+(?:name|title|label)$/i
+  )
+  if (resetNameMatch) {
+    const indexToken = resetNameMatch[1] ?? resetNameMatch[2]
+    const index = parseTabNumberToken(indexToken)
+    return {
+      type: 'rename',
+      name: '',
+      ...(index !== null ? { index } : {})
+    }
+  }
+
+  if (!/\btabs?\b/i.test(trimmed)) {
     return null
   }
   if (COMPLEX_TAB_MODIFIER_PATTERN.test(trimmed)) {
@@ -296,6 +367,14 @@ export async function executeDirectTabIntent(
     return formatMoveResult(result, controller)
   }
 
+  if (intent.type === 'rename') {
+    const result = controller.renameTab({
+      index: intent.index,
+      name: intent.name
+    })
+    return formatRenameResult(result, controller, intent.name)
+  }
+
   if (intent.type === 'close_current') {
     const result = controller.closeTab()
     if (result.closed.length === 0) return 'No tabs were closed.'
@@ -444,11 +523,29 @@ export function getTabTools(context: ToolContext) {
     }
   )
 
+  const renameTabTool = tool(
+    async ({ index, label, name }) => {
+      const result = controller.renameTab({ index, label, name })
+      return formatRenameResult(result, controller, name)
+    },
+    {
+      name: 'rename_tab',
+      description: 'Immediately rename a Hal session tab without asking for confirmation. Defaults to renaming the active tab. Pass an empty string for name to reset the tab back to its automatic directory/program label.',
+      metadata: { breaksLoop: true, directUIOutput: true },
+      schema: z.object({
+        index: z.number().int().min(1).optional().describe('1-based tab number to rename (defaults to active tab)'),
+        label: z.string().optional().describe('Current tab name/label to match (case-insensitive)'),
+        name: z.string().describe('New custom name for the tab (or empty string to reset to automatic label)')
+      })
+    }
+  )
+
   return [
     listTabsTool,
     openTabTool,
     switchTabTool,
     moveTabTool,
+    renameTabTool,
     closeTabsTool
   ]
 }

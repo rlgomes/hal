@@ -93,8 +93,11 @@ describe('ShellSession unit tests', () => {
   let tmpDir: string
   let stdoutWriteSpy: ReturnType<typeof vi.spyOn>
   let sessionsToCleanup: ShellSession[] = []
+  let origMockLlm: string | undefined
 
   beforeEach(() => {
+    origMockLlm = process.env.MOCK_LLM
+    process.env.MOCK_LLM = 'true'
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-shell-unit-'))
     stdoutWriteSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
     sessionsToCleanup = []
@@ -111,6 +114,8 @@ describe('ShellSession unit tests', () => {
     }
     await new Promise(resolve => setTimeout(resolve, 80))
     stdoutWriteSpy.mockRestore()
+    if (origMockLlm === undefined) delete process.env.MOCK_LLM
+    else process.env.MOCK_LLM = origMockLlm
     fs.rmSync(tmpDir, { recursive: true, force: true })
   })
 
@@ -740,11 +745,25 @@ describe('ShellSession unit tests', () => {
     expect(raw.inAlternateScreen).toBe(false)
     raw.spinner.collapseResponse()
 
+    // Alt-screen enter clears Working status (orange) back to Watching (green)
+    raw.spinner.running('vim', true)
+    expect(raw.spinner.getStatus()).toBe('Working')
+    expect(session.getTabStatus().color).toBe('orange')
+    pty.emitData('\x1b[?1049hvim editor')
+    expect(raw.inAlternateScreen).toBe(true)
+    expect(raw.spinner.getStatus()).toBe('Watching')
+    expect(session.getTabStatus().color).toBe('green')
+    pty.emitData('\x1b[?1049l')
+    expect(raw.inAlternateScreen).toBe(false)
+
     // Alt-screen enter triggering hidden app detection
     vi.spyOn(raw, 'getForegroundProcessName').mockReturnValue('vim')
     raw.hiddenApps = ['vim']
+    raw.spinner.running('vim', true)
     pty.emitData('\x1b[?1049hvim screen')
     expect(raw.isHiddenForApp).toBe(true)
+    expect(raw.spinner.getStatus()).toBe('Watching')
+    expect(session.getTabStatus().color).toBe('green')
     pty.emitData('vim update')
     raw.handleResize(90, 25)
     raw.isHiddenForApp = false
@@ -1042,7 +1061,7 @@ describe('ShellSession unit tests', () => {
       await session.start()
 
       // Standalone managed mode enters host alt-screen + SGR button-drag mouse tracking + OSC 22 text cursor
-      expect(written.join('')).toContain('\x1b[?1049h\x1b[?1000h\x1b[?1002h\x1b[?1006h\x1b]22;text\x07')
+      expect(written.join('')).toContain('\x1b[?1049h\x1b[?1000h\x1b[?1003h\x1b[?1006h\x1b]22;text\x07')
       expect(session.isManagedScrollActive()).toBe(true)
 
       // Emit enough lines to build scrollback in the headless terminal
@@ -1112,7 +1131,7 @@ describe('ShellSession unit tests', () => {
       written.length = 0
       pty.emitData('\x1b[?1000l\x1b[?1006l')
       expect(session.isPtyMouseTrackingEnabled()).toBe(false)
-      expect(written.join('')).toContain('\x1b[?1000h\x1b[?1002h\x1b[?1006h\x1b]22;text\x07')
+      expect(written.join('')).toContain('\x1b[?1000h\x1b[?1003h\x1b[?1006h\x1b]22;text\x07')
 
       // Inner app alt-screen enter/exit does not leak ?1049l to host stdout
       written.length = 0
@@ -1124,7 +1143,7 @@ describe('ShellSession unit tests', () => {
       // Cleanup resets OSC 22 cursor, disables mouse tracking, and exits host alt-screen
       written.length = 0
       session.terminate()
-      expect(written.join('')).toContain('\x1b]22;\x07\x1b[?1002l\x1b[?1000l\x1b[?1006l\x1b[?1049l')
+      expect(written.join('')).toContain('\x1b]22;\x07\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[?1006l\x1b[?1049l')
     } finally {
       writeSpy.mockRestore()
       Object.defineProperty(process.stdout, 'isTTY', { value: origIsTTY, configurable: true })

@@ -378,7 +378,7 @@ describe('Screen Tools', () => {
         // OSC 52 and mouse mode constants
         expect(buildOsc52CopySequence('hello')).toBe(`\x1b]52;c;${Buffer.from('hello', 'utf8').toString('base64')}\x07`)
         expect(buildOsc52CopySequence('hello', 'p')).toBe(`\x1b]52;p;${Buffer.from('hello', 'utf8').toString('base64')}\x07`)
-        expect(MANAGED_MOUSE_ENABLE).toContain('\x1b[?1002h')
+        expect(MANAGED_MOUSE_ENABLE).toContain('\x1b[?1003h')
         expect(MANAGED_MOUSE_ENABLE).toContain('\x1b]22;text\x07')
         expect(MANAGED_MOUSE_DISABLE).toContain('\x1b[?1002l')
         expect(MANAGED_MOUSE_DISABLE).toContain('\x1b]22;\x07')

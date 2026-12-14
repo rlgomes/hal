@@ -37,11 +37,14 @@ import {
   TabCloseResult,
   TabController,
   TabInfo,
-  TabMoveResult
+  TabMoveResult,
+  TabRenameResult
 } from '../tools/tabs'
 import {
   MANAGED_MOUSE_DISABLE,
-  MANAGED_MOUSE_ENABLE
+  MANAGED_MOUSE_ENABLE,
+  OSC_22_POINTER_CURSOR,
+  OSC_22_TEXT_CURSOR
 } from '../tools/screen'
 import {
   ResolvedSessionsConfig,
@@ -219,6 +222,8 @@ export class TabManager {
   private isRestoringTabs = false
   private primaryTabCreated = false
   private suppressTabBarMouseUntilRelease = false
+  private isHoveringTab = false
+  private customTabNames = new WeakMap<ShellSession, string>()
 
   private exitHandler = () => {
     this.cleanup()
@@ -258,12 +263,16 @@ export class TabManager {
     return this.sessions[this.activeIndex]
   }
 
+  private getTabLabel(session: ShellSession): string {
+    return this.customTabNames.get(session) || formatTabLabel(session.getCachedCwd(), session.getCachedForegroundProgram())
+  }
+
   getTabBarItems(): TabBarItem[] {
     return this.sessions.map((session, index) => {
       const { color, hasActivity } = session.getTabStatus()
       return {
         index: index + 1,
-        label: formatTabLabel(session.getCachedCwd(), session.getCachedForegroundProgram()),
+        label: this.getTabLabel(session),
         active: index === this.activeIndex,
         color,
         hasActivity: index !== this.activeIndex && hasActivity
@@ -546,6 +555,22 @@ export class TabManager {
     return true
   }
 
+  renameTab(index: number, name: string): boolean {
+    if (index < 0 || index >= this.sessions.length) {
+      return false
+    }
+    const session = this.sessions[index]
+    const trimmed = name.trim()
+    if (trimmed) {
+      this.customTabNames.set(session, trimmed)
+    } else {
+      this.customTabNames.delete(session)
+    }
+    this.getActiveSession()?.refreshStatusBar()
+    this.persistSession(false)
+    return true
+  }
+
   closeActiveTab(): void {
     const active = this.getActiveSession()
     if (!active) return
@@ -571,7 +596,7 @@ export class TabManager {
       const { color } = session.getTabStatus()
       return {
         index: idx + 1,
-        label: formatTabLabel(cwd, program),
+        label: this.getTabLabel(session),
         cwd,
         ...(program ? { program } : {}),
         active: idx === this.activeIndex,
@@ -663,6 +688,24 @@ export class TabManager {
           fromIndex: fromIdx + 1,
           toIndex: toIdx + 1,
           moved
+        }
+      },
+      renameTab: (target): TabRenameResult | null => {
+        const hasSource = target.index !== undefined || target.label !== undefined
+        const idx = this.findTabIndex(hasSource ? { index: target.index, label: target.label } : undefined)
+        if (idx === -1) return null
+
+        const before = this.getTabInfoList()[idx]
+        if (!before) return null
+
+        if (!this.renameTab(idx, target.name)) return null
+        const after = this.getTabInfoList()[idx]
+        if (!after) return null
+
+        return {
+          tab: after,
+          previousLabel: before.label,
+          newLabel: after.label
         }
       },
       closeTab: (target): TabCloseResult => {
@@ -787,7 +830,27 @@ export class TabManager {
       const isWheel = (button & 64) !== 0
       const baseButton = button & 0b11
 
-      if (isWheel || baseButton !== 0) {
+      if (isWheel) {
+        return match
+      }
+
+      // Hover motion (no button held): switch cursor to pointer over clickable tabs
+      if (isMotion && !isRelease && baseButton === 3) {
+        if (!active.isPtyMouseTrackingEnabled()) {
+          const hoveringTab = active.getTabIndexAt(col, row) !== null
+          if (hoveringTab !== this.isHoveringTab) {
+            this.isHoveringTab = hoveringTab
+            if (process.stdout.isTTY) {
+              process.stdout.write(hoveringTab ? OSC_22_POINTER_CURSOR : OSC_22_TEXT_CURSOR)
+            }
+          }
+          consumed = true
+          return ''
+        }
+        return match
+      }
+
+      if (baseButton !== 0) {
         return match
       }
 
