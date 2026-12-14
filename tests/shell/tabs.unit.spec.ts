@@ -686,4 +686,78 @@ describe('TabManager unit tests', () => {
       Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
     }
   })
+
+  it('logs session and tab lifecycle and status changes to sessions/<id>/events.jsonl', async () => {
+    const tmpSessionsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-session-events-'))
+    const prevSessionsDir = process.env.HAL_SESSIONS_DIR
+    const sessionId = 'test-events-session'
+    process.env.HAL_SESSIONS_DIR = tmpSessionsDir
+
+    try {
+      const manager = new TabManager({
+        persistentSession: { id: sessionId }
+      })
+      const rawManager = manager as unknown as {
+        exitHandler: () => void
+        trackTabStatusChanges: () => void
+      }
+
+      await manager.start()
+      await manager.createTab('/tmp')
+      manager.renameTab(1, 'logs')
+      manager.moveTab(1, 0)
+      manager.switchToTab(1)
+
+      // Trigger a status change on inactive tab 0 (green -> orange)
+      const tab0 = manager.getSessions()[0] as unknown as {
+        isActive: boolean
+        hasUnreadActivity: boolean
+        lastTabStatusChangeOutput: string
+        spinner: { idle: (force?: boolean) => void }
+      }
+      tab0.isActive = false
+      tab0.spinner.idle(true)
+      rawManager.trackTabStatusChanges()
+      tab0.hasUnreadActivity = true
+      tab0.lastTabStatusChangeOutput = 'build finished'
+      rawManager.trackTabStatusChanges()
+
+      manager.closeTabAt(0)
+      rawManager.exitHandler()
+
+      const logPath = path.join(tmpSessionsDir, sessionId, 'events.jsonl')
+      expect(fs.existsSync(logPath)).toBe(true)
+
+      const entries = fs.readFileSync(logPath, 'utf-8')
+        .trim()
+        .split('\n')
+        .map(line => JSON.parse(line) as Record<string, unknown>)
+
+      const eventTypes = entries.map(e => e.event)
+      expect(eventTypes).toContain('session_started')
+      expect(eventTypes.filter(e => e === 'tab_created')).toHaveLength(2)
+      expect(eventTypes).toContain('tab_renamed')
+      expect(eventTypes).toContain('tab_moved')
+      expect(eventTypes).toContain('tab_switched')
+      expect(eventTypes).toContain('tab_status_changed')
+      expect(eventTypes).toContain('tab_closed')
+      expect(eventTypes).toContain('session_ended')
+
+      const renameEvent = entries.find(e => e.event === 'tab_renamed')
+      expect(renameEvent?.newLabel).toBe('logs')
+
+      const statusEvent = entries.find(e => e.event === 'tab_status_changed')
+      expect(statusEvent?.previousColor).toBe('green')
+      expect(statusEvent?.color).toBe('orange')
+      expect(statusEvent?.active).toBe(false)
+      expect(statusEvent?.output).toBe('build finished')
+    } finally {
+      if (prevSessionsDir === undefined) {
+        delete process.env.HAL_SESSIONS_DIR
+      } else {
+        process.env.HAL_SESSIONS_DIR = prevSessionsDir
+      }
+      fs.rmSync(tmpSessionsDir, { recursive: true, force: true })
+    }
+  })
 })

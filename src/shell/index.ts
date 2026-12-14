@@ -240,7 +240,18 @@ export function extractProgramName(args: string[], fallbackComm?: string): strin
 }
 
 const MAX_OUTPUT_BUFFER_CHARS = 65536
+const MAX_TAB_STATUS_OUTPUT_CHARS = 1000
 const PROCESS_CACHE_TTL_MS = 500
+
+export function formatTabStatusChangeOutput(raw: string, maxChars = MAX_TAB_STATUS_OUTPUT_CHARS): string {
+  const cleaned = stripAnsi(raw)
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .trim()
+
+  if (!cleaned) return ''
+  return cleaned.length > maxChars ? cleaned.slice(-maxChars) : cleaned
+}
 
 export type TabAction =
   | { type: 'new' }
@@ -440,6 +451,7 @@ export class ShellSession implements InteractionHandler {
   private isActive = true
   private hasUnreadActivity = false
   private hasUnreadFailure = false
+  private lastTabStatusChangeOutput = ''
   private onStateChangeCallback?: () => void
   private onExitCallback?: (session: ShellSession) => void
   private onReloadCallback?: (cwd: string) => void
@@ -1349,6 +1361,12 @@ export class ShellSession implements InteractionHandler {
     return { color, hasActivity }
   }
 
+  consumeLastTabStatusChangeOutput(): string | undefined {
+    const output = this.lastTabStatusChangeOutput
+    this.lastTabStatusChangeOutput = ''
+    return output || undefined
+  }
+
   getTabIndexAt(col: number, row: number): number | null {
     if (!this.isActive || this.isHiddenForApp) return null
     return this.spinner.getTabIndexAt(col, row)
@@ -1395,6 +1413,7 @@ export class ShellSession implements InteractionHandler {
     this.isActive = true
     this.hasUnreadActivity = false
     this.hasUnreadFailure = false
+    this.lastTabStatusChangeOutput = ''
     this.topBarTransformer.clearPending()
 
     if (this.terminal.cols !== cols || this.terminal.rows !== rows) {
@@ -1773,6 +1792,7 @@ export class ShellSession implements InteractionHandler {
           }
         } else if (!this.hasUnreadActivity) {
           this.hasUnreadActivity = true
+          this.lastTabStatusChangeOutput = formatTabStatusChangeOutput(processData)
           this.onStateChangeCallback?.()
         }
       }
@@ -2039,6 +2059,9 @@ export class ShellSession implements InteractionHandler {
     const isFailure = exitCode !== 0 && exitCode !== 130 && exitCode !== 143
     if (!this.isActive) {
       this.hasUnreadFailure = isFailure
+      if (isFailure) {
+        this.lastTabStatusChangeOutput = formatTabStatusChangeOutput(this.outputBuffer)
+      }
       this.onStateChangeCallback?.()
     }
     const input = stripAnsi(this.pendingInput).trim()

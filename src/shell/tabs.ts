@@ -8,6 +8,7 @@ import {
   PersistentSessionOptions,
   SavedTab,
   SessionTabSaveRequest,
+  appendSessionEvent,
   buildReloadArgs,
   clearSessionActive,
   formatSessionRestoreHint,
@@ -26,6 +27,7 @@ import {
 } from './index'
 import {
   OSC_11_QUERY,
+  SpinnerColor,
   TabBarItem,
   TerminalTheme,
   detectThemeFromColorFgBg,
@@ -224,6 +226,7 @@ export class TabManager {
   private suppressTabBarMouseUntilRelease = false
   private isHoveringTab = false
   private customTabNames = new WeakMap<ShellSession, string>()
+  private lastTabStatuses = new Map<ShellSession, SpinnerColor>()
 
   private exitHandler = () => {
     this.cleanup()
@@ -261,6 +264,36 @@ export class TabManager {
       return null
     }
     return this.sessions[this.activeIndex]
+  }
+
+  private logEvent(event: string, data: Record<string, unknown> = {}): void {
+    if (!this.persistentSession) return
+    appendSessionEvent(this.persistentSession.id, {
+      event,
+      ...data
+    })
+  }
+
+  private trackTabStatusChanges(): void {
+    for (let i = 0; i < this.sessions.length; i++) {
+      const session = this.sessions[i]
+      const { color, hasActivity } = session.getTabStatus()
+      const previousColor = this.lastTabStatuses.get(session)
+      if (previousColor !== undefined && previousColor !== color) {
+        const output = session.consumeLastTabStatusChangeOutput()
+        this.logEvent('tab_status_changed', {
+          tabId: session.getSessionId(),
+          tabIndex: i + 1,
+          label: this.getTabLabel(session),
+          previousColor,
+          color,
+          hasActivity,
+          active: i === this.activeIndex,
+          ...(output ? { output } : {})
+        })
+      }
+      this.lastTabStatuses.set(session, color)
+    }
   }
 
   private getTabLabel(session: ShellSession): string {
@@ -329,6 +362,11 @@ export class TabManager {
     if (this.persistentSession) {
       markSessionActive(this.persistentSession.id, process.pid)
       this.startCheckpointTimer()
+      this.logEvent('session_started', {
+        pid: process.pid,
+        restored: (this.persistentSession.saved?.tabs?.length ?? 0) > 0,
+        savedTabCount: this.persistentSession.saved?.tabs?.length ?? 0
+      })
     }
 
     const savedTabs = this.persistentSession?.saved?.tabs ?? []
@@ -398,7 +436,10 @@ export class TabManager {
         restoredCommand: restoredTab?.runningCommand,
         restoredAppState: restoredTab?.appState,
         tabBarProvider: () => this.getTabBarItems(),
-        onStateChange: () => this.scheduleTabBarRefresh(),
+        onStateChange: () => {
+          this.trackTabStatusChanges()
+          this.scheduleTabBarRefresh()
+        },
         onSessionDirty: (includeScreen = false) => this.scheduleDirtyPersist(includeScreen),
         getClaimedAgyConversationIds: (excludeId) => this.getClaimedAgyConversationIds(excludeId),
         onExit: (exitedSession) => this.handleSessionExit(exitedSession),
@@ -420,6 +461,15 @@ export class TabManager {
       }
 
       await session.start()
+      const createdIndex = this.sessions.indexOf(session)
+      this.lastTabStatuses.set(session, session.getTabStatus().color)
+      this.logEvent('tab_created', {
+        tabId: session.getSessionId(),
+        tabIndex: createdIndex + 1,
+        label: this.getTabLabel(session),
+        cwd: targetCwd,
+        restored: Boolean(restoredTab)
+      })
       if (!shouldActivate) {
         this.getActiveSession()?.refreshStatusBar()
       }
@@ -514,6 +564,7 @@ export class TabManager {
       return
     }
 
+    const previousIndex = this.activeIndex
     const previous = this.getActiveSession()
     if (previous) {
       previous.detach()
@@ -523,7 +574,14 @@ export class TabManager {
     const next = this.getActiveSession()
     if (next) {
       next.attach()
+      this.logEvent('tab_switched', {
+        fromIndex: previousIndex + 1,
+        toIndex: index + 1,
+        tabId: next.getSessionId(),
+        label: this.getTabLabel(next)
+      })
     }
+    this.trackTabStatusChanges()
     this.persistSession(false)
   }
 
@@ -550,6 +608,12 @@ export class TabManager {
     const [movedSession] = this.sessions.splice(fromIndex, 1)
     this.sessions.splice(clampedTo, 0, movedSession)
     this.activeIndex = activeSession ? this.sessions.indexOf(activeSession) : -1
+    this.logEvent('tab_moved', {
+      fromIndex: fromIndex + 1,
+      toIndex: clampedTo + 1,
+      tabId: movedSession.getSessionId(),
+      label: this.getTabLabel(movedSession)
+    })
     this.getActiveSession()?.refreshStatusBar()
     this.persistSession(false)
     return true
@@ -560,12 +624,20 @@ export class TabManager {
       return false
     }
     const session = this.sessions[index]
+    const previousLabel = this.getTabLabel(session)
     const trimmed = name.trim()
     if (trimmed) {
       this.customTabNames.set(session, trimmed)
     } else {
       this.customTabNames.delete(session)
     }
+    const newLabel = this.getTabLabel(session)
+    this.logEvent('tab_renamed', {
+      tabId: session.getSessionId(),
+      tabIndex: index + 1,
+      previousLabel,
+      newLabel
+    })
     this.getActiveSession()?.refreshStatusBar()
     this.persistSession(false)
     return true
@@ -772,6 +844,14 @@ export class TabManager {
     if (idx === -1) return
 
     const wasActive = idx === this.activeIndex
+    const closedLabel = this.getTabLabel(exitedSession)
+    this.logEvent('tab_closed', {
+      tabId: exitedSession.getSessionId(),
+      tabIndex: idx + 1,
+      label: closedLabel,
+      wasActive
+    })
+    this.lastTabStatuses.delete(exitedSession)
     if (this.sessions.length === 1) {
       this.persistSession(true, [exitedSession], 0)
     }
@@ -983,6 +1063,10 @@ export class TabManager {
 
     const finishReload = () => {
       this.isReloading = true
+      this.logEvent('session_reloaded', {
+        cwd,
+        tabCount: this.sessions.length
+      })
       this.cleanup()
 
       if (process.stdout.isTTY) {
@@ -1033,6 +1117,12 @@ export class TabManager {
     if (this.sessions.length > 0) {
       this.persistSession(true)
     }
+
+    this.logEvent('session_ended', {
+      reloading: this.isReloading,
+      tabCount: this.sessions.length
+    })
+    this.lastTabStatuses.clear()
 
     for (const session of this.sessions) {
       session.terminate()

@@ -150,6 +150,30 @@ export function getSessionTabAppsDir(sessionId: string, tabId: string): string {
   return path.join(getSessionTabDir(sessionId, tabId), 'apps')
 }
 
+export interface SessionEvent {
+  timestamp: string
+  event: string
+  [key: string]: unknown
+}
+
+export function getSessionEventLogPath(id: string): string {
+  return path.join(getSessionDir(id), 'events.jsonl')
+}
+
+export function appendSessionEvent(
+  sessionId: string,
+  event: Omit<SessionEvent, 'timestamp'>
+): void {
+  const logPath = getSessionEventLogPath(sessionId)
+  const dir = path.dirname(logPath)
+  const entry: SessionEvent = {
+    timestamp: new Date().toISOString(),
+    ...event
+  }
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+  fs.appendFileSync(logPath, `${JSON.stringify(entry)}\n`, { encoding: 'utf-8', mode: 0o600 })
+}
+
 let atomicWriteCounter = 0
 
 export function writeFileAtomic(filePath: string, content: string, mode = 0o600): void {
