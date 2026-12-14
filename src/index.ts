@@ -226,6 +226,50 @@ program
     console.log(chalk.gray('\nRestore with: hal -r (last, marked *) or hal --session <id>'))
   })
 
+const configCmd = program
+  .command('config')
+  .description('Inspect or sync Hal configuration')
+
+configCmd
+  .command('show')
+  .description('Show effective Hal configuration (defaults merged with user overrides)')
+  .action(async () => {
+    const YAML = await import('yaml')
+    const { getConfigPath, getEffectiveConfig, getMissingConfigOptions } = await import('./config')
+    const configPath = getConfigPath()
+    const effective = getEffectiveConfig()
+    const missing = getMissingConfigOptions(configPath)
+
+    console.log(chalk.gray(`# Effective configuration (${configPath})`))
+    console.log(YAML.stringify(effective).trimEnd())
+
+    const missingCount = missing.missingSections.length + missing.missingSubKeys.length
+    if (missingCount > 0) {
+      console.log(chalk.yellow(`\n${missingCount} new config option(s) available in template. Run 'hal config sync' to add them as commented defaults.`))
+    }
+  })
+
+configCmd
+  .command('sync')
+  .description('Append newly added commented config sections/options to your config.yaml without overwriting existing values')
+  .action(async () => {
+    const { syncConfigFile } = await import('./config')
+    const result = syncConfigFile()
+
+    if (!result.updated) {
+      console.log(chalk.green(`Config is already up to date (${result.targetPath}).`))
+      return
+    }
+
+    console.log(chalk.green(`Updated ${result.targetPath} with new commented defaults:`))
+    for (const sec of result.addedSections) {
+      console.log(`  + section: ${chalk.cyan(sec)}`)
+    }
+    for (const sub of result.addedSubKeys) {
+      console.log(`  + option:  ${chalk.cyan(sub)}`)
+    }
+  })
+
 program
   .argument('[prompt...]', 'The prompt to send to the LLM')
   .option('-d, --debug', 'Show debug info')

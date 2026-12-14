@@ -1344,3 +1344,216 @@ export function updatePersonalityConfig(
     personality: resolved
   }
 }
+
+export interface ConfigTemplateSubKey {
+  key: string
+  line: string
+}
+
+export interface ConfigTemplateSection {
+  key: string
+  raw: string
+  commentedRaw: string
+  subKeys: ConfigTemplateSubKey[]
+}
+
+export interface MissingConfigOptions {
+  targetPath: string
+  missingSections: ConfigTemplateSection[]
+  missingSubKeys: Array<{ section: string, key: string, line: string }>
+}
+
+export interface ConfigSyncResult {
+  updated: boolean
+  targetPath: string
+  addedSections: string[]
+  addedSubKeys: string[]
+}
+
+function toCommentedBlock(raw: string): string {
+  return raw
+    .split(/\r?\n/)
+    .map(line => (line.trim() === '' || line.trimStart().startsWith('#') ? line : `# ${line}`))
+    .join('\n')
+}
+
+export function parseConfigTemplateSections(templateText: string): ConfigTemplateSection[] {
+  const blocks = templateText.trim().split(/\r?\n\s*\r?\n/)
+  const sections: ConfigTemplateSection[] = []
+
+  for (const block of blocks) {
+    const lines = block.split(/\r?\n/)
+    let sectionKey: string | null = null
+    let isCommentedSection = false
+    const subKeys: ConfigTemplateSubKey[] = []
+
+    for (const line of lines) {
+      if (!sectionKey) {
+        const activeTop = line.match(/^([a-zA-Z0-9_]+):/)
+        const commentedTop = line.match(/^#\s([a-zA-Z0-9_]+):/)
+        if (activeTop) {
+          sectionKey = activeTop[1]
+          isCommentedSection = false
+        } else if (commentedTop) {
+          sectionKey = commentedTop[1]
+          isCommentedSection = true
+        }
+        continue
+      }
+
+      const subMatch = isCommentedSection
+        ? line.match(/^#\s{3}([a-zA-Z0-9_]+):/)
+        : line.match(/^(?:#\s{2}|\s{2})([a-zA-Z0-9_]+):/)
+      if (subMatch) {
+        const trimmedLine = line.trimStart().startsWith('#') ? line : `# ${line}`
+        subKeys.push({ key: subMatch[1], line: trimmedLine })
+      }
+    }
+
+    if (sectionKey) {
+      sections.push({
+        key: sectionKey,
+        raw: block,
+        commentedRaw: toCommentedBlock(block),
+        subKeys
+      })
+    }
+  }
+
+  return sections
+}
+
+function findSectionRange(lines: string[], sectionKey: string): { start: number, end: number } | null {
+  const keyRegex = new RegExp(`^#?\\s?${sectionKey}:`)
+  const topKeyRegex = /^#?\s?[a-zA-Z0-9_]+:/
+  let start = -1
+
+  for (let i = 0; i < lines.length; i++) {
+    if (keyRegex.test(lines[i])) {
+      start = i
+      break
+    }
+  }
+  if (start === -1) return null
+
+  let end = lines.length
+  for (let i = start + 1; i < lines.length; i++) {
+    if (topKeyRegex.test(lines[i])) {
+      end = i
+      break
+    }
+  }
+  while (end > start + 1 && lines[end - 1].trim() === '') {
+    end--
+  }
+  return { start, end }
+}
+
+export function getMissingConfigOptions(customPath?: string, templateText?: string): MissingConfigOptions {
+  const targetPath = customPath || getConfigPath()
+  if (!fs.existsSync(targetPath)) {
+    return { targetPath, missingSections: [], missingSubKeys: [] }
+  }
+
+  const template = templateText ?? getDefaultSettingsTemplate()
+  const sections = parseConfigTemplateSections(template)
+  const content = fs.readFileSync(targetPath, 'utf-8')
+  const lines = content.split(/\r?\n/)
+  const missingSections: ConfigTemplateSection[] = []
+  const missingSubKeys: Array<{ section: string, key: string, line: string }> = []
+
+  for (const sec of sections) {
+    const range = findSectionRange(lines, sec.key)
+    if (!range) {
+      missingSections.push(sec)
+      continue
+    }
+
+    const sectionSlice = lines.slice(range.start + 1, range.end).join('\n')
+    for (const sub of sec.subKeys) {
+      const subRegex = new RegExp(`^(?:#\\s*)?\\s{2,}${sub.key}:`, 'm')
+      if (!subRegex.test(sectionSlice)) {
+        missingSubKeys.push({ section: sec.key, key: sub.key, line: sub.line })
+      }
+    }
+  }
+
+  return { targetPath, missingSections, missingSubKeys }
+}
+
+export function syncConfigFile(customPath?: string, templateText?: string): ConfigSyncResult {
+  const targetPath = customPath || ensureSettingsFile()
+  const { missingSections, missingSubKeys } = getMissingConfigOptions(targetPath, templateText)
+
+  if (missingSections.length === 0 && missingSubKeys.length === 0) {
+    return {
+      updated: false,
+      targetPath,
+      addedSections: [],
+      addedSubKeys: []
+    }
+  }
+
+  const lines = fs.readFileSync(targetPath, 'utf-8').split(/\r?\n/)
+  const addedSubKeys: string[] = []
+  const addedSections: string[] = []
+
+  const subKeysBySection = new Map<string, Array<{ key: string, line: string }>>()
+  for (const item of missingSubKeys) {
+    const list = subKeysBySection.get(item.section) || []
+    list.push({ key: item.key, line: item.line })
+    subKeysBySection.set(item.section, list)
+  }
+
+  for (const [sectionKey, items] of subKeysBySection.entries()) {
+    const range = findSectionRange(lines, sectionKey)
+    if (!range) continue
+    const insertLines = items.map(item => item.line)
+    lines.splice(range.end, 0, ...insertLines)
+    for (const item of items) {
+      addedSubKeys.push(`${sectionKey}.${item.key}`)
+    }
+  }
+
+  let updatedContent = lines.join('\n').trimEnd()
+  for (const sec of missingSections) {
+    updatedContent += `\n\n${sec.commentedRaw}`
+    addedSections.push(sec.key)
+  }
+  updatedContent += '\n'
+
+  fs.writeFileSync(targetPath, updatedContent, 'utf-8')
+
+  return {
+    updated: true,
+    targetPath,
+    addedSections,
+    addedSubKeys
+  }
+}
+
+export function getEffectiveConfig(customPath?: string): Record<string, unknown> {
+  const config = customPath ? (fs.existsSync(customPath) ? (YAML.parse(fs.readFileSync(customPath, 'utf-8')) as Config || {}) : {}) : loadConfig()
+  const autoRun = getAutoRunCommands(config)
+
+  return {
+    model: config.model ?? null,
+    ollama_host: getOllamaHost(config) ?? 'http://127.0.0.1:11434',
+    showThinking: Boolean(config.showThinking),
+    shortcut: config.shortcut ?? 'ctrl+space',
+    status_bar_position: getStatusBarPosition(config),
+    scroll_mode: getScrollMode(config),
+    hide_for_apps: getHiddenApps(config),
+    tabs: getTabsConfig(config),
+    permissions: {
+      auto_run: autoRun,
+      allowed_commands: config.permissions?.allowed_commands ?? config.permissions?.allowedCommands ?? [],
+      blocked_commands: config.permissions?.blocked_commands ?? config.permissions?.blockedCommands ?? []
+    },
+    security: getSecurityConfig(config),
+    diagnostics: getDiagnosticsConfig(config),
+    routines: getRoutinesConfig(config),
+    sessions: getSessionsConfig(config),
+    personality: getPersonalityConfig(config)
+  }
+}

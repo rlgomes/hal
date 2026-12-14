@@ -72,6 +72,7 @@ import {
   ResolvedSecurityConfig,
   getSecurityConfig,
   getPersonalityConfig,
+  getMissingConfigOptions,
   DiagnosticsConfig,
   ResolvedDiagnosticsConfig,
   getDiagnosticsConfig,
@@ -1542,6 +1543,12 @@ export class ShellSession implements InteractionHandler {
       this.terminal.write(startupLine + '\r\n', resolve)
     })
     this.spinner.idle()
+    if (this.isActive && !isMockLLM()) {
+      const missing = getMissingConfigOptions()
+      if (missing.missingSections.length > 0 || missing.missingSubKeys.length > 0) {
+        this.spinner.say("New config options available — run 'hal config sync'", { color: 'green', ttlMs: 10000 })
+      }
+    }
 
     // Pipe PTY output to stdout and headless terminal
     let debounceRefresh: NodeJS.Timeout | null = null

@@ -8,11 +8,14 @@ import {
 import { hal } from './util'
 import {
   DEFAULT_RESTORE_PROGRAMS,
+  getEffectiveConfig,
   getHiddenApps,
+  getMissingConfigOptions,
   getOllamaHost,
   getScrollMode,
   getSessionsConfig,
-  matchesHiddenApp
+  matchesHiddenApp,
+  syncConfigFile
 } from '../src/config'
 import * as fs from 'fs'
 import * as path from 'path'
@@ -819,5 +822,61 @@ describe('config', () => {
     expect(getScrollMode({ scrollMode: 'native' })).toBe('native')
     expect(getScrollMode({ scroll_mode: 'managed' })).toBe('managed')
     expect(getScrollMode({ scroll_mode: 'invalid' as 'managed' })).toBe('managed')
+  })
+
+  it('detects missing config sections/sub-keys, syncs non-destructively, and shows effective config', async () => {
+    const syncDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-config-sync-'))
+    const userConfigPath = path.join(syncDir, 'config.yaml')
+    try {
+      // Simulate an older user config missing newer sections (e.g. sessions) and sub-keys (e.g. personality.commentary)
+      fs.writeFileSync(userConfigPath, [
+        'shortcut: alt+h',
+        '',
+        'personality:',
+        '  preset: tars',
+        '  humor: 80',
+        ''
+      ].join('\n'))
+
+      const missingBefore = getMissingConfigOptions(userConfigPath)
+      expect(missingBefore.missingSections.map(s => s.key)).toContain('sessions')
+      expect(missingBefore.missingSubKeys.map(s => `${s.section}.${s.key}`)).toContain('personality.commentary')
+
+      // Sync appends missing commented sections and inserts missing commented sub-keys without touching user values
+      const syncResult = syncConfigFile(userConfigPath)
+      expect(syncResult.updated).toBe(true)
+      expect(syncResult.addedSections).toContain('sessions')
+      expect(syncResult.addedSubKeys).toContain('personality.commentary')
+
+      const updatedText = fs.readFileSync(userConfigPath, 'utf-8')
+      expect(updatedText).toContain('shortcut: alt+h')
+      expect(updatedText).toContain('preset: tars')
+      expect(updatedText).toContain('humor: 80')
+      expect(updatedText).toContain('#   commentary: subtle')
+      expect(updatedText).toContain('# sessions:')
+
+      // Second sync is a no-op
+      const secondSync = syncConfigFile(userConfigPath)
+      expect(secondSync.updated).toBe(false)
+
+      // Effective config merges user overrides with defaults
+      const effective = getEffectiveConfig(userConfigPath)
+      expect(effective.shortcut).toBe('alt+h')
+      expect((effective.personality as { preset?: string, humor: number, commentary: string })).toMatchObject({
+        preset: 'tars',
+        humor: 80,
+        commentary: 'subtle'
+      })
+
+      // CLI `hal config show` and `hal config sync`
+      const showRes = await hal({ args: ['--config', syncDir, 'config', 'show'] })
+      expect(showRes.output).toContain('shortcut: alt+h')
+      expect(showRes.output).toContain('commentary: subtle')
+
+      const syncCliRes = await hal({ args: ['--config', syncDir, 'config', 'sync'] })
+      expect(syncCliRes.output).toContain('Config is already up to date')
+    } finally {
+      fs.rmSync(syncDir, { recursive: true, force: true })
+    }
   })
 })
