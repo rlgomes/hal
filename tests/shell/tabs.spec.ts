@@ -557,6 +557,7 @@ describe('hal session tabs integration', () => {
     await new Promise<void>((resolve, reject) => {
       let output = ''
       let step = 0
+      let step4Offset = 0
       let finished = false
       let exited = false
       let onExitedCallback: (() => void) | null = null
@@ -648,11 +649,12 @@ describe('hal session tabs integration', () => {
         } else if (step === 3 && clean.includes('TAB2_MARKER')) {
           expect(clean).toContain(tab1Dir)
           step = 4
+          step4Offset = clean.length
           // Switch back to tab 1 with Ctrl+p
           setTimeout(() => {
             proc.write('\x10')
           }, 150)
-        } else if (step === 4 && clean.includes(`┃ ● 1: ${tab1Label} ┃`)) {
+        } else if (step === 4 && clean.slice(step4Offset).includes(`┃ ● 1: ${tab1Label} ┃`)) {
           step = 5
           // Close tab 1 with Ctrl+w, then exit remaining tab 2
           setTimeout(() => {
