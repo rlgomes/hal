@@ -132,7 +132,7 @@ export function resolveRecipeCommand(
   return { command: resolved, missingParams }
 }
 
-export function getRecipesFilePath(halDir?: string): string {
+function getRecipesFilePath(halDir?: string): string {
   return path.join(halDir || getHalDir(), 'recipes.yaml')
 }
 
@@ -391,4 +391,3 @@ export {
   ensureDefaultRecipes,
   getDefaultRecipes
 } from './defaults'
-export type { LinuxPackageManager } from './defaults'

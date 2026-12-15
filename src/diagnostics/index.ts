@@ -1,6 +1,6 @@
 import { findCommandTypoCorrection, getAvailableCommands } from './typos'
 
-export type FailureCategory = 'bad_command' | 'bad_execution' | 'unknown'
+type FailureCategory = 'bad_command' | 'bad_execution' | 'unknown'
 
 export interface FailureAnalysis {
   category: FailureCategory

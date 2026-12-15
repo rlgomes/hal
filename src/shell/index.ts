@@ -256,7 +256,7 @@ export function hasMeaningfulTabActivity(raw: string): boolean {
   return visible.length > 0
 }
 
-export function formatTabStatusChangeOutput(raw: string, maxChars = MAX_TAB_STATUS_OUTPUT_CHARS): string {
+function formatTabStatusChangeOutput(raw: string, maxChars = MAX_TAB_STATUS_OUTPUT_CHARS): string {
   const cleaned = stripAnsi(raw)
     .replace(/\r\n/g, '\n')
     .replace(/\r/g, '\n')

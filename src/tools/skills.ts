@@ -16,7 +16,7 @@ export function cleanListSkillsOutput(stdout: string): string {
     .trimEnd()
 }
 
-export function cleanSearchSkillsOutput(stdout: string): string {
+function cleanSearchSkillsOutput(stdout: string): string {
   return stdout
     .replace(
       /[\s\S]*?npx skills add <owner\/repo@skill>/,

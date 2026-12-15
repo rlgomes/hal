@@ -35,8 +35,8 @@ const VIM_NON_INTERACTIVE_FLAGS = new Set([
   '-'
 ])
 
-export const VIM_SESSION_FILENAME = 'vim.session'
-export const AGY_CONVERSATION_FILENAME = 'agy.conversation'
+const VIM_SESSION_FILENAME = 'vim.session'
+const AGY_CONVERSATION_FILENAME = 'agy.conversation'
 
 export interface SavedTabAppState {
   vimSessionFile?: string

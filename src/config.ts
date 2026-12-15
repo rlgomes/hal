@@ -164,8 +164,8 @@ export interface ResolvedSessionsConfig {
   vimRestoreSwap: boolean
 }
 
-export const DEFAULT_SESSION_CHECKPOINT_INTERVAL_SECONDS = 15
-export const DEFAULT_VIM_SESSION_INTERVAL_SECONDS = 15
+const DEFAULT_SESSION_CHECKPOINT_INTERVAL_SECONDS = 15
+const DEFAULT_VIM_SESSION_INTERVAL_SECONDS = 15
 
 export const DEFAULT_RESTORE_PROGRAMS: readonly string[] = [
   'agy',
@@ -275,13 +275,13 @@ export function getSessionsConfig(config?: Config | SessionsConfig): ResolvedSes
 export type StatusBarPosition = 'top' | 'bottom'
 export type ScrollMode = 'managed' | 'native'
 
-export interface StatusBarConfig {
+interface StatusBarConfig {
   position?: StatusBarPosition
 }
 
 export type TabModifier = 'ctrl' | 'alt' | 'cmd' | 'meta'
 
-export interface TabShortcutsConfig {
+interface TabShortcutsConfig {
   new?: string
   next?: string
   prev?: string
@@ -296,7 +296,7 @@ export interface TabsConfig {
   [key: string]: unknown
 }
 
-export interface ResolvedTabShortcut {
+interface ResolvedTabShortcut {
   modifiers: TabModifier[]
   key: string
 }
@@ -311,7 +311,7 @@ export interface ResolvedTabsConfig {
   }
 }
 
-export interface OllamaConfig {
+interface OllamaConfig {
   host?: string
   base_url?: string
   baseUrl?: string
@@ -343,7 +343,7 @@ export interface Config {
   personality?: PersonalityConfig
 }
 
-export const DEFAULT_TAB_MODIFIER: TabModifier = 'ctrl'
+const DEFAULT_TAB_MODIFIER: TabModifier = 'ctrl'
 
 function normalizeTabModifier(value: string): TabModifier | null {
   const normalized = value.trim().toLowerCase()
@@ -529,7 +529,7 @@ export function getOllamaHost(config?: Config): string | undefined {
   return undefined
 }
 
-export const DEFAULT_STATUS_BAR_POSITION: StatusBarPosition = 'top'
+const DEFAULT_STATUS_BAR_POSITION: StatusBarPosition = 'top'
 
 export function getStatusBarPosition(config?: Config): StatusBarPosition {
   const raw = config?.statusBarPosition ??
@@ -545,7 +545,7 @@ export function getStatusBarPosition(config?: Config): StatusBarPosition {
   return DEFAULT_STATUS_BAR_POSITION
 }
 
-export const DEFAULT_SCROLL_MODE: ScrollMode = 'managed'
+const DEFAULT_SCROLL_MODE: ScrollMode = 'managed'
 
 export function getScrollMode(config?: Config): ScrollMode {
   const raw = config?.scrollMode ?? config?.scroll_mode
@@ -558,7 +558,7 @@ export function getScrollMode(config?: Config): ScrollMode {
   return DEFAULT_SCROLL_MODE
 }
 
-export const DEFAULT_HIDDEN_APPS = ['agy']
+const DEFAULT_HIDDEN_APPS = ['agy']
 
 export function getHiddenApps(config?: Config): string[] {
   if (!config) return [...DEFAULT_HIDDEN_APPS]
@@ -591,7 +591,7 @@ export function matchesHiddenApp(commandOrProcess: string, hiddenApps: string[])
   return hiddenApps.includes(baseName)
 }
 
-export const HAL_DIR_ENV = 'HAL_CONFIG'
+const HAL_DIR_ENV = 'HAL_CONFIG'
 
 export function getDefaultConfigPath(): string {
   const currentDir = path.dirname(fileURLToPath(import.meta.url))
@@ -704,8 +704,6 @@ export function ensureSettingsFile(dir?: string): string {
   return configPath
 }
 
-export const ensureConfigFile = ensureSettingsFile
-
 export function initHal(dir?: string): boolean {
   const halDir = dir || getHalDir()
   const configPath = path.join(halDir, 'config.yaml')
@@ -767,7 +765,7 @@ export function getAutoRunCommands(permissions?: PermissionsConfig): string[] {
   return [...new Set(list.filter(Boolean))]
 }
 
-export const READ_ONLY_TOOLS = new Set([
+const READ_ONLY_TOOLS = new Set([
   // File and directory inspection
   'ls',
   'dir',
@@ -855,7 +853,7 @@ export const READ_ONLY_TOOLS = new Set([
   'inxi'
 ])
 
-export const READ_ONLY_GIT_SUBCOMMANDS = new Set([
+const READ_ONLY_GIT_SUBCOMMANDS = new Set([
   'status',
   'log',
   'diff',
@@ -1345,12 +1343,12 @@ export function updatePersonalityConfig(
   }
 }
 
-export interface ConfigTemplateSubKey {
+interface ConfigTemplateSubKey {
   key: string
   line: string
 }
 
-export interface ConfigTemplateSection {
+interface ConfigTemplateSection {
   key: string
   raw: string
   commentedRaw: string
@@ -1377,7 +1375,7 @@ function toCommentedBlock(raw: string): string {
     .join('\n')
 }
 
-export function parseConfigTemplateSections(templateText: string): ConfigTemplateSection[] {
+function parseConfigTemplateSections(templateText: string): ConfigTemplateSection[] {
   const blocks = templateText.trim().split(/\r?\n\s*\r?\n/)
   const sections: ConfigTemplateSection[] = []
 

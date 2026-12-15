@@ -21,7 +21,7 @@ export function isTemplatePlaceholder(text?: string): boolean {
   return /<[a-zA-Z0-9_-]+>/.test(text.trim())
 }
 
-export function sanitizeYaml(yaml: string): string {
+function sanitizeYaml(yaml: string): string {
   return yaml
     .split('\n')
     .map(line => {

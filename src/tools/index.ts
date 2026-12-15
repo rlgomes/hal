@@ -28,25 +28,9 @@ export {
   selectToolsForInput,
   isRecipeTeachingIntent
 } from './router'
-export type { ToolSelectionOptions } from './router'
-export { readTerminalScreen } from './screen'
-export type {
-  ScreenReadOptions,
-  ScreenSnapshot,
-  ScreenReader
-} from './screen'
-export {
-  matchDirectTabIntent,
-  executeDirectTabIntent
-} from './tabs'
-export type {
-  DirectTabIntent,
-  TabCloseResult,
-  TabController,
-  TabInfo,
-  TabMoveResult,
-  TabMoveTarget
-} from './tabs'
+export type { ScreenReader } from './screen'
+export { executeDirectTabIntent } from './tabs'
+export type { TabController } from './tabs'
 
 export interface ToolContext {
   memoryManager: MemoryManager

@@ -16,7 +16,7 @@ export interface TabCloseResult {
   remaining: TabInfo[]
 }
 
-export interface TabMoveTarget {
+interface TabMoveTarget {
   index?: number
   label?: string
   position?: number
@@ -31,7 +31,7 @@ export interface TabMoveResult {
   moved: boolean
 }
 
-export interface TabRenameTarget {
+interface TabRenameTarget {
   index?: number
   label?: string
   name: string

@@ -190,7 +190,7 @@ export function buildPersonalityPrompt(personality: ResolvedPersonality): string
   return lines.join('\n')
 }
 
-export type WatchEventType =
+type WatchEventType =
   | 'force_push'
   | 'destructive_command'
   | 'sudo_command'

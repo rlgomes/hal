@@ -63,7 +63,7 @@ export type TabShortcutAction = TabAction
 
 export { extractProgramName }
 
-export const TAB_TITLE_MAX_WIDTH = 30
+const TAB_TITLE_MAX_WIDTH = 30
 
 export function formatTabLabel(
   cwd: string,

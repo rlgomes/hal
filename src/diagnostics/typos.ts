@@ -7,7 +7,7 @@ export interface TypoCorrection {
   label: string
 }
 
-export const COMMON_COMMANDS: string[] = [
+const COMMON_COMMANDS: string[] = [
   'apt',
   'apt-get',
   'awk',
@@ -106,7 +106,7 @@ export const COMMON_COMMANDS: string[] = [
   'zip'
 ]
 
-export const KNOWN_CLI_SUBCOMMANDS: Record<string, string[]> = {
+const KNOWN_CLI_SUBCOMMANDS: Record<string, string[]> = {
   cargo: [
     'add',
     'bench',

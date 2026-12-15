@@ -14,7 +14,7 @@ export function isMockLLM(): boolean {
   return process.env.MOCK_LLM === 'true' || process.env.CI === 'true'
 }
 
-export function getCoverageDir(): string {
+function getCoverageDir(): string {
   const dir = process.env.NODE_V8_COVERAGE
     ? path.resolve(process.env.NODE_V8_COVERAGE)
     : path.resolve(process.cwd(), 'coverage/tmp')

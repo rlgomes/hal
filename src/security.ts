@@ -12,7 +12,7 @@ import {
   SystemMessage
 } from '@langchain/core/messages'
 
-export type SecurityRiskLevel = 'none' | 'low' | 'medium' | 'high' | 'critical'
+type SecurityRiskLevel = 'none' | 'low' | 'medium' | 'high' | 'critical'
 
 export interface SecurityIssue {
   type: 'homoglyph' | 'invisible_character' | 'bidi_override' | 'pastejacking' | 'destructive_command' | 'pipe_to_shell' | 'sensitive_file_access' | 'custom_pattern' | 'blocked_command' | 'llm_flagged'
@@ -34,12 +34,12 @@ export interface SecurityCheckResult {
   suggestedAction?: string
 }
 
-export interface HomoglyphInfo {
+interface HomoglyphInfo {
   resembles: string
   name: string
 }
 
-export const HOMOGLYPH_MAP: Record<string, HomoglyphInfo> = {
+const HOMOGLYPH_MAP: Record<string, HomoglyphInfo> = {
   // Cyrillic small letters
   '\u0430': { resembles: 'a', name: 'Cyrillic Small Letter A' },
   '\u0410': { resembles: 'A', name: 'Cyrillic Capital Letter A' },
@@ -136,7 +136,7 @@ export const HOMOGLYPH_MAP: Record<string, HomoglyphInfo> = {
   '\u3000': { resembles: ' ', name: 'Ideographic Space' }
 }
 
-export const INVISIBLE_CHARS: Record<string, string> = {
+const INVISIBLE_CHARS: Record<string, string> = {
   '\u200B': 'Zero-Width Space',
   '\u200C': 'Zero-Width Non-Joiner',
   '\u200D': 'Zero-Width Joiner',
@@ -147,7 +147,7 @@ export const INVISIBLE_CHARS: Record<string, string> = {
   '\u200F': 'Right-to-Left Mark'
 }
 
-export const BIDI_OVERRIDES: Record<string, string> = {
+const BIDI_OVERRIDES: Record<string, string> = {
   '\u202A': 'Left-to-Right Embedding (LRE)',
   '\u202B': 'Right-to-Left Embedding (RLE)',
   '\u202C': 'Pop Directional Formatting (PDF)',
@@ -167,7 +167,7 @@ interface DangerousRule {
   message: string
 }
 
-export const DANGEROUS_RULES: DangerousRule[] = [
+const DANGEROUS_RULES: DangerousRule[] = [
   {
     id: 'rm-rf-root-home',
     pattern: /\brm\s+.*(-[a-zA-Z]*r[a-zA-Z]*f|-rf|-fr)\s+.*(\/|\/\*|~|\$HOME|\.\*)/i,
@@ -542,7 +542,7 @@ export function formatSecurityAlert(command: string, result: SecurityCheckResult
   return output
 }
 
-export function formatSecurityDialogAlert(command: string, result: SecurityCheckResult): string {
+function formatSecurityDialogAlert(command: string, result: SecurityCheckResult): string {
   const header = 'Hal detected potentially harmful or deceptive command execution!'
   const cmdDisplay = `  Command: ${command}`
   const issueLines = result.issues.map(issue => {

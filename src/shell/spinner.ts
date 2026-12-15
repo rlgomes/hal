@@ -4,7 +4,7 @@ import { StatusBarPosition } from '../config'
 
 export type SpinnerColor = 'green' | 'orange' | 'yellow' | 'red'
 export type SpinnerStatus = 'Watching' | 'Working' | 'Thinking' | 'Waiting' | 'Ask' | 'Response' | 'Failed' | 'Listening' | 'Running' | 'Error' | 'Warning'
-export type ChatHistoryRole = 'user' | 'hal' | 'action'
+type ChatHistoryRole = 'user' | 'hal' | 'action'
 export type TerminalTheme = 'light' | 'dark'
 
 export interface ChatHistoryLine {

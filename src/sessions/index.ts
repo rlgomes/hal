@@ -17,8 +17,6 @@ import {
   isProcessAlive
 } from '../mcp/registry'
 
-export type { SavedTabAppState }
-
 const SESSION_FILE = 'session.json'
 const SCREEN_FILE = 'screen.ansi'
 const TABS_DIR = 'tabs'
@@ -44,7 +42,7 @@ const RESTORE_INTERPRETERS = new Set([
   'tsx'
 ])
 
-export interface SavedTabMeta {
+interface SavedTabMeta {
   id: string
   cwd: string
   promptHistory: string[]
@@ -156,7 +154,7 @@ export interface SessionEvent {
   [key: string]: unknown
 }
 
-export function getSessionEventLogPath(id: string): string {
+function getSessionEventLogPath(id: string): string {
   return path.join(getSessionDir(id), 'events.jsonl')
 }
 
