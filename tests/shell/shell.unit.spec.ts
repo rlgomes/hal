@@ -1162,6 +1162,40 @@ describe('ShellSession unit tests', () => {
     session.terminate()
   })
 
+  it('tracks per-tab claude session IDs across explicit args and cwd session files', async () => {
+    const claudeUuid1 = '11111111-1111-4111-8111-111111111111'
+    const claudeUuid2 = '22222222-2222-4222-8222-222222222222'
+    const tabStateDir = path.join(tmpDir, 'tab-state')
+    const fakeClaudeDir = path.join(tmpDir, 'fake-claude')
+    const cwd = tmpDir
+    const encoded = cwd.replace(/[^a-zA-Z0-9-]/g, '-')
+    const projDir = path.join(fakeClaudeDir, 'projects', encoded)
+    fs.mkdirSync(projDir, { recursive: true })
+    fs.writeFileSync(path.join(projDir, `${claudeUuid1}.jsonl`), '{}\n')
+    fs.writeFileSync(path.join(projDir, `${claudeUuid2}.jsonl`), '{}\n')
+
+    const { session, raw } = createSession(tmpDir, {
+      cwd,
+      tabStateDir,
+      getClaimedClaudeSessionIds: () => new Set([claudeUuid1])
+    })
+    sessionsToCleanup.push(session)
+    await session.start()
+
+    const internal = raw as unknown as { handleShellCommandStart: (cmd: string) => void }
+    vi.spyOn(raw, 'getShellCwd').mockReturnValue(cwd)
+    internal.handleShellCommandStart(`claude --resume ${claudeUuid1}`)
+    expect(session.getClaudeSessionId()).toBe(claudeUuid1)
+    expect(session.getAppState(`claude --resume ${claudeUuid1}`)).toEqual({ claudeSessionId: claudeUuid1 })
+
+    // Launching plain `claude` discovers unclaimed session UUID_2
+    internal.handleShellCommandStart('claude')
+    expect(session.refreshClaudeSessionId(fakeClaudeDir)).toBe(claudeUuid2)
+    expect(session.getClaudeSessionId()).toBe(claudeUuid2)
+
+    session.terminate()
+  })
+
   it('supports managed scrollback with pinned status bar, mouse wheel, keyboard scroll, overlay scroll, and inner-app mouse forwarding', async () => {
     const origIsTTY = process.stdout.isTTY
     Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true })

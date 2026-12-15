@@ -133,14 +133,20 @@ import {
   SavedTabAppState,
   buildShellVimWrappers,
   clearStoredAgyConversationId,
+  clearStoredClaudeSessionId,
   ensureVimHelperScript,
   extractAgyConversationIdFromArgs,
+  extractClaudeSessionIdFromArgs,
   findExistingVimSessionFile,
   listAgyConversationsAsync,
+  listClaudeSessionsForCwd,
   readStoredAgyConversationId,
+  readStoredClaudeSessionId,
   selectAgyConversationForTab,
+  selectClaudeSessionForTab,
   splitCommandArgs,
-  writeStoredAgyConversationId
+  writeStoredAgyConversationId,
+  writeStoredClaudeSessionId
 } from '../sessions/restore'
 import {
   PersistentSessionOptions,
@@ -349,6 +355,7 @@ export interface ShellOptions extends LLMOptions {
   onSessionDirty?: (includeScreen?: boolean) => void
   agyListRunner?: AgyListRunner
   getClaimedAgyConversationIds?: (excludeSessionId: string) => Set<string>
+  getClaimedClaudeSessionIds?: (excludeSessionId: string) => Set<string>
 }
 
 function normalizeSingleEnhancedKey(
@@ -564,6 +571,10 @@ export class ShellSession implements InteractionHandler {
   private agyListRunner: AgyListRunner
   private hasCustomAgyListRunner = false
   private getClaimedAgyConversationIds?: (excludeSessionId: string) => Set<string>
+  private claudeSessionId?: string
+  private claudePreLaunchIds?: Set<string>
+  private claudeFollowUpTimer: NodeJS.Timeout | null = null
+  private getClaimedClaudeSessionIds?: (excludeSessionId: string) => Set<string>
   private onSessionDirtyCallback?: (includeScreen?: boolean) => void
   private checkpointTimer: NodeJS.Timeout | null = null
   private dirtyPersistTimer: NodeJS.Timeout | null = null
@@ -617,6 +628,7 @@ export class ShellSession implements InteractionHandler {
     this.agyListRunner = options.agyListRunner ?? listAgyConversationsAsync
     this.hasCustomAgyListRunner = Boolean(options.agyListRunner)
     this.getClaimedAgyConversationIds = options.getClaimedAgyConversationIds
+    this.getClaimedClaudeSessionIds = options.getClaimedClaudeSessionIds
     this.onSessionDirtyCallback = options.onSessionDirty
     this.restoredScreen = options.restoredScreen ?? options.persistentSession?.saved?.screen ?? ''
     this.promptHistory = [...(options.restoredPromptHistory ?? options.persistentSession?.saved?.promptHistory ?? [])]
@@ -627,6 +639,10 @@ export class ShellSession implements InteractionHandler {
       this.agyConversationId = restoredAppState?.agyConversationId ??
         extractAgyConversationIdFromArgs(splitCommandArgs(parsedRestored.args)) ??
         readStoredAgyConversationId(this.tabStateDir)
+    } else if (parsedRestored?.program === 'claude') {
+      this.claudeSessionId = restoredAppState?.claudeSessionId ??
+        extractClaudeSessionIdFromArgs(splitCommandArgs(parsedRestored.args)) ??
+        readStoredClaudeSessionId(this.tabStateDir)
     }
     this.pendingRestoredCommand = resolveRestoredCommand(
       rawRestoredCommand,
@@ -827,11 +843,16 @@ export class ShellSession implements InteractionHandler {
     return this.agyConversationId
   }
 
+  getClaudeSessionId(): string | undefined {
+    return this.claudeSessionId
+  }
+
   getAppState(runningCommandOverride?: string): SavedTabAppState | undefined {
     const runningCommand = runningCommandOverride ?? this.getRunningCommand()
     const parsed = runningCommand ? extractCommandProgram(runningCommand) : null
     let vimSessionFile: string | undefined
     let agyConversationId: string | undefined
+    let claudeSessionId: string | undefined
 
     if (!parsed) return undefined
 
@@ -841,15 +862,20 @@ export class ShellSession implements InteractionHandler {
       agyConversationId = this.agyConversationId ??
         extractAgyConversationIdFromArgs(splitCommandArgs(parsed.args)) ??
         readStoredAgyConversationId(this.tabStateDir)
+    } else if (parsed.program === 'claude') {
+      claudeSessionId = this.claudeSessionId ??
+        extractClaudeSessionIdFromArgs(splitCommandArgs(parsed.args)) ??
+        readStoredClaudeSessionId(this.tabStateDir)
     }
 
-    if (!vimSessionFile && !agyConversationId) {
+    if (!vimSessionFile && !agyConversationId && !claudeSessionId) {
       return undefined
     }
 
     return {
       ...(vimSessionFile ? { vimSessionFile } : {}),
-      ...(agyConversationId ? { agyConversationId } : {})
+      ...(agyConversationId ? { agyConversationId } : {}),
+      ...(claudeSessionId ? { claudeSessionId } : {})
     }
   }
 
@@ -951,6 +977,41 @@ export class ShellSession implements InteractionHandler {
     }
   }
 
+  refreshClaudeSessionId(claudeDir?: string): string | undefined {
+    const command = this.activeShellCommand ?? this.getRunningCommand()
+    const parsed = command ? extractCommandProgram(command) : null
+
+    if (this.isCleanedUp || !parsed || parsed.program !== 'claude') {
+      return undefined
+    }
+
+    const explicitId = extractClaudeSessionIdFromArgs(splitCommandArgs(parsed.args))
+    if (explicitId && !this.claudeSessionId) {
+      this.claudeSessionId = explicitId
+      if (this.tabStateDir) {
+        writeStoredClaudeSessionId(this.tabStateDir, explicitId)
+      }
+      this.notifySessionDirty(false)
+      return explicitId
+    }
+
+    const entries = listClaudeSessionsForCwd(this.getShellCwd(), claudeDir)
+    const claimedIds = this.getClaimedClaudeSessionIds?.(this.sessionId) ?? new Set<string>()
+    const selected = selectClaudeSessionForTab(entries, {
+      claimedIds,
+      previousIds: this.claudePreLaunchIds,
+      currentId: this.claudeSessionId
+    })
+    if (selected && selected !== this.claudeSessionId) {
+      this.claudeSessionId = selected
+      if (this.tabStateDir) {
+        writeStoredClaudeSessionId(this.tabStateDir, selected)
+      }
+      this.notifySessionDirty(false)
+    }
+    return this.claudeSessionId
+  }
+
   private handleShellCommandStart(command: string): void {
     const parsed = extractCommandProgram(command)
     let explicitId: string | undefined
@@ -960,6 +1021,10 @@ export class ShellSession implements InteractionHandler {
     if (this.agyFollowUpTimer) {
       clearTimeout(this.agyFollowUpTimer)
       this.agyFollowUpTimer = null
+    }
+    if (this.claudeFollowUpTimer) {
+      clearTimeout(this.claudeFollowUpTimer)
+      this.claudeFollowUpTimer = null
     }
 
     if (parsed?.program === 'agy') {
@@ -981,9 +1046,33 @@ export class ShellSession implements InteractionHandler {
           this.agyFollowUpTimer.unref?.()
         }).catch(() => {})
       }
+      this.claudeSessionId = undefined
+      this.claudePreLaunchIds = undefined
+    } else if (parsed?.program === 'claude') {
+      explicitId = extractClaudeSessionIdFromArgs(splitCommandArgs(parsed.args))
+      if (explicitId) {
+        this.claudeSessionId = explicitId
+        this.claudePreLaunchIds = undefined
+        if (this.tabStateDir) {
+          writeStoredClaudeSessionId(this.tabStateDir, explicitId)
+        }
+      } else {
+        this.claudeSessionId = undefined
+        const preEntries = listClaudeSessionsForCwd(this.getShellCwd())
+        this.claudePreLaunchIds = new Set(preEntries.map(entry => entry.id))
+        this.claudeFollowUpTimer = setTimeout(() => {
+          this.claudeFollowUpTimer = null
+          this.refreshClaudeSessionId()
+        }, isMockLLM() ? 25 : 2000)
+        this.claudeFollowUpTimer.unref?.()
+      }
+      this.agyConversationId = undefined
+      this.agyPreLaunchIds = undefined
     } else {
       this.agyConversationId = undefined
       this.agyPreLaunchIds = undefined
+      this.claudeSessionId = undefined
+      this.claudePreLaunchIds = undefined
     }
 
     this.notifySessionDirty(false)
@@ -2103,15 +2192,22 @@ export class ShellSession implements InteractionHandler {
     this.cachedForegroundRunningAt = Date.now()
     this.cachedForegroundProgram = undefined
     this.cachedForegroundProgramAt = this.cachedForegroundRunningAt
-    const hadActiveCommand = Boolean(this.activeShellCommand || this.agyConversationId)
+    const hadActiveCommand = Boolean(this.activeShellCommand || this.agyConversationId || this.claudeSessionId)
     this.activeShellCommand = undefined
     this.agyConversationId = undefined
     this.agyPreLaunchIds = undefined
+    this.claudeSessionId = undefined
+    this.claudePreLaunchIds = undefined
     if (this.agyFollowUpTimer) {
       clearTimeout(this.agyFollowUpTimer)
       this.agyFollowUpTimer = null
     }
+    if (this.claudeFollowUpTimer) {
+      clearTimeout(this.claudeFollowUpTimer)
+      this.claudeFollowUpTimer = null
+    }
     clearStoredAgyConversationId(this.tabStateDir)
+    clearStoredClaudeSessionId(this.tabStateDir)
     this.lastExitCode = exitCode
     if (this.pendingRestoredCommand) {
       this.scheduleRestoredCommandFlush(isMockLLM() ? 50 : 200)
