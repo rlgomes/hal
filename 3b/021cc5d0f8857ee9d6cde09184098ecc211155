@@ -1,0 +1,46 @@
+package-lock.json
+  h_f290e669d7cd1b 1867,1877,2607,2620,3552,3670-3673,3676,3679-3682,3685,5211,5496-5499,5687
+src/brain/personality.ts
+  h_f290e669d7cd1b 193
+src/config.ts
+  h_f290e669d7cd1b 167-168,278,284,299,314,346,532,548,561,594,768,856,1346,1351,1378
+src/diagnostics/index.ts
+  h_f290e669d7cd1b 3
+src/diagnostics/typos.ts
+  h_f290e669d7cd1b 10,109
+src/recipes/index.ts
+  h_f290e669d7cd1b 135
+src/routines/format.ts
+  h_f290e669d7cd1b 24
+src/security.ts
+  h_f290e669d7cd1b 15,37,42,139,150,170,545
+src/sessions/index.ts
+  h_f290e669d7cd1b 45,157
+src/sessions/restore.ts
+  h_f290e669d7cd1b 38-39
+src/shell/index.ts
+  h_f290e669d7cd1b 259
+src/shell/spinner.ts
+  h_f290e669d7cd1b 7
+src/shell/tabs.ts
+  h_f290e669d7cd1b 66
+src/tools/index.ts
+  h_f290e669d7cd1b 31-33
+src/tools/skills.ts
+  h_f290e669d7cd1b 19
+src/tools/tabs.ts
+  h_f290e669d7cd1b 19,34
+tests/util.ts
+  h_f290e669d7cd1b 17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3b021cc5d0f8857ee9d6cde09184098ecc211155",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
