@@ -24,7 +24,7 @@ import {
 import type { Terminal as TerminalType } from '@xterm/headless'
 import chalk from 'chalk'
 import { formatHalBuildInfo } from '../build-info'
-import { UpdateCheckResult, checkForHalUpdate, runHalUpdate } from '../update'
+import { UpdateCheckResult, checkForHalUpdate, isDevVersion, runHalUpdate } from '../update'
 import {
   LLMOptions,
   isMockLLM
@@ -3404,7 +3404,13 @@ export class ShellSession implements InteractionHandler {
       }
       this.availableUpdate = result
       if (!result.updateAvailable) {
-        this.spinner.addChatResponse(`Hal v${result.currentVersion} is already up to date.`)
+        if (isDevVersion(result.currentVersion)) {
+          this.spinner.addChatResponse(
+            `Running dev build (v${result.currentVersion}); latest GitHub release is v${result.latestVersion}.`
+          )
+        } else {
+          this.spinner.addChatResponse(`Hal v${result.currentVersion} is already up to date.`)
+        }
         return
       }
       if (checkOnly) {

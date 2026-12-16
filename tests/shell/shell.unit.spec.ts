@@ -1067,8 +1067,9 @@ describe('ShellSession unit tests', () => {
 
   it('exposes build info and opens the info dialog via /info or version queries', async () => {
     const info = getHalBuildInfo()
-    expect(info.version).toBe('0.1.0')
-    expect(formatHalBuildInfo(info)).toContain('Hal v0.1.0')
+    expect(info.isDev).toBe(true)
+    expect(info.version).toMatch(/^0\.1\.0-dev\+/)
+    expect(formatHalBuildInfo(info)).toContain('Hal v0.1.0-dev+')
 
     expect(isBuildInfoQuery('/info')).toBe(true)
     expect(isBuildInfoQuery('/version')).toBe(true)

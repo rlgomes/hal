@@ -35,6 +35,10 @@ export function normalizeVersion(version: string): string {
   return version.trim().replace(/^v/i, '')
 }
 
+export function isDevVersion(version: string): boolean {
+  return /-dev(?:[+.].*)?$/i.test(normalizeVersion(version))
+}
+
 export function compareSemver(a: string, b: string): number {
   const parse = (v: string): [number, number, number] => {
     const [major = '0', minor = '0', patch = '0'] = normalizeVersion(v).split('-')[0].split('.')
