@@ -119,6 +119,16 @@ test('findCommandTypoCorrection ignores valid commands that fail for runtime rea
   expect(findCommandTypoCorrection('completelyunrecognizedcommandxyz', '', 127)).toBeNull()
 })
 
+test('findCommandTypoCorrection handles zsh correct suggestions', () => {
+  const zshFix = findCommandTypoCorrection(
+    'gti status',
+    "zsh: correct 'gti' to 'git' [nyae]?",
+    127
+  )
+  expect(zshFix).not.toBeNull()
+  expect(zshFix?.corrected).toBe('git status')
+})
+
 test('findCommandTypoCorrection handles shell suggestion messages and custom tools', () => {
   // zsh: correct 'gti' to 'git' [nyae]?
   const zshFix = findCommandTypoCorrection('gti branch', 'zsh: correct \'gti\' to \'git\' [nyae]?', 1)
