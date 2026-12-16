@@ -1292,7 +1292,7 @@ export function updatePersonalityConfig(
     if (isPersonalityPreset(updates.preset)) {
       doc.setIn(['personality', 'preset'], updates.preset)
     } else {
-      throw new Error(`Invalid personality preset: "${updates.preset}". Valid presets: default, tars, hal9000, unix_purist, mentor`)
+      throw new Error(`Invalid personality preset: "${updates.preset}". Valid presets: default, tars, hal9000, unix_purist, mentor, noir, coach`)
     }
   }
 
@@ -1316,6 +1316,15 @@ export function updatePersonalityConfig(
     if (updates[trait] !== undefined) {
       const clamped = clampTrait(updates[trait], resolvedCurrent[trait])
       doc.setIn(['personality', trait], clamped)
+    }
+  }
+
+  if (updates.customPrompt !== undefined) {
+    const trimmedPrompt = typeof updates.customPrompt === 'string' ? updates.customPrompt.trim() : ''
+    if (trimmedPrompt) {
+      doc.setIn(['personality', 'customPrompt'], trimmedPrompt)
+    } else {
+      doc.deleteIn(['personality', 'customPrompt'])
     }
   }
 

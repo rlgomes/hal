@@ -12,12 +12,14 @@ import * as os from 'os'
 import {
   resolvePersonality,
   buildPersonalityPrompt,
+  buildContextualCommentaryPrompt,
   clampTrait,
   isPersonalityPreset,
   isCommentaryLevel,
   getCommentaryCooldownMs,
   classifyWatchEvent,
   generateWatchCommentary,
+  sanitizeCommentaryLine,
   PERSONALITY_PRESETS
 } from '../../src/brain/personality'
 import {
@@ -182,6 +184,31 @@ describe('Personality System', () => {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         updatePersonalityConfig({ preset: 'invalid_preset' as any }, tempConfig)
       }).toThrow('Invalid personality preset')
+    })
+
+    it('supports noir/coach presets, customPrompt persistence, and contextual commentary helpers', () => {
+      expect(isPersonalityPreset('noir')).toBe(true)
+      expect(isPersonalityPreset('coach')).toBe(true)
+
+      const updated = updatePersonalityConfig({
+        preset: 'noir',
+        commentary: 'active',
+        customPrompt: 'Speak like a 1940s detective.'
+      }, tempConfig)
+      expect(updated.personality.preset).toBe('noir')
+      expect(updated.personality.customPrompt).toBe('Speak like a 1940s detective.')
+      expect(buildPersonalityPrompt(updated.personality)).toContain('Custom Voice Instructions: Speak like a 1940s detective.')
+
+      const event = classifyWatchEvent('npm test', 0, 1200, 0)!
+      const prompt = buildContextualCommentaryPrompt(event, updated.personality, 'All 10 tests passed')
+      expect(prompt).toContain('Event: tests_passed')
+      expect(prompt).toContain('All 10 tests passed')
+      expect(sanitizeCommentaryLine('  "Nice work, detective.\nClean run."  ')).toBe('Nice work, detective. Clean run.')
+      expect(sanitizeCommentaryLine('   ')).toBeNull()
+      expect(sanitizeCommentaryLine('x'.repeat(120), 20)).toBe(`${'x'.repeat(19)}…`)
+
+      const cleared = updatePersonalityConfig({ customPrompt: '' }, tempConfig)
+      expect(cleared.personality.customPrompt).toBeUndefined()
     })
   })
 
