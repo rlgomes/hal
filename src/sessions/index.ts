@@ -46,6 +46,7 @@ interface SavedTabMeta {
   id: string
   cwd: string
   promptHistory: string[]
+  name?: string
   runningCommand?: string
   appState?: SavedTabAppState
 }
@@ -58,6 +59,7 @@ export interface SessionTabSaveRequest {
   id: string
   cwd: string
   promptHistory: string[]
+  name?: string
   screen?: string
   runningCommand?: string
   appState?: SavedTabAppState
@@ -356,10 +358,12 @@ function normalizeSessionMeta(raw: Partial<SessionMeta> & { id: string, cwd?: st
       .map(tab => {
         const runningCommand = normalizeRunningCommand(tab.runningCommand)
         const appState = normalizeAppState(tab.appState)
+        const name = typeof tab.name === 'string' && tab.name.trim() ? tab.name.trim() : undefined
         return {
           id: tab.id,
           cwd: typeof tab.cwd === 'string' ? tab.cwd : fallbackCwd,
           promptHistory: normalizePromptHistory(tab.promptHistory),
+          ...(name ? { name } : {}),
           ...(runningCommand ? { runningCommand } : {}),
           ...(appState ? { appState } : {})
         }
@@ -425,12 +429,14 @@ export function saveSession(request: SessionSaveRequest): SessionMeta {
       if (!isValidSessionId(tab.id)) {
         throw new Error(`Invalid tab id "${tab.id}": use letters, digits, '.', '_' or '-' (max 64 chars)`)
       }
+      const name = typeof tab.name === 'string' && tab.name.trim() ? tab.name.trim() : undefined
       const runningCommand = normalizeRunningCommand(tab.runningCommand)
       const appState = normalizeAppState(tab.appState)
       return {
         id: tab.id,
         cwd: tab.cwd,
         promptHistory: tab.promptHistory.slice(-MAX_PROMPT_HISTORY),
+        ...(name ? { name } : {}),
         ...(runningCommand ? { runningCommand } : {}),
         ...(appState ? { appState } : {}),
         ...(tab.screen !== undefined ? { screen: tab.screen } : {})
@@ -453,10 +459,11 @@ export function saveSession(request: SessionSaveRequest): SessionMeta {
     ...(activeTab.runningCommand ? { runningCommand: activeTab.runningCommand } : {}),
     ...(activeTab.appState ? { appState: activeTab.appState } : {}),
     activeTabIndex,
-    tabs: normalizedTabs.map(({ id, cwd, promptHistory, runningCommand, appState }) => ({
+    tabs: normalizedTabs.map(({ id, cwd, promptHistory, name, runningCommand, appState }) => ({
       id,
       cwd,
       promptHistory,
+      ...(name ? { name } : {}),
       ...(runningCommand ? { runningCommand } : {}),
       ...(appState ? { appState } : {})
     })),

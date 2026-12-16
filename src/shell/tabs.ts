@@ -451,6 +451,10 @@ export class TabManager {
       })
 
       this.sessions.push(session)
+      const restoredName = restoredTab?.name?.trim()
+      if (restoredName) {
+        this.customTabNames.set(session, restoredName)
+      }
       if (shouldActivate) {
         this.activeIndex = this.sessions.length - 1
       } else {
@@ -561,10 +565,12 @@ export class TabManager {
       const cwd = includeScreens
         ? session.getCwd()
         : session.getCachedCwd()
+      const name = this.customTabNames.get(session)
       return {
         id: session.getSessionId(),
         cwd,
         promptHistory: session.getPromptHistory(),
+        ...(name ? { name } : {}),
         ...(runningCommand ? { runningCommand } : {}),
         ...(appState ? { appState } : {}),
         ...(includeScreens ? { screen: session.getSerializedScreen() } : {})

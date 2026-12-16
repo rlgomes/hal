@@ -38,6 +38,7 @@ vi.mock('node-pty', () => ({
 
 import { TabManager, getTabKeyboardInitSequence } from '../../src/shell/tabs'
 import { getTabsConfig } from '../../src/config'
+import { loadSession } from '../../src/sessions'
 import { ShellSession } from '../../src/shell'
 import {
   executeDirectTabIntent,
@@ -815,6 +816,56 @@ describe('TabManager unit tests', () => {
     } finally {
       vi.useRealTimers()
       fs.rmSync(fakeClaudeDir, { recursive: true, force: true })
+    }
+  })
+
+  it('persists and restores custom tab names across session reloads', async () => {
+    const tmpSessionsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-tab-rename-restore-'))
+    const prevSessionsDir = process.env.HAL_SESSIONS_DIR
+    const sessionId = 'rename-restore-session'
+    process.env.HAL_SESSIONS_DIR = tmpSessionsDir
+
+    try {
+      const manager = new TabManager({ persistentSession: { id: sessionId } })
+      const rawManager = manager as unknown as {
+        exitHandler: () => void
+        getTabLabel: (session: ShellSession) => string
+      }
+
+      await manager.start()
+      await manager.createTab()
+      expect(manager.renameTab(0, 'backend')).toBe(true)
+      expect(manager.renameTab(1, 'frontend')).toBe(true)
+
+      const saved = loadSession(sessionId)
+      expect(saved).not.toBeNull()
+      expect(saved!.tabs[0].name).toBe('backend')
+      expect(saved!.tabs[1].name).toBe('frontend')
+
+      rawManager.exitHandler()
+
+      const restoredManager = new TabManager({
+        persistentSession: { id: sessionId, saved: saved! }
+      })
+      const rawRestored = restoredManager as unknown as {
+        exitHandler: () => void
+        getTabLabel: (session: ShellSession) => string
+      }
+
+      await restoredManager.start()
+      const restoredSessions = restoredManager.getSessions()
+      expect(restoredSessions).toHaveLength(2)
+      expect(rawRestored.getTabLabel(restoredSessions[0])).toBe('backend')
+      expect(rawRestored.getTabLabel(restoredSessions[1])).toBe('frontend')
+
+      rawRestored.exitHandler()
+    } finally {
+      if (prevSessionsDir === undefined) {
+        delete process.env.HAL_SESSIONS_DIR
+      } else {
+        process.env.HAL_SESSIONS_DIR = prevSessionsDir
+      }
+      fs.rmSync(tmpSessionsDir, { recursive: true, force: true })
     }
   })
 })
