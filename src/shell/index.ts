@@ -253,6 +253,17 @@ export function isBuildInfoQuery(query: string): boolean {
     || /^(?:hal\s+)?(?:version|build\s+info)$/.test(normalized)
 }
 
+export function isUpdateCheckQuery(query: string): boolean {
+  const normalized = query.trim().toLowerCase().replace(/[?!.]+$/g, '').trim()
+  if (!normalized) return false
+  if (normalized === '/update check' || normalized === '/update --check' || normalized === '/check-update') {
+    return true
+  }
+  return /^(?:please\s+)?(?:check(?:\s+for)?\s+(?:hal\s+)?updates?|update\s+check)$/.test(normalized)
+    || /^(?:are\s+there\s+(?:any\s+)?(?:hal\s+)?updates?(?:\s+available)?|is\s+there\s+(?:a\s+)?(?:new(?:er)?\s+(?:hal\s+)?(?:version|release|update)|an\s+update)(?:\s+available)?)$/.test(normalized)
+    || /^(?:any\s+(?:hal\s+)?updates?(?:\s+available)?|is\s+(?:hal|this)\s+up\s+to\s+date|am\s+i\s+(?:on|running)\s+the\s+latest(?:\s+(?:hal\s+)?version)?|do\s+i\s+have\s+the\s+latest(?:\s+(?:hal\s+)?version)?)$/.test(normalized)
+}
+
 export function hasMeaningfulTabActivity(raw: string): boolean {
   const withoutEscapes = stripAnsi(
     raw
@@ -3267,16 +3278,21 @@ export class ShellSession implements InteractionHandler {
       void this.handleUpdateCommand()
       return true
     }
+    if (isUpdateCheckQuery(query)) {
+      void this.handleUpdateCommand({ checkOnly: true, promptLabel: query.trim() })
+      return true
+    }
     if (cmd === '/help') {
       this.spinner.addChatPrompt('/help')
-      this.spinner.addChatResponse('Slash commands:\n/clear - Clear the chat window\n/reload - Restart Hal in place, restoring this session\n/tab new|close|next|previous|1-9|move <1-9|left|right> - Manage session tabs\n/shortcuts - Show configured keyboard shortcuts\n/info - Show Hal version and build details\n/update - Check for and install the latest Hal release\n/exit - Exit Hal and save this session for \'hal -r\'\n/help - Show available slash commands')
+      this.spinner.addChatResponse('Slash commands:\n/clear - Clear the chat window\n/reload - Restart Hal in place, restoring this session\n/tab new|close|next|previous|1-9|move <1-9|left|right> - Manage session tabs\n/shortcuts - Show configured keyboard shortcuts\n/info - Show Hal version and build details\n/update [check] - Check for updates or install the latest Hal release\n/exit - Exit Hal and save this session for \'hal -r\'\n/help - Show available slash commands')
       return true
     }
     return false
   }
 
-  private async handleUpdateCommand(): Promise<void> {
-    this.spinner.addChatPrompt('/update')
+  private async handleUpdateCommand(options?: { checkOnly?: boolean, promptLabel?: string }): Promise<void> {
+    const checkOnly = options?.checkOnly === true
+    this.spinner.addChatPrompt(options?.promptLabel || (checkOnly ? '/update check' : '/update'))
     try {
       const result = await checkForHalUpdate({ force: true })
       if (!result) {
@@ -3286,6 +3302,12 @@ export class ShellSession implements InteractionHandler {
       this.availableUpdate = result
       if (!result.updateAvailable) {
         this.spinner.addChatResponse(`Hal v${result.currentVersion} is already up to date.`)
+        return
+      }
+      if (checkOnly) {
+        this.spinner.addChatResponse(
+          `Update available: Hal v${result.latestVersion} (current: v${result.currentVersion}).\nRelease: ${result.releaseUrl}\nRun /update to install.`
+        )
         return
       }
       this.spinner.addChatResponse(`Updating Hal from v${result.currentVersion} to v${result.latestVersion}...`)

@@ -7,9 +7,13 @@ const { spawnSyncMock } = vi.hoisted(() => ({
   spawnSyncMock: vi.fn(() => ({ status: 0 }))
 }))
 
-vi.mock('child_process', () => ({
-  spawnSync: spawnSyncMock
-}))
+vi.mock('child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('child_process')>()
+  return {
+    ...actual,
+    spawnSync: spawnSyncMock
+  }
+})
 
 import {
   checkForHalUpdate,
@@ -18,6 +22,7 @@ import {
   normalizeVersion,
   runHalUpdate
 } from '../src/update'
+import { isUpdateCheckQuery } from '../src/shell'
 
 describe('update helpers', () => {
   let tmpDir: string
@@ -112,5 +117,22 @@ describe('update helpers', () => {
 
     spawnSyncMock.mockReturnValue({ status: null as unknown as number })
     expect(runHalUpdate()).toBe(1)
+  })
+
+  it('recognizes slash commands and natural prompts for checking updates', () => {
+    expect(isUpdateCheckQuery('/update check')).toBe(true)
+    expect(isUpdateCheckQuery('/update --check')).toBe(true)
+    expect(isUpdateCheckQuery('/check-update')).toBe(true)
+    expect(isUpdateCheckQuery('check for updates')).toBe(true)
+    expect(isUpdateCheckQuery('Check for Hal updates?')).toBe(true)
+    expect(isUpdateCheckQuery('are there any updates available?')).toBe(true)
+    expect(isUpdateCheckQuery('is there a newer version?')).toBe(true)
+    expect(isUpdateCheckQuery('is hal up to date?')).toBe(true)
+    expect(isUpdateCheckQuery('am i running the latest version?')).toBe(true)
+
+    expect(isUpdateCheckQuery('')).toBe(false)
+    expect(isUpdateCheckQuery('/update')).toBe(false)
+    expect(isUpdateCheckQuery('update my npm packages')).toBe(false)
+    expect(isUpdateCheckQuery('what version are you running?')).toBe(false)
   })
 })
