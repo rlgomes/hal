@@ -1,0 +1,113 @@
+import { tool } from '@langchain/core/tools'
+import { z } from 'zod'
+import type { ToolContext } from './index'
+
+export interface ShellControlHandler {
+  clearChat: () => void
+  reloadHal: () => void
+  exitHal: () => void
+  getShortcutsText: () => string
+  getHelpText: () => string
+  runUpdate: (checkOnly: boolean) => Promise<void>
+}
+
+export function getShellControlTools(context: ToolContext) {
+  const clearChatTool = tool(
+    async () => {
+      if (!context.shellControl) {
+        return 'Chat clearing is not available in this session.'
+      }
+      context.shellControl.clearChat()
+      return 'Cleared the chat window and rotated conversation history.'
+    },
+    {
+      name: 'clear_chat',
+      description: 'Clear the Hal chat window and reset the current conversation history (equivalent to /clear).',
+      schema: z.object({})
+    }
+  )
+
+  const reloadHalTool = tool(
+    async () => {
+      if (!context.shellControl) {
+        return 'Reloading Hal is not available in this session.'
+      }
+      context.shellControl.reloadHal()
+      return 'Reloading Hal in place and restoring this session.'
+    },
+    {
+      name: 'reload_hal',
+      description: 'Restart Hal in place while restoring the current session and tabs (equivalent to /reload).',
+      schema: z.object({})
+    }
+  )
+
+  const exitHalTool = tool(
+    async () => {
+      if (!context.shellControl) {
+        return 'Exiting Hal is not available in this session.'
+      }
+      context.shellControl.exitHal()
+      return 'Exiting Hal and saving the current session.'
+    },
+    {
+      name: 'exit_hal',
+      description: 'Exit Hal and save the current session so it can be resumed with "hal -r" (equivalent to /exit).',
+      schema: z.object({})
+    }
+  )
+
+  const showShortcutsTool = tool(
+    async () => {
+      if (!context.shellControl) {
+        return 'Shortcut information is not available in this session.'
+      }
+      return context.shellControl.getShortcutsText()
+    },
+    {
+      name: 'show_shortcuts',
+      description: 'Show the configured keyboard shortcuts for Hal chat, diagnostics, and tabs (equivalent to /shortcuts).',
+      schema: z.object({})
+    }
+  )
+
+  const showHelpTool = tool(
+    async () => {
+      if (!context.shellControl) {
+        return 'Help text is not available in this session.'
+      }
+      return context.shellControl.getHelpText()
+    },
+    {
+      name: 'show_help',
+      description: 'Show available Hal slash commands and capabilities (equivalent to /help).',
+      schema: z.object({})
+    }
+  )
+
+  const updateHalTool = tool(
+    async ({ checkOnly }: { checkOnly?: boolean }) => {
+      if (!context.shellControl) {
+        return 'Hal update is not available in this session.'
+      }
+      await context.shellControl.runUpdate(Boolean(checkOnly))
+      return checkOnly ? 'Checked for Hal updates.' : 'Started Hal update.'
+    },
+    {
+      name: 'update_hal',
+      description: 'Check for a new Hal release or install the latest update (equivalent to /update or /update check).',
+      schema: z.object({
+        checkOnly: z.boolean().optional().describe('Set to true to only check for updates without installing')
+      })
+    }
+  )
+
+  return [
+    clearChatTool,
+    reloadHalTool,
+    exitHalTool,
+    showShortcutsTool,
+    showHelpTool,
+    updateHalTool
+  ]
+}
