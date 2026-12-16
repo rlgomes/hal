@@ -1066,10 +1066,12 @@ describe('ShellSession unit tests', () => {
   })
 
   it('exposes build info and opens the info dialog via /info or version queries', async () => {
+    const pkg = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf-8')) as { version: string }
+    const escapedVersion = pkg.version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     const info = getHalBuildInfo()
     expect(info.isDev).toBe(true)
-    expect(info.version).toMatch(/^0\.1\.0-dev\+/)
-    expect(formatHalBuildInfo(info)).toContain('Hal v0.1.0-dev+')
+    expect(info.version).toMatch(new RegExp(`^${escapedVersion}-dev\\+`))
+    expect(formatHalBuildInfo(info)).toContain(`Hal v${pkg.version}-dev+`)
 
     expect(isBuildInfoQuery('/info')).toBe(true)
     expect(isBuildInfoQuery('/version')).toBe(true)
