@@ -30,10 +30,16 @@ import {
   isMockLLM
 } from '../llm'
 import { Brain } from '../brain'
+import { HumanMessage, SystemMessage } from '@langchain/core/messages'
 import {
+  buildContextualCommentaryMessages,
   classifyWatchEvent,
   generateWatchCommentary,
-  getCommentaryCooldownMs
+  getCommentaryCooldownMs,
+  isCommentaryLevel,
+  isPersonalityPreset,
+  PersonalityConfig,
+  sanitizeCommentaryLine
 } from '../brain/personality'
 import {
   RecipeRunResult,
@@ -74,6 +80,7 @@ import {
   ResolvedSecurityConfig,
   getSecurityConfig,
   getPersonalityConfig,
+  updatePersonalityConfig,
   getMissingConfigOptions,
   DiagnosticsConfig,
   ResolvedDiagnosticsConfig,
@@ -2328,14 +2335,49 @@ export class ShellSession implements InteractionHandler {
       return
     }
 
-    const quip = generateWatchCommentary(event, personality)
-    if (!quip) {
+    const fallbackQuip = generateWatchCommentary(event, personality)
+    if (!fallbackQuip) {
       return
     }
 
     this.lastCommentaryAtMs = now
-    this.spinner.say(quip, {
-      color: exitCode !== 0 ? 'orange' : 'green',
+    const color = exitCode !== 0 ? 'orange' : 'green'
+
+    if (!isMockLLM() && this.brain?.llm) {
+      void this.getScreenText({ maxLines: 20 })
+        .then((snapshot) => snapshot.text || this.lastCommand?.output || '')
+        .catch(() => this.lastCommand?.output || '')
+        .then((consoleOutput) => {
+          const { system, user } = buildContextualCommentaryMessages(event, personality, {
+            seedQuip: fallbackQuip,
+            consoleOutput
+          })
+          return this.brain!.llm.invoke([
+            new SystemMessage(system),
+            new HumanMessage(user)
+          ])
+        })
+        .then((response) => {
+          const text = typeof response === 'string'
+            ? response
+            : (typeof response?.content === 'string' ? response.content : '')
+          const contextual = sanitizeCommentaryLine(text)
+          if (!this.isActive || this.isProcessing || this.isPromptMode || this.spinner.isShowingResponse()) {
+            return
+          }
+          this.spinner.say(contextual || fallbackQuip, { color, ttlMs: 8000 })
+        })
+        .catch(() => {
+          if (!this.isActive || this.isProcessing || this.isPromptMode || this.spinner.isShowingResponse()) {
+            return
+          }
+          this.spinner.say(fallbackQuip, { color, ttlMs: 8000 })
+        })
+      return
+    }
+
+    this.spinner.say(fallbackQuip, {
+      color,
       ttlMs: 8000
     })
   }
@@ -3385,12 +3427,63 @@ export class ShellSession implements InteractionHandler {
       void this.handleUpdateCommand({ checkOnly: true, promptLabel: query.trim() })
       return true
     }
+    if (cmd === '/personality' || cmd.startsWith('/personality ') || cmd === '/mood' || cmd.startsWith('/mood ')) {
+      this.handlePersonalityCommand(query.trim())
+      return true
+    }
     if (cmd === '/help') {
       this.spinner.addChatPrompt('/help')
-      this.spinner.addChatResponse('Slash commands:\n/clear - Clear the chat window\n/reload - Restart Hal in place, restoring this session\n/tab new|close|next|previous|1-9|move <1-9|left|right> - Manage session tabs\n/shortcuts - Show configured keyboard shortcuts\n/info - Show Hal version and build details\n/update [check] - Check for updates or install the latest Hal release\n/exit - Exit Hal and save this session for \'hal -r\'\n/help - Show available slash commands')
+      this.spinner.addChatResponse('Slash commands:\n/clear - Clear the chat window\n/reload - Restart Hal in place, restoring this session\n/tab new|close|next|previous|1-9|move <1-9|left|right> - Manage session tabs\n/shortcuts - Show configured keyboard shortcuts\n/personality [preset|trait <0-100>|commentary <off|subtle|active>|prompt <text>] - View or tune Hal\'s personality\n/info - Show Hal version and build details\n/update [check] - Check for updates or install the latest Hal release\n/exit - Exit Hal and save this session for \'hal -r\'\n/help - Show available slash commands')
       return true
     }
     return false
+  }
+
+  private handlePersonalityCommand(rawCommand: string): void {
+    this.spinner.addChatPrompt(rawCommand)
+    const argsStr = rawCommand.replace(/^\/(?:personality|mood)\b/i, '').trim()
+    if (!argsStr) {
+      const p = getPersonalityConfig(loadConfig())
+      const lines = [
+        `Personality: ${p.preset || 'default'}`,
+        `Commentary:  ${p.commentary}`,
+        `Traits:      humor ${p.humor}%, sarcasm ${p.sarcasm}%, honesty ${p.honesty}%, verbosity ${p.verbosity}%, warmth ${p.warmth}%`
+      ]
+      if (p.customPrompt) {
+        lines.push(`Custom:      ${p.customPrompt}`)
+      }
+      lines.push('Usage: /personality <preset> | <trait> <0-100> | commentary <off|subtle|active> | prompt <text|clear>')
+      this.spinner.addChatResponse(lines.join('\n'))
+      return
+    }
+
+    const parts = argsStr.split(/\s+/)
+    const first = parts[0].toLowerCase()
+    const updates: Partial<PersonalityConfig> = {}
+
+    if (isPersonalityPreset(first) && parts.length === 1) {
+      updates.preset = first
+    } else if (first === 'commentary' && parts[1] && isCommentaryLevel(parts[1].toLowerCase())) {
+      updates.commentary = parts[1].toLowerCase() as PersonalityConfig['commentary']
+    } else if (first === 'prompt') {
+      const rest = argsStr.slice(parts[0].length).trim()
+      updates.customPrompt = rest.toLowerCase() === 'clear' ? '' : rest
+    } else if (['humor', 'sarcasm', 'honesty', 'verbosity', 'warmth'].includes(first) && parts[1] !== undefined) {
+      const val = parseInt(parts[1], 10)
+      if (Number.isNaN(val)) {
+        this.spinner.addChatResponse(`Invalid number for ${first}: "${parts[1]}". Expected 0-100.`)
+        return
+      }
+      updates[first as 'humor' | 'sarcasm' | 'honesty' | 'verbosity' | 'warmth'] = val
+    } else {
+      this.spinner.addChatResponse(
+        'Usage: /personality <default|tars|hal9000|unix_purist|mentor|noir|coach> | <humor|sarcasm|honesty|verbosity|warmth> <0-100> | commentary <off|subtle|active> | prompt <text|clear>'
+      )
+      return
+    }
+
+    const result = updatePersonalityConfig(updates)
+    this.spinner.addChatResponse(result.message)
   }
 
   private async handleUpdateCommand(options?: { checkOnly?: boolean, promptLabel?: string }): Promise<void> {
