@@ -760,4 +760,61 @@ describe('TabManager unit tests', () => {
       fs.rmSync(tmpSessionsDir, { recursive: true, force: true })
     }
   })
+
+  it('tracks claimed claude session IDs across tabs and refreshes them on checkpoint', async () => {
+    const claudeUuid1 = '11111111-1111-4111-8111-111111111111'
+    const claudeUuid2 = '22222222-2222-4222-8222-222222222222'
+    const fakeClaudeDir = path.join(os.tmpdir(), `hal-tabs-claude-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+    const cwd = process.cwd()
+    const encoded = cwd.replace(/[^a-zA-Z0-9-]/g, '-')
+    const projDir = path.join(fakeClaudeDir, 'projects', encoded)
+    fs.mkdirSync(projDir, { recursive: true })
+    fs.writeFileSync(path.join(projDir, `${claudeUuid1}.jsonl`), '{}\n')
+    fs.writeFileSync(path.join(projDir, `${claudeUuid2}.jsonl`), '{}\n')
+
+    const manager = new TabManager()
+    const rawManager = manager as unknown as {
+      exitHandler: () => void
+      getClaimedClaudeSessionIds: (excludeId: string) => Set<string>
+      sessionsConfig: { checkpointIntervalSeconds: number }
+      persistentSession: unknown
+      startCheckpointTimer: () => void
+      persistSession: (includeScreen?: boolean) => void
+    }
+
+    try {
+      await manager.start()
+      await manager.createTab()
+
+      const sessions = manager.getSessions()
+      const tab1 = sessions[0] as unknown as { handleShellCommandStart: (cmd: string) => void }
+      const tab2 = sessions[1] as unknown as { handleShellCommandStart: (cmd: string) => void }
+
+      tab1.handleShellCommandStart(`claude --resume ${claudeUuid1}`)
+      expect(sessions[0].getClaudeSessionId()).toBe(claudeUuid1)
+      expect(rawManager.getClaimedClaudeSessionIds(sessions[1].getSessionId())).toEqual(new Set([claudeUuid1]))
+      expect(rawManager.getClaimedClaudeSessionIds(sessions[0].getSessionId())).toEqual(new Set())
+
+      // Tab 2 refreshes claude session ID using TabManager's getClaimedClaudeSessionIds callback
+      tab2.handleShellCommandStart('claude')
+      expect(sessions[1].refreshClaudeSessionId(fakeClaudeDir)).toBe(claudeUuid2)
+
+      // Checkpoint timer refreshes claude session IDs across all tabs
+      vi.useFakeTimers()
+      const refreshSpy = vi.spyOn(sessions[0], 'refreshClaudeSessionId')
+      vi.spyOn(rawManager, 'persistSession').mockImplementation(() => {})
+      rawManager.persistentSession = {}
+      rawManager.sessionsConfig.checkpointIntervalSeconds = 1
+      rawManager.startCheckpointTimer()
+      vi.advanceTimersByTime(1000)
+      expect(refreshSpy).toHaveBeenCalled()
+      rawManager.persistentSession = undefined
+      vi.useRealTimers()
+
+      rawManager.exitHandler()
+    } finally {
+      vi.useRealTimers()
+      fs.rmSync(fakeClaudeDir, { recursive: true, force: true })
+    }
+  })
 })

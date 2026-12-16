@@ -1,5 +1,6 @@
 import { execFile } from 'child_process'
 import * as fs from 'fs'
+import * as os from 'os'
 import * as path from 'path'
 
 import { getHalDir } from '../config'
@@ -37,10 +38,12 @@ const VIM_NON_INTERACTIVE_FLAGS = new Set([
 
 const VIM_SESSION_FILENAME = 'vim.session'
 const AGY_CONVERSATION_FILENAME = 'agy.conversation'
+const CLAUDE_SESSION_FILENAME = 'claude.session'
 
 export interface SavedTabAppState {
   vimSessionFile?: string
   agyConversationId?: string
+  claudeSessionId?: string
 }
 
 export interface AppRestoreContext {
@@ -58,6 +61,17 @@ export interface AgyConversationEntry {
 }
 
 export interface AgyConversationSelectionOptions {
+  claimedIds: Set<string>
+  previousIds?: Set<string>
+  currentId?: string
+}
+
+export interface ClaudeSessionEntry {
+  id: string
+  mtimeMs: number
+}
+
+export interface ClaudeSessionSelectionOptions {
   claimedIds: Set<string>
   previousIds?: Set<string>
   currentId?: string
@@ -140,14 +154,18 @@ export function normalizeAppState(raw: unknown): SavedTabAppState | undefined {
   const agyConversationId = isValidConversationId(obj.agyConversationId)
     ? obj.agyConversationId.trim()
     : undefined
+  const claudeSessionId = isValidConversationId(obj.claudeSessionId)
+    ? obj.claudeSessionId.trim()
+    : undefined
 
-  if (!vimSessionFile && !agyConversationId) {
+  if (!vimSessionFile && !agyConversationId && !claudeSessionId) {
     return undefined
   }
 
   return {
     ...(vimSessionFile ? { vimSessionFile } : {}),
-    ...(agyConversationId ? { agyConversationId } : {})
+    ...(agyConversationId ? { agyConversationId } : {}),
+    ...(claudeSessionId ? { claudeSessionId } : {})
   }
 }
 
@@ -391,11 +409,126 @@ function resolveAgyRestoreCommand(ctx: AppRestoreContext): string {
   return appendFlagBeforeDoubleDash(ctx.rawCommand, ['--continue'])
 }
 
+export function encodeClaudeProjectDir(cwd: string): string {
+  return cwd.replace(/[^a-zA-Z0-9-]/g, '-')
+}
+
+export function extractClaudeSessionIdFromArgs(tokens: string[]): string | undefined {
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i]
+    if (tok === '--') break
+    if ((tok === '-r' || tok === '--resume' || tok === '--session-id') && i + 1 < tokens.length) {
+      const candidate = tokens[i + 1]
+      if (isValidConversationId(candidate)) {
+        return candidate.trim()
+      }
+      i++
+      continue
+    }
+    if (tok.startsWith('--resume=')) {
+      const candidate = tok.slice('--resume='.length)
+      if (isValidConversationId(candidate)) {
+        return candidate.trim()
+      }
+    }
+    if (tok.startsWith('--session-id=')) {
+      const candidate = tok.slice('--session-id='.length)
+      if (isValidConversationId(candidate)) {
+        return candidate.trim()
+      }
+    }
+  }
+  return undefined
+}
+
+export function readStoredClaudeSessionId(tabStateDir?: string): string | undefined {
+  if (!tabStateDir) return undefined
+  const filePath = path.join(tabStateDir, CLAUDE_SESSION_FILENAME)
+  if (!fs.existsSync(filePath)) return undefined
+  const content = fs.readFileSync(filePath, 'utf-8').trim()
+  return isValidConversationId(content) ? content : undefined
+}
+
+export function writeStoredClaudeSessionId(tabStateDir: string, sessionId: string): void {
+  const filePath = path.join(tabStateDir, CLAUDE_SESSION_FILENAME)
+  const tmpPath = `${filePath}.tmp.${process.pid}`
+
+  if (!isValidConversationId(sessionId)) return
+  fs.mkdirSync(tabStateDir, { recursive: true, mode: 0o700 })
+  fs.writeFileSync(tmpPath, sessionId.trim(), { encoding: 'utf-8', mode: 0o600 })
+  fs.renameSync(tmpPath, filePath)
+}
+
+export function clearStoredClaudeSessionId(tabStateDir?: string): void {
+  if (!tabStateDir) return
+  const filePath = path.join(tabStateDir, CLAUDE_SESSION_FILENAME)
+  if (fs.existsSync(filePath)) {
+    fs.unlinkSync(filePath)
+  }
+}
+
+export function listClaudeSessionsForCwd(
+  cwd: string,
+  claudeDir = path.join(os.homedir(), '.claude')
+): ClaudeSessionEntry[] {
+  const projectDir = path.join(claudeDir, 'projects', encodeClaudeProjectDir(cwd))
+  if (!fs.existsSync(projectDir)) return []
+
+  const entries: ClaudeSessionEntry[] = []
+  for (const name of fs.readdirSync(projectDir)) {
+    if (!name.endsWith('.jsonl')) continue
+    const id = name.slice(0, -'.jsonl'.length)
+    if (!isValidConversationId(id)) continue
+    const stat = fs.statSync(path.join(projectDir, name))
+    entries.push({ id, mtimeMs: stat.mtimeMs })
+  }
+
+  return entries.sort((a, b) => a.mtimeMs - b.mtimeMs)
+}
+
+export function selectClaudeSessionForTab(
+  entries: ClaudeSessionEntry[],
+  options: ClaudeSessionSelectionOptions
+): string | undefined {
+  const { claimedIds, previousIds, currentId } = options
+  const unclaimed = entries.filter(entry => !claimedIds.has(entry.id))
+
+  if (previousIds) {
+    const newlyCreated = unclaimed.filter(entry => !previousIds.has(entry.id))
+    if (newlyCreated.length > 0) {
+      return newlyCreated[newlyCreated.length - 1].id
+    }
+  }
+
+  if (currentId && !claimedIds.has(currentId)) {
+    return currentId
+  }
+
+  if (unclaimed.length > 0) {
+    return unclaimed[unclaimed.length - 1].id
+  }
+
+  return undefined
+}
+
 function resolveClaudeRestoreCommand(ctx: AppRestoreContext): string {
   const tokens = splitCommandArgs(ctx.args)
+  const storedId = ctx.appState?.claudeSessionId ?? readStoredClaudeSessionId(ctx.tabStateDir)
+  const explicitId = extractClaudeSessionIdFromArgs(tokens)
+  const targetId = storedId ?? explicitId
 
   if (!isInteractiveCliInvocation(tokens, NON_INTERACTIVE_PROMPT_FLAGS)) {
     return ctx.rawCommand
+  }
+
+  if (targetId) {
+    const cleanedTokens = stripFlagsFromTokens(
+      tokens,
+      new Set(['-c', '--continue']),
+      new Set(['-r', '--resume', '--session-id'])
+    )
+    const rebuiltArgs = [...cleanedTokens, '--resume', targetId].map(quoteShellArg).join(' ')
+    return `claude ${rebuiltArgs}`
   }
 
   if (hasAnyFlag(tokens, new Set(['-c', '--continue', '-r', '--resume']), ['--resume='])) {
