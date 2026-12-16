@@ -18,10 +18,12 @@ vi.mock('child_process', async (importOriginal) => {
 import {
   checkForHalUpdate,
   compareSemver,
+  isDevVersion,
   isNewerVersion,
   normalizeVersion,
   runHalUpdate
 } from '../src/update'
+import { formatHalBuildInfo } from '../src/build-info'
 import { isUpdateCheckQuery } from '../src/shell'
 
 describe('update helpers', () => {
@@ -134,5 +136,33 @@ describe('update helpers', () => {
     expect(isUpdateCheckQuery('/update')).toBe(false)
     expect(isUpdateCheckQuery('update my npm packages')).toBe(false)
     expect(isUpdateCheckQuery('what version are you running?')).toBe(false)
+  })
+
+  it('identifies dev versions and formats dev build info distinctly from releases', () => {
+    expect(isDevVersion('0.1.0-dev+abc1234')).toBe(true)
+    expect(isDevVersion('v0.1.0-dev+abc1234')).toBe(true)
+    expect(isDevVersion('0.1.0')).toBe(false)
+
+    const devText = formatHalBuildInfo({
+      version: '0.1.0-dev+abc1234',
+      commit: 'abc1234',
+      builtAt: 'dev',
+      isDev: true,
+      nodeVersion: 'v22.0.0',
+      platform: 'darwin-arm64'
+    })
+    expect(devText).toContain('Hal v0.1.0-dev+abc1234 (dev build)')
+    expect(devText).toContain('Commit: abc1234')
+
+    const releaseText = formatHalBuildInfo({
+      version: '0.1.0',
+      commit: 'abc1234',
+      builtAt: '2026-01-01T00:00:00.000Z',
+      isDev: false,
+      nodeVersion: 'v22.0.0',
+      platform: 'darwin-arm64'
+    })
+    expect(releaseText).toContain('Hal v0.1.0\n')
+    expect(releaseText).not.toContain('(dev build)')
   })
 })
