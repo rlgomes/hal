@@ -1162,6 +1162,71 @@ describe('ShellSession unit tests', () => {
     session.terminate()
   })
 
+  it('tracks per-tab claude session IDs across explicit args and cwd session files', async () => {
+    const claudeUuid1 = '11111111-1111-4111-8111-111111111111'
+    const claudeUuid2 = '22222222-2222-4222-8222-222222222222'
+    const tabStateDir = path.join(tmpDir, 'tab-state')
+    const fakeClaudeDir = path.join(tmpDir, 'fake-claude')
+    const cwd = tmpDir
+    const encoded = cwd.replace(/[^a-zA-Z0-9-]/g, '-')
+    const projDir = path.join(fakeClaudeDir, 'projects', encoded)
+    fs.mkdirSync(projDir, { recursive: true })
+    fs.writeFileSync(path.join(projDir, `${claudeUuid1}.jsonl`), '{}\n')
+    fs.writeFileSync(path.join(projDir, `${claudeUuid2}.jsonl`), '{}\n')
+
+    const { session, pty, raw } = createSession(tmpDir, {
+      cwd,
+      tabStateDir,
+      getClaimedClaudeSessionIds: () => new Set([claudeUuid1])
+    })
+    sessionsToCleanup.push(session)
+    await session.start()
+
+    const internal = raw as unknown as {
+      handleShellCommandStart: (cmd: string) => void
+      activeShellCommand?: string
+      claudeSessionId?: string
+    }
+    vi.spyOn(raw, 'getShellCwd').mockReturnValue(cwd)
+    internal.handleShellCommandStart(`claude --resume ${claudeUuid1}`)
+    expect(session.getClaudeSessionId()).toBe(claudeUuid1)
+    expect(session.getAppState(`claude --resume ${claudeUuid1}`)).toEqual({ claudeSessionId: claudeUuid1 })
+
+    // Refreshing when explicit ID is in command but claudeSessionId is unset populates and stores it
+    internal.claudeSessionId = undefined
+    expect(session.refreshClaudeSessionId(fakeClaudeDir)).toBe(claudeUuid1)
+    expect(session.getClaudeSessionId()).toBe(claudeUuid1)
+
+    // Launching plain `claude` discovers unclaimed session UUID_2 and schedules follow-up timer
+    internal.handleShellCommandStart('claude')
+    expect(session.refreshClaudeSessionId(fakeClaudeDir)).toBe(claudeUuid2)
+    expect(session.getClaudeSessionId()).toBe(claudeUuid2)
+
+    // Starting another command (agy, then non-ai) clears claude follow-up timer and claudeSessionId
+    internal.handleShellCommandStart('agy')
+    expect(session.getClaudeSessionId()).toBeUndefined()
+    internal.handleShellCommandStart('ls')
+    expect(session.getClaudeSessionId()).toBeUndefined()
+
+    // Command completion (OSC 133;D;0) clears pending claude follow-up timer
+    internal.handleShellCommandStart('claude')
+    pty.emitData('\x1b]133;D;0\x07')
+    expect(session.getClaudeSessionId()).toBeUndefined()
+
+    // Restoring a session with a claude command restores its claudeSessionId
+    const { session: restoredSession } = createSession(tmpDir, {
+      cwd,
+      tabStateDir,
+      restoredCommand: 'claude',
+      restoredAppState: { claudeSessionId: claudeUuid2 }
+    })
+    sessionsToCleanup.push(restoredSession)
+    expect(restoredSession.getClaudeSessionId()).toBe(claudeUuid2)
+
+    restoredSession.terminate()
+    session.terminate()
+  })
+
   it('supports managed scrollback with pinned status bar, mouse wheel, keyboard scroll, overlay scroll, and inner-app mouse forwarding', async () => {
     const origIsTTY = process.stdout.isTTY
     Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true })

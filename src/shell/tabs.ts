@@ -442,6 +442,7 @@ export class TabManager {
         },
         onSessionDirty: (includeScreen = false) => this.scheduleDirtyPersist(includeScreen),
         getClaimedAgyConversationIds: (excludeId) => this.getClaimedAgyConversationIds(excludeId),
+        getClaimedClaudeSessionIds: (excludeId) => this.getClaimedClaudeSessionIds(excludeId),
         onExit: (exitedSession) => this.handleSessionExit(exitedSession),
         onReload: (reloadCwd) => this.reloadAll(reloadCwd),
         onQuit: () => this.exitAll(),
@@ -494,6 +495,18 @@ export class TabManager {
     return claimed
   }
 
+  private getClaimedClaudeSessionIds(excludeSessionId: string): Set<string> {
+    const claimed = new Set<string>()
+    for (const session of this.sessions) {
+      if (session.getSessionId() === excludeSessionId) continue
+      const claudeId = session.getClaudeSessionId()
+      if (claudeId) {
+        claimed.add(claudeId)
+      }
+    }
+    return claimed
+  }
+
   private scheduleDirtyPersist(includeScreen = false): void {
     if (!this.persistentSession || this.isCleanedUp || this.isRestoringTabs) return
     if (includeScreen) {
@@ -522,6 +535,7 @@ export class TabManager {
       if (this.isCleanedUp || this.sessions.length === 0) return
       for (const session of this.sessions) {
         session.refreshAgyConversationId().catch(() => {})
+        session.refreshClaudeSessionId()
       }
       this.persistSession(true)
     }, intervalSec * 1000)
