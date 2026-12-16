@@ -540,11 +540,16 @@ export class TabManager {
     const rawActiveIndex = activeIndexOverride ?? this.activeIndex
     const activeTabIndex = Math.max(0, Math.min(targetSessions.length - 1, rawActiveIndex))
     const tabs: SessionTabSaveRequest[] = targetSessions.map(session => {
-      const runningCommand = session.getRunningCommand()
-      const appState = session.getAppState(runningCommand)
+      const runningCommand = includeScreens
+        ? session.getRunningCommand()
+        : session.getCachedRunningCommand()
+      const appState = runningCommand ? session.getAppState(runningCommand) : undefined
+      const cwd = includeScreens
+        ? session.getCwd()
+        : session.getCachedCwd()
       return {
         id: session.getSessionId(),
-        cwd: session.getCwd(),
+        cwd,
         promptHistory: session.getPromptHistory(),
         ...(runningCommand ? { runningCommand } : {}),
         ...(appState ? { appState } : {}),

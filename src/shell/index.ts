@@ -1155,6 +1155,13 @@ export class ShellSession implements InteractionHandler {
     process.stdout.write(`${rendered}\x1b[${cursor.row};${cursor.col}H`)
   }
 
+  getCachedRunningCommand(): string | undefined {
+    if (process.platform === 'darwin' && !isMockLLM()) {
+      return this.pendingRestoredCommand || this.activeShellCommand
+    }
+    return this.getRunningCommand()
+  }
+
   getCwd(): string {
     return this.getShellCwd()
   }
