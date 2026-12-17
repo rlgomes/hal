@@ -344,7 +344,7 @@ program
         console.error(chalk.red('Nested shell sessions are not supported.'))
         process.exit(1)
       }
-      const [{ TabManager }, { resolveStartupSession }] = await Promise.all([
+      const [{ TabManager }, { pruneExpiredSessions, resolveStartupSession }] = await Promise.all([
         import('./shell/tabs'),
         import('./sessions')
       ])
@@ -353,6 +353,7 @@ program
         console.error(chalk.red(startup.error))
         process.exit(1)
       }
+      pruneExpiredSessions({ excludeIds: [startup.session.id] })
       if (startup.notice) {
         console.log(chalk.yellow(startup.notice))
       }

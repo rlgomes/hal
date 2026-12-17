@@ -988,4 +988,57 @@ describe('saved Hal sessions', () => {
     expect(resolveRestoredCommand('vim', overrideCfg)).toBe('vim -R')
     expect(resolveRestoredCommand('ssh prod', overrideCfg)).toBe('ssh prod -o ServerAliveInterval=30')
   })
+
+  it('resolves session retentionDays from config with a 7-day default', () => {
+    expect(getSessionsConfig().retentionDays).toBe(7)
+    expect(getSessionsConfig({ retention_days: 3 }).retentionDays).toBe(3)
+    expect(getSessionsConfig({ retentionDays: 14 }).retentionDays).toBe(14)
+    expect(getSessionsConfig({ retention_days: 0 }).retentionDays).toBe(0)
+    expect(getSessionsConfig({ retention_days: -1 }).retentionDays).toBe(7)
+  })
+
+  it('prunes expired inactive sessions and clears stale last pointer', async () => {
+    const {
+      getLastSessionId,
+      getSavedSessionsDir,
+      getSessionDir,
+      listSessions,
+      markSessionActive,
+      pruneExpiredSessions,
+      saveSession
+    } = await import('../../src/sessions')
+
+    saveSession({ id: 'old-session', cwd: '/tmp' })
+    saveSession({ id: 'active-old', cwd: '/tmp' })
+    saveSession({ id: 'excluded-old', cwd: '/tmp' })
+    saveSession({ id: 'recent-session', cwd: '/tmp' })
+
+    const tenDaysAgo = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString()
+    for (const id of ['old-session', 'active-old', 'excluded-old']) {
+      const metaPath = path.join(getSessionDir(id), 'session.json')
+      const meta = JSON.parse(fs.readFileSync(metaPath, 'utf-8'))
+      meta.updatedAt = tenDaysAgo
+      fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2))
+    }
+
+    // Point `last` to old-session
+    fs.writeFileSync(path.join(getSavedSessionsDir(), 'last'), 'old-session\n')
+    markSessionActive('active-old', process.pid)
+
+    expect(pruneExpiredSessions({ retentionDays: 0 })).toEqual([])
+
+    const pruned = pruneExpiredSessions({
+      retentionDays: 7,
+      excludeIds: ['excluded-old']
+    })
+
+    expect(pruned).toEqual(['old-session'])
+    expect(fs.existsSync(getSessionDir('old-session'))).toBe(false)
+    expect(getLastSessionId()).toBeNull()
+    expect(listSessions().map(s => s.id).sort()).toEqual([
+      'active-old',
+      'excluded-old',
+      'recent-session'
+    ])
+  })
 })
