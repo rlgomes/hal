@@ -67,7 +67,7 @@ test('Brain.diagnose generates failure diagnostic prompt', async () => {
   }
 })
 
-test('hal shell automatically indicates fix in status bar on failure and accepts via Ctrl+Enter', async () => {
+test('hal shell automatically indicates fix in status bar on failure and accepts via Tab', async () => {
   return new Promise<void>((resolve, reject) => {
     const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-diag-auto-status-'))
     let output = ''
@@ -106,11 +106,11 @@ test('hal shell automatically indicates fix in status bar on failure and accepts
       }
 
       // Hal should update status bar with Fix and accept prompt
-      if (step === 1 && output.includes('Fix:') && (output.includes('Ctrl+Enter') || output.includes('Tab to accept'))) {
+      if (step === 1 && output.includes('Fix:') && output.includes('Tab to autocomplete')) {
         step = 2
         setTimeout(() => {
-          // Send Ctrl+Enter (\n) to accept fix
-          proc.write('\n')
+          // Send Tab to autocomplete fix and Enter to run
+          proc.write('\t\r')
         }, 100)
       }
 
@@ -128,7 +128,7 @@ test('hal shell automatically indicates fix in status bar on failure and accepts
   })
 }, 20000)
 
-test('hal shell automatically diagnoses misspelled command and executes fix via Ctrl+Enter', async () => {
+test('hal shell automatically diagnoses misspelled command and executes fix via Tab', async () => {
   return new Promise<void>((resolve, reject) => {
     const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-diag-typo-'))
     let output = ''
@@ -156,12 +156,12 @@ test('hal shell automatically diagnoses misspelled command and executes fix via 
         }, 100)
       }
 
-      // Step 1: Status bar indicates Fix: git --version • Tab to accept • Ctrl+Enter to run
-      if (step === 1 && (output.includes('Fix: git --version') || output.includes('Ctrl+Enter to run') || output.includes('Tab to accept'))) {
+      // Step 1: Status bar indicates Fix: git --version • Tab to autocomplete
+      if (step === 1 && (output.includes('Fix: git --version') || output.includes('Tab to autocomplete'))) {
         step = 2
         setTimeout(() => {
-          // Press Ctrl+Enter (\n) to accept and execute the corrected command
-          proc.write('\n')
+          // Press Tab to autocomplete and Enter to execute the corrected command
+          proc.write('\t\r')
         }, 150)
       }
 
@@ -267,7 +267,7 @@ test('hal shell accepts fix and pushes command to shell prompt via Tab', async (
         }, 100)
       }
 
-      if (step === 1 && (output.includes('Fix: git status') || output.includes('Tab to accept'))) {
+      if (step === 1 && (output.includes('Fix: git status') || output.includes('Tab to autocomplete'))) {
         step = 2
         setTimeout(() => {
           // Press Tab to push the command to the shell prompt
@@ -316,7 +316,7 @@ test('hal shell accepts fix via Tab and runs it with Enter, returning spinner to
         }, 100)
       }
 
-      if (step === 1 && (output.includes('Fix: find src') || output.includes('Tab to accept'))) {
+      if (step === 1 && (output.includes('Fix: find src') || output.includes('Tab to autocomplete'))) {
         step = 2
         setTimeout(() => {
           proc.write('\t')
@@ -428,7 +428,7 @@ test('hal shell diagnoses execution failure like permission denied and suggests 
       }
 
       const cleanOutput = stripAnsi(output)
-      if (step === 1 && (cleanOutput.includes(`Fix: sudo cat ${unreadableTarget}`) || cleanOutput.includes(`sudo cat ${unreadableTarget} • Tab to accept`))) {
+      if (step === 1 && (cleanOutput.includes(`Fix: sudo cat ${unreadableTarget}`) || cleanOutput.includes(`sudo cat ${unreadableTarget} • Tab to autocomplete`))) {
         step = 2
         clearTimeout(timeout)
         proc.onExit(() => {
@@ -532,7 +532,7 @@ test.runIf(!!zshPath)('hal shell running zsh does not display integration hook a
         }, 150)
       }
 
-      if (step === 1 && (output.includes('Fix: git status') || output.includes('Tab to accept'))) {
+      if (step === 1 && (output.includes('Fix: git status') || output.includes('Tab to autocomplete'))) {
         step = 2
         expect(output.includes('autoload -Uz add-zsh-hook')).toBe(false)
         expect(output.includes('__hal_precmd')).toBe(false)

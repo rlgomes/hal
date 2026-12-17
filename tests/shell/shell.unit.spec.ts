@@ -342,10 +342,6 @@ describe('ShellSession unit tests', () => {
     await session.handleInput('\t')
     expect(pty.write).toHaveBeenCalledWith('\x15git status')
 
-    raw.pendingFixCommand = 'git diff'
-    await session.handleInput('\n')
-    expect(pty.write).toHaveBeenCalledWith('\x15git diff')
-
     // isProcessing minimize and reopen
     raw.isProcessing = true
     raw.isPromptMode = true

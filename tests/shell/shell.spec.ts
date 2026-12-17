@@ -382,7 +382,7 @@ test('hal shell alerts on homoglyph command and aborts on user decline', async (
       if (aborted && cleanOutput.includes('Command execution aborted by user')) {
         clearTimeout(timeout)
         try {
-          expect(cleanOutput).toContain('⦿  Warning')
+          expect(cleanOutput).toContain('Warning  ⦿')
           expect(cleanOutput).toContain('Warning')
           expect(cleanOutput).toContain('Do you want to proceed with executing the corrected')
           expect(cleanOutput).not.toContain('CRITICAL SECURITY ALERT')
@@ -1372,7 +1372,7 @@ test('hal shell opens 10-line chat overlay on ctrl+space with history and restor
 
       const cleanOutput = stripAnsi(output)
 
-      if (backgroundPrinted && !overlayOpened && cleanOutput.includes('⦿  Ask') && cleanOutput.includes('previous overlay question') && cleanOutput.includes('previous overlay answer')) {
+      if (backgroundPrinted && !overlayOpened && cleanOutput.includes('Ask  ⦿') && cleanOutput.includes('previous overlay question') && cleanOutput.includes('previous overlay answer')) {
         overlayOpened = true
         setTimeout(() => {
           proc.write('\x1b')
@@ -1381,7 +1381,7 @@ test('hal shell opens 10-line chat overlay on ctrl+space with history and restor
       }
 
       if (escapeSent && !completed) {
-        const afterOverlay = cleanOutput.slice(cleanOutput.lastIndexOf('⦿  Ask'))
+        const afterOverlay = cleanOutput.slice(cleanOutput.lastIndexOf('Ask  ⦿'))
         if (afterOverlay.includes('BG_ROW_') && afterOverlay.includes('to chat')) {
           completed = true
           clearTimeout(timeout)
@@ -1432,7 +1432,7 @@ test('hal shell toggles chat overlay closed when pressing ctrl+space while open'
         }, 20)
       }
 
-      if (initialized && !overlayOpened && cleanOutput.includes('⦿  Ask')) {
+      if (initialized && !overlayOpened && cleanOutput.includes('Ask  ⦿')) {
         overlayOpened = true
         setTimeout(() => {
           proc.write('\x00')
@@ -1441,7 +1441,7 @@ test('hal shell toggles chat overlay closed when pressing ctrl+space while open'
       }
 
       if (toggleSent && !completed) {
-        const afterOverlay = cleanOutput.slice(cleanOutput.lastIndexOf('⦿  Ask'))
+        const afterOverlay = cleanOutput.slice(cleanOutput.lastIndexOf('Ask  ⦿'))
         if (afterOverlay.includes('to chat')) {
           completed = true
           clearTimeout(timeout)
@@ -1495,12 +1495,12 @@ test('hal shell streams live background console output above the chat overlay wh
         }, 20)
       }
 
-      if (initialized && !overlayOpened && cleanOutput.includes('⦿  Ask')) {
+      if (initialized && !overlayOpened && cleanOutput.includes('Ask  ⦿')) {
         overlayOpened = true
       }
 
       if (overlayOpened && !liveOutputSeen) {
-        const afterOverlay = cleanOutput.slice(cleanOutput.lastIndexOf('⦿  Ask'))
+        const afterOverlay = cleanOutput.slice(cleanOutput.lastIndexOf('Ask  ⦿'))
         if (afterOverlay.includes('LIVE_BG_LINE_1') && afterOverlay.includes('LIVE_BG_LINE_2')) {
           liveOutputSeen = true
           setTimeout(() => {
@@ -1586,10 +1586,10 @@ test('hal shell supports /clear and /help slash commands in chat overlay', async
 
       if (clearSent && !completed) {
         const afterHelp = cleanOutput.slice(cleanOutput.lastIndexOf('/reload - Restart Hal in place'))
-        const firstAskIdx = afterHelp.indexOf('⦿  Ask')
-        const afterFirstAsk = firstAskIdx >= 0 ? afterHelp.slice(firstAskIdx + '⦿  Ask'.length) : afterHelp
-        const postClear = afterFirstAsk.includes('⦿  Ask') ? afterFirstAsk : afterHelp
-        if (afterFirstAsk.includes('⦿  Ask') && postClear.includes('> ') && !postClear.includes('old cleared answer')) {
+        const firstAskIdx = afterHelp.indexOf('Ask  ⦿')
+        const afterFirstAsk = firstAskIdx >= 0 ? afterHelp.slice(firstAskIdx + 'Ask  ⦿'.length) : afterHelp
+        const postClear = afterFirstAsk.includes('Ask  ⦿') ? afterFirstAsk : afterHelp
+        if (afterFirstAsk.includes('Ask  ⦿') && postClear.includes('> ') && !postClear.includes('old cleared answer')) {
           completed = true
           clearTimeout(timeout)
           const rotatedFile = path.join(tmpConversationsDir, `${today}.1.log`)
@@ -1661,7 +1661,7 @@ test('hal shell supports /reload slash command to restart hal in place, restorin
         }, 50)
       }
 
-      if (markerSeen && !reloadSent && cleanOutput.includes('⦿  Ask')) {
+      if (markerSeen && !reloadSent && cleanOutput.includes('Ask  ⦿')) {
         reloadSent = true
         setTimeout(() => {
           outputBeforeReload = stripAnsi(output)
@@ -1925,12 +1925,12 @@ test('hal keeps running a prompt after Escape and reopens the dialog when the re
         expect(stripAnsi(output)).not.toContain('to chat')
       }
 
-      if (escapedWhileThinking && !completed && cleanOutput.includes('There are 2 other Hal sessions active.') && cleanOutput.includes('⦿  Ask')) {
+      if (escapedWhileThinking && !completed && cleanOutput.includes('There are 2 other Hal sessions active.') && cleanOutput.includes('Ask  ⦿')) {
         completed = true
         clearTimeout(timeout)
         try {
           expect(sawMinimizedThinking).toBe(true)
-          expect(stripAnsi(output)).toContain('⦿  Ask')
+          expect(stripAnsi(output)).toContain('Ask  ⦿')
           expect(stripAnsi(output)).toContain('you › are there other sessions running ?')
           exitShellGracefully(proc, () => {
             fs.rmSync(tmpConfigDir, { recursive: true, force: true })
@@ -2020,7 +2020,7 @@ test('hal hides status bar and passes shortcut through for configured hide_for_a
 
       if (sentShortcut && !sentQuit && stripAnsi(output).includes('FAKE_AGY_GOT_CTRL_SPACE')) {
         sentQuit = true
-        expect(stripAnsi(output)).not.toContain('⦿  Ask')
+        expect(stripAnsi(output)).not.toContain('Ask  ⦿')
         output = ''
         setTimeout(() => {
           proc.write('q')
@@ -2175,7 +2175,7 @@ test('hal shell /exit prints restore hint and hal -r restores cwd, screen, chat,
           }, 50)
         }
 
-        if (askOpened && !promptSent && cleanOutput.includes('⦿  Ask')) {
+        if (askOpened && !promptSent && cleanOutput.includes('Ask  ⦿')) {
           promptSent = true
           setTimeout(() => {
             proc.write('remember this chat\r')
@@ -2247,7 +2247,7 @@ test('hal shell /exit prints restore hint and hal -r restores cwd, screen, chat,
           }, 50)
         }
 
-        if (pwdChecked && !askOpened && cleanOutput.includes('⦿  Ask')) {
+        if (pwdChecked && !askOpened && cleanOutput.includes('Ask  ⦿')) {
           askOpened = true
           setTimeout(() => {
             proc.write('\x1b[A')
