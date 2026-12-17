@@ -1564,3 +1564,77 @@ export function getEffectiveConfig(customPath?: string): Record<string, unknown>
     personality: getPersonalityConfig(config)
   }
 }
+
+const FORBIDDEN_CONFIG_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
+function parseConfigKeyPath(keyPath: string): string[] {
+  const parts = keyPath.split('.').map(part => part.trim()).filter(Boolean)
+  if (parts.length === 0 || parts.some(part => FORBIDDEN_CONFIG_KEYS.has(part))) {
+    throw new Error(`Invalid config key path: "${keyPath}"`)
+  }
+  return parts
+}
+
+function parseConfigInputValue(rawValue: unknown): unknown {
+  if (typeof rawValue !== 'string') {
+    return rawValue
+  }
+  const trimmed = rawValue.trim()
+  const lower = trimmed.toLowerCase()
+  if (lower === 'true') return true
+  if (lower === 'false') return false
+  if (lower === 'null' || lower === 'unset' || lower === 'delete') return null
+  if (/^-?\d+(?:\.\d+)?$/.test(trimmed)) {
+    return Number(trimmed)
+  }
+  if ((trimmed.startsWith('[') && trimmed.endsWith(']')) || (trimmed.startsWith('{') && trimmed.endsWith('}'))) {
+    try {
+      return JSON.parse(trimmed)
+    } catch {
+      return trimmed
+    }
+  }
+  return trimmed
+}
+
+export function getConfigValue(keyPath: string, customPath?: string): unknown {
+  const parts = parseConfigKeyPath(keyPath)
+  let current: unknown = getEffectiveConfig(customPath)
+  for (const part of parts) {
+    if (current === null || typeof current !== 'object' || !(part in (current as Record<string, unknown>))) {
+      return undefined
+    }
+    current = (current as Record<string, unknown>)[part]
+  }
+  return current
+}
+
+export function setConfigValue(
+  keyPath: string,
+  rawValue: unknown,
+  customPath?: string
+): { success: boolean; message: string; key: string; value: unknown } {
+  const parts = parseConfigKeyPath(keyPath)
+  const { doc, targetPath } = getOrInitDoc(customPath)
+  const parsedValue = parseConfigInputValue(rawValue)
+
+  if (parsedValue === null || parsedValue === undefined) {
+    doc.deleteIn(parts)
+    fs.writeFileSync(targetPath, doc.toString(), 'utf-8')
+    return {
+      success: true,
+      message: `Unset ${parts.join('.')} in ${targetPath}`,
+      key: parts.join('.'),
+      value: undefined
+    }
+  }
+
+  doc.setIn(parts, parsedValue)
+  fs.writeFileSync(targetPath, doc.toString(), 'utf-8')
+  return {
+    success: true,
+    message: `Set ${parts.join('.')} = ${JSON.stringify(parsedValue)} in ${targetPath}`,
+    key: parts.join('.'),
+    value: parsedValue
+  }
+}

@@ -14,6 +14,11 @@ import { getPeerTools } from './peers'
 import { getSecurityTools } from './security'
 import { getPermissionTools } from './permissions'
 import { getPersonalityTools } from './personality'
+import { getConfigTools } from './config'
+import {
+  getShellControlTools,
+  ShellControlHandler
+} from './shell'
 import { getRecipeTools } from './recipes'
 import {
   getScreenTools,
@@ -31,6 +36,7 @@ export {
 export type { ScreenReader } from './screen'
 export { executeDirectTabIntent } from './tabs'
 export type { TabController } from './tabs'
+export type { ShellControlHandler } from './shell'
 
 export interface ToolContext {
   memoryManager: MemoryManager
@@ -45,6 +51,7 @@ export interface ToolContext {
   getCwd?: () => string
   onRecipeComplete?: (result: RecipeRunResult) => void
   tabController?: TabController
+  shellControl?: ShellControlHandler
 }
 
 export function getTools(context: ToolContext) {
@@ -59,6 +66,8 @@ export function getTools(context: ToolContext) {
     ...getSecurityTools(),
     ...getPermissionTools(context),
     ...getPersonalityTools(context),
+    ...getConfigTools(context),
+    ...getShellControlTools(context),
     ...getRecipeTools(context)
   ]
 }

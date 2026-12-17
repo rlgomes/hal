@@ -62,6 +62,20 @@ const PERSONALITY_TOOLS = new Set([
   'get_personality'
 ])
 
+const CONFIG_TOOLS = new Set([
+  'get_config',
+  'set_config'
+])
+
+const SHELL_CONTROL_TOOLS = new Set([
+  'clear_chat',
+  'reload_hal',
+  'exit_hal',
+  'show_shortcuts',
+  'show_help',
+  'update_hal'
+])
+
 const RECIPE_MANAGEMENT_TOOLS = new Set([
   'save_recipe',
   'list_recipes',
@@ -89,6 +103,8 @@ const OPTIONAL_TOOLS = new Set([
   SKILL_READ_TOOL,
   ...SECURITY_TOOLS,
   ...PERSONALITY_TOOLS,
+  ...CONFIG_TOOLS,
+  ...SHELL_CONTROL_TOOLS,
   ...RECIPE_MANAGEMENT_TOOLS,
   RECIPE_RUN_TOOL,
   ...TAB_TOOLS
@@ -102,6 +118,8 @@ const PEER_CONTEXTUAL_INTENT_PATTERN = /\b(shell|shells|terminal|terminals|tab|t
 const SKILL_INTENT_PATTERN = /\b(skill|skills|plugin|plugins|extension|extensions)\b/i
 const SECURITY_INTENT_PATTERN = /\b(safe|safety|unsafe|security|secure|harmful|dangerous|malicious|suspicious|homoglyph|unicode|invisible|bidi|trojan|pastejack|check\s+(this\s+)?command|inspect\s+command)\b/i
 const PERSONALITY_INTENT_PATTERN = /\b(personality|humor|sarcasm|sarcastic|honesty|candor|verbosity|verbose|warmth|tone|tone\s+down|dial\s+(up|down)|tars|hal9000|mentor|unix_purist)\b/i
+const CONFIG_INTENT_PATTERN = /\b(config|configs|configuration|setting|settings|status_bar_position|scroll_mode|ollama_host|showthinking|hide_for_apps|tabs\.modifier|shortcut|model\s+(to|as)|change\s+(the\s+)?(config|setting|model|shortcut|status\s+bar|scroll\s+mode)|set\s+(the\s+)?(config|setting|model|shortcut|status\s+bar|scroll\s+mode))\b/i
+const SHELL_CONTROL_INTENT_PATTERN = /\b(clear\s+(the\s+)?(chat|conversation|window|history)|reset\s+(the\s+)?chat|reload\s+hal|restart\s+hal|exit\s+hal|quit\s+hal|close\s+hal|shortcuts?|keybindings?|slash\s+commands?|help\s+menu|what\s+commands|update\s+hal|upgrade\s+hal|install\s+update)\b/i
 const RECIPE_TEACHING_PATTERN = /\b((?:when(?:ever)?|if)\s+i\s+(?:ask|say|tell|type|prompt)\b|this\s+is\s+how\s+i\b|here'?s?\s+how\s+i\b|remember\s+how\s+(?:i|to)\b|teach\s+you\b|(?:save|add|create|define|register)\s+(?:a\s+|this\s+|the\s+|new\s+)?(?:recipe|trick|macro|shortcut)\b|save\s+(?:this|a)\s+command\b)/i
 const RECIPE_INTENT_PATTERN = /\b(recipe|recipes|trick|tricks|macro|macros|shortcut|shortcuts|this\s+is\s+how\s+i|here'?s?\s+how\s+i|remember\s+how\s+(i|to)|teach\s+you|save\s+(this|a)\s+(command|recipe)|when(ever)?\s+i\s+(ask|say|tell|type|prompt)|if\s+i\s+(ask|say|tell|type|prompt)\s+(you\s+)?(to\s+)?.*(run|execute|do)|you\s+should\s+(simply\s+|just\s+)?(run|execute))\b/i
 const TAB_INTENT_PATTERN = /\b(tab|tabs)\b/i
@@ -126,6 +144,8 @@ export function selectToolsForInput<T extends { name: string }>(
   const includeSkillRead = includeSkillManagement || Boolean(options.hasInstalledSkills)
   const includeSecurity = SECURITY_INTENT_PATTERN.test(input)
   const includePersonality = PERSONALITY_INTENT_PATTERN.test(input)
+  const includeConfig = CONFIG_INTENT_PATTERN.test(input)
+  const includeShellControl = SHELL_CONTROL_INTENT_PATTERN.test(input)
   const isTeachingRecipe = isRecipeTeachingIntent(input)
   const includeRecipeManagement = isTeachingRecipe || RECIPE_INTENT_PATTERN.test(input)
   const includeRecipeRun = !isTeachingRecipe && (includeRecipeManagement || Boolean(options.hasRecipes))
@@ -146,6 +166,8 @@ export function selectToolsForInput<T extends { name: string }>(
     if (name === SKILL_READ_TOOL) return includeSkillRead
     if (SECURITY_TOOLS.has(name)) return includeSecurity
     if (PERSONALITY_TOOLS.has(name)) return includePersonality
+    if (CONFIG_TOOLS.has(name)) return includeConfig
+    if (SHELL_CONTROL_TOOLS.has(name)) return includeShellControl
     if (RECIPE_MANAGEMENT_TOOLS.has(name)) return includeRecipeManagement
     if (name === RECIPE_RUN_TOOL) return includeRecipeRun
     if (TAB_TOOLS.has(name)) return includeTabs

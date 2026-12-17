@@ -90,6 +90,9 @@ import {
   getTabsConfig,
   formatShortcutsMenu,
   getConfigPath,
+  getConfigValue,
+  getEffectiveConfig,
+  setConfigValue,
   addAllowedCommand,
   addBlockedCommand,
   getHiddenApps,
@@ -689,7 +692,23 @@ export class ShellSession implements InteractionHandler {
       getScreenText: (screenOptions) => this.getScreenText(screenOptions),
       getCwd: () => this.getShellCwd(),
       onRecipeComplete: (result) => this.handleRecipeComplete(result),
-      tabController: options.tabController
+      tabController: options.tabController,
+      shellControl: {
+        clearChat: () => {
+          this.conversationLogger.rotate()
+          this.spinner.clearChatHistory()
+        },
+        reloadHal: () => this.reloadSelf(),
+        exitHal: () => this.exitAll(),
+        getShortcutsText: () => formatShortcutsMenu({
+          shortcut: this.rawShortcut,
+          diagnosticsShortcut: this.diagnosticsRawShortcut,
+          tabsConfig: this.tabsConfig,
+          configPath: getConfigPath()
+        }),
+        getHelpText: () => this.getHelpText(),
+        runUpdate: (checkOnly) => this.handleUpdateCommand({ checkOnly })
+      }
     })
     this.history = new ShellHistory(this.brain.llm)
     this.conversationLogger = new ConversationLogger({
@@ -3431,12 +3450,65 @@ export class ShellSession implements InteractionHandler {
       this.handlePersonalityCommand(query.trim())
       return true
     }
+    if (cmd === '/config' || cmd.startsWith('/config ')) {
+      this.handleConfigCommand(query.trim())
+      return true
+    }
     if (cmd === '/help') {
       this.spinner.addChatPrompt('/help')
-      this.spinner.addChatResponse('Slash commands:\n/clear - Clear the chat window\n/reload - Restart Hal in place, restoring this session\n/tab new|close|next|previous|1-9|move <1-9|left|right> - Manage session tabs\n/shortcuts - Show configured keyboard shortcuts\n/personality [preset|trait <0-100>|commentary <off|subtle|active>|prompt <text>] - View or tune Hal\'s personality\n/info - Show Hal version and build details\n/update [check] - Check for updates or install the latest Hal release\n/exit - Exit Hal and save this session for \'hal -r\'\n/help - Show available slash commands')
+      this.spinner.addChatResponse(this.getHelpText())
       return true
     }
     return false
+  }
+
+  private getHelpText(): string {
+    return 'Slash commands:\n/clear - Clear the chat window\n/reload - Restart Hal in place, restoring this session\n/tab new|close|next|previous|1-9|move <1-9|left|right> - Manage session tabs\n/shortcuts - Show configured keyboard shortcuts\n/config [show|get <key>|set <key> <value>|unset <key>] - View or change configuration values\n/personality [preset|trait <0-100>|commentary <off|subtle|active>|prompt <text>] - View or tune Hal\'s personality\n/info - Show Hal version and build details\n/update [check] - Check for updates or install the latest Hal release\n/exit - Exit Hal and save this session for \'hal -r\'\n/help - Show available slash commands'
+  }
+
+  private handleConfigCommand(rawCommand: string): void {
+    this.spinner.addChatPrompt(rawCommand)
+    const argsStr = rawCommand.replace(/^\/config\b/i, '').trim()
+    if (!argsStr || argsStr.toLowerCase() === 'show') {
+      this.spinner.addChatResponse(JSON.stringify(getEffectiveConfig(), null, 2))
+      return
+    }
+
+    const parts = argsStr.split(/\s+/)
+    const action = parts[0].toLowerCase()
+
+    try {
+      if (action === 'get' && parts.length >= 2) {
+        const key = parts[1]
+        const value = getConfigValue(key)
+        this.spinner.addChatResponse(value === undefined ? `${key}: (unset)` : `${key} = ${JSON.stringify(value)}`)
+        return
+      }
+      if (action === 'unset' && parts.length >= 2) {
+        const result = setConfigValue(parts[1], null)
+        this.spinner.addChatResponse(`${result.message}\nNote: Restart or /reload if changing startup-only settings.`)
+        return
+      }
+      if (action === 'set' && parts.length >= 3) {
+        const key = parts[1]
+        const rawValue = argsStr.slice(argsStr.indexOf(key) + key.length).trim()
+        const result = setConfigValue(key, rawValue)
+        this.spinner.addChatResponse(`${result.message}\nNote: Restart or /reload if changing startup-only settings.`)
+        return
+      }
+      if (parts.length >= 2 && action !== 'get' && action !== 'set' && action !== 'unset') {
+        const key = parts[0]
+        const rawValue = argsStr.slice(key.length).trim()
+        const result = setConfigValue(key, rawValue)
+        this.spinner.addChatResponse(`${result.message}\nNote: Restart or /reload if changing startup-only settings.`)
+        return
+      }
+    } catch (err) {
+      this.spinner.addChatResponse(err instanceof Error ? err.message : String(err))
+      return
+    }
+
+    this.spinner.addChatResponse('Usage: /config [show | get <key> | set <key> <value> | unset <key>]')
   }
 
   private handlePersonalityCommand(rawCommand: string): void {

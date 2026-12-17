@@ -1577,7 +1577,7 @@ test('hal shell supports /clear and /help slash commands in chat overlay', async
         }, 20)
       }
 
-      if (helpSent && !clearSent && cleanOutput.includes('/clear - Clear the chat window') && cleanOutput.includes('/reload - Restart Hal in place')) {
+      if (helpSent && !clearSent && cleanOutput.includes('/reload - Restart Hal in place') && cleanOutput.includes('/help - Show available slash commands')) {
         clearSent = true
         setTimeout(() => {
           proc.write('/clear\r')
