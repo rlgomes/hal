@@ -470,12 +470,12 @@ describe('TabManager unit tests', () => {
     expect(manager.getActiveIndex()).toBe(0)
 
     const directRenameCurrent = await executeDirectTabIntent("rename the current prompt to 'blah blah'", manager.getTabController())
-    expect(directRenameCurrent).toContain("Renamed tab 1")
+    expect(directRenameCurrent).toContain('Renamed tab 1')
     expect(directRenameCurrent).toContain("'blah blah'")
     expect(manager.getTabBarItems()[0].label).toBe('blah blah')
 
     const directRenameSecond = await executeDirectTabIntent('rename the 2nd prompt to "something else"', manager.getTabController())
-    expect(directRenameSecond).toContain("Renamed tab 2")
+    expect(directRenameSecond).toContain('Renamed tab 2')
     expect(directRenameSecond).toContain("'something else'")
     expect(manager.getTabBarItems()[1].label).toBe('something else')
 
