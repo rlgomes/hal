@@ -2247,10 +2247,10 @@ export class Spinner {
         if (this.position === 'top') {
           const wrapped = this.wrapTwoLines(this.voiceMessage.text, maxVoiceWidth)
           if (wrapped.length === 2) {
-            topRightSide = `${voiceEye}  ${chalk.italic.hex(palette.text)(wrapped[0])}`
+            topRightSide = `${chalk.italic.hex(palette.text)(wrapped[0])}  ${voiceEye}`
             leftSide = chalk.italic.hex(palette.text)(wrapped[1])
           } else if (wrapped.length === 1) {
-            leftSide = `${voiceEye}  ${chalk.italic.hex(palette.text)(wrapped[0])}`
+            leftSide = `${chalk.italic.hex(palette.text)(wrapped[0])}  ${voiceEye}`
           }
         } else {
           const raw = this.voiceMessage.text

@@ -1688,13 +1688,14 @@ describe('spinner', () => {
       topSpinner.say('Tests passed. Suspiciously clean.', { color: 'green', ttlMs: 3000 })
       expect(topSpinner.getVoiceMessage()).toBe('Tests passed. Suspiciously clean.')
       const shortRaw = writtenChunks[writtenChunks.length - 1]
-      expect(extractRow(shortRaw, 2)).toContain('⦿  Tests passed. Suspiciously clean. ')
+      expect(extractRow(shortRaw, 2)).toContain('Tests passed. Suspiciously clean.  ⦿ ')
 
       // Longer voice message wraps across row 1 and row 2 on the right side
       writtenChunks.length = 0
       topSpinner.say('Force pushing again. Bold strategy, I will keep the reflog warm for you today.', { color: 'orange', ttlMs: 3000 })
       const longRaw = writtenChunks[writtenChunks.length - 1]
-      expect(extractRow(longRaw, 1)).toContain('⦿  Force pushing again.')
+      expect(extractRow(longRaw, 1)).toContain('Force pushing again.')
+      expect(extractRow(longRaw, 1)).toContain('  ⦿ ')
       expect(extractRow(longRaw, 2)).toContain('for you today. ')
 
       // TTL expiration clears the voice message and restores compact idle hint
