@@ -152,6 +152,8 @@ export interface SessionsConfig {
   vimSessionIntervalSeconds?: number
   vim_restore_swap?: boolean
   vimRestoreSwap?: boolean
+  retention_days?: number
+  retentionDays?: number
   [key: string]: unknown
 }
 
@@ -162,10 +164,12 @@ export interface ResolvedSessionsConfig {
   checkpointIntervalSeconds: number
   vimSessionIntervalSeconds: number
   vimRestoreSwap: boolean
+  retentionDays: number
 }
 
 const DEFAULT_SESSION_CHECKPOINT_INTERVAL_SECONDS = 15
 const DEFAULT_VIM_SESSION_INTERVAL_SECONDS = 15
+const DEFAULT_SESSION_RETENTION_DAYS = 7
 
 export const DEFAULT_RESTORE_PROGRAMS: readonly string[] = [
   'agy',
@@ -261,6 +265,10 @@ export function getSessionsConfig(config?: Config | SessionsConfig): ResolvedSes
     ? rawVimInterval
     : DEFAULT_VIM_SESSION_INTERVAL_SECONDS
   const vimRestoreSwap = sessions.vimRestoreSwap !== false && sessions.vim_restore_swap !== false
+  const rawRetentionDays = sessions.retentionDays ?? sessions.retention_days
+  const retentionDays = (typeof rawRetentionDays === 'number' && !isNaN(rawRetentionDays) && rawRetentionDays >= 0)
+    ? rawRetentionDays
+    : DEFAULT_SESSION_RETENTION_DAYS
 
   return {
     restoreApps,
@@ -268,7 +276,8 @@ export function getSessionsConfig(config?: Config | SessionsConfig): ResolvedSes
     restoreCommands,
     checkpointIntervalSeconds,
     vimSessionIntervalSeconds,
-    vimRestoreSwap
+    vimRestoreSwap,
+    retentionDays
   }
 }
 

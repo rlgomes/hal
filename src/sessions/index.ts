@@ -626,3 +626,45 @@ export function buildReloadArgs(args: string[], id: string): string[] {
 export function formatSessionRestoreHint(id: string): string {
   return `Hal session ${id} saved. Run 'hal -r' to restore the last session or 'hal --session ${id}' to restore this one.`
 }
+
+export interface PruneExpiredSessionsOptions {
+  retentionDays?: number
+  now?: number
+  excludeIds?: Iterable<string>
+}
+
+export function pruneExpiredSessions(options: PruneExpiredSessionsOptions = {}): string[] {
+  const retentionDays = options.retentionDays ?? getSessionsConfig().retentionDays
+  if (!Number.isFinite(retentionDays) || retentionDays <= 0) {
+    return []
+  }
+
+  const now = options.now ?? Date.now()
+  const cutoffMs = now - retentionDays * 24 * 60 * 60 * 1000
+  const excluded = new Set(options.excludeIds ?? [])
+  const pruned: string[] = []
+
+  for (const meta of listSessions()) {
+    if (excluded.has(meta.id) || isSessionActive(meta.id)) {
+      continue
+    }
+    const timestamp = Date.parse(meta.updatedAt || meta.createdAt)
+    if (Number.isNaN(timestamp) || timestamp >= cutoffMs) {
+      continue
+    }
+    fs.rmSync(getSessionDir(meta.id), { recursive: true, force: true })
+    pruned.push(meta.id)
+  }
+
+  if (pruned.length > 0) {
+    const lastPath = path.join(getSavedSessionsDir(), LAST_SESSION_FILE)
+    if (fs.existsSync(lastPath)) {
+      const lastId = fs.readFileSync(lastPath, 'utf-8').trim()
+      if (pruned.includes(lastId)) {
+        fs.unlinkSync(lastPath)
+      }
+    }
+  }
+
+  return pruned
+}
