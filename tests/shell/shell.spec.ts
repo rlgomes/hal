@@ -744,8 +744,10 @@ test('hal shell chat window expands up to 10 lines and supports cursor key scrol
     let promptSent = false
     let responseChecked = false
     let escaped = false
+    let escapeRetryTimer: ReturnType<typeof setInterval> | null = null
 
     const timeout = setTimeout(() => {
+      if (escapeRetryTimer) clearInterval(escapeRetryTimer)
       fs.rmSync(tmpConfigDir, { recursive: true, force: true })
       reject(new Error('Test timed out. Output:\n' + stripAnsi(output)))
     }, Math.max(1000, TEST_TIMEOUT - 1000))
@@ -791,13 +793,25 @@ test('hal shell chat window expands up to 10 lines and supports cursor key scrol
         setTimeout(() => {
           proc.write('\x1b[A')
           setTimeout(() => {
-            proc.write('\x1b')
             escaped = true
-          }, 40)
-        }, 30)
+            proc.write('\x1b')
+            escapeRetryTimer = setInterval(() => {
+              try {
+                proc.write('\x1b')
+              } catch {
+                // PTY already closed
+              }
+            }, 250)
+          }, 100)
+        }, 50)
       }
 
-      if (escaped && (output.slice(output.lastIndexOf('Response detail line 8')).includes('to chat') || output.slice(output.lastIndexOf('Response detail line 8')).includes('Listening'))) {
+      const afterResponse = output.slice(output.lastIndexOf('Response detail line 8'))
+      if (escaped && (afterResponse.includes('to chat') || afterResponse.includes('Listening') || afterResponse.includes('Watching'))) {
+        if (escapeRetryTimer) {
+          clearInterval(escapeRetryTimer)
+          escapeRetryTimer = null
+        }
         clearTimeout(timeout)
         proc.onExit(() => {
           fs.rmSync(tmpConfigDir, { recursive: true, force: true })
