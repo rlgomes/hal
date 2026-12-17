@@ -1589,7 +1589,7 @@ test('hal shell supports /clear and /help slash commands in chat overlay', async
         const firstAskIdx = afterHelp.indexOf('⦿  Ask')
         const afterFirstAsk = firstAskIdx >= 0 ? afterHelp.slice(firstAskIdx + '⦿  Ask'.length) : afterHelp
         const postClear = afterFirstAsk.includes('⦿  Ask') ? afterFirstAsk : afterHelp
-        if (afterFirstAsk.includes('⦿  Ask') && postClear.includes('┃ > ') && !postClear.includes('old cleared answer')) {
+        if (afterFirstAsk.includes('⦿  Ask') && postClear.includes('> ') && !postClear.includes('old cleared answer')) {
           completed = true
           clearTimeout(timeout)
           const rotatedFile = path.join(tmpConversationsDir, `${today}.1.log`)

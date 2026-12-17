@@ -42,7 +42,7 @@ describe('spinner', () => {
     if (writtenChunks.length === 0) return ''
     const last = writtenChunks[writtenChunks.length - 1]
     const clean = stripAnsi(last)
-    const match = clean.match(/┃ (.*) ┃$/)
+    const match = clean.match(/^ (.*) $/)
     return match ? match[1] : clean
   }
 
@@ -54,11 +54,11 @@ describe('spinner', () => {
     spinner.idle(true)
     const header = getLastRenderedHeader()
     const rawClean = stripAnsi(writtenChunks[writtenChunks.length - 1])
-    expect(header.startsWith('┏━ ⦿  Watching')).toBe(true)
+    expect(header.startsWith('━━ ⦿  Watching')).toBe(true)
     expect(header).not.toContain('hal')
     expect(header).toContain('Watching')
     expect(header).toContain('⦿')
-    expect(header.endsWith('┓')).toBe(true)
+    expect(header.endsWith('━')).toBe(true)
     expect(rawClean).not.toContain('┃')
     expect(rawClean).not.toContain('┃ >')
   })
@@ -70,7 +70,7 @@ describe('spinner', () => {
     let header = getLastRenderedHeader()
     expect(header).toContain('Thinking')
     expect(header).toContain('⦿')
-    expect(header.startsWith('┏━ ⦿  Thinking • <Ctrl + Space> to chat')).toBe(true)
+    expect(header.startsWith('━━ ⦿  Thinking • <Ctrl + Space> to chat')).toBe(true)
 
     // Calling start() again while busy should be a no-op
     writtenChunks = []
@@ -81,7 +81,7 @@ describe('spinner', () => {
     spinner.stop()
     spinner.start('Analyzing codebase')
     header = getLastRenderedHeader()
-    expect(header.startsWith('┏━ ⦿  Thinking • Analyzing codebase')).toBe(true)
+    expect(header.startsWith('━━ ⦿  Thinking • Analyzing codebase')).toBe(true)
   })
 
   it('sets orange HAL eye and formats command when running() is called with dynamic width allocation', () => {
@@ -93,34 +93,34 @@ describe('spinner', () => {
       spinner.running('git status', true)
       expect(spinner.isActive()).toBe(true)
       let header = getLastRenderedHeader()
-      expect(header.startsWith("┏━ ⦿  Working • Running 'git status'")).toBe(true)
+      expect(header.startsWith("━━ ⦿  Working • Running 'git status'")).toBe(true)
 
       // Uses up to half the available width (40 chars on 80 cols)
       spinner.stop()
       spinner.running('docker-compose up -d --build --remove-orphans', true)
       header = getLastRenderedHeader()
-      expect(header.startsWith("┏━ ⦿  Working • Running 'docker-compose up -d --build --remove...'")).toBe(true)
+      expect(header.startsWith("━━ ⦿  Working • Running 'docker-compose up -d --build --remove...'")).toBe(true)
 
       // On wider terminals (e.g. 120 cols), does not truncate commands that fit in half width
       Object.defineProperty(process.stdout, 'columns', { value: 120, configurable: true })
       spinner.stop()
       spinner.running('docker-compose up -d --build --remove-orphans', true)
       header = getLastRenderedHeader()
-      expect(header.startsWith("┏━ ⦿  Working • Running 'docker-compose up -d --build --remove-orphans'")).toBe(true)
+      expect(header.startsWith("━━ ⦿  Working • Running 'docker-compose up -d --build --remove-orphans'")).toBe(true)
 
       // On narrower terminals (e.g. 50 cols), truncates cleanly to fit single line without wrapping
       Object.defineProperty(process.stdout, 'columns', { value: 50, configurable: true })
       spinner.stop()
       spinner.running('docker-compose up -d --build --remove-orphans', true)
       header = getLastRenderedHeader()
-      expect(header.startsWith("┏━ ⦿  Working • Running 'docker-compose up -d")).toBe(true)
+      expect(header.startsWith("━━ ⦿  Working • Running 'docker-compose up -d")).toBe(true)
       expect(header.length).toBeLessThanOrEqual(49)
 
       // Handles empty or whitespace-only command
       spinner.stop()
       spinner.running('   ', true)
       header = getLastRenderedHeader()
-      expect(header.startsWith('┏━ ⦿  Working')).toBe(true)
+      expect(header.startsWith('━━ ⦿  Working')).toBe(true)
     } finally {
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
     }
@@ -161,7 +161,7 @@ describe('spinner', () => {
     spinner.error('Task failed')
     expect(spinner.isActive()).toBe(false)
     const header = getLastRenderedHeader()
-    expect(header.startsWith('┏━ ⦿  Failed • Task failed')).toBe(true)
+    expect(header.startsWith('━━ ⦿  Failed • Task failed')).toBe(true)
   })
 
   it('sets orange HAL eye when fix() is called with fix message and Waiting status', () => {
@@ -169,7 +169,7 @@ describe('spinner', () => {
     spinner.fix('Fix: mkdir -p /tmp/foo • Ctrl+Enter to run')
     expect(spinner.isActive()).toBe(false)
     const header = getLastRenderedHeader()
-    expect(header.startsWith('┏━ ⦿  Waiting • Fix: mkdir -p /tmp/foo • Ctrl+Enter to run')).toBe(true)
+    expect(header.startsWith('━━ ⦿  Waiting • Fix: mkdir -p /tmp/foo • Ctrl+Enter to run')).toBe(true)
   })
 
   it('renders red HAL eye when stop() is called with red color or default Error message', () => {
@@ -179,7 +179,7 @@ describe('spinner', () => {
     expect(spinner.isActive()).toBe(false)
     let header = getLastRenderedHeader()
     expect(header).toContain('Failed')
-    expect(header.startsWith('┏━ ⦿  Failed')).toBe(true)
+    expect(header.startsWith('━━ ⦿  Failed')).toBe(true)
 
     // Calling stop when not busy is a no-op
     writtenChunks = []
@@ -190,7 +190,7 @@ describe('spinner', () => {
     spinner.start()
     spinner.stop(undefined, 'yellow', 'Warning')
     header = getLastRenderedHeader()
-    expect(header.startsWith('┏━ ⦿  Waiting • Warning')).toBe(true)
+    expect(header.startsWith('━━ ⦿  Waiting • Warning')).toBe(true)
   })
 
   it('hides bottom bar, resets scroll region, and resets state to idle on hide()', () => {
@@ -230,14 +230,14 @@ describe('spinner', () => {
       expect(idleChunk).not.toContain('\x1b[29;1H')
       expect(idleChunk).toContain('\x1b[30;1H')
       expect(idleChunk).toContain('\x1b[K')
-      expect(stripAnsi(idleChunk)).toContain('┏━ ⦿  Watching')
-      expect(getLastRenderedHeader().startsWith('┏━ ⦿  Watching')).toBe(true)
+      expect(stripAnsi(idleChunk)).toContain('━━ ⦿  Watching')
+      expect(getLastRenderedHeader().startsWith('━━ ⦿  Watching')).toBe(true)
 
       spinner.running('git status', true)
       const runningChunk = writtenChunks[writtenChunks.length - 1]
       expect(runningChunk).not.toContain('\x1b[29;1H')
       expect(runningChunk).toContain('\x1b[30;1H')
-      expect(stripAnsi(runningChunk)).toContain("┏━ ⦿  Working • Running 'git status'")
+      expect(stripAnsi(runningChunk)).toContain("━━ ⦿  Working • Running 'git status'")
 
       // Pauses during alternate screen and resumes with scroll region + refresh
       writtenChunks = []
@@ -249,7 +249,7 @@ describe('spinner', () => {
       expect(writtenChunks.length).toBe(2)
       expect(writtenChunks[0]).toContain('\x1b[1;29r')
       expect(writtenChunks[1]).toContain('\x1b[30;1H')
-      expect(stripAnsi(writtenChunks[1])).toContain("┏━ ⦿  Working • Running 'git status'")
+      expect(stripAnsi(writtenChunks[1])).toContain("━━ ⦿  Working • Running 'git status'")
     } finally {
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
       Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
@@ -267,7 +267,7 @@ describe('spinner', () => {
 
       spinner.fix('Fix: a very long command suggestion that exceeds 24 columns')
       const header = getLastRenderedHeader()
-      expect(header.startsWith('┏━ ⦿  Waiting • Fix')).toBe(true)
+      expect(header.startsWith('━━ ⦿  Waiting • Fix')).toBe(true)
       expect(header.length).toBeLessThanOrEqual(23)
     } finally {
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
@@ -279,15 +279,15 @@ describe('spinner', () => {
     const spinner = new Spinner()
     spinner.thinking('Processing query', true)
     let header = getLastRenderedHeader()
-    expect(header.startsWith('┏━ ⦿  Thinking • Processing query')).toBe(true)
+    expect(header.startsWith('━━ ⦿  Thinking • Processing query')).toBe(true)
 
     spinner.watching(true)
     header = getLastRenderedHeader()
-    expect(header.startsWith('┏━ ⦿  Watching')).toBe(true)
+    expect(header.startsWith('━━ ⦿  Watching')).toBe(true)
 
     spinner.listening(true)
     header = getLastRenderedHeader()
-    expect(header.startsWith('┏━ ⦿  Watching')).toBe(true)
+    expect(header.startsWith('━━ ⦿  Watching')).toBe(true)
   })
 
   it('handles refresh with custom characters, colors, and columns fallback', () => {
@@ -296,17 +296,17 @@ describe('spinner', () => {
     // Custom glyph and green
     spinner.refresh('◉', 'green', 'Custom green')
     let header = getLastRenderedHeader()
-    expect(header.startsWith('┏━ ◉  Watching • Custom green')).toBe(true)
+    expect(header.startsWith('━━ ◉  Watching • Custom green')).toBe(true)
 
     // Orange color
     spinner.refresh(undefined, 'orange', 'Custom orange')
     header = getLastRenderedHeader()
-    expect(header.startsWith('┏━ ⦿  Thinking • Custom orange')).toBe(true)
+    expect(header.startsWith('━━ ⦿  Thinking • Custom orange')).toBe(true)
 
     // Red color
     spinner.refresh(undefined, 'red', 'Custom red')
     header = getLastRenderedHeader()
-    expect(header.startsWith('┏━ ⦿  Failed • Custom red')).toBe(true)
+    expect(header.startsWith('━━ ⦿  Failed • Custom red')).toBe(true)
 
     // Default message fallbacks when message is omitted
     spinner.refresh(undefined, 'red', '')
@@ -628,14 +628,14 @@ describe('spinner', () => {
       spinner.idle(true)
       let header = getLastRenderedHeader()
       expect(header).not.toContain('hal')
-      expect(header.startsWith('┏━ ⦿  Watching • <Ctrl + Space> to chat')).toBe(true)
+      expect(header.startsWith('━━ ⦿  Watching • <Ctrl + Space> to chat')).toBe(true)
       expect(header).not.toContain('Esc')
       expect(stripAnsi(writtenChunks[writtenChunks.length - 1])).not.toContain('┃')
       expect(stripAnsi(writtenChunks[writtenChunks.length - 1])).not.toContain('┃ >')
 
       spinner.prompt('my question')
       header = getLastRenderedHeader()
-      expect(header.startsWith('┏━ ⦿  Ask • <Escape> to exit')).toBe(true)
+      expect(header.startsWith('━━ ⦿  Ask • <Escape> to exit')).toBe(true)
       expect(header).not.toContain('Ctrl+Space')
       expect(getLastRenderedBar()).toContain('> my question')
 
@@ -648,7 +648,7 @@ describe('spinner', () => {
       expect(spinner.getShortcutHint()).toBe('Alt + H')
       spinner.idle(true)
       header = getLastRenderedHeader()
-      expect(header.startsWith('┏━ ⦿  Watching • <Alt + H> to chat')).toBe(true)
+      expect(header.startsWith('━━ ⦿  Watching • <Alt + H> to chat')).toBe(true)
     } finally {
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
       Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
@@ -675,7 +675,7 @@ describe('spinner', () => {
       expect(spinner.getBarHeight()).toBe(3)
       expect(spinner.getChatHistory()).toEqual(['you › first question'])
       let lastChunk = writtenChunks[writtenChunks.length - 1]
-      expect(lastChunk).toContain('┏━ ⦿')
+      expect(lastChunk).toContain('━━ ⦿')
       expect(lastChunk).toContain('you › first question')
       expect(lastChunk).toContain('Thinking')
 
@@ -795,7 +795,7 @@ describe('spinner', () => {
       expect(spinner.getBarHeight()).toBe(5)
 
       const lastChunk = writtenChunks[writtenChunks.length - 1]
-      expect(lastChunk).toContain('┏━ ⦿')
+      expect(lastChunk).toContain('━━ ⦿')
       expect(lastChunk).toContain('you › what is my ip?')
       expect(lastChunk).toContain('Your IP is 192.168.1.5')
       expect(lastChunk).toContain('Run: ip a')
@@ -904,11 +904,11 @@ describe('spinner', () => {
       const openOutput = writtenChunks.join('')
       // Overlay should not push newlines to scroll the terminal
       expect(openOutput).not.toContain('\n\n')
-      expect(openOutput).toContain('┏━ ⦿  Ask')
+      expect(openOutput).toContain('━━ ⦿  Ask')
       expect(openOutput).not.toContain('Ask hal anything...')
       expect(openOutput).not.toContain('┗━━━')
       expect(openOutput).toContain('\x1b[24;1H')
-      expect(openOutput).toContain('┃ > ')
+      expect(openOutput).toContain(' > ')
 
       // Once there is content, chat dialog fits only the text within it and caps at 2/3 of screen height on resize
       spinner.addChatPrompt('hello')
@@ -987,7 +987,7 @@ describe('spinner', () => {
       expect(spinner.isChatMode()).toBe(false)
       expect(spinner.getBarHeight()).toBe(1)
       expect(writtenChunks.join('')).toContain('\x1b8')
-      expect(getLastRenderedHeader().startsWith('┏━ ⦿  Watching')).toBe(true)
+      expect(getLastRenderedHeader().startsWith('━━ ⦿  Watching')).toBe(true)
     } finally {
       chalk.level = origLevel
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
@@ -1025,7 +1025,7 @@ describe('spinner', () => {
       expect(spinner.canScrollDown()).toBe(false)
 
       let lastChunk = writtenChunks[writtenChunks.length - 1]
-      expect(lastChunk).toContain('┏━')
+      expect(lastChunk).toContain('━━')
       expect(lastChunk).not.toContain('┗━━━')
       expect(lastChunk).toContain('Warning')
       expect(lastChunk).toContain('Hal detected potentially harmful')
@@ -1318,17 +1318,17 @@ describe('spinner', () => {
       spinner.prompt('list files')
       expect(spinner.getBarHeight()).toBe(4)
       const promptRaw = writtenChunks[writtenChunks.length - 1]
-      expect(extractRow(promptRaw, 1).startsWith('┃ > list files')).toBe(true)
-      expect(extractRow(promptRaw, 1).endsWith('┃')).toBe(true)
-      expect(extractRow(promptRaw, 2).startsWith('┃ ┏━━━━━━━━━━━┓┌───────────┐')).toBe(true)
-      expect(extractRow(promptRaw, 2).endsWith(' ┃')).toBe(true)
-      expect(extractRow(promptRaw, 3).startsWith('┃ ┃ ● 1: bash ┃│ ● 2: logs │')).toBe(true)
+      expect(extractRow(promptRaw, 1).startsWith(' > list files')).toBe(true)
+      expect(extractRow(promptRaw, 1).endsWith(' ')).toBe(true)
+      expect(extractRow(promptRaw, 2).startsWith(' ┏━━━━━━━━━━━┓┌───────────┐')).toBe(true)
+      expect(extractRow(promptRaw, 2).endsWith(' ')).toBe(true)
+      expect(extractRow(promptRaw, 3).startsWith(' ┃ ● 1: bash ┃│ ● 2: logs │')).toBe(true)
       expect(extractRow(promptRaw, 3)).toContain('Ask')
-      expect(extractRow(promptRaw, 3).endsWith(' ┃')).toBe(true)
-      expect(extractRow(promptRaw, 4).startsWith('┗━┛           ┗┷━━━━━━━━━━━┷━')).toBe(true)
-      expect(extractRow(promptRaw, 4).endsWith('━┛')).toBe(true)
+      expect(extractRow(promptRaw, 3).endsWith(' ')).toBe(true)
+      expect(extractRow(promptRaw, 4).startsWith('━┛           ┗┷━━━━━━━━━━━┷━')).toBe(true)
+      expect(extractRow(promptRaw, 4).endsWith('━━')).toBe(true)
 
-      // Chat mode with history puts history above prompt and 3-line curled-up tab header at bottom
+      // Chat mode with history puts history above prompt and 3-line tab header at bottom
       writtenChunks.length = 0
       spinner.addChatPrompt('hello')
       spinner.addChatResponse('Hi there!')
@@ -1336,60 +1336,60 @@ describe('spinner', () => {
       const chatRaw = writtenChunks[writtenChunks.length - 1]
       expect(extractRow(chatRaw, 1)).toContain('you › hello')
       expect(extractRow(chatRaw, 2)).toContain('Hi there!')
-      expect(extractRow(chatRaw, 3).startsWith('┃ > ')).toBe(true)
-      expect(extractRow(chatRaw, 4).startsWith('┃ ┏━━━━━━━━━━━┓┌───────────┐')).toBe(true)
-      expect(extractRow(chatRaw, 4).endsWith(' ┃')).toBe(true)
-      expect(extractRow(chatRaw, 5).startsWith('┃ ┃ ● 1: bash ┃│ ● 2: logs │')).toBe(true)
-      expect(extractRow(chatRaw, 5).endsWith(' ┃')).toBe(true)
-      expect(extractRow(chatRaw, 6).startsWith('┗━┛           ┗┷━━━━━━━━━━━┷━')).toBe(true)
-      expect(extractRow(chatRaw, 6).endsWith('━┛')).toBe(true)
+      expect(extractRow(chatRaw, 3).startsWith(' > ')).toBe(true)
+      expect(extractRow(chatRaw, 4).startsWith(' ┏━━━━━━━━━━━┓┌───────────┐')).toBe(true)
+      expect(extractRow(chatRaw, 4).endsWith(' ')).toBe(true)
+      expect(extractRow(chatRaw, 5).startsWith(' ┃ ● 1: bash ┃│ ● 2: logs │')).toBe(true)
+      expect(extractRow(chatRaw, 5).endsWith(' ')).toBe(true)
+      expect(extractRow(chatRaw, 6).startsWith('━┛           ┗┷━━━━━━━━━━━┷━')).toBe(true)
+      expect(extractRow(chatRaw, 6).endsWith('━━')).toBe(true)
 
-      // Collapsing chat returns to 3-line top status bar with curled-up ends
+      // Collapsing chat returns to 3-line top status bar with straight horizontal ends
       writtenChunks.length = 0
       spinner.collapseChat()
       expect(spinner.getBarHeight()).toBe(3)
       const collapsedRaw = writtenChunks[writtenChunks.length - 1]
-      expect(extractRow(collapsedRaw, 1).startsWith('┃ ┏━━━━━━━━━━━┓┌───────────┐')).toBe(true)
-      expect(extractRow(collapsedRaw, 1).endsWith(' ┃')).toBe(true)
-      expect(extractRow(collapsedRaw, 2).startsWith('┃ ┃ ● 1: bash ┃│ ● 2: logs │')).toBe(true)
-      expect(extractRow(collapsedRaw, 2).endsWith(' ┃')).toBe(true)
-      expect(extractRow(collapsedRaw, 3).startsWith('┗━┛           ┗┷━━━━━━━━━━━┷━')).toBe(true)
-      expect(extractRow(collapsedRaw, 3).endsWith('━┛')).toBe(true)
+      expect(extractRow(collapsedRaw, 1).startsWith(' ┏━━━━━━━━━━━┓┌───────────┐')).toBe(true)
+      expect(extractRow(collapsedRaw, 1).endsWith(' ')).toBe(true)
+      expect(extractRow(collapsedRaw, 2).startsWith(' ┃ ● 1: bash ┃│ ● 2: logs │')).toBe(true)
+      expect(extractRow(collapsedRaw, 2).endsWith(' ')).toBe(true)
+      expect(extractRow(collapsedRaw, 3).startsWith('━┛           ┗┷━━━━━━━━━━━┷━')).toBe(true)
+      expect(extractRow(collapsedRaw, 3).endsWith('━━')).toBe(true)
 
-      // Alert dialog also keeps 3-line tab header with curled-up sides
+      // Alert dialog also keeps 3-line tab header with straight horizontal ends
       writtenChunks.length = 0
       spinner.showAlert('Dangerous command detected', 'Proceed? [y/N]: ', 'Warning', 'red')
       expect(spinner.getBarHeight()).toBe(5)
       const alertRaw = writtenChunks[writtenChunks.length - 1]
       expect(extractRow(alertRaw, 1)).toContain('Dangerous command detected')
       expect(extractRow(alertRaw, 2)).toContain('Proceed? [y/N]: ')
-      expect(extractRow(alertRaw, 3).startsWith('┃ ┏━━━━━━━━━━━┓┌───────────┐')).toBe(true)
-      expect(extractRow(alertRaw, 3).endsWith(' ┃')).toBe(true)
-      expect(extractRow(alertRaw, 4).startsWith('┃ ┃ ● 1: bash ┃│ ● 2: logs │')).toBe(true)
+      expect(extractRow(alertRaw, 3).startsWith(' ┏━━━━━━━━━━━┓┌───────────┐')).toBe(true)
+      expect(extractRow(alertRaw, 3).endsWith(' ')).toBe(true)
+      expect(extractRow(alertRaw, 4).startsWith(' ┃ ● 1: bash ┃│ ● 2: logs │')).toBe(true)
       expect(extractRow(alertRaw, 4)).toContain('Warning')
-      expect(extractRow(alertRaw, 4).endsWith(' ┃')).toBe(true)
-      expect(extractRow(alertRaw, 5).startsWith('┗━┛           ┗┷━━━━━━━━━━━┷━')).toBe(true)
-      expect(extractRow(alertRaw, 5).endsWith('━┛')).toBe(true)
+      expect(extractRow(alertRaw, 4).endsWith(' ')).toBe(true)
+      expect(extractRow(alertRaw, 5).startsWith('━┛           ┗┷━━━━━━━━━━━┷━')).toBe(true)
+      expect(extractRow(alertRaw, 5).endsWith('━━')).toBe(true)
       spinner.collapseAlert()
 
-      // Collapsed top bar without tabs also curls up both ends
+      // Collapsed top bar without tabs also has straight horizontal ends
       spinner.setTabBarProvider(() => [])
       writtenChunks.length = 0
       spinner.idle(true)
       const collapsedNoTabsRaw = writtenChunks[writtenChunks.length - 1]
-      expect(extractRow(collapsedNoTabsRaw, 3).startsWith('┗━━')).toBe(true)
-      expect(extractRow(collapsedNoTabsRaw, 3).endsWith('━━┛')).toBe(true)
+      expect(extractRow(collapsedNoTabsRaw, 3).startsWith('━━━')).toBe(true)
+      expect(extractRow(collapsedNoTabsRaw, 3).endsWith('━━━')).toBe(true)
 
-      // Expanded top prompt without tabs still curls up both sides
+      // Expanded top prompt without tabs has straight horizontal ends
       writtenChunks.length = 0
       spinner.prompt('no tabs')
       const noTabsRaw = writtenChunks[writtenChunks.length - 1]
-      expect(extractRow(noTabsRaw, 2).startsWith('┃ ')).toBe(true)
-      expect(extractRow(noTabsRaw, 2).endsWith(' ┃')).toBe(true)
-      expect(extractRow(noTabsRaw, 3).startsWith('┃ ')).toBe(true)
-      expect(extractRow(noTabsRaw, 3).endsWith(' ┃')).toBe(true)
-      expect(extractRow(noTabsRaw, 4).startsWith('┗━━')).toBe(true)
-      expect(extractRow(noTabsRaw, 4).endsWith('━━┛')).toBe(true)
+      expect(extractRow(noTabsRaw, 2).startsWith(' ')).toBe(true)
+      expect(extractRow(noTabsRaw, 2).endsWith(' ')).toBe(true)
+      expect(extractRow(noTabsRaw, 3).startsWith(' ')).toBe(true)
+      expect(extractRow(noTabsRaw, 3).endsWith(' ')).toBe(true)
+      expect(extractRow(noTabsRaw, 4).startsWith('━━━')).toBe(true)
+      expect(extractRow(noTabsRaw, 4).endsWith('━━━')).toBe(true)
 
       // Compact 3-row terminal fallback in top prompt mode
       Object.defineProperty(process.stdout, 'rows', { value: 3, configurable: true })
@@ -1398,7 +1398,7 @@ describe('spinner', () => {
       const compactRaw = writtenChunks[writtenChunks.length - 1]
       expect(extractRow(compactRaw, 1)).toContain('> compact')
       expect(extractRow(compactRaw, 2)).toContain('Ask')
-      expect(extractRow(compactRaw, 3).startsWith('┗')).toBe(true)
+      expect(extractRow(compactRaw, 3).startsWith('━')).toBe(true)
 
       // Tiny 2-row terminal fallback in top prompt mode
       Object.defineProperty(process.stdout, 'rows', { value: 2, configurable: true })
@@ -1406,7 +1406,7 @@ describe('spinner', () => {
       spinner.prompt('tiny')
       const tinyRaw = writtenChunks[writtenChunks.length - 1]
       expect(extractRow(tinyRaw, 1)).toContain('> tiny')
-      expect(extractRow(tinyRaw, 2).startsWith('┗')).toBe(true)
+      expect(extractRow(tinyRaw, 2).startsWith('━')).toBe(true)
     } finally {
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
       Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
@@ -1435,8 +1435,7 @@ describe('spinner', () => {
       topSpinner.idle(true)
       const lightTopRaw = writtenChunks[writtenChunks.length - 1]
       // Dialog line in blue/cyan accent (#00668c -> 0;102;140)
-      expect(lightTopRaw).toContain('\x1b[38;2;0;102;140m┗━')
-      expect(lightTopRaw).toContain('\x1b[38;2;0;102;140m┛')
+      expect(lightTopRaw).toContain('\x1b[38;2;0;102;140m━')
       // Lighter bold active tab border (#1f90b8 -> 31;144;184), bold black text (0;0;0), no separate tab bg override
       expect(lightTopRaw).toContain('\x1b[1m\x1b[38;2;31;144;184m┏━━━━━━━━━━┓')
       expect(lightTopRaw).not.toContain('\x1b[48;2;255;255;255m')
@@ -1449,17 +1448,16 @@ describe('spinner', () => {
       topSpinner.setTheme('dark')
       const darkTopRaw = writtenChunks[writtenChunks.length - 1]
       // Dialog line in cyan accent (#56d4dd -> 86;212;221)
-      expect(darkTopRaw).toContain('\x1b[38;2;86;212;221m┗━')
-      expect(darkTopRaw).toContain('\x1b[38;2;86;212;221m┛')
+      expect(darkTopRaw).toContain('\x1b[38;2;86;212;221m━')
       // Lighter bold active tab border (#9bf4fb -> 155;244;251), bold white text (255;255;255)
       expect(darkTopRaw).toContain('\x1b[1m\x1b[38;2;155;244;251m┏━━━━━━━━━━┓')
       expect(darkTopRaw).not.toContain('\x1b[48;2;28;62;72m')
       expect(darkTopRaw).toContain('\x1b[1m\x1b[38;2;255;255;255m1: hal')
 
-      // Top dialog prompt uses accent color for side walls
+      // Top dialog prompt uses accent color for horizontal rule
       topSpinner.prompt('hi')
       const darkTopPromptRaw = writtenChunks[writtenChunks.length - 1]
-      expect(darkTopPromptRaw).toContain('\x1b[38;2;86;212;221m┃')
+      expect(darkTopPromptRaw).toContain('\x1b[38;2;86;212;221m━')
       topSpinner.idle(true)
 
       // Bottom bar (dark theme)
@@ -1468,7 +1466,7 @@ describe('spinner', () => {
       bottomSpinner.setTabBarProvider(() => tabs)
       bottomSpinner.idle(true)
       const darkBottomRaw = writtenChunks[writtenChunks.length - 1]
-      expect(darkBottomRaw).toContain('\x1b[38;2;86;212;221m┏━ ')
+      expect(darkBottomRaw).toContain('\x1b[38;2;86;212;221m━━ ')
       expect(darkBottomRaw).toContain('\x1b[1m\x1b[38;2;155;244;251m┃')
       expect(darkBottomRaw).not.toContain('\x1b[48;2;28;62;72m')
       expect(darkBottomRaw).toContain('\x1b[1m\x1b[38;2;255;255;255m1: hal')
@@ -1537,13 +1535,13 @@ describe('spinner', () => {
       // Idle: compact eye + shortcut hint at the right wall (no redundant "Watching" label)
       spinner.idle(true)
       const idleRow = extractRow(writtenChunks[writtenChunks.length - 1], 2)
-      expect(idleRow).toContain('⦿  <Ctrl + Space> to chat ┃')
+      expect(idleRow).toContain('⦿  <Ctrl + Space> to chat ')
       expect(idleRow).not.toContain('Watching')
 
       // Running: command message is to the left of Working
       spinner.running('git status', true)
       const runningRow = extractRow(writtenChunks[writtenChunks.length - 1], 2)
-      expect(runningRow).toContain("Running 'git status' • ⦿  Working ┃")
+      expect(runningRow).toContain("Running 'git status' • ⦿  Working ")
 
       // Diagnostic fix: renders across 2 rows on the right (Row 1: blinking eye + Fix:, Row 2: key hints)
       writtenChunks.length = 0
@@ -1551,8 +1549,8 @@ describe('spinner', () => {
       const fixOnRaw = writtenChunks[writtenChunks.length - 1]
       const fixOnTopRow = extractRow(fixOnRaw, 1)
       const fixOnMidRow = extractRow(fixOnRaw, 2)
-      expect(fixOnTopRow).toContain('⦿  Fix: git status ┃')
-      expect(fixOnMidRow).toContain('Tab to accept • Ctrl+Enter to run ┃')
+      expect(fixOnTopRow).toContain('⦿  Fix: git status ')
+      expect(fixOnMidRow).toContain('Tab to accept • Ctrl+Enter to run ')
       // Initial blink phase is ON: bold warn (#d97706 -> 217;119;6) on the eye
       expect(fixOnRaw).toContain('\x1b[1m\x1b[38;2;217;119;6m⦿')
 
@@ -1560,8 +1558,8 @@ describe('spinner', () => {
       vi.advanceTimersByTime(550)
       const fixOffRaw = writtenChunks[writtenChunks.length - 1]
       expect(fixOffRaw).toContain('\x1b[2m\x1b[38;2;168;168;168m⦿')
-      expect(extractRow(fixOffRaw, 1)).toContain('⦿  Fix: git status ┃')
-      expect(extractRow(fixOffRaw, 2)).toContain('Tab to accept • Ctrl+Enter to run ┃')
+      expect(extractRow(fixOffRaw, 1)).toContain('⦿  Fix: git status ')
+      expect(extractRow(fixOffRaw, 2)).toContain('Tab to accept • Ctrl+Enter to run ')
 
       // Next tick toggles blink back ON
       vi.advanceTimersByTime(550)
@@ -1623,7 +1621,7 @@ describe('spinner', () => {
       expect(topTargets[0].index).toBe(0)
       expect(topTargets[0].startRow).toBe(1)
       expect(topTargets[0].endRow).toBe(3)
-      expect(topTargets[0].startCol).toBe(3)
+      expect(topTargets[0].startCol).toBe(2)
       expect(topTargets[1].index).toBe(1)
       expect(topTargets[1].startCol).toBe(topTargets[0].endCol + 1)
       expect(topSpinner.getTabIndexAt(topTargets[0].startCol, 2)).toBe(0)
@@ -1643,8 +1641,8 @@ describe('spinner', () => {
       topSpinner.idle(true)
       overflowTargets = topSpinner.getTabBarHitTargets()
       expect(overflowTargets.length).toBeGreaterThanOrEqual(3)
-      expect(overflowTargets[0].startCol).toBe(3)
-      expect(overflowTargets[0].endCol).toBe(4)
+      expect(overflowTargets[0].startCol).toBe(2)
+      expect(overflowTargets[0].endCol).toBe(3)
 
       // Bottom bar tracks tab hit targets on row 30
       Object.defineProperty(process.stdout, 'columns', { value: 120, configurable: true })
@@ -1694,20 +1692,20 @@ describe('spinner', () => {
       topSpinner.say('Tests passed. Suspiciously clean.', { color: 'green', ttlMs: 3000 })
       expect(topSpinner.getVoiceMessage()).toBe('Tests passed. Suspiciously clean.')
       const shortRaw = writtenChunks[writtenChunks.length - 1]
-      expect(extractRow(shortRaw, 2)).toContain('⦿  Tests passed. Suspiciously clean. ┃')
+      expect(extractRow(shortRaw, 2)).toContain('⦿  Tests passed. Suspiciously clean. ')
 
       // Longer voice message wraps across row 1 and row 2 on the right side
       writtenChunks.length = 0
       topSpinner.say('Force pushing again. Bold strategy, I will keep the reflog warm for you today.', { color: 'orange', ttlMs: 3000 })
       const longRaw = writtenChunks[writtenChunks.length - 1]
       expect(extractRow(longRaw, 1)).toContain('⦿  Force pushing again.')
-      expect(extractRow(longRaw, 2)).toContain('warm for you today. ┃')
+      expect(extractRow(longRaw, 2)).toContain('for you today. ')
 
       // TTL expiration clears the voice message and restores compact idle hint
       vi.advanceTimersByTime(3000)
       expect(topSpinner.getVoiceMessage()).toBeNull()
       const afterExpireRaw = writtenChunks[writtenChunks.length - 1]
-      expect(extractRow(afterExpireRaw, 2)).toContain('⦿  <Ctrl + Space> to chat ┃')
+      expect(extractRow(afterExpireRaw, 2)).toContain('⦿  <Ctrl + Space> to chat ')
 
       // Empty say clears voice immediately; clearVoice(true) redraws
       topSpinner.say('Temporary note', { ttlMs: 0 })

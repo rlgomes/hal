@@ -207,8 +207,13 @@ describe('spinner tab bar integration', () => {
     if (writtenChunks.length === 0) return ''
     const last = writtenChunks[writtenChunks.length - 1]
     const clean = stripAnsi(last)
-    const match = clean.match(/([┏┗].*[┓┛])/)
-    return match ? match[1] : clean
+    const cols = (process.stdout.columns || 80) - 1
+    if (clean.length <= cols) return clean
+    const rows: string[] = []
+    for (let i = 0; i < clean.length; i += cols) {
+      rows.push(clean.slice(i, i + cols))
+    }
+    return rows.find(r => r.includes('●') || r.includes('┃')) ?? rows[0]
   }
 
   it('renders single and multiple tabs on the right side of the status header', () => {
@@ -323,13 +328,13 @@ describe('spinner tab bar integration', () => {
       const collapsedTop = extractRow(lastRaw, 1)
       const collapsedMid = extractRow(lastRaw, 2)
       const collapsedBottom = extractRow(lastRaw, 3)
-      expect(collapsedTop.startsWith('┃ ┏━━━━━━━━━━┓┌──────────┐')).toBe(true)
-      expect(collapsedTop.endsWith(' ┃')).toBe(true)
-      expect(collapsedMid.startsWith('┃ ┃ ● 1: hal ┃│ ● 2: api │')).toBe(true)
+      expect(collapsedTop.startsWith(' ┏━━━━━━━━━━┓┌──────────┐')).toBe(true)
+      expect(collapsedTop.endsWith(' ')).toBe(true)
+      expect(collapsedMid.startsWith(' ┃ ● 1: hal ┃│ ● 2: api │')).toBe(true)
       expect(collapsedMid).toContain('⦿  <Ctrl + Space> to chat')
-      expect(collapsedMid.endsWith(' ┃')).toBe(true)
-      expect(collapsedBottom.startsWith('┗━┛          ┗┷━━━━━━━━━━┷━')).toBe(true)
-      expect(collapsedBottom.endsWith('━┛')).toBe(true)
+      expect(collapsedMid.endsWith(' ')).toBe(true)
+      expect(collapsedBottom.startsWith('━┛          ┗┷━━━━━━━━━━┷━')).toBe(true)
+      expect(collapsedBottom.endsWith('━')).toBe(true)
 
       // Open chat dialog on top: prompt above, 3-line tab header at bottom with curled-up sides
       spinner.openChatView('hello')
@@ -340,15 +345,15 @@ describe('spinner tab bar integration', () => {
       const headerTop = extractRow(chatRaw, 2)
       const headerMid = extractRow(chatRaw, 3)
       const headerBottom = extractRow(chatRaw, 4)
-      expect(promptRow.startsWith('┃ > hello')).toBe(true)
-      expect(promptRow.endsWith('┃')).toBe(true)
-      expect(headerTop.startsWith('┃ ┏━━━━━━━━━━┓┌──────────┐')).toBe(true)
-      expect(headerTop.endsWith(' ┃')).toBe(true)
-      expect(headerMid.startsWith('┃ ┃ ● 1: hal ┃│ ● 2: api │')).toBe(true)
+      expect(promptRow.startsWith(' > hello')).toBe(true)
+      expect(promptRow.endsWith(' ')).toBe(true)
+      expect(headerTop.startsWith(' ┏━━━━━━━━━━┓┌──────────┐')).toBe(true)
+      expect(headerTop.endsWith(' ')).toBe(true)
+      expect(headerMid.startsWith(' ┃ ● 1: hal ┃│ ● 2: api │')).toBe(true)
       expect(headerMid).toContain('Ask')
-      expect(headerMid.endsWith(' ┃')).toBe(true)
-      expect(headerBottom.startsWith('┗━┛          ┗┷━━━━━━━━━━┷━')).toBe(true)
-      expect(headerBottom.endsWith('━┛')).toBe(true)
+      expect(headerMid.endsWith(' ')).toBe(true)
+      expect(headerBottom.startsWith('━┛          ┗┷━━━━━━━━━━┷━')).toBe(true)
+      expect(headerBottom.endsWith('━')).toBe(true)
       expect(headerTop.length).toBe(promptRow.length)
       expect(headerMid.length).toBe(promptRow.length)
       expect(headerBottom.length).toBe(promptRow.length)
@@ -621,7 +626,7 @@ describe('hal session tabs integration', () => {
           const match = clean.match(/Starting Hal Shell \[([^\]]+)\]/)
           if (match) sessionId1 = match[1]
           if (clean.includes(`┃ ● 1: ${startDirLabel} ┃`) && clean.includes('to chat')) {
-            const headerMatch = clean.match(/┗━[^\n]*┛/)
+            const headerMatch = clean.match(/━{3,}/)
             expect(headerMatch).not.toBeNull()
             expect(clean).toContain(`┃ ● 1: ${startDirLabel} ┃`)
             step = 1
@@ -730,10 +735,7 @@ describe('hal session tabs integration', () => {
         const clean = stripAnsi(output)
 
         if (clean.includes('Watching') && clean.includes(`┃ ● 1: ${startDirLabel} ┃`)) {
-          const headerMatch = clean.match(/┏━[^\n]*┓/)
-          expect(headerMatch).not.toBeNull()
-          const header = headerMatch![0]
-          expect(header.indexOf('Watching')).toBeLessThan(header.indexOf(`┃ ● 1: ${startDirLabel} ┃`))
+          expect(clean.indexOf('Watching')).toBeLessThan(clean.indexOf(`┃ ● 1: ${startDirLabel} ┃`))
           expect(output).toContain('\x1b[30;1H')
           cleanup()
         }

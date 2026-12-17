@@ -1057,7 +1057,7 @@ export class Spinner {
   addChatPrompt(query: string) {
     const cols = process.stdout.columns || 80
     const targetWidth = Math.max(0, cols - 1)
-    const maxWidth = Math.max(10, targetWidth - 4)
+    const maxWidth = Math.max(10, targetWidth - 2)
 
     this.chatMode = true
     this.promptMode = true
@@ -1092,7 +1092,7 @@ export class Spinner {
   addChatResponse(text: string, actionMsg?: string) {
     const cols = process.stdout.columns || 80
     const targetWidth = Math.max(0, cols - 1)
-    const maxWidth = Math.max(10, targetWidth - 4)
+    const maxWidth = Math.max(10, targetWidth - 2)
 
     this.chatMode = true
     this.promptMode = true
@@ -1117,7 +1117,7 @@ export class Spinner {
   loadChatHistory(entries: Array<{ role: 'user' | 'hal', text: string, action?: string }>) {
     const cols = process.stdout.columns || 80
     const targetWidth = Math.max(0, cols - 1)
-    const maxWidth = Math.max(10, targetWidth - 4)
+    const maxWidth = Math.max(10, targetWidth - 2)
 
     this.chatHistory = []
     for (const entry of entries) {
@@ -1322,10 +1322,9 @@ export class Spinner {
   }
 
   private buildFramedRow(innerStyled: string, innerVisibleLen: number, targetWidth: number): string {
-    const border = chalk.hex(this.palette().accent)(BORDER_VERTICAL)
-    const innerWidth = Math.max(0, targetWidth - 4)
+    const innerWidth = Math.max(0, targetWidth - 2)
     const padLen = Math.max(0, innerWidth - innerVisibleLen)
-    return `${border} ${innerStyled}${' '.repeat(padLen)} ${border}`
+    return ` ${innerStyled}${' '.repeat(padLen)} `
   }
 
   private getTabDotColor(color?: SpinnerColor): string {
@@ -1664,26 +1663,25 @@ export class Spinner {
     const statusLen = stripAnsi(leftSide).length
     const topRightLen = topRightSide ? stripAnsi(topRightSide).length : 0
     const rightWidth = Math.max(statusLen, topRightLen)
-    const border = chalk.hex(palette.accent)(BORDER_VERTICAL)
-    const leadTop = `${border} `
-    const leadMiddle = `${border} `
-    const leadBottom = chalk.hex(palette.accent)(`${BORDER_BOTTOM_LEFT}${BORDER_HORIZONTAL}`)
-    const rightWall = ` ${border}`
-    const rightCorner = chalk.hex(palette.accent)(BORDER_BOTTOM_RIGHT)
-    const maxTabWidth = targetWidth - 2 - rightWidth - 3
+    const leadTop = ' '
+    const leadMiddle = ' '
+    const leadBottom = chalk.hex(palette.accent)(BORDER_HORIZONTAL)
+    const rightWall = ' '
+    const rightCorner = chalk.hex(palette.accent)(BORDER_HORIZONTAL)
+    const maxTabWidth = targetWidth - 1 - rightWidth - 2
     const tabStrip = tabs.length > 0 ? this.formatTopTabStrip(tabs, maxTabWidth) : null
 
     if (tabStrip) {
-      const prefixLen = 2 + tabStrip.visibleLen
+      const prefixLen = 1 + tabStrip.visibleLen
       const topFillLen = topRightSide
-        ? Math.max(1, targetWidth - prefixLen - topRightLen - 2)
-        : Math.max(0, targetWidth - prefixLen - 2)
-      const gapLen = Math.max(1, targetWidth - prefixLen - statusLen - 2)
+        ? Math.max(1, targetWidth - prefixLen - topRightLen - 1)
+        : Math.max(0, targetWidth - prefixLen - 1)
+      const gapLen = Math.max(1, targetWidth - prefixLen - statusLen - 1)
       const bottomFillLen = Math.max(0, targetWidth - prefixLen - 1)
       const tabSpans = tabStrip.spans.map(span => ({
         index: span.index,
-        startCol: 3 + span.offset,
-        endCol: 3 + span.offset + span.len - 1
+        startCol: 2 + span.offset,
+        endCol: 2 + span.offset + span.len - 1
       }))
       return {
         topRow: topRightSide
@@ -1695,14 +1693,11 @@ export class Spinner {
       }
     }
 
-    const innerWidth = Math.max(0, targetWidth - 2)
-    const bottomRow = targetWidth >= 2
-      ? chalk.hex(palette.accent)(`${BORDER_BOTTOM_LEFT}${BORDER_HORIZONTAL.repeat(innerWidth)}${BORDER_BOTTOM_RIGHT}`)
-      : chalk.hex(palette.accent)(BORDER_HORIZONTAL.repeat(targetWidth))
+    const bottomRow = chalk.hex(palette.accent)(BORDER_HORIZONTAL.repeat(targetWidth))
     const topPadLen = topRightSide
-      ? Math.max(0, targetWidth - topRightLen - 4)
-      : Math.max(0, targetWidth - 4)
-    const padLen = Math.max(0, targetWidth - statusLen - 4)
+      ? Math.max(0, targetWidth - topRightLen - 2)
+      : Math.max(0, targetWidth - 2)
+    const padLen = Math.max(0, targetWidth - statusLen - 2)
 
     return {
       topRow: topRightSide
@@ -1717,18 +1712,17 @@ export class Spinner {
   private buildHeaderBorderRowWithSpans(targetWidth: number, leftSide?: string): { line: string, tabSpans: TabBarColSpan[] } {
     const palette = this.palette()
     const tabs = this.tabBarProvider?.() || []
-    const rightCap = chalk.hex(palette.accent)(BORDER_TOP_RIGHT)
+    const rightCap = chalk.hex(palette.accent)(BORDER_HORIZONTAL)
     const rightCapLen = 1
 
     if (!leftSide) {
-      const innerWidth = Math.max(0, targetWidth - 2)
       return {
-        line: chalk.hex(palette.accent)(`${BORDER_TOP_LEFT}${BORDER_HORIZONTAL.repeat(innerWidth)}${BORDER_TOP_RIGHT}`),
+        line: chalk.hex(palette.accent)(BORDER_HORIZONTAL.repeat(targetWidth)),
         tabSpans: []
       }
     }
 
-    const leftCap = chalk.hex(palette.accent)(`${BORDER_TOP_LEFT}${BORDER_HORIZONTAL} `)
+    const leftCap = chalk.hex(palette.accent)(`${BORDER_HORIZONTAL}${BORDER_HORIZONTAL} `)
     const leftCapLen = 3
     const statusLen = stripAnsi(leftSide).length
 
@@ -1778,7 +1772,7 @@ export class Spinner {
     const cols = process.stdout.columns || 80
     const totalRows = process.stdout.rows || 24
     const targetWidth = Math.max(0, cols - 1)
-    const maxWidth = Math.max(10, targetWidth - 4)
+    const maxWidth = Math.max(10, targetWidth - 2)
     const maxHeight = Math.max(this.getBaseDialogHeight() + 1, this.getMaxDialogHeight(totalRows))
 
     this.alertMode = true
@@ -1810,7 +1804,7 @@ export class Spinner {
     const cols = process.stdout.columns || 80
     const totalRows = process.stdout.rows || 24
     const targetWidth = Math.max(0, cols - 1)
-    const innerWidth = Math.max(0, targetWidth - 4)
+    const innerWidth = Math.max(0, targetWidth - 2)
     const K = this.barHeight
     const bgSeq = chalk.bgHex(palette.bg)(' ').replace(' ', '').replace('\x1b[49m', '')
     const bodyRowCount = this.getChatHistoryRowCount()
@@ -1920,7 +1914,7 @@ export class Spinner {
     const cols = process.stdout.columns || 80
     const totalRows = process.stdout.rows || 24
     const targetWidth = Math.max(0, cols - 1)
-    const innerWidth = Math.max(0, targetWidth - 4)
+    const innerWidth = Math.max(0, targetWidth - 2)
     const K = this.barHeight
     const bgSeq = chalk.bgHex(palette.bg)(' ').replace(' ', '').replace('\x1b[49m', '')
     const historyRowCount = this.getChatHistoryRowCount()
@@ -2124,7 +2118,7 @@ export class Spinner {
     const palette = this.palette()
     const cols = process.stdout.columns || 80
     const targetWidth = Math.max(0, cols - 1)
-    const innerWidth = Math.max(0, targetWidth - 4)
+    const innerWidth = Math.max(0, targetWidth - 2)
 
     if (this.promptMode) {
       this.stopBlinkTimer()
@@ -2220,7 +2214,7 @@ export class Spinner {
         const sepIdx = rawLeft.indexOf(' • ')
         const fixPart = rawLeft.slice(0, sepIdx).trim()
         const hintPart = rawLeft.slice(sepIdx + 3).trim()
-        const maxRightWidth = Math.max(0, targetWidth - 4 - reservedForTabs - 3)
+        const maxRightWidth = Math.max(0, targetWidth - 2 - reservedForTabs - 3)
         if (maxRightWidth >= 10) {
           const displayFix = fixPart.length > maxRightWidth
             ? (maxRightWidth > 3 ? `${fixPart.slice(0, maxRightWidth - 3)}...` : fixPart.slice(0, maxRightWidth))
@@ -2258,7 +2252,7 @@ export class Spinner {
       const voiceEye = voiceColor === 'green'
         ? chalk.bold.hex(palette.success)(eyeGlyph)
         : (voiceColor === 'red' ? chalk.bold.hex(palette.danger)(eyeGlyph) : chalk.bold.hex(palette.warn)(eyeGlyph))
-      const maxVoiceWidth = Math.max(0, targetWidth - 4 - reservedForTabs - 3)
+      const maxVoiceWidth = Math.max(0, targetWidth - 2 - reservedForTabs - 3)
       if (maxVoiceWidth >= 10) {
         if (this.position === 'top') {
           const wrapped = this.wrapTwoLines(this.voiceMessage.text, maxVoiceWidth)
@@ -2278,7 +2272,7 @@ export class Spinner {
       }
     } else if (this.position === 'top' && activeStatus === 'Watching') {
       const hint = `<${this.shortcutHint}> to chat`
-      const maxHintWidth = Math.max(0, targetWidth - 4 - reservedForTabs - 3)
+      const maxHintWidth = Math.max(0, targetWidth - 2 - reservedForTabs - 3)
       leftSide = maxHintWidth >= hint.length
         ? `${eye}  ${chalk.hex(palette.muted)(hint)}`
         : eye
