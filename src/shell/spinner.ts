@@ -19,6 +19,7 @@ export interface TabBarItem {
   active: boolean
   color?: SpinnerColor
   hasActivity?: boolean
+  isAddButton?: boolean
 }
 
 export interface TabBarHitTarget {
@@ -1344,6 +1345,20 @@ export class Spinner {
     let text = ''
     let wrapped = ''
 
+    if (item.isAddButton) {
+      const thinPipe = chalk.dim.hex(palette.rule)(TAB_INACTIVE_VERTICAL)
+      if (maxLabelLen === 0) {
+        return {
+          styled: `${thinPipe}${chalk.dim.hex(palette.muted)('+')}${thinPipe}`,
+          len: 3
+        }
+      }
+      return {
+        styled: `${thinPipe} ${chalk.dim.hex(palette.muted)('+')} ${thinPipe}`,
+        len: 5
+      }
+    }
+
     if (maxLabelLen === 0) {
       text = `${item.index}`
       if (item.active) {
@@ -1488,6 +1503,29 @@ export class Spinner {
     const palette = this.palette()
     let rawLabel = item.label
     let text = ''
+
+    if (item.isAddButton) {
+      const wall = chalk.dim.hex(palette.rule)(TAB_INACTIVE_VERTICAL)
+      const junction = chalk.hex(palette.accent)(TAB_INACTIVE_BOTTOM_JUNCTION)
+      if (maxLabelLen === 0) {
+        const lightCap = `${TAB_INACTIVE_TOP_LEFT}${TAB_INACTIVE_HORIZONTAL}${TAB_INACTIVE_TOP_RIGHT}`
+        return {
+          top: chalk.dim.hex(palette.rule)(lightCap),
+          middle: `${wall}${chalk.dim.hex(palette.muted)('+')}${wall}`,
+          bottom: `${junction}${chalk.hex(palette.accent)(BORDER_HORIZONTAL)}${junction}`,
+          len: 3
+        }
+      }
+      const innerLen = 3
+      const lightCap = `${TAB_INACTIVE_TOP_LEFT}${TAB_INACTIVE_HORIZONTAL.repeat(innerLen)}${TAB_INACTIVE_TOP_RIGHT}`
+      const bottomFill = chalk.hex(palette.accent)(BORDER_HORIZONTAL.repeat(innerLen))
+      return {
+        top: chalk.dim.hex(palette.rule)(lightCap),
+        middle: `${wall} ${chalk.dim.hex(palette.muted)('+')} ${wall}`,
+        bottom: `${junction}${bottomFill}${junction}`,
+        len: innerLen + 2
+      }
+    }
 
     if (maxLabelLen === 0) {
       text = `${item.index}`

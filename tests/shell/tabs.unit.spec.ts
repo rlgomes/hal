@@ -655,7 +655,7 @@ describe('TabManager unit tests', () => {
       activeSpinner = (manager.getActiveSession() as unknown as { spinner: typeof activeSpinner }).spinner
       activeSpinner.idle(true)
       targets = activeSpinner.getTabBarHitTargets()
-      expect(targets).toHaveLength(2)
+      expect(targets).toHaveLength(3)
 
       // Left-click press + drag + release on tab 1 (index 0) switches to tab 0 and is consumed
       inputSpy.mockClear()
@@ -671,6 +671,17 @@ describe('TabManager unit tests', () => {
       targets = activeSpinner.getTabBarHitTargets()
       await rawManager.handleInput(`\x1b[<0;${targets[1].startCol};2M\x1b[<0;${targets[1].startCol};2m`)
       expect(manager.getActiveIndex()).toBe(1)
+      expect(inputSpy).not.toHaveBeenCalled()
+
+      // Click on the '+' add-tab button (index 2) creates a new tab and is consumed
+      activeSpinner = (manager.getActiveSession() as unknown as { spinner: typeof activeSpinner }).spinner
+      activeSpinner.idle(true)
+      targets = activeSpinner.getTabBarHitTargets()
+      expect(targets).toHaveLength(3)
+      await rawManager.handleInput(`\x1b[<0;${targets[2].startCol};${targets[2].startRow}M\x1b[<0;${targets[2].startCol};${targets[2].startRow}m`)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(manager.getSessions()).toHaveLength(3)
+      expect(manager.getActiveIndex()).toBe(2)
       expect(inputSpy).not.toHaveBeenCalled()
 
       // Viewport click (row 10) and mouse wheel still pass through to the active session
