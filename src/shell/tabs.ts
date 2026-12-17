@@ -301,7 +301,7 @@ export class TabManager {
   }
 
   getTabBarItems(): TabBarItem[] {
-    return this.sessions.map((session, index) => {
+    const items: TabBarItem[] = this.sessions.map((session, index) => {
       const { color, hasActivity } = session.getTabStatus()
       return {
         index: index + 1,
@@ -311,6 +311,13 @@ export class TabManager {
         hasActivity: index !== this.activeIndex && hasActivity
       }
     })
+    items.push({
+      index: -1,
+      label: '+',
+      active: false,
+      isAddButton: true
+    })
+    return items
   }
 
   async start(): Promise<void> {
@@ -963,7 +970,11 @@ export class TabManager {
         const hitIndex = active.getTabIndexAt(col, row)
         if (hitIndex !== null) {
           this.suppressTabBarMouseUntilRelease = true
-          this.switchToTab(hitIndex)
+          if (hitIndex === this.sessions.length) {
+            void this.createTab()
+          } else {
+            this.switchToTab(hitIndex)
+          }
           consumed = true
           return ''
         }

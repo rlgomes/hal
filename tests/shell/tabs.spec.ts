@@ -234,7 +234,8 @@ describe('spinner tab bar integration', () => {
       spinner.setTabBarProvider(() => [
         { index: 1, label: 'hal', active: true, color: 'green' },
         { index: 2, label: 'api', active: false, color: 'orange', hasActivity: true },
-        { index: 3, label: 'web', active: false, color: 'red' }
+        { index: 3, label: 'web', active: false, color: 'red' },
+        { index: -1, label: '+', active: false, isAddButton: true }
       ])
       spinner.idle(true)
 
@@ -245,6 +246,7 @@ describe('spinner tab bar integration', () => {
       expect(header).not.toContain('⦿ 2: api')
       expect(header).toContain('│ ● 3: web │')
       expect(header).not.toContain('┃ ● 3: web ┃')
+      expect(header).toContain('│ + │')
       expect(header.length).toBeLessThanOrEqual(99)
     } finally {
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
