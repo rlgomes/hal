@@ -431,6 +431,10 @@ export class Spinner {
     }
   }
 
+  private formatEyeStatus(eye: string, statusText: string): string {
+    return this.position === 'top' ? `${statusText}  ${eye}` : `${eye}  ${statusText}`
+  }
+
   private formatStatusWithDetail(statusPart: string, detailStyled?: string): string {
     const bullet = chalk.hex(this.palette().rule)(BULLET)
     if (!detailStyled) return statusPart
@@ -1828,7 +1832,7 @@ export class Spinner {
     const statusText = chalk.bold.hex(eyeColor)(this.alertStatus)
     const hint = (targetWidth >= 50 && isScrollable) ? `${ARROW_UP}${ARROW_DOWN} to scroll` : ''
     const hintStyled = hint ? chalk.hex(palette.muted)(hint) : ''
-    const headerLeftSide = this.formatStatusWithDetail(`${eye}  ${statusText}`, hintStyled)
+    const headerLeftSide = this.formatStatusWithDetail(this.formatEyeStatus(eye, statusText), hintStyled)
     const topHeaderRows = isTop ? this.buildTopStatusRows(targetWidth, headerLeftSide) : null
     const bottomHeaderRow = !topHeaderRows ? this.buildHeaderBorderRowWithSpans(targetWidth, headerLeftSide) : null
 
@@ -1939,7 +1943,7 @@ export class Spinner {
       hint = '<Escape> to exit'
     }
     const hintStyled = hint ? chalk.hex(palette.muted)(hint) : ''
-    const headerLeftSide = this.formatStatusWithDetail(`${eye}  ${statusText}`, hintStyled)
+    const headerLeftSide = this.formatStatusWithDetail(this.formatEyeStatus(eye, statusText), hintStyled)
     const topHeaderRows = isTop ? this.buildTopStatusRows(targetWidth, headerLeftSide) : null
     const bottomHeaderRow = !topHeaderRows ? this.buildHeaderBorderRowWithSpans(targetWidth, headerLeftSide) : null
 
@@ -2128,7 +2132,10 @@ export class Spinner {
         hint = '<Escape> to exit'
       }
       const hintStyled = hint ? chalk.hex(palette.muted)(hint) : ''
-      const leftSide = this.formatStatusWithDetail(`${chalk.bold.hex(palette.accent)(eyeGlyph)}  ${chalk.bold.hex(palette.accent)('Ask')}`, hintStyled)
+      const leftSide = this.formatStatusWithDetail(
+        this.formatEyeStatus(chalk.bold.hex(palette.accent)(eyeGlyph), chalk.bold.hex(palette.accent)('Ask')),
+        hintStyled
+      )
       const prefix = '> '
       const prefixLen = prefix.length
       const maxTextLen = Math.max(0, innerWidth - prefixLen)
@@ -2187,7 +2194,7 @@ export class Spinner {
       statusText = chalk.bold.hex(palette.danger)(activeStatus)
     }
 
-    const leftPrefix = `${eye}  ${statusText}`
+    const leftPrefix = this.formatEyeStatus(eye, statusText)
     const leftPrefixLen = stripAnsi(leftPrefix).length
     let leftSide = leftPrefix
     let topRightSide: string | undefined
@@ -2210,42 +2217,25 @@ export class Spinner {
       }
     } else if (activeMsg) {
       const rawLeft = activeMsg.trim()
-      if (this.position === 'top' && !rawLeft.includes('\x1b[') && rawLeft.startsWith('Fix:') && rawLeft.includes(' • ')) {
-        const sepIdx = rawLeft.indexOf(' • ')
-        const fixPart = rawLeft.slice(0, sepIdx).trim()
-        const hintPart = rawLeft.slice(sepIdx + 3).trim()
-        const maxRightWidth = Math.max(0, targetWidth - 2 - reservedForTabs - 3)
-        if (maxRightWidth >= 10) {
-          const displayFix = fixPart.length > maxRightWidth
-            ? (maxRightWidth > 3 ? `${fixPart.slice(0, maxRightWidth - 3)}...` : fixPart.slice(0, maxRightWidth))
-            : fixPart
-          const displayHint = hintPart.length > maxRightWidth
-            ? (maxRightWidth > 3 ? `${hintPart.slice(0, maxRightWidth - 3)}...` : hintPart.slice(0, maxRightWidth))
-            : hintPart
-          topRightSide = `${eye}  ${chalk.bold.hex(palette.success)('Fix:')}${chalk.hex(palette.text)(displayFix.slice(4))}`
-          leftSide = chalk.hex(palette.muted)(displayHint)
-        }
-      } else {
-        const maxMsgLen = Math.max(0, targetWidth - 4 - leftPrefixLen - 3 - reservedForTabs)
-        if (maxMsgLen > 0) {
-          const rawLeftLen = stripAnsi(rawLeft).length
-          const displayLeft = rawLeftLen > maxMsgLen
-            ? (maxMsgLen > 3 ? `${rawLeft.slice(0, maxMsgLen - 3)}...` : rawLeft.slice(0, maxMsgLen))
-            : rawLeft
+      const maxMsgLen = Math.max(0, targetWidth - 4 - leftPrefixLen - 3 - reservedForTabs)
+      if (maxMsgLen > 0) {
+        const rawLeftLen = stripAnsi(rawLeft).length
+        const displayLeft = rawLeftLen > maxMsgLen
+          ? (maxMsgLen > 3 ? `${rawLeft.slice(0, maxMsgLen - 3)}...` : rawLeft.slice(0, maxMsgLen))
+          : rawLeft
 
-          let leftStyled = displayLeft
-          if (!displayLeft.includes('\x1b[')) {
-            if (displayLeft.startsWith('Fix:')) {
-              leftStyled = `${chalk.bold.hex(palette.success)('Fix:')}${chalk.hex(palette.text)(displayLeft.slice(4))}`
-            } else if (displayLeft.startsWith('Diagnosing failure')) {
-              leftStyled = chalk.bold.hex(palette.warn)(displayLeft)
-            } else {
-              leftStyled = chalk.hex(palette.text)(displayLeft)
-            }
+        let leftStyled = displayLeft
+        if (!displayLeft.includes('\x1b[')) {
+          if (displayLeft.startsWith('Fix:')) {
+            leftStyled = `${chalk.bold.hex(palette.success)('Fix:')}${chalk.hex(palette.text)(displayLeft.slice(4))}`
+          } else if (displayLeft.startsWith('Diagnosing failure')) {
+            leftStyled = chalk.bold.hex(palette.warn)(displayLeft)
+          } else {
+            leftStyled = chalk.hex(palette.text)(displayLeft)
           }
-
-          leftSide = this.formatStatusWithDetail(leftPrefix, leftStyled)
         }
+
+        leftSide = this.formatStatusWithDetail(leftPrefix, leftStyled)
       }
     } else if (this.voiceMessage) {
       const voiceColor = this.voiceMessage.color || activeColor
@@ -2270,12 +2260,6 @@ export class Spinner {
           leftSide = `${voiceEye}  ${chalk.italic.hex(palette.text)(display)}`
         }
       }
-    } else if (this.position === 'top' && activeStatus === 'Watching') {
-      const hint = `<${this.shortcutHint}> to chat`
-      const maxHintWidth = Math.max(0, targetWidth - 2 - reservedForTabs - 3)
-      leftSide = maxHintWidth >= hint.length
-        ? `${eye}  ${chalk.hex(palette.muted)(hint)}`
-        : eye
     } else if (targetWidth - reservedForTabs >= (tabs.length > 0 ? 44 : 35)) {
       const hint = `<${this.shortcutHint}> to chat`
       leftSide = this.formatStatusWithDetail(leftPrefix, chalk.hex(palette.muted)(hint))

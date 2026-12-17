@@ -2467,7 +2467,7 @@ export class ShellSession implements InteractionHandler {
       }
       this.pendingFixCommand = analysis.suggestedCommand
       const label = analysis.suggestedLabel || analysis.suggestedCommand
-      this.spinner.fix(`Fix: ${label} • Tab to accept • Ctrl+Enter to run`)
+      this.spinner.fix(`Fix: ${label} • Tab to autocomplete`)
 
       if (!ambient) {
         if (analysis.category === 'bad_execution') {
@@ -2547,7 +2547,7 @@ export class ShellSession implements InteractionHandler {
 
         this.pendingFixCommand = commandToRun
         const label = cleanSolution ? cleanSolution : commandToRun
-        this.spinner.fix(`Fix: ${label} • Tab to accept • Ctrl+Enter to run`)
+        this.spinner.fix(`Fix: ${label} • Tab to autocomplete`)
 
         if (!ambient) {
           if (!securityCheck.isSafe) {
@@ -3129,22 +3129,6 @@ export class ShellSession implements InteractionHandler {
       this.spinner.collapseResponse()
       this.inputBuffer = commandToRun
       this.ptyProcess.write(`\x15${commandToRun}`)
-      return
-    }
-
-    // Ctrl+Enter / Option+Enter pushes the command to the shell prompt and executes it
-    if (this.pendingFixCommand && this.isFixAcceptShortcut(chunk)) {
-      const commandToRun = this.pendingFixCommand
-      this.pendingFixCommand = ''
-      this.lastFailedCommand = null
-      this.spinner.collapseResponse()
-      this.spinner.running(commandToRun, true)
-      this.inputBuffer = commandToRun
-      this.outputBuffer = ''
-      this.ptyProcess.write(`\x15${commandToRun}`)
-      setTimeout(() => {
-        this.ptyProcess.write('\r')
-      }, isMockLLM() ? 5 : 30)
       return
     }
 

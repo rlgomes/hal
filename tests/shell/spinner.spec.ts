@@ -1535,22 +1535,19 @@ describe('spinner', () => {
       // Idle: compact eye + shortcut hint at the right wall (no redundant "Watching" label)
       spinner.idle(true)
       const idleRow = extractRow(writtenChunks[writtenChunks.length - 1], 2)
-      expect(idleRow).toContain('⦿  <Ctrl + Space> to chat ')
-      expect(idleRow).not.toContain('Watching')
+      expect(idleRow).toContain('<Ctrl + Space> to chat • Watching  ⦿ ')
 
       // Running: command message is to the left of Working
       spinner.running('git status', true)
       const runningRow = extractRow(writtenChunks[writtenChunks.length - 1], 2)
-      expect(runningRow).toContain("Running 'git status' • ⦿  Working ")
+      expect(runningRow).toContain("Running 'git status' • Working  ⦿ ")
 
-      // Diagnostic fix: renders across 2 rows on the right (Row 1: blinking eye + Fix:, Row 2: key hints)
+      // Diagnostic fix: renders on a single row on the right (Fix: ... • Waiting  ⦿)
       writtenChunks.length = 0
       spinner.fix('Fix: git status • Tab to accept • Ctrl+Enter to run')
       const fixOnRaw = writtenChunks[writtenChunks.length - 1]
-      const fixOnTopRow = extractRow(fixOnRaw, 1)
       const fixOnMidRow = extractRow(fixOnRaw, 2)
-      expect(fixOnTopRow).toContain('⦿  Fix: git status ')
-      expect(fixOnMidRow).toContain('Tab to accept • Ctrl+Enter to run ')
+      expect(fixOnMidRow).toContain('Fix: git status • Tab to accept • Ctrl+Enter to run • Waiting  ⦿ ')
       // Initial blink phase is ON: bold warn (#d97706 -> 217;119;6) on the eye
       expect(fixOnRaw).toContain('\x1b[1m\x1b[38;2;217;119;6m⦿')
 
@@ -1558,8 +1555,7 @@ describe('spinner', () => {
       vi.advanceTimersByTime(550)
       const fixOffRaw = writtenChunks[writtenChunks.length - 1]
       expect(fixOffRaw).toContain('\x1b[2m\x1b[38;2;168;168;168m⦿')
-      expect(extractRow(fixOffRaw, 1)).toContain('⦿  Fix: git status ')
-      expect(extractRow(fixOffRaw, 2)).toContain('Tab to accept • Ctrl+Enter to run ')
+      expect(extractRow(fixOffRaw, 2)).toContain('Fix: git status • Tab to accept • Ctrl+Enter to run • Waiting  ⦿ ')
 
       // Next tick toggles blink back ON
       vi.advanceTimersByTime(550)
@@ -1705,7 +1701,7 @@ describe('spinner', () => {
       vi.advanceTimersByTime(3000)
       expect(topSpinner.getVoiceMessage()).toBeNull()
       const afterExpireRaw = writtenChunks[writtenChunks.length - 1]
-      expect(extractRow(afterExpireRaw, 2)).toContain('⦿  <Ctrl + Space> to chat ')
+      expect(extractRow(afterExpireRaw, 2)).toContain('<Ctrl + Space> to chat • Watching  ⦿ ')
 
       // Empty say clears voice immediately; clearVoice(true) redraws
       topSpinner.say('Temporary note', { ttlMs: 0 })
