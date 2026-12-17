@@ -1097,6 +1097,16 @@ describe('ShellSession unit tests', () => {
     await session.handleInput('q')
     expect(session.isInfoPopupOpen()).toBe(false)
 
+    // /config slash command handles show, get, set, unset, and usage
+    const rawSlash = raw as unknown as { handleSlashCommand: (q: string) => boolean }
+    expect(rawSlash.handleSlashCommand('/help')).toBe(true)
+    expect(rawSlash.handleSlashCommand('/config')).toBe(true)
+    expect(rawSlash.handleSlashCommand('/config show')).toBe(true)
+    expect(rawSlash.handleSlashCommand('/config get llm.provider')).toBe(true)
+    expect(rawSlash.handleSlashCommand('/config set llm.temperature 0.2')).toBe(true)
+    expect(rawSlash.handleSlashCommand('/config unset llm.temperature')).toBe(true)
+    expect(rawSlash.handleSlashCommand('/config invalid-subcommand')).toBe(true)
+
     // /update slash command handles all branches (up to date, unavailable, error, update available)
     const origFetch = globalThis.fetch
     const rawUpdate = raw as unknown as {
