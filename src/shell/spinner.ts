@@ -2238,11 +2238,11 @@ export class Spinner {
     let topRightSide: string | undefined
 
     const tabs = this.tabBarProvider?.() || []
-    const tabsWidth = tabs.reduce((sum, tab) => sum + tab.label.length + 7, 0)
+    const tabsWidth = tabs.reduce((sum, tab) => sum + (tab.isAddButton ? 5 : tab.label.length + 7), 0)
     const hasRightMessage = Boolean(activeMsg || this.voiceMessage)
     const reservedForTabs = tabs.length > 0
       ? (!hasRightMessage
-        ? Math.min(Math.floor(targetWidth * 0.6), tabsWidth)
+        ? Math.min(Math.floor(targetWidth * 0.45), tabsWidth)
         : (this.position === 'top' ? Math.min(Math.floor(targetWidth * 0.35), tabsWidth) : 0))
       : 0
 
