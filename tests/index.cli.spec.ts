@@ -228,4 +228,117 @@ describe('hal CLI index.ts coverage', () => {
       fs.rmSync(tmpRoot, { recursive: true, force: true })
     }
   })
+
+  it('supports remote SSH daemon startup, listing, profiles, and attach over hal bridge', async () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-cli-rem-'))
+    const localConfigDir = path.join(tmpRoot, 'local-cfg')
+    const remoteConfigDir = path.join(tmpRoot, 'remote-cfg')
+    const remoteSessionsDir = path.join(tmpRoot, 'rs')
+    const halBin = path.resolve(process.cwd(), 'node_modules/.bin/hal')
+    const fakeSsh = path.join(tmpRoot, 'fake-ssh.sh')
+    let daemonPid: number | null = null
+
+    try {
+      fs.mkdirSync(localConfigDir, { recursive: true })
+      fs.writeFileSync(
+        fakeSsh,
+        [
+          '#!/usr/bin/env bash',
+          'set -euo pipefail',
+          'cmd="${@: -1}"',
+          `HAL_SESSIONS_DIR=${JSON.stringify(remoteSessionsDir)} exec bash -c "$cmd"`
+        ].join('\n') + '\n',
+        { mode: 0o755 }
+      )
+
+      const env = {
+        HAL_SSH_BIN: fakeSsh
+      }
+
+      const emptyRemotes = runHalCli(['--config', localConfigDir, 'remotes'], { env })
+      expect(emptyRemotes.status).toBe(0)
+      expect(emptyRemotes.stdout).toContain('No remote hosts configured')
+
+      fs.writeFileSync(
+        path.join(localConfigDir, 'config.yaml'),
+        [
+          'remotes:',
+          '  prod:',
+          '    host: deploy@prod.example.com',
+          '    port: 2222',
+          `    hal_bin: ${halBin}`,
+          `    config: ${remoteConfigDir}`
+        ].join('\n') + '\n',
+        'utf8'
+      )
+
+      const configuredRemotes = runHalCli(['--config', localConfigDir, 'remotes'], { env })
+      expect(configuredRemotes.status).toBe(0)
+      expect(configuredRemotes.stdout).toContain('prod')
+      expect(configuredRemotes.stdout).toContain('deploy@prod.example.com:2222')
+
+      const hostWithoutDaemon = runHalCli(['--config', localConfigDir, '--host', 'prod'], { env })
+      expect(hostWithoutDaemon.status).toBe(1)
+      expect(hostWithoutDaemon.stderr).toContain('--host requires --daemon')
+
+      const emptyRemoteLs = runHalCli(['--config', localConfigDir, 'ls', '--host', 'prod'], { env })
+      expect(emptyRemoteLs.status).toBe(0)
+      expect(emptyRemoteLs.stdout).toContain('No saved Hal sessions found on prod.')
+
+      const startRes = runHalCli(
+        ['--config', localConfigDir, '--daemon', '--no-attach', '--host', 'prod', '--session', 'rem-sess'],
+        { env }
+      )
+      expect(startRes.status).toBe(0)
+      expect(startRes.stdout).toContain('Started remote Hal session rem-sess on prod.')
+
+      const pidFile = path.join(remoteSessionsDir, 'rem-sess', 'active.pid')
+      if (fs.existsSync(pidFile)) {
+        daemonPid = parseInt(fs.readFileSync(pidFile, 'utf8').trim(), 10)
+      }
+
+      const remoteLs = runHalCli(['--config', localConfigDir, 'ls', '--host', 'prod'], { env })
+      expect(remoteLs.status).toBe(0)
+      expect(remoteLs.stdout).toContain('rem-sess')
+      expect(remoteLs.stdout).toContain('active')
+
+      const remoteLsJson = runHalCli(['--config', localConfigDir, 'ls', '--host', 'prod', '--json'], { env })
+      expect(remoteLsJson.status).toBe(0)
+      const parsedSessions = JSON.parse(remoteLsJson.stdout)
+      expect(parsedSessions).toHaveLength(1)
+      expect(parsedSessions[0].id).toBe('rem-sess')
+      expect(parsedSessions[0].active).toBe(true)
+
+      const ptyClient = spawnHal(['--config', localConfigDir, 'attach', 'prod:rem-sess'], { env })
+      let clientOutput = ''
+      const exitResult = await new Promise<{ exitCode: number }>((resolve) => {
+        let sentEcho = false
+        let detached = false
+        ptyClient.onData((data) => {
+          clientOutput += data
+          if (!sentEcho && clientOutput.includes('Watching')) {
+            sentEcho = true
+            ptyClient.write('echo HAL_REMOTE_BRIDGE_OK\r')
+          } else if (sentEcho && !detached && clientOutput.includes('HAL_REMOTE_BRIDGE_OK')) {
+            detached = true
+            setTimeout(() => ptyClient.write('\x1d'), 50)
+          }
+        })
+        ptyClient.onExit((res) => resolve(res))
+      })
+
+      expect(exitResult.exitCode).toBe(0)
+      expect(clientOutput).toContain('HAL_REMOTE_BRIDGE_OK')
+      expect(clientOutput).toContain('Detached from remote Hal session on prod.')
+    } finally {
+      if (daemonPid && Number.isInteger(daemonPid)) {
+        try {
+          process.kill(daemonPid, 'SIGTERM')
+        } catch {
+          // already exited
+        }
+      }
+      fs.rmSync(tmpRoot, { recursive: true, force: true })
+    }
+  })
 })

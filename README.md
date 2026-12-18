@@ -94,6 +94,25 @@ hal attach [id]                   # Attach to a session (defaults to latest acti
   output in real time across all connected clients, automatically sized to the
   smallest attached terminal.
 
+### Remote Daemon Sessions over SSH
+
+Connect to Hal daemons running on remote machines over SSH without opening
+extra ports (uses your existing SSH keys and `~/.ssh/config`):
+
+```bash
+hal ls --host user@host                        # List sessions on a remote machine
+hal attach user@host                           # Attach to the active session on a remote machine
+hal attach user@host work                      # Attach to a named remote session (or user@host:work)
+hal --daemon --host user@host --session work   # Start a remote daemon session and attach
+hal --daemon --host user@host --no-attach      # Start a remote daemon session without attaching
+hal remotes                                    # List named remote profiles from ~/.hal/config.yaml
+```
+
+You can also define named remote profiles in `~/.hal/config.yaml` under
+`remotes:` (with `host`, `port`, `identity_file`, `hal_bin`, `config`, and
+`ssh_options`) and reference them by name (e.g., `hal attach prod work` or
+`hal ls --host prod`).
+
 ## Development
 
 See [AGENTS.md](./AGENTS.md) and [CONVENTIONS.md](./CONVENTIONS.md) for full

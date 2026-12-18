@@ -326,6 +326,143 @@ interface OllamaConfig {
   baseUrl?: string
 }
 
+export interface RemoteProfileConfig {
+  host?: string
+  user?: string
+  port?: number | string
+  identity_file?: string
+  identityFile?: string
+  hal_bin?: string
+  halBin?: string
+  config?: string
+  ssh_options?: string[]
+  sshOptions?: string[]
+  [key: string]: unknown
+}
+
+export interface ResolvedRemoteProfile {
+  name?: string
+  host: string
+  port?: number
+  identityFile?: string
+  halBin: string
+  config?: string
+  sshOptions: string[]
+}
+
+function expandHomePath(filePath: string): string {
+  const trimmed = filePath.trim()
+  if (trimmed === '~') {
+    return os.homedir()
+  }
+  if (trimmed.startsWith('~/')) {
+    return path.join(os.homedir(), trimmed.slice(2))
+  }
+  return trimmed
+}
+
+function normalizeRemotePort(raw?: number | string): number | undefined {
+  if (raw === undefined || raw === null || raw === '') {
+    return undefined
+  }
+  const parsed = typeof raw === 'number' ? raw : parseInt(String(raw).trim(), 10)
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
+    return undefined
+  }
+  return parsed
+}
+
+function normalizeRemoteProfile(name: string | undefined, raw: RemoteProfileConfig): ResolvedRemoteProfile | null {
+  const rawHost = typeof raw.host === 'string' ? raw.host.trim() : ''
+  if (!rawHost) {
+    return null
+  }
+  const rawUser = typeof raw.user === 'string' ? raw.user.trim() : ''
+  const host = rawUser && !rawHost.includes('@') ? `${rawUser}@${rawHost}` : rawHost
+  const port = normalizeRemotePort(raw.port)
+  const rawIdentity = typeof raw.identityFile === 'string'
+    ? raw.identityFile
+    : (typeof raw.identity_file === 'string' ? raw.identity_file : '')
+  const identityFile = rawIdentity.trim() ? expandHomePath(rawIdentity) : undefined
+  const rawHalBin = typeof raw.halBin === 'string'
+    ? raw.halBin
+    : (typeof raw.hal_bin === 'string' ? raw.hal_bin : '')
+  const halBin = rawHalBin.trim() || 'hal'
+  const remoteConfig = typeof raw.config === 'string' && raw.config.trim() ? raw.config.trim() : undefined
+  const rawSshOptions = Array.isArray(raw.sshOptions)
+    ? raw.sshOptions
+    : (Array.isArray(raw.ssh_options) ? raw.ssh_options : [])
+  const sshOptions = rawSshOptions
+    .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+    .map((item) => item.trim())
+
+  return {
+    ...(name ? { name } : {}),
+    host,
+    ...(port !== undefined ? { port } : {}),
+    ...(identityFile ? { identityFile } : {}),
+    halBin,
+    ...(remoteConfig ? { config: remoteConfig } : {}),
+    sshOptions
+  }
+}
+
+export function getRemotesConfig(config?: Config | Record<string, RemoteProfileConfig>): Record<string, ResolvedRemoteProfile> {
+  const source: Record<string, RemoteProfileConfig> = (
+    config && 'remotes' in config
+      ? ((config as Config).remotes || {})
+      : ((config as Record<string, RemoteProfileConfig>) || {})
+  )
+  const resolved: Record<string, ResolvedRemoteProfile> = {}
+
+  for (const [name, entry] of Object.entries(source)) {
+    const trimmedName = name.trim()
+    if (!trimmedName || !entry || typeof entry !== 'object') {
+      continue
+    }
+    const normalized = normalizeRemoteProfile(trimmedName, entry)
+    if (normalized) {
+      resolved[trimmedName] = normalized
+    }
+  }
+
+  return resolved
+}
+
+export function resolveRemoteTarget(target: string, config?: Config): ResolvedRemoteProfile {
+  const trimmed = target.trim()
+  if (!trimmed) {
+    throw new Error('Remote target cannot be empty.')
+  }
+
+  const remotes = getRemotesConfig(config)
+  if (remotes[trimmed]) {
+    return remotes[trimmed]
+  }
+
+  if (trimmed.startsWith('ssh://')) {
+    const parsed = new URL(trimmed)
+    const userPrefix = parsed.username ? `${decodeURIComponent(parsed.username)}@` : ''
+    const host = `${userPrefix}${parsed.hostname}`
+    const port = normalizeRemotePort(parsed.port)
+    if (!parsed.hostname) {
+      throw new Error(`Invalid SSH remote target "${target}".`)
+    }
+    return {
+      host,
+      ...(port !== undefined ? { port } : {}),
+      halBin: 'hal',
+      sshOptions: []
+    }
+  }
+
+  return {
+    host: trimmed,
+    halBin: 'hal',
+    sshOptions: []
+  }
+}
+
 export interface Config {
   model?: string
   ollama_host?: string
@@ -349,6 +486,7 @@ export interface Config {
   diagnostics?: DiagnosticsConfig
   routines?: RoutinesConfig
   sessions?: SessionsConfig
+  remotes?: Record<string, RemoteProfileConfig>
   personality?: PersonalityConfig
 }
 
@@ -713,7 +851,7 @@ export function ensureSettingsFile(dir?: string): string {
   return configPath
 }
 
-export function initHal(dir?: string): boolean {
+export function initHal(dir?: string, options?: { silent?: boolean }): boolean {
   const halDir = dir || getHalDir()
   const configPath = path.join(halDir, 'config.yaml')
   let initialized = false
@@ -729,7 +867,9 @@ export function initHal(dir?: string): boolean {
 
   ensureSettingsFile(halDir)
   ensureDefaultRecipes(halDir)
-  console.log(chalk.green(`Initialized default skills and configuration in ${halDir}`))
+  if (!options?.silent) {
+    console.log(chalk.green(`Initialized default skills and configuration in ${halDir}`))
+  }
   return initialized
 }
 
@@ -1570,6 +1710,7 @@ export function getEffectiveConfig(customPath?: string): Record<string, unknown>
     diagnostics: getDiagnosticsConfig(config),
     routines: getRoutinesConfig(config),
     sessions: getSessionsConfig(config),
+    remotes: getRemotesConfig(config),
     personality: getPersonalityConfig(config)
   }
 }

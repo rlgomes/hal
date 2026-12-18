@@ -96,3 +96,15 @@ routines:
 #   verbosity: 40     # 0 - 100
 #   warmth: 50        # 0 - 100
 
+# Remote SSH host profiles for connecting to remote Hal daemons
+# remotes:
+#   prod:
+#     host: deploy@prod.example.com
+#     port: 22
+#     identity_file: ~/.ssh/id_ed25519
+#     hal_bin: hal
+#     config: ~/.hal
+#     ssh_options:
+#       - -o
+#       - ServerAliveInterval=30
+
