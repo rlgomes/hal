@@ -135,6 +135,14 @@ export function getSessionAppsDir(id: string): string {
   return path.join(getSessionDir(id), 'apps')
 }
 
+export function getSessionAttachSocketPath(id: string): string {
+  return path.join(getSessionDir(id), 'attach.sock')
+}
+
+export function isAttachSocketActive(id: string): boolean {
+  return isSessionActive(id) && fs.existsSync(getSessionAttachSocketPath(id))
+}
+
 export function getSessionTabDir(sessionId: string, tabId: string): string {
   if (!isValidSessionId(tabId)) {
     throw new Error(`Invalid tab id "${tabId}": use letters, digits, '.', '_' or '-' (max 64 chars)`)

@@ -1,6 +1,7 @@
 import chalk from 'chalk'
 import stripAnsi from 'strip-ansi'
 import { StatusBarPosition } from '../config'
+import { ProcessTerminalTransport, TerminalTransport } from './transport'
 
 export type SpinnerColor = 'green' | 'orange' | 'yellow' | 'red'
 export type SpinnerStatus = 'Watching' | 'Working' | 'Thinking' | 'Waiting' | 'Ask' | 'Response' | 'Failed' | 'Listening' | 'Running' | 'Error' | 'Warning'
@@ -194,9 +195,11 @@ export class Spinner {
   private blinkOn = true
   private voiceMessage: { text: string, color?: SpinnerColor } | null = null
   private voiceTimer: ReturnType<typeof setTimeout> | null = null
+  private transport: TerminalTransport
 
-  constructor(position: StatusBarPosition = 'bottom') {
+  constructor(position: StatusBarPosition = 'bottom', transport: TerminalTransport = new ProcessTerminalTransport()) {
     this.position = position
+    this.transport = transport
     this.barHeight = this.getBaseBarHeight()
   }
 
@@ -368,27 +371,27 @@ export class Spinner {
 
   setupScrollRegion() {
     if (this.paused) return
-    const rows = process.stdout.rows || 24
+    const rows = this.transport.rows
     const baseHeight = this.getBaseBarHeight()
     const { save, restore } = this.getCursorSaveRestore()
 
     if (rows <= baseHeight) return
     if (this.position === 'top') {
-      process.stdout.write(`${save}\x1b[${baseHeight + 1};${rows}r${restore}`)
+      this.transport.write(`${save}\x1b[${baseHeight + 1};${rows}r${restore}`)
     } else {
-      process.stdout.write(`\n\x1b[1A${save}\x1b[1;${rows - baseHeight}r${restore}`)
+      this.transport.write(`\n\x1b[1A${save}\x1b[1;${rows - baseHeight}r${restore}`)
     }
   }
 
   applyScrollRegion() {
     if (this.paused) return
-    const rows = process.stdout.rows || 24
+    const rows = this.transport.rows
     const baseHeight = this.getBaseBarHeight()
     const { save, restore } = this.getCursorSaveRestore()
 
     if (rows <= baseHeight) return
     const seq = this.getScrollRegionSeq(this.barHeight, rows)
-    process.stdout.write(`${save}${seq}${restore}`)
+    this.transport.write(`${save}${seq}${restore}`)
   }
 
   pause() {
@@ -537,7 +540,7 @@ export class Spinner {
       this.message = 'Running'
       return
     }
-    const cols = process.stdout.columns || 80
+    const cols = this.transport.cols
     const maxCmdLen = Math.max(20, Math.floor(cols / 2))
     const displayCmd = this.runningCmd.length > maxCmdLen
       ? `${this.runningCmd.slice(0, maxCmdLen - 3)}...`
@@ -679,7 +682,7 @@ export class Spinner {
 
   hide() {
     const wasPaused = this.paused
-    const rows = process.stdout.rows || 24
+    const rows = this.transport.rows
     const baseHeight = this.getBaseBarHeight()
     const { save, restore } = this.getCursorSaveRestore()
 
@@ -701,7 +704,7 @@ export class Spinner {
     for (let r = startBarRow; r <= endBarRow; r++) {
       clearSeq += `\x1b[${r};1H\x1b[0m\x1b[2K`
     }
-    process.stdout.write(`${save}${clearSeq}\x1b[r${restore}`)
+    this.transport.write(`${save}${clearSeq}\x1b[r${restore}`)
   }
 
   isActive() {
@@ -792,7 +795,7 @@ export class Spinner {
   }
 
   private getChatHeight(): number {
-    const totalRows = process.stdout.rows || 24
+    const totalRows = this.transport.rows
     const maxHeight = this.getMaxDialogHeight(totalRows)
     const neededHeight = this.chatHistory.length + this.getBaseDialogHeight()
     return Math.min(maxHeight, neededHeight)
@@ -1010,7 +1013,7 @@ export class Spinner {
   }
 
   private setBarHeight(newHeight: number) {
-    const totalRows = process.stdout.rows || 24
+    const totalRows = this.transport.rows
     const oldHeight = this.barHeight
     if (newHeight === oldHeight) return
     if (newHeight > oldHeight && totalRows > newHeight) {
@@ -1018,9 +1021,9 @@ export class Spinner {
       if (!this.paused) {
         const scrollSeq = this.getScrollRegionSeq(newHeight, totalRows)
         if (this.position === 'top') {
-          process.stdout.write(`\x1b[?25l${scrollSeq}\x1b[?25h`)
+          this.transport.write(`\x1b[?25l${scrollSeq}\x1b[?25h`)
         } else {
-          process.stdout.write(`\x1b[?25l\x1b[${totalRows};1H${'\n'.repeat(delta)}${scrollSeq}\x1b[?25h`)
+          this.transport.write(`\x1b[?25l\x1b[${totalRows};1H${'\n'.repeat(delta)}${scrollSeq}\x1b[?25h`)
         }
       }
       this.barHeight = newHeight
@@ -1060,7 +1063,7 @@ export class Spinner {
   }
 
   addChatPrompt(query: string) {
-    const cols = process.stdout.columns || 80
+    const cols = this.transport.cols
     const targetWidth = Math.max(0, cols - 1)
     const maxWidth = Math.max(10, targetWidth - 2)
 
@@ -1095,7 +1098,7 @@ export class Spinner {
   }
 
   addChatResponse(text: string, actionMsg?: string) {
-    const cols = process.stdout.columns || 80
+    const cols = this.transport.cols
     const targetWidth = Math.max(0, cols - 1)
     const maxWidth = Math.max(10, targetWidth - 2)
 
@@ -1120,7 +1123,7 @@ export class Spinner {
   }
 
   loadChatHistory(entries: Array<{ role: 'user' | 'hal', text: string, action?: string }>) {
-    const cols = process.stdout.columns || 80
+    const cols = this.transport.cols
     const targetWidth = Math.max(0, cols - 1)
     const maxWidth = Math.max(10, targetWidth - 2)
 
@@ -1168,8 +1171,8 @@ export class Spinner {
     this.color = 'green'
     this.status = 'Watching'
 
-    const cols = process.stdout.columns || 80
-    const totalRows = process.stdout.rows || 24
+    const cols = this.transport.cols
+    const totalRows = this.transport.rows
     const targetWidth = Math.max(0, cols - 1)
     const rightSideSample = `Response  ${HAL_EYE}`
     const rightLen = stripAnsi(rightSideSample).length
@@ -1206,7 +1209,7 @@ export class Spinner {
   }
 
   private clearExtraRows(newHeight = this.getBaseBarHeight()) {
-    const totalRows = process.stdout.rows || 24
+    const totalRows = this.transport.rows
     if (this.barHeight > newHeight) {
       const startRow = this.position === 'top' ? (newHeight + 1) : (totalRows - this.barHeight + 1)
       const endRow = this.position === 'top' ? this.barHeight : (totalRows - newHeight)
@@ -1216,7 +1219,7 @@ export class Spinner {
 
       const scrollSeq = this.getScrollRegionSeq(newHeight, totalRows)
       if (this.overlayClearHandler) {
-        process.stdout.write(scrollSeq)
+        this.transport.write(scrollSeq)
         this.overlayClearHandler(startRow, endRow)
       } else {
         let clearSeq = '\x1b[?25l'
@@ -1224,7 +1227,7 @@ export class Spinner {
           clearSeq += `\x1b[${r};1H\x1b[2K`
         }
         clearSeq += `${scrollSeq}\x1b[?25h`
-        process.stdout.write(clearSeq)
+        this.transport.write(clearSeq)
       }
     }
   }
@@ -1236,8 +1239,8 @@ export class Spinner {
       return
     }
     const palette = this.palette()
-    const cols = process.stdout.columns || 80
-    const totalRows = process.stdout.rows || 24
+    const cols = this.transport.cols
+    const totalRows = this.transport.rows
     const targetWidth = Math.max(0, cols - 1)
     const K = this.barHeight
     const bgSeq = chalk.bgHex(palette.bg)(' ').replace(' ', '').replace('\x1b[49m', '')
@@ -1283,7 +1286,7 @@ export class Spinner {
     }
 
     buffer += '\x1b[?25h'
-    process.stdout.write(buffer)
+    this.transport.write(buffer)
   }
 
   private wrapIndentedText(text: string, maxWidth: number): string[] {
@@ -1811,8 +1814,8 @@ export class Spinner {
     status: SpinnerStatus = 'Warning',
     color: SpinnerColor = 'red'
   ) {
-    const cols = process.stdout.columns || 80
-    const totalRows = process.stdout.rows || 24
+    const cols = this.transport.cols
+    const totalRows = this.transport.rows
     const targetWidth = Math.max(0, cols - 1)
     const maxWidth = Math.max(10, targetWidth - 2)
     const maxHeight = Math.max(this.getBaseDialogHeight() + 1, this.getMaxDialogHeight(totalRows))
@@ -1843,8 +1846,8 @@ export class Spinner {
       return
     }
     const palette = this.palette()
-    const cols = process.stdout.columns || 80
-    const totalRows = process.stdout.rows || 24
+    const cols = this.transport.cols
+    const totalRows = this.transport.rows
     const targetWidth = Math.max(0, cols - 1)
     const innerWidth = Math.max(0, targetWidth - 2)
     const K = this.barHeight
@@ -1943,7 +1946,7 @@ export class Spinner {
       buffer += '\x1b[?25l'
     }
 
-    process.stdout.write(buffer)
+    this.transport.write(buffer)
   }
 
   private renderChat() {
@@ -1953,8 +1956,8 @@ export class Spinner {
       return
     }
     const palette = this.palette()
-    const cols = process.stdout.columns || 80
-    const totalRows = process.stdout.rows || 24
+    const cols = this.transport.cols
+    const totalRows = this.transport.rows
     const targetWidth = Math.max(0, cols - 1)
     const innerWidth = Math.max(0, targetWidth - 2)
     const K = this.barHeight
@@ -2075,7 +2078,7 @@ export class Spinner {
       buffer += '\x1b[?25l'
     }
 
-    process.stdout.write(buffer)
+    this.transport.write(buffer)
   }
 
   saveCursor() {
@@ -2086,7 +2089,7 @@ export class Spinner {
     }
     this.savedCursorPos = null
     if (!this.paused) {
-      process.stdout.write('\x1b7')
+      this.transport.write('\x1b7')
     }
   }
 
@@ -2095,15 +2098,15 @@ export class Spinner {
     if (this.savedCursorPos) {
       const { row, col } = this.savedCursorPos
       this.savedCursorPos = null
-      process.stdout.write(`\x1b[${row};${col}H`)
+      this.transport.write(`\x1b[${row};${col}H`)
       return
     }
     const pos = this.cursorPositionProvider?.()
     if (pos && pos.row >= 1 && pos.col >= 1) {
-      process.stdout.write(`\x1b[${pos.row};${pos.col}H`)
+      this.transport.write(`\x1b[${pos.row};${pos.col}H`)
       return
     }
-    process.stdout.write('\x1b8')
+    this.transport.write('\x1b8')
   }
 
   prompt(text: string, cursorOffset?: number) {
@@ -2158,7 +2161,7 @@ export class Spinner {
     }
 
     const palette = this.palette()
-    const cols = process.stdout.columns || 80
+    const cols = this.transport.cols
     const targetWidth = Math.max(0, cols - 1)
     const innerWidth = Math.max(0, targetWidth - 2)
 
@@ -2313,8 +2316,8 @@ export class Spinner {
 
   private renderTopThreeLineBar(leftSide: string, topRightSide?: string) {
     const palette = this.palette()
-    const cols = process.stdout.columns || 80
-    const rows = process.stdout.rows || 24
+    const cols = this.transport.cols
+    const rows = this.transport.rows
     const targetWidth = Math.max(0, cols - 1)
     const { save, restore } = this.getCursorSaveRestore()
     const bgSeq = chalk.bgHex(palette.bg)(' ').replace(' ', '').replace('\x1b[49m', '')
@@ -2334,13 +2337,13 @@ export class Spinner {
     const row2Seq = rows > 1 ? `\x1b[2;1H${finalMiddle}` : ''
     const row3Seq = rows > 2 ? `\x1b[3;1H${finalBottom}` : ''
 
-    process.stdout.write(`\x1b[?25l${save}\x1b[1;1H${finalTop}${row2Seq}${row3Seq}${restore}${showCursor}`)
+    this.transport.write(`\x1b[?25l${save}\x1b[1;1H${finalTop}${row2Seq}${row3Seq}${restore}${showCursor}`)
   }
 
   private renderSingleLineBar(leftSide: string) {
     const palette = this.palette()
-    const cols = process.stdout.columns || 80
-    const rows = process.stdout.rows || 24
+    const cols = this.transport.cols
+    const rows = this.transport.rows
     const targetWidth = Math.max(0, cols - 1)
     const { save, restore } = this.getCursorSaveRestore()
     const bgSeq = chalk.bgHex(palette.bg)(' ').replace(' ', '').replace('\x1b[49m', '')
@@ -2356,13 +2359,13 @@ export class Spinner {
     const finalLine = styleLine(lineRaw)
     const showCursor = this.cursorHiddenProvider?.() ? '' : '\x1b[?25h'
 
-    process.stdout.write(`\x1b[?25l${save}\x1b[${rows};1H${finalLine}${restore}${showCursor}`)
+    this.transport.write(`\x1b[?25l${save}\x1b[${rows};1H${finalLine}${restore}${showCursor}`)
   }
 
   private renderBottomBar(content: string, leftSide?: string, cursorCol?: number) {
     const palette = this.palette()
-    const cols = process.stdout.columns || 80
-    const rows = process.stdout.rows || 24
+    const cols = this.transport.cols
+    const rows = this.transport.rows
     const targetWidth = Math.max(0, cols - 1)
     const { save, restore } = this.getCursorSaveRestore()
     const bgSeq = chalk.bgHex(palette.bg)(' ').replace(' ', '').replace('\x1b[49m', '')
@@ -2407,10 +2410,10 @@ export class Spinner {
     }
 
     if (cursorCol !== undefined) {
-      process.stdout.write(`\x1b[?25l${headerSeq}\x1b[${contentRow};1H${content}\x1b[${contentRow};${cursorCol}H\x1b[?25h`)
+      this.transport.write(`\x1b[?25l${headerSeq}\x1b[${contentRow};1H${content}\x1b[${contentRow};${cursorCol}H\x1b[?25h`)
     } else {
       const showCursor = this.cursorHiddenProvider?.() ? '' : '\x1b[?25h'
-      process.stdout.write(`\x1b[?25l${save}${headerSeq}\x1b[${contentRow};1H${content}${restore}${showCursor}`)
+      this.transport.write(`\x1b[?25l${save}${headerSeq}\x1b[${contentRow};1H${content}${restore}${showCursor}`)
     }
   }
 }

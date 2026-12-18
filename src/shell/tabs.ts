@@ -12,6 +12,7 @@ import {
   buildReloadArgs,
   clearSessionActive,
   formatSessionRestoreHint,
+  getSessionAttachSocketPath,
   getSessionTabAppsDir,
   getSessionTabConversationsDir,
   markSessionActive,
@@ -25,6 +26,12 @@ import {
   TabAction,
   extractProgramName
 } from './index'
+import {
+  AttachableTerminalTransport,
+  ProcessTerminalTransport,
+  TerminalTransport
+} from './transport'
+import { AttachServer, RemoteClientTransport } from './attach'
 import {
   OSC_11_QUERY,
   SpinnerColor,
@@ -214,8 +221,13 @@ export class TabManager {
   private isCleanedUp = false
   private isReloading = false
   private isCreatingTab = false
-  private stdinListener?: (chunk: string | Buffer) => void
-  private resizeListener?: () => void
+  private localClient: TerminalTransport | null = null
+  private attachableTransport: AttachableTerminalTransport
+  private transport: TerminalTransport
+  private attachServer: AttachServer | null = null
+  private remoteClients = new Set<RemoteClientTransport>()
+  private unsubscribeData?: () => void
+  private unsubscribeResize?: () => void
   private tabRefreshTimer: NodeJS.Timeout | null = null
   private checkpointTimer: NodeJS.Timeout | null = null
   private dirtyPersistTimer: NodeJS.Timeout | null = null
@@ -227,6 +239,7 @@ export class TabManager {
   private isHoveringTab = false
   private customTabNames = new WeakMap<ShellSession, string>()
   private lastTabStatuses = new Map<ShellSession, SpinnerColor>()
+  private localColorLevel = chalk.level
 
   private exitHandler = () => {
     this.cleanup()
@@ -241,6 +254,10 @@ export class TabManager {
     const config = loadConfig()
     const { persistentSession, ...shellOptions } = options
     this.options = shellOptions
+    const initialClient = options.headless ? null : (options.transport ?? new ProcessTerminalTransport())
+    this.localClient = initialClient
+    this.attachableTransport = new AttachableTerminalTransport(initialClient)
+    this.transport = this.attachableTransport
     this.persistentSession = persistentSession
     this.tabsConfig = getTabsConfig({
       tabs: options.tabs ?? config.tabs,
@@ -323,39 +340,32 @@ export class TabManager {
   async start(): Promise<void> {
     const envTheme = detectThemeFromColorFgBg(process.env.COLORFGBG)
 
-    if (process.stdout.isTTY) {
+    if (this.transport.isTTY) {
       if (this.scrollMode === 'managed') {
-        process.stdout.write(`\x1b[?1049h${MANAGED_MOUSE_ENABLE}`)
+        this.transport.write(`\x1b[?1049h${MANAGED_MOUSE_ENABLE}`)
       }
-      process.stdout.write(getTabKeyboardInitSequence(this.tabsConfig))
+      this.transport.write(getTabKeyboardInitSequence(this.tabsConfig))
     }
 
-    this.wasRaw = !!process.stdin.isRaw
-    if (typeof process.stdin.setRawMode === 'function') {
-      process.stdin.setRawMode(true)
-    }
-    process.stdin.resume()
-    process.stdin.setEncoding('utf8')
+    this.wasRaw = this.transport.isRaw
+    this.transport.setRawMode(true)
+    this.transport.resumeInput()
 
-    this.stdinListener = async (chunk: string | Buffer) => {
-      await this.handleInput(chunk.toString())
-    }
-    process.stdin.on('data', this.stdinListener)
+    this.unsubscribeData = this.transport.onData(async (chunk: string) => {
+      await this.handleInput(chunk)
+    })
 
-    this.resizeListener = () => {
-      const cols = process.stdout.columns || 80
-      const totalRows = process.stdout.rows || 24
+    this.unsubscribeResize = this.transport.onResize((cols: number, totalRows: number) => {
       for (const session of this.sessions) {
         session.handleResize(cols, totalRows)
       }
-    }
-    process.stdout.on('resize', this.resizeListener)
+    })
 
     if (envTheme) {
       this.currentTheme = envTheme
     }
-    if (process.stdout.isTTY && process.stdin.isTTY) {
-      process.stdout.write(OSC_11_QUERY)
+    if (this.transport.isTTY && this.transport.isInputTTY) {
+      this.transport.write(OSC_11_QUERY)
     }
 
     this.routineScheduler.start()
@@ -368,6 +378,13 @@ export class TabManager {
 
     if (this.persistentSession) {
       markSessionActive(this.persistentSession.id, process.pid)
+      if (this.options.enableAttachServer !== false) {
+        this.attachServer = new AttachServer(getSessionAttachSocketPath(this.persistentSession.id), {
+          onClientAttach: (client) => this.handleClientAttach(client),
+          onClientDetach: (client) => this.handleClientDetach(client)
+        })
+        await this.attachServer.start()
+      }
       this.startCheckpointTimer()
       this.logEvent('session_started', {
         pid: process.pid,
@@ -430,6 +447,7 @@ export class TabManager {
 
       const session = new ShellSession({
         ...this.options,
+        transport: this.transport,
         cwd: targetCwd,
         managed: true,
         scrollMode: this.scrollMode,
@@ -952,8 +970,8 @@ export class TabManager {
           const hoveringTab = active.getTabIndexAt(col, row) !== null
           if (hoveringTab !== this.isHoveringTab) {
             this.isHoveringTab = hoveringTab
-            if (process.stdout.isTTY) {
-              process.stdout.write(hoveringTab ? OSC_22_POINTER_CURSOR : OSC_22_TEXT_CURSOR)
+            if (this.transport.isTTY) {
+              this.transport.write(hoveringTab ? OSC_22_POINTER_CURSOR : OSC_22_TEXT_CURSOR)
             }
           }
           consumed = true
@@ -1005,8 +1023,8 @@ export class TabManager {
         for (const session of this.sessions) {
           session.setFocused(true)
         }
-        if (process.stdout.isTTY && process.stdin.isTTY) {
-          process.stdout.write(OSC_11_QUERY)
+        if (this.transport.isTTY && this.transport.isInputTTY) {
+          this.transport.write(OSC_11_QUERY)
         }
       } else if (lastOut > lastIn) {
         for (const session of this.sessions) {
@@ -1105,8 +1123,8 @@ export class TabManager {
       })
       this.cleanup()
 
-      if (process.stdout.isTTY) {
-        process.stdout.write('\x1b[2J\x1b[H')
+      if (this.transport.isTTY) {
+        this.transport.write('\x1b[2J\x1b[H')
       }
 
       process.on('SIGINT', () => {})
@@ -1131,6 +1149,48 @@ export class TabManager {
       return
     }
     finishReload()
+  }
+
+  private initializeClientTerminal(client: TerminalTransport): void {
+    if (!client.isTTY) return
+    if (this.scrollMode === 'managed') {
+      client.write(`\x1b[?1049h${MANAGED_MOUSE_ENABLE}`)
+    }
+    client.write(getTabKeyboardInitSequence(this.tabsConfig))
+    if (client.isInputTTY) {
+      client.write(OSC_11_QUERY)
+    }
+  }
+
+  private syncColorLevel(): void {
+    const levels: number[] = []
+    if (this.localClient?.isTTY) {
+      levels.push(this.localColorLevel)
+    }
+    for (const remote of this.remoteClients) {
+      if (remote.isTTY) {
+        levels.push(remote.colorLevel)
+      }
+    }
+    if (levels.length > 0) {
+      chalk.level = Math.min(...levels) as 0 | 1 | 2 | 3
+    }
+  }
+
+  private handleClientAttach(client: RemoteClientTransport): void {
+    this.remoteClients.add(client)
+    this.syncColorLevel()
+    this.attachableTransport.attach(client)
+    this.initializeClientTerminal(client)
+    this.getActiveSession()?.attach()
+  }
+
+  private handleClientDetach(client: RemoteClientTransport): void {
+    if (!this.remoteClients.delete(client)) {
+      return
+    }
+    this.attachableTransport.detach(client)
+    this.syncColorLevel()
   }
 
   private cleanup(): void {
@@ -1170,24 +1230,30 @@ export class TabManager {
       clearSessionActive(this.persistentSession.id)
     }
 
-    if (this.resizeListener) {
-      process.stdout.off('resize', this.resizeListener)
-      this.resizeListener = undefined
+    if (this.attachServer) {
+      this.attachServer.close(0)
+      this.attachServer = null
+    }
+    this.remoteClients.clear()
+
+    if (this.unsubscribeResize) {
+      this.unsubscribeResize()
+      this.unsubscribeResize = undefined
     }
 
-    if (this.stdinListener) {
-      process.stdin.off('data', this.stdinListener)
-      this.stdinListener = undefined
+    if (this.unsubscribeData) {
+      this.unsubscribeData()
+      this.unsubscribeData = undefined
     }
 
     try {
-      if (process.stdout.isTTY) {
+      if (this.transport.isTTY) {
         const managedCleanup = this.scrollMode === 'managed' ? `${MANAGED_MOUSE_DISABLE}\x1b[?1049l` : ''
-        process.stdout.write(`\x1b[?2004l\x1b[?1004l\x1b[=0u\x1b[<u\x1b[<2u\x1b[>4;0m${managedCleanup}`)
+        this.transport.write(`\x1b[?2004l\x1b[?1004l\x1b[=0u\x1b[<u\x1b[<2u\x1b[>4;0m${managedCleanup}`)
       }
-      if (process.stdin.isTTY) {
-        process.stdin.setRawMode(this.wasRaw)
-        process.stdin.pause()
+      if (this.transport.isInputTTY) {
+        this.transport.setRawMode(this.wasRaw)
+        this.transport.pauseInput()
       }
     } catch {
       // ignore
