@@ -75,6 +75,25 @@ hal config sync
   or `/update` inside a Hal session. Hal also checks GitHub Releases in the
   background (cached for 12 hours; set `HAL_DISABLE_UPDATE_CHECK=1` to disable).
 
+### Daemon Mode & Shared Sessions
+
+Hal can run as a persistent background daemon and accept multiple simultaneous
+clients on both daemon and foreground sessions:
+
+```bash
+hal --daemon                      # Start a background session and attach
+hal --daemon --no-attach          # Start a background session without attaching
+hal --daemon --session work       # Start or restore a named background session
+hal ls                            # List active and saved sessions
+hal attach [id]                   # Attach to a session (defaults to latest active)
+```
+
+- **Detach without closing:** Press `Ctrl+]` to detach from an attached session
+  while leaving it running in the background.
+- **Multi-client sharing:** Attaching from multiple terminals shares input and
+  output in real time across all connected clients, automatically sized to the
+  smallest attached terminal.
+
 ## Development
 
 See [AGENTS.md](./AGENTS.md) and [CONVENTIONS.md](./CONVENTIONS.md) for full

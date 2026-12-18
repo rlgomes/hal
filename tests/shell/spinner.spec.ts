@@ -674,7 +674,7 @@ describe('spinner', () => {
       expect(spinner.isChatMode()).toBe(true)
       expect(spinner.getBarHeight()).toBe(3)
       expect(spinner.getChatHistory()).toEqual(['you › first question'])
-      let lastChunk = writtenChunks[writtenChunks.length - 1]
+      let lastChunk = stripAnsi(writtenChunks[writtenChunks.length - 1])
       expect(lastChunk).toContain('━━ ⦿')
       expect(lastChunk).toContain('you › first question')
       expect(lastChunk).toContain('Thinking')
@@ -684,7 +684,7 @@ describe('spinner', () => {
       expect(spinner.isChatMode()).toBe(true)
       expect(spinner.getBarHeight()).toBe(4)
       expect(spinner.getChatHistory()).toEqual(['you › first question', 'First answer from Hal'])
-      lastChunk = writtenChunks[writtenChunks.length - 1]
+      lastChunk = stripAnsi(writtenChunks[writtenChunks.length - 1])
       expect(lastChunk).toContain('you › first question')
       expect(lastChunk).toContain('First answer from Hal')
       expect(lastChunk).toContain('Ask')
@@ -794,7 +794,7 @@ describe('spinner', () => {
       expect(spinner.isChatMode()).toBe(true)
       expect(spinner.getBarHeight()).toBe(5)
 
-      const lastChunk = writtenChunks[writtenChunks.length - 1]
+      const lastChunk = stripAnsi(writtenChunks[writtenChunks.length - 1])
       expect(lastChunk).toContain('━━ ⦿')
       expect(lastChunk).toContain('you › what is my ip?')
       expect(lastChunk).toContain('Your IP is 192.168.1.5')
@@ -904,11 +904,11 @@ describe('spinner', () => {
       const openOutput = writtenChunks.join('')
       // Overlay should not push newlines to scroll the terminal
       expect(openOutput).not.toContain('\n\n')
-      expect(openOutput).toContain('━━ ⦿  Ask')
+      expect(stripAnsi(openOutput)).toContain('━━ ⦿  Ask')
       expect(openOutput).not.toContain('Ask hal anything...')
       expect(openOutput).not.toContain('┗━━━')
       expect(openOutput).toContain('\x1b[24;1H')
-      expect(openOutput).toContain(' > ')
+      expect(stripAnsi(openOutput)).toContain(' > ')
 
       // Once there is content, chat dialog fits only the text within it and caps at 2/3 of screen height on resize
       spinner.addChatPrompt('hello')
@@ -1150,7 +1150,7 @@ describe('spinner', () => {
       spinner.reopenChatThinking()
       expect(spinner.isChatMode()).toBe(true)
       expect(spinner.getBarHeight()).toBe(3)
-      expect(writtenChunks[writtenChunks.length - 1]).toContain('you › are there other sessions running?')
+      expect(stripAnsi(writtenChunks[writtenChunks.length - 1])).toContain('you › are there other sessions running?')
 
       // Minimizing again then delivering response reopens chat dialog with both prompt and response
       spinner.minimizeChat('are there other sessions running?')

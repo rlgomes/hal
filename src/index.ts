@@ -27,7 +27,7 @@ program
   .hook('preAction', (thisCommand) => {
     const options = thisCommand.optsWithGlobals()
     for (const [key, value] of Object.entries(options)) {
-      if (key === 'restore' || key === 'session') continue
+      if (key === 'restore' || key === 'session' || key === 'daemon' || key === 'attach' || key === 'headlessHost') continue
       if (value !== undefined && value !== null) {
         if (key === 'config') {
           setHalDir(String(value))
@@ -308,12 +308,80 @@ configCmd
   })
 
 program
+  .command('ls')
+  .alias('sessions')
+  .description('List Hal shell sessions')
+  .action(async () => {
+    const { isAttachSocketActive, listSessions } = await import('./sessions')
+    const sessions = listSessions()
+    if (sessions.length === 0) {
+      console.log('No saved Hal sessions found.')
+      return
+    }
+    for (const meta of sessions) {
+      const attachable = isAttachSocketActive(meta.id)
+      const status = attachable ? chalk.green('active') : chalk.gray('saved')
+      const tabCount = meta.tabs.length
+      const tabLabel = tabCount === 1 ? '1 tab' : `${tabCount} tabs`
+      console.log(`${chalk.cyan(meta.id)} [${status}] ${tabLabel} ${chalk.gray(meta.cwd)}`)
+    }
+  })
+
+program
+  .command('attach [id]')
+  .description('Attach to a running Hal shell session')
+  .action(async (id?: string) => {
+    if (process.env.HAL_SHELL) {
+      console.error(chalk.red('Nested shell sessions are not supported.'))
+      process.exit(1)
+    }
+    const [{ attachToSession }, { getSessionAttachSocketPath, isAttachSocketActive, isValidSessionId, listSessions }] = await Promise.all([
+      import('./shell/attach'),
+      import('./sessions')
+    ])
+
+    let targetId = id?.trim()
+    if (targetId) {
+      if (!isValidSessionId(targetId)) {
+        console.error(chalk.red(`Invalid session id "${targetId}".`))
+        process.exit(1)
+      }
+      if (!isAttachSocketActive(targetId)) {
+        console.error(chalk.red(`No active attachable Hal session named "${targetId}".`))
+        process.exit(1)
+      }
+    } else {
+      const activeSessions = listSessions().filter((meta) => isAttachSocketActive(meta.id))
+      if (activeSessions.length === 0) {
+        console.error(chalk.yellow('No active Hal sessions found. Start one with \'hal\' or \'hal --daemon\'.'))
+        process.exit(1)
+      }
+      if (activeSessions.length > 1) {
+        console.log(chalk.yellow('Multiple active Hal sessions found. Specify one with \'hal attach <id>\':'))
+        for (const meta of activeSessions) {
+          console.log(`  - ${chalk.cyan(meta.id)} (${meta.tabs.length} tab(s), ${meta.cwd})`)
+        }
+        process.exit(1)
+      }
+      targetId = activeSessions[0].id
+    }
+
+    const result = await attachToSession(getSessionAttachSocketPath(targetId))
+    if (result.detached) {
+      console.log(chalk.yellow(`Detached from Hal session ${targetId}. Run 'hal attach ${targetId}' to reattach.`))
+    }
+  })
+
+program
   .argument('[prompt...]', 'The prompt to send to the LLM')
   .option('-d, --debug', 'Show debug info')
   .option('--show-thinking', 'Show reasoning think tags from the LLM')
   .option('-m, --model <provider/model>', 'Override model to use (e.g. gemini/gemini-2.5-pro)')
   .option('-r, --restore', 'Restore the last Hal shell session')
   .option('--session <id>', 'Start or restore the named Hal shell session')
+  .option('--daemon', 'Run Hal shell session in a background daemon')
+  .option('--no-attach', 'When used with --daemon, do not attach immediately')
+  .option('--headless-host', 'Internal headless host mode')
   .action(async (promptParts) => {
     const config = loadConfig()
     const options = program.optsWithGlobals()
@@ -344,7 +412,7 @@ program
         console.error(chalk.red('Nested shell sessions are not supported.'))
         process.exit(1)
       }
-      const [{ TabManager }, { pruneExpiredSessions, resolveStartupSession }] = await Promise.all([
+      const [{ TabManager }, { getSessionAttachSocketPath, pruneExpiredSessions, resolveStartupSession }] = await Promise.all([
         import('./shell/tabs'),
         import('./sessions')
       ])
@@ -354,9 +422,55 @@ program
         process.exit(1)
       }
       pruneExpiredSessions({ excludeIds: [startup.session.id] })
-      if (startup.notice) {
+      if (startup.notice && !options.headlessHost) {
         console.log(chalk.yellow(startup.notice))
       }
+
+      if (options.daemon && !options.headlessHost) {
+        const { spawn } = await import('child_process')
+        const hostArgs = [
+          process.argv[1],
+          '--headless-host',
+          '--session',
+          startup.session.id,
+          ...(options.config ? ['--config', String(options.config)] : [])
+        ]
+        const spawnEnv = { ...process.env }
+        if (spawnEnv.FORCE_COLOR === undefined && spawnEnv.NO_COLOR === undefined && chalk.level > 0) {
+          spawnEnv.FORCE_COLOR = String(chalk.level)
+        }
+        const child = spawn(process.execPath, hostArgs, {
+          detached: true,
+          stdio: 'ignore',
+          env: spawnEnv
+        })
+        child.unref()
+
+        const socketPath = getSessionAttachSocketPath(startup.session.id)
+        const deadline = Date.now() + 5000
+        while (!fs.existsSync(socketPath) && Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 25))
+        }
+        if (!fs.existsSync(socketPath)) {
+          console.error(chalk.red(`Timed out waiting for Hal daemon session "${startup.session.id}" to start.`))
+          process.exit(1)
+        }
+        if (options.attach === false) {
+          console.log(chalk.green(`Started Hal session ${startup.session.id} in background. Run 'hal attach ${startup.session.id}' to attach.`))
+          return
+        }
+        const { attachToSession } = await import('./shell/attach')
+        const result = await attachToSession(socketPath)
+        if (result.detached) {
+          console.log(chalk.yellow(`Detached from Hal session ${startup.session.id}. Run 'hal attach ${startup.session.id}' to reattach.`))
+        }
+        return
+      }
+
+      if (options.headlessHost && chalk.level === 0 && process.env.NO_COLOR === undefined && process.env.FORCE_COLOR === undefined) {
+        chalk.level = 3
+      }
+
       const savedCwd = startup.session.saved?.cwd
       const tabManager = new TabManager({
         shortcut: config.shortcut,
@@ -367,6 +481,7 @@ program
         tabModifier: config.tabModifier ?? config.tab_modifier,
         sessions: config.sessions,
         persistentSession: startup.session,
+        headless: Boolean(options.headlessHost),
         ...(savedCwd && fs.existsSync(savedCwd) ? { cwd: savedCwd } : {})
       })
       await tabManager.start()
