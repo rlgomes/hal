@@ -5,9 +5,11 @@ import chalk from 'chalk'
 import { getHalBuildInfo } from './build-info'
 import {
   getHalDir,
+  getRemotesConfig,
   getStatusBarPosition,
   initHal,
   loadConfig,
+  resolveRemoteTarget,
   setHalDir
 } from './config'
 import { registerHooksCommands } from './hooks/cli'
@@ -24,10 +26,11 @@ program
   .version(getHalBuildInfo().version)
   .enablePositionalOptions()
   .option('-c, --config <dir>', 'Alternate config directory')
-  .hook('preAction', (thisCommand) => {
-    const options = thisCommand.optsWithGlobals()
+  .hook('preAction', (thisCommand, actionCommand) => {
+    const activeCommand = actionCommand || thisCommand
+    const options = activeCommand.optsWithGlobals()
     for (const [key, value] of Object.entries(options)) {
-      if (key === 'restore' || key === 'session' || key === 'daemon' || key === 'attach' || key === 'headlessHost') continue
+      if (key === 'restore' || key === 'session' || key === 'daemon' || key === 'attach' || key === 'headlessHost' || key === 'host' || key === 'json') continue
       if (value !== undefined && value !== null) {
         if (key === 'config') {
           setHalDir(String(value))
@@ -40,8 +43,9 @@ program
 
     const halDir = getHalDir()
     const hasConfigFile = process.env.HAL_CONFIG_FILE && process.env.HAL_CONFIG_FILE !== 'undefined'
-    if (!hasConfigFile && thisCommand.name() !== 'init' && !fs.existsSync(halDir)) {
-      initHal(halDir)
+    if (!hasConfigFile && activeCommand.name() !== 'init' && !fs.existsSync(halDir)) {
+      const silentInit = Boolean(options.json) || activeCommand.name() === 'bridge' || Boolean(options.headlessHost)
+      initHal(halDir, { silent: silentInit })
     }
   })
 
@@ -307,65 +311,164 @@ configCmd
     }
   })
 
+async function resolveActiveLocalSessionId(id?: string): Promise<string> {
+  const { isAttachSocketActive, isValidSessionId, listSessions } = await import('./sessions')
+  const targetId = id?.trim()
+  if (targetId) {
+    if (!isValidSessionId(targetId)) {
+      console.error(chalk.red(`Invalid session id "${targetId}".`))
+      process.exit(1)
+    }
+    if (!isAttachSocketActive(targetId)) {
+      console.error(chalk.red(`No active attachable Hal session named "${targetId}".`))
+      process.exit(1)
+    }
+    return targetId
+  }
+
+  const activeSessions = listSessions().filter((meta) => isAttachSocketActive(meta.id))
+  if (activeSessions.length === 0) {
+    console.error(chalk.yellow('No active Hal sessions found. Start one with \'hal\' or \'hal --daemon\'.'))
+    process.exit(1)
+  }
+  if (activeSessions.length > 1) {
+    console.error(chalk.yellow('Multiple active Hal sessions found. Specify one with \'hal attach <id>\':'))
+    for (const meta of activeSessions) {
+      console.error(`  - ${chalk.cyan(meta.id)} (${meta.tabs.length} tab(s), ${meta.cwd})`)
+    }
+    process.exit(1)
+  }
+  return activeSessions[0].id
+}
+
+program
+  .command('remotes')
+  .description('List configured remote SSH host profiles')
+  .action(() => {
+    const remotes = getRemotesConfig(loadConfig())
+    const entries = Object.entries(remotes)
+    if (entries.length === 0) {
+      console.log('No remote hosts configured. Add a \'remotes:\' section to ~/.hal/config.yaml.')
+      return
+    }
+    for (const [name, profile] of entries) {
+      const portPart = profile.port ? `:${profile.port}` : ''
+      const binPart = profile.halBin !== 'hal' ? ` (${profile.halBin})` : ''
+      console.log(`${chalk.cyan(name)} -> ${profile.host}${portPart}${chalk.gray(binPart)}`)
+    }
+  })
+
 program
   .command('ls')
   .alias('sessions')
   .description('List Hal shell sessions')
-  .action(async () => {
+  .option('-H, --host <target>', 'List sessions on a remote SSH host or configured remote profile')
+  .option('--json', 'Output sessions as JSON')
+  .action(async (cmdOptions: { host?: string, json?: boolean }) => {
+    if (cmdOptions.host) {
+      const { listRemoteSessions } = await import('./shell/remote')
+      const profile = resolveRemoteTarget(cmdOptions.host, loadConfig())
+      let remoteSessions
+      try {
+        remoteSessions = await listRemoteSessions(profile)
+      } catch (err) {
+        console.error(chalk.red((err as Error).message))
+        process.exit(1)
+      }
+      if (cmdOptions.json) {
+        console.log(JSON.stringify(remoteSessions))
+        return
+      }
+      if (remoteSessions.length === 0) {
+        console.log(`No saved Hal sessions found on ${cmdOptions.host}.`)
+        return
+      }
+      for (const meta of remoteSessions) {
+        const status = meta.active ? chalk.green('active') : chalk.gray('saved')
+        const tabLabel = meta.tabs === 1 ? '1 tab' : `${meta.tabs} tabs`
+        console.log(`${chalk.cyan(meta.id)} [${status}] ${tabLabel} ${chalk.gray(meta.cwd)}`)
+      }
+      return
+    }
+
     const { isAttachSocketActive, listSessions } = await import('./sessions')
     const sessions = listSessions()
-    if (sessions.length === 0) {
+    const summaries = sessions.map((meta) => ({
+      id: meta.id,
+      active: isAttachSocketActive(meta.id),
+      tabs: meta.tabs.length,
+      cwd: meta.cwd,
+      updatedAt: meta.updatedAt
+    }))
+
+    if (cmdOptions.json) {
+      console.log(JSON.stringify(summaries))
+      return
+    }
+    if (summaries.length === 0) {
       console.log('No saved Hal sessions found.')
       return
     }
-    for (const meta of sessions) {
-      const attachable = isAttachSocketActive(meta.id)
-      const status = attachable ? chalk.green('active') : chalk.gray('saved')
-      const tabCount = meta.tabs.length
-      const tabLabel = tabCount === 1 ? '1 tab' : `${tabCount} tabs`
+    for (const meta of summaries) {
+      const status = meta.active ? chalk.green('active') : chalk.gray('saved')
+      const tabLabel = meta.tabs === 1 ? '1 tab' : `${meta.tabs} tabs`
       console.log(`${chalk.cyan(meta.id)} [${status}] ${tabLabel} ${chalk.gray(meta.cwd)}`)
     }
   })
 
 program
-  .command('attach [id]')
-  .description('Attach to a running Hal shell session')
+  .command('bridge [id]')
+  .description('Bridge a running Hal session over stdio (used for remote SSH attach)')
   .action(async (id?: string) => {
+    const [{ bridgeSessionToStdio }, { getSessionAttachSocketPath }] = await Promise.all([
+      import('./shell/attach'),
+      import('./sessions')
+    ])
+    const targetId = await resolveActiveLocalSessionId(id)
+    await bridgeSessionToStdio(getSessionAttachSocketPath(targetId))
+  })
+
+program
+  .command('attach [target] [id]')
+  .description('Attach to a running local or remote Hal shell session')
+  .option('-H, --host <target>', 'Attach to a session on a remote SSH host or configured remote profile')
+  .action(async (target?: string, id?: string, cmdOptions?: { host?: string }) => {
     if (process.env.HAL_SHELL) {
       console.error(chalk.red('Nested shell sessions are not supported.'))
       process.exit(1)
     }
-    const [{ attachToSession }, { getSessionAttachSocketPath, isAttachSocketActive, isValidSessionId, listSessions }] = await Promise.all([
+    const [{ attachToSession }, { attachToRemoteSession, parseRemoteAttachSpec }, { getSessionAttachSocketPath, isAttachSocketActive }] = await Promise.all([
       import('./shell/attach'),
+      import('./shell/remote'),
       import('./sessions')
     ])
 
-    let targetId = id?.trim()
-    if (targetId) {
-      if (!isValidSessionId(targetId)) {
-        console.error(chalk.red(`Invalid session id "${targetId}".`))
+    const config = loadConfig()
+    const spec = parseRemoteAttachSpec(
+      target,
+      id,
+      cmdOptions?.host,
+      getRemotesConfig(config),
+      isAttachSocketActive
+    )
+
+    if (spec.remoteTarget) {
+      const profile = resolveRemoteTarget(spec.remoteTarget, config)
+      let result
+      try {
+        result = await attachToRemoteSession(profile, spec.sessionId)
+      } catch (err) {
+        console.error(chalk.red((err as Error).message))
         process.exit(1)
       }
-      if (!isAttachSocketActive(targetId)) {
-        console.error(chalk.red(`No active attachable Hal session named "${targetId}".`))
-        process.exit(1)
+      if (result.detached) {
+        const sessionSuffix = spec.sessionId ? ` ${spec.sessionId}` : ''
+        console.log(chalk.yellow(`Detached from remote Hal session on ${spec.remoteTarget}. Run 'hal attach --host ${spec.remoteTarget}${sessionSuffix}' to reattach.`))
       }
-    } else {
-      const activeSessions = listSessions().filter((meta) => isAttachSocketActive(meta.id))
-      if (activeSessions.length === 0) {
-        console.error(chalk.yellow('No active Hal sessions found. Start one with \'hal\' or \'hal --daemon\'.'))
-        process.exit(1)
-      }
-      if (activeSessions.length > 1) {
-        console.log(chalk.yellow('Multiple active Hal sessions found. Specify one with \'hal attach <id>\':'))
-        for (const meta of activeSessions) {
-          console.log(`  - ${chalk.cyan(meta.id)} (${meta.tabs.length} tab(s), ${meta.cwd})`)
-        }
-        process.exit(1)
-      }
-      targetId = activeSessions[0].id
+      return
     }
 
+    const targetId = await resolveActiveLocalSessionId(spec.sessionId)
     const result = await attachToSession(getSessionAttachSocketPath(targetId))
     if (result.detached) {
       console.log(chalk.yellow(`Detached from Hal session ${targetId}. Run 'hal attach ${targetId}' to reattach.`))
@@ -381,6 +484,8 @@ program
   .option('--session <id>', 'Start or restore the named Hal shell session')
   .option('--daemon', 'Run Hal shell session in a background daemon')
   .option('--no-attach', 'When used with --daemon, do not attach immediately')
+  .option('-H, --host <target>', 'Start a daemon session on a remote SSH host or configured remote profile')
+  .option('--json', 'Output machine-readable JSON when starting a background daemon with --no-attach')
   .option('--headless-host', 'Internal headless host mode')
   .action(async (promptParts) => {
     const config = loadConfig()
@@ -412,6 +517,46 @@ program
         console.error(chalk.red('Nested shell sessions are not supported.'))
         process.exit(1)
       }
+
+      if (options.host) {
+        if (!options.daemon) {
+          console.error(chalk.red('Option --host requires --daemon (or use \'hal attach --host <target>\' / \'hal ls --host <target>\').'))
+          process.exit(1)
+        }
+        const { attachToRemoteSession, startRemoteDaemon } = await import('./shell/remote')
+        const profile = resolveRemoteTarget(String(options.host), config)
+        let started
+        try {
+          started = await startRemoteDaemon(profile, {
+            session: options.session ? String(options.session) : undefined,
+            restore: Boolean(options.restore)
+          })
+        } catch (err) {
+          console.error(chalk.red((err as Error).message))
+          process.exit(1)
+        }
+
+        if (options.attach === false) {
+          if (options.json) {
+            console.log(JSON.stringify({ id: started.id, host: String(options.host) }))
+          } else {
+            console.log(chalk.green(`Started remote Hal session ${started.id} on ${options.host}. Run 'hal attach --host ${options.host} ${started.id}' to attach.`))
+          }
+          return
+        }
+
+        let result
+        try {
+          result = await attachToRemoteSession(profile, started.id)
+        } catch (err) {
+          console.error(chalk.red((err as Error).message))
+          process.exit(1)
+        }
+        if (result.detached) {
+          console.log(chalk.yellow(`Detached from remote Hal session on ${options.host}. Run 'hal attach --host ${options.host} ${started.id}' to reattach.`))
+        }
+        return
+      }
       const [{ TabManager }, { getSessionAttachSocketPath, pruneExpiredSessions, resolveStartupSession }] = await Promise.all([
         import('./shell/tabs'),
         import('./sessions')
@@ -422,7 +567,7 @@ program
         process.exit(1)
       }
       pruneExpiredSessions({ excludeIds: [startup.session.id] })
-      if (startup.notice && !options.headlessHost) {
+      if (startup.notice && !options.headlessHost && !options.json) {
         console.log(chalk.yellow(startup.notice))
       }
 
@@ -456,7 +601,11 @@ program
           process.exit(1)
         }
         if (options.attach === false) {
-          console.log(chalk.green(`Started Hal session ${startup.session.id} in background. Run 'hal attach ${startup.session.id}' to attach.`))
+          if (options.json) {
+            console.log(JSON.stringify({ id: startup.session.id }))
+          } else {
+            console.log(chalk.green(`Started Hal session ${startup.session.id} in background. Run 'hal attach ${startup.session.id}' to attach.`))
+          }
           return
         }
         const { attachToSession } = await import('./shell/attach')

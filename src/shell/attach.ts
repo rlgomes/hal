@@ -31,6 +31,14 @@ export interface AttachOptions {
   onBeforeExitCleanup?: () => string
 }
 
+export interface AttachStream {
+  input: NodeJS.ReadableStream
+  output: NodeJS.WritableStream
+  close?: () => void
+  onClose?: (listener: () => void) => void
+  onError?: (listener: (err: Error) => void) => void
+}
+
 function createLineParser<T>(onMessage: (msg: T) => void): (chunk: string | Buffer) => void {
   let buffer = ''
   return (chunk: string | Buffer) => {
@@ -51,11 +59,12 @@ function createLineParser<T>(onMessage: (msg: T) => void): (chunk: string | Buff
   }
 }
 
-function writeFrame(socket: net.Socket, message: AttachClientMessage | AttachHostMessage): void {
-  if (socket.destroyed || !socket.writable) {
+function writeFrame(output: NodeJS.WritableStream, message: AttachClientMessage | AttachHostMessage): void {
+  const maybeDestroyed = output as NodeJS.WritableStream & { destroyed?: boolean }
+  if (maybeDestroyed.destroyed || !output.writable) {
     return
   }
-  socket.write(`${JSON.stringify(message)}\n`)
+  output.write(`${JSON.stringify(message)}\n`)
 }
 
 export class RemoteClientTransport implements TerminalTransport {
@@ -281,8 +290,8 @@ export class AttachServer {
   }
 }
 
-export async function attachToSession(
-  socketPath: string,
+export async function attachToStream(
+  stream: AttachStream,
   localTransport: TerminalTransport = new ProcessTerminalTransport(),
   options: AttachOptions = {}
 ): Promise<AttachResult> {
@@ -290,7 +299,6 @@ export async function attachToSession(
   const wasRaw = localTransport.isRaw
 
   return await new Promise<AttachResult>((resolve, reject) => {
-    const socket = net.createConnection(socketPath)
     let settled = false
     let offData: (() => void) | null = null
     let offResize: (() => void) | null = null
@@ -317,43 +325,20 @@ export async function attachToSession(
     const finish = (result: AttachResult) => {
       if (settled) return
       settled = true
+      stream.input.off('data', parse)
       cleanupLocal()
-      if (!socket.destroyed) {
-        socket.end()
-      }
+      stream.close?.()
       resolve(result)
     }
 
-    socket.once('error', (err) => {
+    const fail = (err: Error) => {
       if (settled) return
       settled = true
+      stream.input.off('data', parse)
       cleanupLocal()
+      stream.close?.()
       reject(err)
-    })
-
-    socket.once('connect', () => {
-      writeFrame(socket, {
-        type: 'hello',
-        cols: localTransport.cols,
-        rows: localTransport.rows,
-        isTTY: localTransport.isTTY,
-        isInputTTY: localTransport.isInputTTY,
-        colorLevel: chalk.level
-      })
-
-      offData = localTransport.onData((data) => {
-        if (detachKey && data === detachKey) {
-          writeFrame(socket, { type: 'detach' })
-          finish({ detached: true, reason: 'Detached by user' })
-          return
-        }
-        writeFrame(socket, { type: 'data', data })
-      })
-
-      offResize = localTransport.onResize((cols, rows) => {
-        writeFrame(socket, { type: 'resize', cols, rows })
-      })
-    })
+    }
 
     const parse = createLineParser<AttachHostMessage>((msg) => {
       if (msg.type === 'output') {
@@ -373,9 +358,161 @@ export async function attachToSession(
       }
     })
 
-    socket.on('data', parse)
-    socket.on('close', () => {
-      finish({ detached: false, reason: 'Session closed' })
+    if (stream.onError) {
+      stream.onError(fail)
+    } else {
+      stream.input.once('error', fail)
+      stream.output.once('error', fail)
+    }
+
+    if (stream.onClose) {
+      stream.onClose(() => {
+        finish({ detached: false, reason: 'Session closed' })
+      })
+    } else {
+      stream.input.once('end', () => {
+        finish({ detached: false, reason: 'Session closed' })
+      })
+      stream.input.once('close', () => {
+        finish({ detached: false, reason: 'Session closed' })
+      })
+    }
+
+    stream.input.on('data', parse)
+
+    writeFrame(stream.output, {
+      type: 'hello',
+      cols: localTransport.cols,
+      rows: localTransport.rows,
+      isTTY: localTransport.isTTY,
+      isInputTTY: localTransport.isInputTTY,
+      colorLevel: chalk.level
     })
+
+    offData = localTransport.onData((data) => {
+      if (detachKey && data === detachKey) {
+        writeFrame(stream.output, { type: 'detach' })
+        finish({ detached: true, reason: 'Detached by user' })
+        return
+      }
+      writeFrame(stream.output, { type: 'data', data })
+    })
+
+    offResize = localTransport.onResize((cols, rows) => {
+      writeFrame(stream.output, { type: 'resize', cols, rows })
+    })
+  })
+}
+
+export async function attachToSession(
+  socketPath: string,
+  localTransport: TerminalTransport = new ProcessTerminalTransport(),
+  options: AttachOptions = {}
+): Promise<AttachResult> {
+  const socket = await new Promise<net.Socket>((resolve, reject) => {
+    const conn = net.createConnection(socketPath)
+    const onError = (err: Error) => {
+      conn.off('connect', onConnect)
+      reject(err)
+    }
+    const onConnect = () => {
+      conn.off('error', onError)
+      resolve(conn)
+    }
+    conn.once('error', onError)
+    conn.once('connect', onConnect)
+  })
+
+  return await attachToStream(
+    {
+      input: socket,
+      output: socket,
+      close: () => {
+        if (!socket.destroyed) {
+          socket.end()
+        }
+      },
+      onClose: (listener) => {
+        socket.once('close', listener)
+      },
+      onError: (listener) => {
+        socket.once('error', listener)
+      }
+    },
+    localTransport,
+    options
+  )
+}
+
+export async function bridgeSessionToStdio(
+  socketPath: string,
+  input: NodeJS.ReadableStream = process.stdin,
+  output: NodeJS.WritableStream = process.stdout
+): Promise<void> {
+  const socket = await new Promise<net.Socket>((resolve, reject) => {
+    const conn = net.createConnection(socketPath)
+    const onError = (err: Error) => {
+      conn.off('connect', onConnect)
+      reject(err)
+    }
+    const onConnect = () => {
+      conn.off('error', onError)
+      resolve(conn)
+    }
+    conn.once('error', onError)
+    conn.once('connect', onConnect)
+  })
+
+  await new Promise<void>((resolve, reject) => {
+    let settled = false
+
+    const cleanup = () => {
+      input.off('data', onInputData)
+      input.off('end', onInputEnd)
+      input.off('close', onInputEnd)
+      socket.off('data', onSocketData)
+      socket.off('close', onSocketClose)
+      socket.off('error', onSocketError)
+    }
+
+    const onInputData = (chunk: Buffer | string) => {
+      if (!socket.destroyed && socket.writable) {
+        socket.write(chunk)
+      }
+    }
+
+    const onInputEnd = () => {
+      if (!socket.destroyed) {
+        socket.end()
+      }
+    }
+
+    const onSocketData = (chunk: Buffer | string) => {
+      if (output.writable) {
+        output.write(chunk)
+      }
+    }
+
+    const onSocketClose = () => {
+      if (settled) return
+      settled = true
+      cleanup()
+      resolve()
+    }
+
+    const onSocketError = (err: Error) => {
+      if (settled) return
+      settled = true
+      cleanup()
+      reject(err)
+    }
+
+    input.on('data', onInputData)
+    input.once('end', onInputEnd)
+    input.once('close', onInputEnd)
+    socket.on('data', onSocketData)
+    socket.once('close', onSocketClose)
+    socket.once('error', onSocketError)
+    input.resume()
   })
 }
