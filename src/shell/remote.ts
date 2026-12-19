@@ -28,6 +28,9 @@ export interface ParsedAttachSpec {
   sessionId?: string
 }
 
+const DEFAULT_REMOTE_PATH_PREFIX =
+  '$HOME/.local/bin:$HOME/.npm-global/bin:$HOME/.volta/bin:/opt/homebrew/bin:/home/linuxbrew/.linuxbrew/bin:/usr/local/bin'
+
 function getSshBin(options?: RemoteCommandOptions): string {
   return options?.sshBin || process.env.HAL_SSH_BIN || 'ssh'
 }
@@ -57,7 +60,12 @@ export function buildSshArgs(profile: ResolvedRemoteProfile, remoteArgs: string[
   }
   remoteCommandParts.push(...remoteArgs)
 
-  args.push(profile.host, remoteCommandParts.map(shellQuote).join(' '))
+  const quotedCmd = remoteCommandParts.map(shellQuote).join(' ')
+  const remoteCommand = profile.halBin === 'hal'
+    ? `export PATH="${DEFAULT_REMOTE_PATH_PREFIX}:$PATH" && exec ${quotedCmd}`
+    : quotedCmd
+
+  args.push(profile.host, remoteCommand)
   return args
 }
 

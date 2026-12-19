@@ -102,16 +102,53 @@ extra ports (uses your existing SSH keys and `~/.ssh/config`):
 ```bash
 hal ls --host user@host                        # List sessions on a remote machine
 hal attach user@host                           # Attach to the active session on a remote machine
-hal attach user@host work                      # Attach to a named remote session (or user@host:work)
-hal --daemon --host user@host --session work   # Start a remote daemon session and attach
-hal --daemon --host user@host --no-attach      # Start a remote daemon session without attaching
+hal attach user@host work                      # Attach to a named remote session
+hal attach user@host:work                      # Same as above (host:session shorthand)
+hal attach --host user@host work               # Same as above (explicit --host flag)
+hal --daemon --host user@host --session work   # Start/restore a daemon ON user@host and attach
+hal --daemon --host user@host --no-attach      # Start a daemon ON user@host without attaching
 hal remotes                                    # List named remote profiles from ~/.hal/config.yaml
 ```
 
-You can also define named remote profiles in `~/.hal/config.yaml` under
-`remotes:` (with `host`, `port`, `identity_file`, `hal_bin`, `config`, and
-`ssh_options`) and reference them by name (e.g., `hal attach prod work` or
-`hal ls --host prod`).
+#### Sharing a session between two machines
+- **On Machine A (host):** Start a normal daemon with **no `--host`**:
+  ```bash
+  hal --daemon --session work
+  ```
+- **On Machine B (client):** Attach to Machine A over SSH:
+  ```bash
+  hal attach user@machine-a work
+  ```
+- Both machines stay live and share input/output in real time, sized to the
+  smallest attached terminal. Press `Ctrl+]` to detach without stopping the
+  daemon.
+- **`--host` on `--daemon`:** Passing `--host <target>` to `hal --daemon`
+  tells Hal to SSH into `<target>` and start (or restore) the daemon **on that
+  remote host**, then attach to it over `hal bridge`.
+
+#### Finding `hal` over SSH & Remote Profiles
+Because non-interactive SSH skips your shell rc files, Hal automatically
+prepends common install directories (`~/.local/bin`, `~/.npm-global/bin`,
+`~/.volta/bin`, `/opt/homebrew/bin`, `/home/linuxbrew/.linuxbrew/bin`, and
+`/usr/local/bin`) when invoking the default `hal` binary remotely.
+
+For custom installs or reusable connection settings, define named profiles in
+`~/.hal/config.yaml` under `remotes:`:
+
+```yaml
+remotes:
+  prod:
+    host: prod.example.com
+    user: deploy
+    port: 2222
+    identity_file: ~/.ssh/id_ed25519
+    hal_bin: /custom/path/to/hal
+    ssh_options: ['-o', 'ServerAliveInterval=30']
+```
+
+You can then reference the profile by name (e.g., `hal attach prod work` or
+`hal ls --host prod`). Setting `hal_bin` bypasses the default `PATH` search and
+runs that exact binary path on the remote host.
 
 ## Development
 

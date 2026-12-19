@@ -172,6 +172,21 @@ describe('remote SSH daemon support', () => {
         'deploy@prod.example.com',
         '/opt/hal/bin/hal --config \'/srv/hal config\' bridge work'
       ])
+
+      const defaultBinArgs = buildSshArgs(
+        {
+          name: 'localhost',
+          host: 'localhost',
+          halBin: 'hal',
+          sshOptions: []
+        },
+        ['ls', '--json']
+      )
+      expect(defaultBinArgs).toEqual([
+        '-T',
+        'localhost',
+        'export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:$HOME/.volta/bin:/opt/homebrew/bin:/home/linuxbrew/.linuxbrew/bin:/usr/local/bin:$PATH" && exec hal ls --json'
+      ])
     })
 
     it('parses local vs remote attach target specs unambiguously', () => {
