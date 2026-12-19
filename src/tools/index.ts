@@ -15,6 +15,7 @@ import { getSecurityTools } from './security'
 import { getPermissionTools } from './permissions'
 import { getPersonalityTools } from './personality'
 import { getConfigTools } from './config'
+import { getSessionTools } from './sessions'
 import {
   getShellControlTools,
   ShellControlHandler
@@ -67,6 +68,7 @@ export function getTools(context: ToolContext) {
     ...getPermissionTools(context),
     ...getPersonalityTools(context),
     ...getConfigTools(context),
+    ...getSessionTools(context),
     ...getShellControlTools(context),
     ...getRecipeTools(context)
   ]

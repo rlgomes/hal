@@ -67,6 +67,15 @@ const CONFIG_TOOLS = new Set([
   'set_config'
 ])
 
+const SESSION_STORE_TOOLS = new Set([
+  'list_saved_sessions',
+  'configure_session_store',
+  'list_remote_sessions',
+  'push_session',
+  'pull_session',
+  'delete_remote_session'
+])
+
 const SHELL_CONTROL_TOOLS = new Set([
   'clear_chat',
   'reload_hal',
@@ -104,6 +113,7 @@ const OPTIONAL_TOOLS = new Set([
   ...SECURITY_TOOLS,
   ...PERSONALITY_TOOLS,
   ...CONFIG_TOOLS,
+  ...SESSION_STORE_TOOLS,
   ...SHELL_CONTROL_TOOLS,
   ...RECIPE_MANAGEMENT_TOOLS,
   RECIPE_RUN_TOOL,
@@ -119,6 +129,8 @@ const SKILL_INTENT_PATTERN = /\b(skill|skills|plugin|plugins|extension|extension
 const SECURITY_INTENT_PATTERN = /\b(safe|safety|unsafe|security|secure|harmful|dangerous|malicious|suspicious|homoglyph|unicode|invisible|bidi|trojan|pastejack|check\s+(this\s+)?command|inspect\s+command)\b/i
 const PERSONALITY_INTENT_PATTERN = /\b(personality|humor|sarcasm|sarcastic|honesty|candor|verbosity|verbose|warmth|tone|tone\s+down|dial\s+(up|down)|tars|hal9000|mentor|unix_purist)\b/i
 const CONFIG_INTENT_PATTERN = /\b(config|configs|configuration|setting|settings|status_bar_position|scroll_mode|ollama_host|showthinking|hide_for_apps|tabs\.modifier|shortcut|model\s+(to|as)|change\s+(the\s+)?(config|setting|model|shortcut|status\s+bar|scroll\s+mode)|set\s+(the\s+)?(config|setting|model|shortcut|status\s+bar|scroll\s+mode))\b/i
+const SESSION_STORE_INTENT_PATTERN = /\b(session|sessions)\b.*\b(store|git|ssh|repo|repository|remote|push|pull|sync|backup|delete|remove|saved|list)\b|\b(store|git|ssh|repo|repository|remote|push|pull|sync|backup|delete|remove|saved)\b.*\b(session|sessions)\b|\bsession[\s_-]?store\b/i
+const PEER_OVERRIDE_PATTERN = /\b(peer|peers|other\s+(hal|shell|shells|terminal|terminals|session|sessions)|another\s+(hal|shell|terminal|session)|active\s+(hal|shell|shells|session|sessions)|pid\s*\d+)\b/i
 const SHELL_CONTROL_INTENT_PATTERN = /\b(clear\s+(the\s+)?(chat|conversation|window|history)|reset\s+(the\s+)?chat|reload\s+hal|restart\s+hal|exit\s+hal|quit\s+hal|close\s+hal|shortcuts?|keybindings?|slash\s+commands?|help\s+menu|what\s+commands|update\s+hal|upgrade\s+hal|install\s+update)\b/i
 const RECIPE_TEACHING_PATTERN = /\b((?:when(?:ever)?|if)\s+i\s+(?:ask|say|tell|type|prompt)\b|this\s+is\s+how\s+i\b|here'?s?\s+how\s+i\b|remember\s+how\s+(?:i|to)\b|teach\s+you\b|(?:save|add|create|define|register)\s+(?:a\s+|this\s+|the\s+|new\s+)?(?:recipe|trick|macro|shortcut)\b|save\s+(?:this|a)\s+command\b)/i
 const RECIPE_INTENT_PATTERN = /\b(recipe|recipes|trick|tricks|macro|macros|shortcut|shortcuts|this\s+is\s+how\s+i|here'?s?\s+how\s+i|remember\s+how\s+(i|to)|teach\s+you|save\s+(this|a)\s+(command|recipe)|when(ever)?\s+i\s+(ask|say|tell|type|prompt)|if\s+i\s+(ask|say|tell|type|prompt)\s+(you\s+)?(to\s+)?.*(run|execute|do)|you\s+should\s+(simply\s+|just\s+)?(run|execute))\b/i
@@ -145,6 +157,8 @@ export function selectToolsForInput<T extends { name: string }>(
   const includeSecurity = SECURITY_INTENT_PATTERN.test(input)
   const includePersonality = PERSONALITY_INTENT_PATTERN.test(input)
   const includeConfig = CONFIG_INTENT_PATTERN.test(input)
+  const includeSessionStore = SESSION_STORE_INTENT_PATTERN.test(input)
+  const isPureSessionStoreAction = includeSessionStore && !PEER_OVERRIDE_PATTERN.test(input)
   const includeShellControl = SHELL_CONTROL_INTENT_PATTERN.test(input)
   const isTeachingRecipe = isRecipeTeachingIntent(input)
   const includeRecipeManagement = isTeachingRecipe || RECIPE_INTENT_PATTERN.test(input)
@@ -155,7 +169,7 @@ export function selectToolsForInput<T extends { name: string }>(
   return tools.filter((tool) => {
     const name = tool.name
     if ((isTeachingRecipe || isPureTabAction) && name === 'execute_command') return false
-    if (isPureTabAction && PEER_TOOLS.has(name)) return false
+    if ((isPureTabAction || isPureSessionStoreAction) && PEER_TOOLS.has(name)) return false
     if (!OPTIONAL_TOOLS.has(name)) return true
     if (INTERNAL_ROUTINE_TOOLS.has(name)) return false
     if (HISTORY_TOOLS.has(name)) return includeHistory
@@ -167,6 +181,7 @@ export function selectToolsForInput<T extends { name: string }>(
     if (SECURITY_TOOLS.has(name)) return includeSecurity
     if (PERSONALITY_TOOLS.has(name)) return includePersonality
     if (CONFIG_TOOLS.has(name)) return includeConfig
+    if (SESSION_STORE_TOOLS.has(name)) return includeSessionStore
     if (SHELL_CONTROL_TOOLS.has(name)) return includeShellControl
     if (RECIPE_MANAGEMENT_TOOLS.has(name)) return includeRecipeManagement
     if (name === RECIPE_RUN_TOOL) return includeRecipeRun

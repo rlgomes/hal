@@ -1,0 +1,187 @@
+import { execFileSync } from 'child_process'
+import * as fs from 'fs'
+import * as os from 'os'
+import * as path from 'path'
+import * as YAML from 'yaml'
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it
+} from 'vitest'
+
+import { saveSession, getSessionDir } from '../../src/sessions'
+import { selectToolsForInput } from '../../src/tools/router'
+import { getSessionTools } from '../../src/tools/sessions'
+import type { ToolContext } from '../../src/tools'
+
+function initBareRepo(dir: string): void {
+  fs.mkdirSync(dir, { recursive: true })
+  execFileSync('git', ['init', '--bare', dir], { stdio: 'pipe' })
+}
+
+function generateTestSshKey(dir: string): { privateKeyPath: string; publicKeyPath: string } {
+  const privateKeyPath = path.join(dir, 'id_ed25519')
+  const publicKeyPath = `${privateKeyPath}.pub`
+  execFileSync('ssh-keygen', ['-t', 'ed25519', '-N', '', '-f', privateKeyPath, '-C', 'test@hal'], { stdio: 'pipe' })
+  return { privateKeyPath, publicKeyPath }
+}
+
+function createMockAgeBin(dir: string): string {
+  const scriptPath = path.join(dir, 'mock-age')
+  const script = `#!/usr/bin/env node
+const fs = require('fs')
+const args = process.argv.slice(2)
+const mode = args[0]
+const outPath = args[args.indexOf('-o') + 1]
+const inPath = args[args.length - 1]
+const magic = Buffer.from('age-encryption.org/v1\\nMOCK:', 'utf-8')
+if (mode === '-e') {
+  fs.writeFileSync(outPath, Buffer.concat([magic, fs.readFileSync(inPath).reverse()]))
+} else if (mode === '-d') {
+  const raw = fs.readFileSync(inPath)
+  fs.writeFileSync(outPath, raw.subarray(magic.length).reverse())
+} else {
+  process.exit(1)
+}
+`
+  fs.writeFileSync(scriptPath, script, { mode: 0o755 })
+  return scriptPath
+}
+
+describe('session store LLM tools', () => {
+  const origSessionsDir = process.env.HAL_SESSIONS_DIR
+  const origAgeBin = process.env.HAL_AGE_BIN
+  let tmpDir: string
+  let remoteRepo: string
+  let cacheDir: string
+  let configPath: string
+  let identityFile: string
+  let publicKeyFile: string
+  let context: ToolContext
+
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-session-tools-'))
+    remoteRepo = path.join(tmpDir, 'remote.git')
+    cacheDir = path.join(tmpDir, 'cache')
+    configPath = path.join(tmpDir, 'config.yaml')
+    initBareRepo(remoteRepo)
+    const keypair = generateTestSshKey(tmpDir)
+    identityFile = keypair.privateKeyPath
+    publicKeyFile = keypair.publicKeyPath
+    process.env.HAL_AGE_BIN = createMockAgeBin(tmpDir)
+    fs.writeFileSync(configPath, YAML.stringify({}))
+    process.env.HAL_SESSIONS_DIR = path.join(tmpDir, 'sessions')
+    context = {
+      configPath
+    } as ToolContext
+  })
+
+  afterEach(() => {
+    if (origSessionsDir === undefined) delete process.env.HAL_SESSIONS_DIR
+    else process.env.HAL_SESSIONS_DIR = origSessionsDir
+    if (origAgeBin === undefined) delete process.env.HAL_AGE_BIN
+    else process.env.HAL_AGE_BIN = origAgeBin
+    fs.rmSync(tmpDir, { recursive: true, force: true })
+  })
+
+  function toolByName(name: string) {
+    const found = getSessionTools(context).find(t => t.name === name)
+    if (!found) {
+      throw new Error(`Missing tool ${name}`)
+    }
+    return found
+  }
+
+  it('configures, lists, pushes, pulls, deletes, and unsets sessions through tools', async () => {
+    const configure = toolByName('configure_session_store')
+    const listSaved = toolByName('list_saved_sessions')
+    const listRemote = toolByName('list_remote_sessions')
+    const push = toolByName('push_session')
+    const pull = toolByName('pull_session')
+    const del = toolByName('delete_remote_session')
+
+    // Unconfigured inspection and error on remote ops
+    expect(JSON.parse(await configure.invoke({}))).toEqual({
+      configured: false,
+      store: null
+    })
+    await expect(listRemote.invoke({})).rejects.toThrow(/No remote session store configured/)
+
+    // Configure git store
+    const configured = JSON.parse(await configure.invoke({
+      url: remoteRepo,
+      branch: 'main',
+      path: cacheDir,
+      identityFile,
+      publicKey: publicKeyFile
+    }))
+    expect(configured.configured).toBe(true)
+    expect(configured.store.url).toBe(remoteRepo)
+
+    // Save local session and list saved
+    saveSession({
+      id: 'tool-sess',
+      cwd: '/tmp/tool',
+      promptHistory: ['ls'],
+      runningCommand: 'vim app.ts',
+      screen: 'tool screen'
+    })
+    const saved = JSON.parse(await listSaved.invoke({}))
+    expect(saved.sessions).toHaveLength(1)
+    expect(saved.sessions[0].id).toBe('tool-sess')
+    expect(saved.sessions[0].runningCommands).toEqual(['vim app.ts'])
+
+    // Push using explicit id & list remote
+    const pushed = JSON.parse(await push.invoke({ id: 'tool-sess' }))
+    expect(pushed.pushed).toBe(true)
+    expect(pushed.session.id).toBe('tool-sess')
+
+    // Push without id errors when no active sessionId is present
+    await expect(push.invoke({})).rejects.toThrow(/No session id provided/)
+
+    // Push without id defaults to context.sessionId when active
+    const pushCurrent = getSessionTools({ configPath, sessionId: 'tool-sess' } as ToolContext)
+      .find(t => t.name === 'push_session')!
+    expect(JSON.parse(await pushCurrent.invoke({})).session.id).toBe('tool-sess')
+
+    const remote = JSON.parse(await listRemote.invoke({}))
+    expect(remote.sessions).toHaveLength(1)
+    expect(remote.sessions[0].id).toBe('tool-sess')
+
+    // Pull after removing local copy
+    fs.rmSync(getSessionDir('tool-sess'), { recursive: true, force: true })
+    const pulled = JSON.parse(await pull.invoke({ id: 'tool-sess' }))
+    expect(pulled.pulled).toBe(true)
+    expect(pulled.id).toBe('tool-sess')
+
+    // Delete remote
+    const deleted = JSON.parse(await del.invoke({ id: 'tool-sess' }))
+    expect(deleted.deleted).toBe(true)
+
+    // Unset store config
+    const unset = JSON.parse(await configure.invoke({ unset: true }))
+    expect(unset).toEqual({ configured: false, removed: true })
+  })
+
+  it('routes session store tools only for relevant prompts and excludes peer tools', () => {
+    const tools = [
+      ...getSessionTools(context),
+      { name: 'list_peer_sessions' },
+      { name: 'inspect_peer_session' }
+    ]
+    const namesForPush = selectToolsForInput(tools, { input: 'push my saved session to the git store' }).map(t => t.name)
+    const namesForRemoteList = selectToolsForInput(tools, { input: 'list remote sessions' }).map(t => t.name)
+    const namesForConfig = selectToolsForInput(tools, { input: 'configure session store git@github.com:me/hal.git' }).map(t => t.name)
+    const namesForUnrelated = selectToolsForInput(tools, { input: 'what files are in this directory' }).map(t => t.name)
+
+    expect(namesForPush).toContain('push_session')
+    expect(namesForPush).toContain('list_saved_sessions')
+    expect(namesForPush).not.toContain('list_peer_sessions')
+    expect(namesForRemoteList).toContain('list_remote_sessions')
+    expect(namesForRemoteList).not.toContain('list_peer_sessions')
+    expect(namesForConfig).toContain('configure_session_store')
+    expect(namesForUnrelated).toEqual([])
+  })
+})

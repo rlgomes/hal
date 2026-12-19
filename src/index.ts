@@ -14,6 +14,7 @@ import {
 } from './config'
 import { registerHooksCommands } from './hooks/cli'
 import { registerRecipesCommands } from './recipes/cli'
+import { registerSessionCommands } from './sessions/cli'
 
 import * as fs from 'fs'
 import * as net from 'net'
@@ -206,30 +207,7 @@ program
 
 registerHooksCommands(program)
 registerRecipesCommands(program)
-
-program
-  .command('sessions')
-  .description('List saved Hal sessions that can be restored')
-  .action(async () => {
-    const { getLastSessionId, listSessions } = await import('./sessions')
-    const sessions = listSessions()
-    const lastId = getLastSessionId()
-    if (sessions.length === 0) {
-      console.log('No saved Hal sessions.')
-      return
-    }
-    sessions.forEach((s) => {
-      const marker = s.id === lastId ? chalk.green('*') : ' '
-      const tabCount = s.tabs.length
-      const tabLabel = `${tabCount} ${tabCount === 1 ? 'tab' : 'tabs'}`
-      const runningApps = s.tabs
-        .map(tab => tab.runningCommand)
-        .filter((cmd): cmd is string => Boolean(cmd))
-      const appsLabel = runningApps.length > 0 ? `  ${chalk.yellow(`[${runningApps.join(', ')}]`)}` : ''
-      console.log(`${marker} ${chalk.cyan(s.id)}  ${chalk.gray(s.updatedAt)}  (${tabLabel})  ${s.cwd}${appsLabel}`)
-    })
-    console.log(chalk.gray('\nRestore with: hal -r (last, marked *) or hal --session <id>'))
-  })
+registerSessionCommands(program)
 
 program
   .command('update')

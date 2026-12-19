@@ -85,6 +85,17 @@ routines:
 #   # Optional per-app restore command overrides (supports {{command}} and {{args}} placeholders)
 #   restore_commands:
 #     agy: agy --continue
+#   # Remote session store for pushing, pulling, and deleting saved sessions across machines
+#   store:
+#     type: git
+#     url: git@github.com:you/hal-sessions.git
+#     branch: main
+#     # path: ~/.hal/session-store
+#     # identity_file: ~/.ssh/id_ed25519
+#     # public_key: ~/.ssh/id_ed25519.pub
+#     # ssh_options:
+#     #   - -o
+#     #   - StrictHostKeyChecking=accept-new
 
 # Personality configuration (Adjustable tone & humor, inspired by TARS)
 # personality:

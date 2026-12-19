@@ -139,6 +139,30 @@ export function getRoutinesConfig(config?: Config | RoutinesConfig): ResolvedRou
   }
 }
 
+export interface SessionStoreConfig {
+  type?: string
+  url?: string
+  branch?: string
+  path?: string
+  identity_file?: string
+  identityFile?: string
+  public_key?: string
+  publicKey?: string
+  ssh_options?: string[]
+  sshOptions?: string[]
+  [key: string]: unknown
+}
+
+export interface ResolvedSessionStoreConfig {
+  type: string
+  url: string
+  branch: string
+  cachePath?: string
+  identityFile?: string
+  publicKey?: string
+  sshOptions: string[]
+}
+
 export interface SessionsConfig {
   restore_apps?: boolean
   restoreApps?: boolean
@@ -154,6 +178,7 @@ export interface SessionsConfig {
   vimRestoreSwap?: boolean
   retention_days?: number
   retentionDays?: number
+  store?: SessionStoreConfig
   [key: string]: unknown
 }
 
@@ -165,11 +190,14 @@ export interface ResolvedSessionsConfig {
   vimSessionIntervalSeconds: number
   vimRestoreSwap: boolean
   retentionDays: number
+  store?: ResolvedSessionStoreConfig
 }
 
 const DEFAULT_SESSION_CHECKPOINT_INTERVAL_SECONDS = 15
 const DEFAULT_VIM_SESSION_INTERVAL_SECONDS = 15
 const DEFAULT_SESSION_RETENTION_DAYS = 7
+const DEFAULT_SESSION_STORE_TYPE = 'git'
+const DEFAULT_SESSION_STORE_BRANCH = 'main'
 
 export const DEFAULT_RESTORE_PROGRAMS: readonly string[] = [
   'agy',
@@ -215,6 +243,49 @@ export const DEFAULT_RESTORE_PROGRAMS: readonly string[] = [
   'tmux',
   'screen'
 ]
+
+export function getSessionStoreConfig(config?: Config | SessionsConfig): ResolvedSessionStoreConfig | null {
+  const isRootConfig = Boolean(config && (
+    'sessions' in config ||
+    'tabs' in config ||
+    'shortcut' in config ||
+    'model' in config
+  ))
+  const sessions: SessionsConfig = isRootConfig
+    ? ((config as Config).sessions || {})
+    : ((config as SessionsConfig) || {})
+  const raw = sessions.store
+  const rawUrl = raw && typeof raw.url === 'string' ? raw.url.trim() : ''
+  const rawType = raw && typeof raw.type === 'string' ? raw.type.trim().toLowerCase() : DEFAULT_SESSION_STORE_TYPE
+  const rawBranch = raw && typeof raw.branch === 'string' ? raw.branch.trim() : ''
+  const rawPath = raw && typeof raw.path === 'string' ? raw.path.trim() : ''
+  const rawIdentity = raw && typeof raw.identityFile === 'string'
+    ? raw.identityFile
+    : (raw && typeof raw.identity_file === 'string' ? raw.identity_file : '')
+  const rawPublicKey = raw && typeof raw.publicKey === 'string'
+    ? raw.publicKey
+    : (raw && typeof raw.public_key === 'string' ? raw.public_key : '')
+  const rawSshOptions = raw && Array.isArray(raw.sshOptions)
+    ? raw.sshOptions
+    : (raw && Array.isArray(raw.ssh_options) ? raw.ssh_options : [])
+  const sshOptions = rawSshOptions
+    .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+    .map(item => item.trim())
+
+  if (!raw || typeof raw !== 'object' || !rawUrl) {
+    return null
+  }
+
+  return {
+    type: rawType || DEFAULT_SESSION_STORE_TYPE,
+    url: rawUrl,
+    branch: rawBranch || DEFAULT_SESSION_STORE_BRANCH,
+    ...(rawPath ? { cachePath: expandHomePath(rawPath) } : {}),
+    ...(rawIdentity.trim() ? { identityFile: expandHomePath(rawIdentity) } : {}),
+    ...(rawPublicKey.trim() ? { publicKey: expandHomePath(rawPublicKey) } : {}),
+    sshOptions
+  }
+}
 
 export function getSessionsConfig(config?: Config | SessionsConfig): ResolvedSessionsConfig {
   const isRootConfig = Boolean(config && (
@@ -269,6 +340,7 @@ export function getSessionsConfig(config?: Config | SessionsConfig): ResolvedSes
   const retentionDays = (typeof rawRetentionDays === 'number' && !isNaN(rawRetentionDays) && rawRetentionDays >= 0)
     ? rawRetentionDays
     : DEFAULT_SESSION_RETENTION_DAYS
+  const store = getSessionStoreConfig(sessions)
 
   return {
     restoreApps,
@@ -277,7 +349,8 @@ export function getSessionsConfig(config?: Config | SessionsConfig): ResolvedSes
     checkpointIntervalSeconds,
     vimSessionIntervalSeconds,
     vimRestoreSwap,
-    retentionDays
+    retentionDays,
+    ...(store ? { store } : {})
   }
 }
 
