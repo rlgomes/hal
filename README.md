@@ -67,13 +67,101 @@ hal config sync
 
 ## Usage
 
-- Launch an interactive Hal shell with `hal`.
-- Run `/info` (or ask Hal `"what version are you running?"`) to open the build
-  info dialog (version, commit, build time, Node version, and platform). Press
-  `Esc`, `Enter`, or `q` to close it.
-- Check for or install updates anytime with `hal update --check`, `hal update`,
-  or `/update` inside a Hal session. Hal also checks GitHub Releases in the
-  background (cached for 12 hours; set `HAL_DISABLE_UPDATE_CHECK=1` to disable).
+- Launch an interactive Hal shell with `hal` (or pass a one-shot prompt: `hal "find large files in /var/log"`).
+- Almost every CLI capability is also available directly from the Hal chat prompt in natural language (for example, `"push this session"`, `"list remote sessions"`, `"set status_bar_position to bottom"`, or `"allow git status"`).
+
+### Command Reference
+
+#### Shell & One-Shot Prompts
+
+| Command | Description |
+|---|---|
+| `hal` | Start an interactive Hal shell session |
+| `hal "<prompt>"` | Run a one-shot LLM prompt (also accepts piped stdin) |
+| `hal -c, --config <dir>` | Use an alternate config directory (default: `~/.hal`) |
+| `hal -m, --model <provider/model>` | Override the configured model for this run |
+| `hal -r, --restore` | Restore the most recently saved session |
+| `hal --session <id>` | Start or restore a named persistent session |
+| `hal --daemon [--no-attach]` | Run a persistent background daemon (and optionally attach) |
+| `hal --daemon --host <target> [--session <id>]` | Start or restore a daemon on a remote SSH host |
+| `hal --show-thinking` | Display model reasoning/think tags |
+| `hal -d, --debug` | Print debug information including loaded config |
+| `hal init` | Initialize `~/.hal` with default config and skills |
+
+#### In-Shell Slash Commands
+
+| Command | Description |
+|---|---|
+| `/help` | Show available slash commands and help |
+| `/shortcuts` | Show configured keyboard shortcuts |
+| `/info` (alias: `/version`) | Open build info dialog (version, commit, build time, Node, platform) |
+| `/update` | Check for and install updates from GitHub Releases |
+| `/config [args]` | View or update Hal configuration |
+| `/personality [args]` (alias: `/mood`) | View or update Hal's personality calibration |
+| `/tab [args]` | Manage shell tabs (new, switch, move, rename, close, list) |
+| `/clear` | Clear the chat window history |
+| `/reload` | Reload Hal while preserving the current session |
+| `/exit` | Exit the Hal shell (saves the session for restore) |
+
+#### Sessions & Listing
+
+| Command | Description |
+|---|---|
+| `hal ls [--host <target>] [--json]` | List active and saved sessions (locally or on an SSH host) |
+| `hal attach [target] [id]` / `hal attach --host <target> [id]` | Attach to a running local or remote session (`Ctrl+]` detaches) |
+| `hal remotes` | List named SSH host profiles from `~/.hal/config.yaml` |
+| `hal sessions` | List locally saved sessions that can be restored or pushed |
+
+#### Remote Session Store (Encrypted with `age` + SSH Keys)
+
+Back up and sync saved sessions across machines using a private Git repository over SSH. Sessions are always archived and encrypted with your SSH public key (`sessions/<id>/session.tar.gz.age`) using the standard [`age`](https://github.com/FiloSottile/age) CLI, and decrypted with your matching SSH private key.
+
+```bash
+brew install age
+hal sessions store set git@github.com:you/hal-sessions.git
+```
+
+| Command | Description |
+|---|---|
+| `hal sessions store [show]` | Show the currently configured remote session store |
+| `hal sessions store set <url>` | Configure a remote store (`--type git`, `--branch main`, `--path <dir>`, `--identity-file <file>`, `--public-key <file>`, repeatable `--ssh-option <opt>`) |
+| `hal sessions store unset` (aliases: `clear`, `remove`) | Remove the remote session store configuration |
+| `hal sessions remote [--json]` (alias: `remote-ls`) | List sessions stored in the remote repository (decrypts metadata) |
+| `hal sessions push <id>` | Encrypt and push a saved local session to the remote store |
+| `hal sessions pull <id> [-f, --force]` | Pull and decrypt a remote session locally (`--force` overwrites existing) |
+| `hal sessions delete <id>` (alias: `rm`) | Delete a session from the remote store |
+
+Because Hal uses the standard `age` format, any session can also be recovered outside Hal:
+
+```bash
+age -d -i ~/.ssh/id_ed25519 sessions/<id>/session.tar.gz.age | tar -xzf -
+```
+
+> **Note:** Key lookup defaults to `~/.ssh/id_ed25519(.pub)` or `~/.ssh/id_rsa(.pub)` unless `--identity-file` / `--public-key` is configured. Both `git@github.com:you/repo.git` and `ssh://git@github.com/you/repo.git` (or `git+ssh://...`) URLs are accepted—do not mix `ssh://` with `:owner/repo`.
+
+#### Configuration, Permissions & Security
+
+| Command | Description |
+|---|---|
+| `hal config show` | Show effective configuration (defaults merged with user overrides) |
+| `hal config sync` | Append newly added commented defaults to `config.yaml` without overwriting existing values |
+| `hal allow [command] [-l, --list] [-r, --remove <cmd>]` | Manage auto-run allowed commands |
+| `hal block [command] [-l, --list] [-r, --remove <cmd>]` | Manage blocked commands |
+
+#### History, Personality, Recipes, Hooks & Updates
+
+| Command | Description |
+|---|---|
+| `hal history [--clear] [--all] [--older-than <days>] [--before <date>]` | View or prune command history |
+| `hal personality [--preset <name>] [--humor <n>] [--sarcasm <n>] [--honesty <n>] [--verbosity <n>] [--warmth <n>]` | View or calibrate Hal's personality (`default`, `tars`, `hal9000`, `unix_purist`, `mentor`) |
+| `hal recipes [list\|ls]` | List saved command recipes |
+| `hal recipes add <name> <command> [-d, --description <text>] [--auto-run]` | Save or update a command recipe |
+| `hal recipes remove <name>` (alias: `rm`) | Delete a saved recipe |
+| `hal recipes auto-run <name> <on\|off>` | Toggle auto-run for a recipe |
+| `hal recipes run <name> [params...]` | Execute a saved recipe |
+| `hal recipes logs` | View recipe execution logs |
+| `hal hooks shell <shell>` | Print shell integration hook script |
+| `hal update [--check] [--version <tag>]` | Check for or install a Hal release (background check cached 12h; set `HAL_DISABLE_UPDATE_CHECK=1` to disable) |
 
 ### Daemon Mode & Shared Sessions
 
