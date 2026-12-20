@@ -140,14 +140,20 @@ export function detectThemeFromColorFgBg(colorFgBg?: string): TerminalTheme | un
 
 export function parseOsc11Theme(input: string): { theme?: TerminalTheme, cleaned: string } {
   // eslint-disable-next-line no-control-regex
-  const osc11Regex = /\x1b\]11;rgb:([0-9a-fA-F]{1,4})\/([0-9a-fA-F]{1,4})\/([0-9a-fA-F]{1,4})(?:\x07|\x1b\\)/g
+  const osc11Regex = /\x1b\]11;rgba?:([0-9a-fA-F]{1,4})\/([0-9a-fA-F]{1,4})\/([0-9a-fA-F]{1,4})(?:\/[0-9a-fA-F]{1,4})?(?:\x07|\x1b\\)/g
+  // eslint-disable-next-line no-control-regex
+  const csi997Regex = /\x1b\[\?997;([12])n/g
   let theme: TerminalTheme | undefined
-  const cleaned = input.replace(osc11Regex, (_match, rHex: string, gHex: string, bHex: string) => {
+  let cleaned = input.replace(osc11Regex, (_match, rHex: string, gHex: string, bHex: string) => {
     const r = parseInt(rHex, 16) / ((1 << (rHex.length * 4)) - 1)
     const g = parseInt(gHex, 16) / ((1 << (gHex.length * 4)) - 1)
     const b = parseInt(bHex, 16) / ((1 << (bHex.length * 4)) - 1)
     const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b
     theme = luminance < 0.5 ? 'dark' : 'light'
+    return ''
+  })
+  cleaned = cleaned.replace(csi997Regex, (_match, mode: string) => {
+    theme = mode === '1' ? 'dark' : 'light'
     return ''
   })
   return { theme, cleaned }
