@@ -1,0 +1,20 @@
+tests/shell/shell.spec.ts
+  h_f290e669d7cd1b 32,44,55,2306
+tests/shell/shell.unit.spec.ts
+  h_f290e669d7cd1b 122,788
+tests/util.ts
+  h_f290e669d7cd1b 11
+vitest.config.ts
+  h_f290e669d7cd1b 40-44,54-55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f2b071c94ac9823331b77c9af0119f079629a89d",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
