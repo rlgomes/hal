@@ -1,0 +1,14 @@
+tests/shell/shell.spec.ts
+  h_f290e669d7cd1b 38,2293-2294
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6502dde16c678bff61b239b1dee96b0aae19279b",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
