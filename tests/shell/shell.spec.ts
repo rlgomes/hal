@@ -35,7 +35,7 @@ function exitShellGracefully(
     if (!finished) {
       finished = true
       try {
-        proc.kill()
+        proc.kill('SIGKILL')
       } catch {
         // already exited
       }
@@ -2290,8 +2290,8 @@ test('hal shell /exit prints restore hint and hal -r restores cwd, screen, chat,
       })
     })
   } finally {
-    fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-    fs.rmSync(workDir, { recursive: true, force: true })
+    fs.rmSync(tmpConfigDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+    fs.rmSync(workDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   }
 }, TEST_TIMEOUT)
 
