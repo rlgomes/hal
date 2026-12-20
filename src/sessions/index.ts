@@ -715,38 +715,99 @@ export interface PruneExpiredSessionsOptions {
   excludeIds?: Iterable<string>
 }
 
-export function pruneExpiredSessions(options: PruneExpiredSessionsOptions = {}): string[] {
-  const retentionDays = options.retentionDays ?? getSessionsConfig().retentionDays
-  if (!Number.isFinite(retentionDays) || retentionDays <= 0) {
-    return []
+export interface PurgeLocalSessionsOptions {
+  days?: number
+  all?: boolean
+  dryRun?: boolean
+  now?: number
+  excludeIds?: Iterable<string>
+}
+
+export interface PurgeSessionsResult {
+  purged: string[]
+  skippedActive: string[]
+  dryRun: boolean
+  cutoffDays: number | null
+}
+
+/**
+ * Purges inactive saved local sessions older than `days` (or all inactive
+ * saved sessions when `all` is true). Supports `dryRun` preview.
+ */
+export function purgeLocalSessions(options: PurgeLocalSessionsOptions = {}): PurgeSessionsResult {
+  const dryRun = Boolean(options.dryRun)
+  const all = Boolean(options.all)
+  const excluded = new Set(options.excludeIds ?? [])
+
+  let cutoffDays: number | null = null
+  let cutoffMs = Infinity
+
+  if (!all) {
+    if (options.days !== undefined && (!Number.isFinite(options.days) || options.days <= 0)) {
+      throw new Error('Days must be a positive number.')
+    }
+    const resolvedDays = options.days ?? getSessionsConfig().retentionDays
+    if (!Number.isFinite(resolvedDays) || resolvedDays <= 0) {
+      return {
+        purged: [],
+        skippedActive: [],
+        dryRun,
+        cutoffDays: 0
+      }
+    }
+    cutoffDays = resolvedDays
+    const now = options.now ?? Date.now()
+    cutoffMs = now - resolvedDays * 24 * 60 * 60 * 1000
   }
 
-  const now = options.now ?? Date.now()
-  const cutoffMs = now - retentionDays * 24 * 60 * 60 * 1000
-  const excluded = new Set(options.excludeIds ?? [])
-  const pruned: string[] = []
+  const purged: string[] = []
+  const skippedActive: string[] = []
 
   for (const meta of listSessions()) {
-    if (excluded.has(meta.id) || isSessionActive(meta.id)) {
+    if (excluded.has(meta.id)) {
       continue
     }
-    const timestamp = Date.parse(meta.updatedAt || meta.createdAt)
-    if (Number.isNaN(timestamp) || timestamp >= cutoffMs) {
+    if (!all) {
+      const timestamp = Date.parse(meta.updatedAt || meta.createdAt)
+      if (Number.isNaN(timestamp) || timestamp >= cutoffMs) {
+        continue
+      }
+    }
+    if (isSessionActive(meta.id)) {
+      skippedActive.push(meta.id)
       continue
     }
-    fs.rmSync(getSessionDir(meta.id), { recursive: true, force: true })
-    pruned.push(meta.id)
+    if (!dryRun) {
+      fs.rmSync(getSessionDir(meta.id), { recursive: true, force: true })
+    }
+    purged.push(meta.id)
   }
 
-  if (pruned.length > 0) {
+  if (!dryRun && purged.length > 0) {
     const lastPath = path.join(getSavedSessionsDir(), LAST_SESSION_FILE)
     if (fs.existsSync(lastPath)) {
       const lastId = fs.readFileSync(lastPath, 'utf-8').trim()
-      if (pruned.includes(lastId)) {
+      if (purged.includes(lastId)) {
         fs.unlinkSync(lastPath)
       }
     }
   }
 
-  return pruned
+  return {
+    purged,
+    skippedActive,
+    dryRun,
+    cutoffDays
+  }
+}
+
+export function pruneExpiredSessions(options: PruneExpiredSessionsOptions = {}): string[] {
+  if (options.retentionDays !== undefined && (!Number.isFinite(options.retentionDays) || options.retentionDays <= 0)) {
+    return []
+  }
+  return purgeLocalSessions({
+    days: options.retentionDays,
+    now: options.now,
+    excludeIds: options.excludeIds
+  }).purged
 }

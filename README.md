@@ -130,6 +130,7 @@ hal config sync
 | `hal remotes` | List named SSH host profiles from `~/.hal/config.yaml` |
 | `hal sessions [-H, --host <target>] [--json]` (alias: `session`) | List locally saved sessions (or sessions on a remote SSH host) |
 | `hal sessions info [id] [-r, --remote] [--json]` | Show detailed metadata (cwd, tabs, running commands, timestamps) for a local or remote session |
+| `hal sessions purge [-d, --days <n>] [-a, --all] [-n, --dry-run] [-r, --remote]` (aliases: `prune`, `clean`) | Purge older inactive saved local sessions (or remote sessions with `-r, --remote`) |
 
 #### Remote Session Store (Encrypted with `age` + SSH Keys)
 

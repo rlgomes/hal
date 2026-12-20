@@ -204,6 +204,80 @@ describe('session store LLM tools', () => {
     expect(unset).toEqual({ configured: false, removed: true })
   })
 
+  it('purges old local and remote sessions via purge_sessions with dryRun and active-session protection', async () => {
+    const tools = getSessionTools(context)
+    const configure = tools.find(t => t.name === 'configure_session_store')!
+    const push = tools.find(t => t.name === 'push_session')!
+    const purge = tools.find(t => t.name === 'purge_sessions')!
+
+    // Configure remote store
+    await configure.invoke({
+      url: remoteRepo,
+      path: cacheDir,
+      identityFile,
+      publicKey: publicKeyFile
+    })
+
+    // Create an old local session (40 days ago), an active old session, and a recent session
+    const oldDate = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000).toISOString()
+    const recentDate = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString()
+
+    saveSession({ id: 'old-inactive', activeTabIndex: 0, tabs: [{ id: 't1', cwd: tmpDir, promptHistory: [] }] })
+    saveSession({ id: 'old-active', activeTabIndex: 0, tabs: [{ id: 't2', cwd: tmpDir, promptHistory: [] }] })
+    saveSession({ id: 'recent-sess', activeTabIndex: 0, tabs: [{ id: 't3', cwd: tmpDir, promptHistory: [] }] })
+
+    const setUpdatedAt = (id: string, iso: string) => {
+      const metaPath = path.join(getSessionDir(id), 'session.json')
+      const meta = JSON.parse(fs.readFileSync(metaPath, 'utf-8'))
+      meta.createdAt = iso
+      meta.updatedAt = iso
+      fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2))
+    }
+
+    setUpdatedAt('old-inactive', oldDate)
+    setUpdatedAt('old-active', oldDate)
+    setUpdatedAt('recent-sess', recentDate)
+    markSessionActive('old-active', process.pid)
+
+    // Push old-inactive and recent-sess to remote before purging locally
+    await push.invoke({ id: 'old-inactive' })
+    await push.invoke({ id: 'recent-sess' })
+
+    // Local dry-run (days: 7)
+    const dryLocal = JSON.parse(await purge.invoke({ days: 7, dryRun: true }))
+    expect(dryLocal.source).toBe('local')
+    expect(dryLocal.dryRun).toBe(true)
+    expect(dryLocal.purged).toEqual(['old-inactive'])
+    expect(dryLocal.skippedActive).toEqual(['old-active'])
+    expect(loadSession('old-inactive')).not.toBeNull()
+
+    // Local purge (days: 7)
+    const purgedLocal = JSON.parse(await purge.invoke({ days: 7 }))
+    expect(purgedLocal.purged).toEqual(['old-inactive'])
+    expect(purgedLocal.skippedActive).toEqual(['old-active'])
+    expect(loadSession('old-inactive')).toBeNull()
+    expect(loadSession('recent-sess')).not.toBeNull()
+
+    // Local purge --all (should purge recent-sess, still skip old-active)
+    const purgedAll = JSON.parse(await purge.invoke({ all: true }))
+    expect(purgedAll.purged).toEqual(['recent-sess'])
+    expect(purgedAll.skippedActive).toEqual(['old-active'])
+    expect(loadSession('recent-sess')).toBeNull()
+
+    // Remote dry-run and purge (days: 7)
+    const dryRemote = JSON.parse(await purge.invoke({ days: 7, dryRun: true, remote: true }))
+    expect(dryRemote.source).toBe('remote')
+    expect(dryRemote.purged).toEqual(['old-inactive'])
+
+    const purgedRemote = JSON.parse(await purge.invoke({ days: 7, remote: true }))
+    expect(purgedRemote.source).toBe('remote')
+    expect(purgedRemote.purged).toEqual(['old-inactive'])
+
+    // Cleanup active lock
+    fs.unlinkSync(path.join(getSessionDir('old-active'), 'active.pid'))
+    await configure.invoke({ unset: true })
+  })
+
   it('routes session store tools only for relevant prompts and excludes peer tools', () => {
     const tools = [
       ...getSessionTools(context),
@@ -214,6 +288,8 @@ describe('session store LLM tools', () => {
     const namesForRemoteList = selectToolsForInput(tools, { input: 'list remote sessions' }).map(t => t.name)
     const namesForLocalList = selectToolsForInput(tools, { input: 'list local sessions' }).map(t => t.name)
     const namesForDelete = selectToolsForInput(tools, { input: 'delete session foo' }).map(t => t.name)
+    const namesForPurge = selectToolsForInput(tools, { input: 'purge old sessions' }).map(t => t.name)
+    const namesForCleanup = selectToolsForInput(tools, { input: 'clean up sessions older than 7 days' }).map(t => t.name)
     const namesForRename = selectToolsForInput(tools, { input: 'rename session foo to bar' }).map(t => t.name)
     const namesForInfo = selectToolsForInput(tools, { input: 'show session info for foo' }).map(t => t.name)
     const namesForConfig = selectToolsForInput(tools, { input: 'configure session store git@github.com:me/hal.git' }).map(t => t.name)
@@ -228,6 +304,10 @@ describe('session store LLM tools', () => {
     expect(namesForLocalList).not.toContain('list_peer_sessions')
     expect(namesForDelete).toContain('delete_local_session')
     expect(namesForDelete).toContain('delete_remote_session')
+    expect(namesForPurge).toContain('purge_sessions')
+    expect(namesForPurge).not.toContain('list_peer_sessions')
+    expect(namesForCleanup).toContain('purge_sessions')
+    expect(namesForCleanup).not.toContain('list_peer_sessions')
     expect(namesForRename).toContain('rename_local_session')
     expect(namesForRename).toContain('rename_remote_session')
     expect(namesForInfo).toContain('get_session_info')

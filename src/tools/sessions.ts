@@ -12,10 +12,11 @@ import {
   isAttachSocketActive,
   listSessions,
   loadSession,
+  purgeLocalSessions,
   renameLocalSession
 } from '../sessions'
 import { configureSessionStore } from '../sessions/cli'
-import { SessionStore, createSessionStore } from '../sessions/store'
+import { SessionStore, createSessionStore, purgeRemoteSessions } from '../sessions/store'
 import type { ToolContext } from './index'
 
 function resolveStore(configPath?: string): SessionStore {
@@ -287,11 +288,55 @@ export function getSessionTools(context: ToolContext) {
     }
   )
 
+  const purgeSessionsTool = tool(
+    async ({ days, all, dryRun, remote }: { days?: number; all?: boolean; dryRun?: boolean; remote?: boolean }) => {
+      if (remote) {
+        const store = resolveStore(context.configPath)
+        const result = await purgeRemoteSessions(store, {
+          days,
+          all,
+          dryRun,
+          configPath: context.configPath
+        })
+        return JSON.stringify({
+          source: 'remote',
+          location: store.location,
+          ...result,
+          count: result.purged.length
+        })
+      }
+
+      const excludeIds = context.sessionId ? [context.sessionId] : undefined
+      const result = purgeLocalSessions({
+        days,
+        all,
+        dryRun,
+        excludeIds
+      })
+      return JSON.stringify({
+        source: 'local',
+        ...result,
+        count: result.purged.length
+      })
+    },
+    {
+      name: 'purge_sessions',
+      description: 'Purge or clean up older inactive Hal sessions locally (default) or in the remote store. Supports days threshold, purging all inactive sessions, and dryRun preview.',
+      schema: z.object({
+        days: z.number().optional().describe('Delete sessions older than this many days (defaults to configured retention_days)'),
+        all: z.boolean().optional().describe('Delete all inactive saved sessions regardless of age'),
+        dryRun: z.boolean().optional().describe('Preview which sessions would be purged without deleting them'),
+        remote: z.boolean().optional().describe('Set to true to purge sessions from the remote store instead of locally')
+      })
+    }
+  )
+
   return [
     listSavedSessionsTool,
     getSessionInfoTool,
     renameLocalSessionTool,
     deleteLocalSessionTool,
+    purgeSessionsTool,
     configureSessionStoreTool,
     listRemoteSessionsTool,
     pushSessionTool,

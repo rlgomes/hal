@@ -354,4 +354,54 @@ describe('hal CLI index.ts coverage', () => {
       fs.rmSync(tmpRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
     }
   })
+
+  it('purges older inactive sessions via hal sessions purge CLI', () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-cli-purge-'))
+    const configDir = path.join(tmpRoot, 'cfg')
+    const sessionsDir = path.join(tmpRoot, 'sessions')
+    fs.mkdirSync(configDir, { recursive: true })
+    fs.mkdirSync(sessionsDir, { recursive: true })
+    const env = { HAL_SESSIONS_DIR: sessionsDir }
+
+    const writeSession = (id: string, isoDate: string) => {
+      const dir = path.join(sessionsDir, id)
+      fs.mkdirSync(dir, { recursive: true })
+      fs.writeFileSync(path.join(dir, 'session.json'), JSON.stringify({
+        id,
+        createdAt: isoDate,
+        updatedAt: isoDate,
+        activeTabIndex: 0,
+        tabs: [{ id: 'tab-1', cwd: tmpRoot }]
+      }))
+    }
+
+    try {
+      const oldDate = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000).toISOString()
+      const recentDate = new Date(Date.now() - 1 * 24 * 60 * 60 * 1000).toISOString()
+      writeSession('old-cli-sess', oldDate)
+      writeSession('recent-cli-sess', recentDate)
+
+      const invalidDays = runHalCli(['--config', configDir, 'sessions', 'purge', '--days', '0'], { env })
+      expect(invalidDays.status).toBe(1)
+      expect(invalidDays.stderr).toContain('--days must be a positive number')
+
+      const dryRun = runHalCli(['--config', configDir, 'sessions', 'purge', '--days', '7', '--dry-run'], { env })
+      expect(dryRun.status).toBe(0)
+      expect(dryRun.stdout).toContain('Would purge 1 local session(s): old-cli-sess')
+      expect(fs.existsSync(path.join(sessionsDir, 'old-cli-sess'))).toBe(true)
+
+      const purged = runHalCli(['--config', configDir, 'sessions', 'purge', '--days', '7'], { env })
+      expect(purged.status).toBe(0)
+      expect(purged.stdout).toContain('Purged 1 local session(s): old-cli-sess')
+      expect(fs.existsSync(path.join(sessionsDir, 'old-cli-sess'))).toBe(false)
+      expect(fs.existsSync(path.join(sessionsDir, 'recent-cli-sess'))).toBe(true)
+
+      const purgedAll = runHalCli(['--config', configDir, 'sessions', 'purge', '--all'], { env })
+      expect(purgedAll.status).toBe(0)
+      expect(purgedAll.stdout).toContain('Purged 1 local session(s): recent-cli-sess')
+      expect(fs.existsSync(path.join(sessionsDir, 'recent-cli-sess'))).toBe(false)
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true })
+    }
+  })
 })

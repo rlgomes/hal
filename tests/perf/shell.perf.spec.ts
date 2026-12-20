@@ -90,16 +90,19 @@ const CI_FACTOR = process.env.CI ? 2 : 1
 
 describe('shell performance budgets', () => {
   let tmpDir: string
-  let origHalDir: string | undefined
+  let origHalConfig: string | undefined
+  let origHalSessionsDir: string | undefined
   let origMockLlm: string | undefined
   let stdoutWriteSpy: ReturnType<typeof vi.spyOn>
   let startSpy: ReturnType<typeof vi.spyOn>
 
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-perf-'))
-    origHalDir = process.env.HAL_DIR
+    origHalConfig = process.env.HAL_CONFIG
+    origHalSessionsDir = process.env.HAL_SESSIONS_DIR
     origMockLlm = process.env.MOCK_LLM
-    process.env.HAL_DIR = tmpDir
+    process.env.HAL_CONFIG = tmpDir
+    process.env.HAL_SESSIONS_DIR = path.join(tmpDir, 'sessions')
     process.env.MOCK_LLM = 'true'
     stdoutWriteSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
     startSpy = vi.spyOn(ShellSession.prototype, 'start').mockResolvedValue(undefined)
@@ -111,8 +114,10 @@ describe('shell performance budgets', () => {
   afterEach(() => {
     stdoutWriteSpy.mockRestore()
     startSpy.mockRestore()
-    if (origHalDir === undefined) delete process.env.HAL_DIR
-    else process.env.HAL_DIR = origHalDir
+    if (origHalConfig === undefined) delete process.env.HAL_CONFIG
+    else process.env.HAL_CONFIG = origHalConfig
+    if (origHalSessionsDir === undefined) delete process.env.HAL_SESSIONS_DIR
+    else process.env.HAL_SESSIONS_DIR = origHalSessionsDir
     if (origMockLlm === undefined) delete process.env.MOCK_LLM
     else process.env.MOCK_LLM = origMockLlm
     fs.rmSync(tmpDir, { recursive: true, force: true })
