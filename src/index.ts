@@ -12,7 +12,6 @@ import {
   resolveRemoteTarget,
   setHalDir
 } from './config'
-import { registerHooksCommands } from './hooks/cli'
 import { registerRecipesCommands } from './recipes/cli'
 import { registerSessionCommands } from './sessions/cli'
 
@@ -205,7 +204,6 @@ program
     console.log(chalk.green(result.message))
   })
 
-registerHooksCommands(program)
 registerRecipesCommands(program)
 registerSessionCommands(program)
 

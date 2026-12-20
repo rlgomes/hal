@@ -168,7 +168,7 @@ age -d -i ~/.ssh/id_ed25519 sessions/<id>/session.tar.gz.age | tar -xzf -
 | `hal allow [command] [-l, --list] [-r, --remove <cmd>]` | Manage auto-run allowed commands |
 | `hal block [command] [-l, --list] [-r, --remove <cmd>]` | Manage blocked commands |
 
-#### History, Personality, Recipes, Hooks & Updates
+#### History, Personality, Recipes & Updates
 
 | Command | Description |
 |---|---|
@@ -180,8 +180,30 @@ age -d -i ~/.ssh/id_ed25519 sessions/<id>/session.tar.gz.age | tar -xzf -
 | `hal recipes auto-run <name> <on\|off>` | Toggle auto-run for a recipe |
 | `hal recipes run <name> [params...]` | Execute a saved recipe |
 | `hal recipes logs` | View recipe execution logs |
-| `hal hooks shell <shell>` | Print shell integration hook script |
 | `hal update [--check] [--version <tag>]` | Check for or install a Hal release (background check cached 12h; set `HAL_DISABLE_UPDATE_CHECK=1` to disable) |
+
+### Auto-Start Hal in Every Shell
+
+If you want Hal to launch automatically whenever you open a new interactive terminal (without recursing inside Hal), add one of the following snippets to your shell rc file:
+
+- **Zsh (`~/.zshrc`):**
+  ```zsh
+  if [[ -o interactive ]] && [[ -z "$HAL_SHELL" ]] && command -v hal &>/dev/null; then
+    exec hal
+  fi
+  ```
+- **Bash (`~/.bashrc` or `~/.bash_profile`):**
+  ```bash
+  if [[ $- == *i* ]] && [[ -z "$HAL_SHELL" ]] && command -v hal &>/dev/null; then
+    exec hal
+  fi
+  ```
+- **Fish (`~/.config/fish/config.fish`):**
+  ```fish
+  if status is-interactive; and test -z "$HAL_SHELL"; and type -q hal
+      exec hal
+  end
+  ```
 
 ### Daemon Mode & Shared Sessions
 
