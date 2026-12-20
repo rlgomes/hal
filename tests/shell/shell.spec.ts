@@ -29,19 +29,19 @@ function exitShellGracefully(
       // PTY already closed
     }
   }
-  const retryInterval = setInterval(sendEof, 150)
+  const retryInterval = setInterval(sendEof, 75)
   const forceKillTimer = setTimeout(() => {
     clearInterval(retryInterval)
     if (!finished) {
       finished = true
       try {
-        proc.kill()
+        proc.kill('SIGKILL')
       } catch {
         // already exited
       }
       onDone()
     }
-  }, 5000)
+  }, 1500)
 
   proc.onExit(() => {
     clearInterval(retryInterval)
@@ -52,7 +52,7 @@ function exitShellGracefully(
     }
   })
 
-  setTimeout(sendEof, 50)
+  setTimeout(sendEof, 10)
 }
 
 test('hal will prompt the user to run a command', async () => {
@@ -1474,12 +1474,13 @@ test('hal shell streams live background console output above the chat overlay wh
     const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-live-bg-config-'))
     let output = ''
     let initialized = false
+    let bgCommandEchoed = false
     let overlayOpened = false
     let liveOutputSeen = false
     let completed = false
 
     const timeout = setTimeout(() => {
-      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+      fs.rmSync(tmpConfigDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
       reject(new Error('Test timed out. Output:\n' + stripAnsi(output)))
     }, Math.max(1000, TEST_TIMEOUT - 1000))
 
@@ -1498,15 +1499,19 @@ test('hal shell streams live background console output above the chat overlay wh
       output += data
       const cleanOutput = stripAnsi(output)
 
-      if (!initialized && (cleanOutput.includes('Starting Hal Shell') || cleanOutput.includes('to chat'))) {
+      if (!initialized && cleanOutput.includes('to chat')) {
         initialized = true
         setTimeout(() => {
           // Start a short delayed background print so it outputs while the chat overlay is open
-          proc.write('(sleep 0.15; echo "LIVE_BG_LINE_1"; echo "LIVE_BG_LINE_2") &\r')
-          setTimeout(() => {
-            proc.write('\x00')
-          }, 40)
+          proc.write('(sleep 0.2; echo "LIVE_BG_LINE_1"; echo "LIVE_BG_LINE_2") &\r')
         }, 20)
+      }
+
+      if (initialized && !bgCommandEchoed && cleanOutput.includes('LIVE_BG_LINE_2')) {
+        bgCommandEchoed = true
+        setTimeout(() => {
+          proc.write('\x00')
+        }, 30)
       }
 
       if (initialized && !overlayOpened && cleanOutput.includes('Ask  ⦿')) {
@@ -2290,8 +2295,8 @@ test('hal shell /exit prints restore hint and hal -r restores cwd, screen, chat,
       })
     })
   } finally {
-    fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-    fs.rmSync(workDir, { recursive: true, force: true })
+    fs.rmSync(tmpConfigDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+    fs.rmSync(workDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   }
 }, TEST_TIMEOUT)
 
@@ -2303,7 +2308,7 @@ test('hal shell captures a running allowlisted app on exit and re-runs it on hal
 
   fs.writeFileSync(
     mockAppPath,
-    '#!/bin/sh\necho "MOCKAPP_STARTED:$*"\nsleep 30\n',
+    '#!/bin/sh\ntrap "exit 0" INT TERM\necho "MOCKAPP_STARTED:$*"\nsleep 30 &\nwait $!\n',
     { mode: 0o755 }
   )
   fs.writeFileSync(

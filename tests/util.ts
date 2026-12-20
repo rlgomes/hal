@@ -8,7 +8,7 @@ export const TEST_TIMEOUT = process.env.TEST_TIMEOUT
   : (process.env.CI ? 300_000 : 20_000)
 
 export function isMockLLM(): boolean {
-  if (process.env.REAL_LLM === 'true') {
+  if (process.env.REAL_LLM === 'true' || process.env.MOCK_LLM === 'false') {
     return false
   }
   return process.env.MOCK_LLM === 'true' || process.env.CI === 'true'

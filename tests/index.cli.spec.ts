@@ -23,6 +23,31 @@ function runHalCli(args: string[], options: { input?: string, env?: NodeJS.Proce
   })
 }
 
+async function terminateDaemonAndWait(pid: number | null): Promise<void> {
+  if (!pid || !Number.isInteger(pid)) {
+    return
+  }
+  try {
+    process.kill(pid, 'SIGTERM')
+  } catch {
+    return
+  }
+  const deadline = Date.now() + 1000
+  while (Date.now() < deadline) {
+    try {
+      process.kill(pid, 0)
+      await new Promise(resolve => setTimeout(resolve, 20))
+    } catch {
+      return
+    }
+  }
+  try {
+    process.kill(pid, 'SIGKILL')
+  } catch {
+    // already exited
+  }
+}
+
 describe('hal CLI index.ts coverage', () => {
   it('views and updates personality calibration via CLI options', () => {
     const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-cli-personality-'))
@@ -218,14 +243,8 @@ describe('hal CLI index.ts coverage', () => {
         fgHal.write('\x04')
       })
     } finally {
-      if (daemonPid && Number.isInteger(daemonPid)) {
-        try {
-          process.kill(daemonPid, 'SIGTERM')
-        } catch {
-          // already exited
-        }
-      }
-      fs.rmSync(tmpRoot, { recursive: true, force: true })
+      await terminateDaemonAndWait(daemonPid)
+      fs.rmSync(tmpRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
     }
   })
 
@@ -331,14 +350,8 @@ describe('hal CLI index.ts coverage', () => {
       expect(clientOutput).toContain('HAL_REMOTE_BRIDGE_OK')
       expect(clientOutput).toContain('Detached from remote Hal session on prod.')
     } finally {
-      if (daemonPid && Number.isInteger(daemonPid)) {
-        try {
-          process.kill(daemonPid, 'SIGTERM')
-        } catch {
-          // already exited
-        }
-      }
-      fs.rmSync(tmpRoot, { recursive: true, force: true })
+      await terminateDaemonAndWait(daemonPid)
+      fs.rmSync(tmpRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
     }
   })
 })
