@@ -109,6 +109,7 @@ describe('TabManager unit tests', () => {
     const enabledSeq = getTabKeyboardInitSequence(getTabsConfig())
     const disabledSeq = getTabKeyboardInitSequence(getTabsConfig({ modifier: 'none' }))
 
+    expect(enabledSeq).toContain('\x1b[?2031h')
     expect(enabledSeq).toContain('\x1b[>4;2m\x1b[>1u')
     expect(disabledSeq).toContain('\x1b[>4;0m')
     expect(disabledSeq).not.toContain('\x1b[>1u')
@@ -183,6 +184,15 @@ describe('TabManager unit tests', () => {
     themeSpy.mockClear()
     await rawManager.handleInput('\x1b]11;rgb:ffff/ffff/ffff\x07')
     expect(themeSpy).toHaveBeenCalledWith('light')
+    expect(inputSpy).not.toHaveBeenCalled()
+
+    themeSpy.mockClear()
+    await rawManager.handleInput('\x1b[?997;1n')
+    expect(themeSpy).toHaveBeenCalledWith('dark')
+    await rawManager.handleInput('\x1b[?997;2n')
+    expect(themeSpy).toHaveBeenCalledWith('light')
+    await rawManager.handleInput('\x1b]11;rgba:0000/0000/0000/ffff\x07')
+    expect(themeSpy).toHaveBeenCalledWith('dark')
     expect(inputSpy).not.toHaveBeenCalled()
 
     // OSC 11 with trailing input forwards remainder to active session

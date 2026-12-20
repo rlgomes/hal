@@ -142,7 +142,7 @@ export function getTabKeyboardInitSequence(tabsConfig: ResolvedTabsConfig): stri
   const keyboardInit = enhancedKeyboard
     ? '\x1b[=0u\x1b[<u\x1b[<2u\x1b[>4;2m\x1b[>1u'
     : '\x1b[=0u\x1b[<u\x1b[<2u\x1b[>4;0m'
-  return `\x1b[?1004h${keyboardInit}\x1b[2J\x1b[H`
+  return `\x1b[?1004h\x1b[?2031h${keyboardInit}\x1b[2J\x1b[H`
 }
 
 export class TabManager {
@@ -976,7 +976,7 @@ export class TabManager {
       }
     }
 
-    if (chunk.includes('\x1b]11;')) {
+    if (chunk.includes('\x1b]11;') || chunk.includes('\x1b[?997;')) {
       const { theme, cleaned } = parseOsc11Theme(chunk)
       if (theme) {
         this.currentTheme = theme
@@ -1187,7 +1187,7 @@ export class TabManager {
     try {
       if (this.transport.isTTY) {
         const managedCleanup = this.scrollMode === 'managed' ? `${MANAGED_MOUSE_DISABLE}\x1b[?1049l` : ''
-        this.transport.write(`\x1b[?2004l\x1b[?1004l\x1b[=0u\x1b[<u\x1b[<2u\x1b[>4;0m${managedCleanup}`)
+        this.transport.write(`\x1b[?2004l\x1b[?1004l\x1b[?2031l\x1b[=0u\x1b[<u\x1b[<2u\x1b[>4;0m${managedCleanup}`)
       }
       if (this.transport.isInputTTY) {
         this.transport.setRawMode(this.wasRaw)
