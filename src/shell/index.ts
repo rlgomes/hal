@@ -89,7 +89,10 @@ import {
   TabsConfig,
   ResolvedTabsConfig,
   getTabsConfig,
+  expandShortcutBindings,
   formatShortcutsMenu,
+  getShortcutModifiers,
+  matchesShortcutInput,
   getConfigPath,
   getConfigValue,
   getEffectiveConfig,
@@ -346,7 +349,8 @@ export function parseTabCommand(query: string): TabAction | null {
 }
 
 export interface ShellOptions extends LLMOptions {
-  shortcut?: string
+  shortcut?: string | string[]
+  shortcutModifiers?: string | string[]
   permissions?: PermissionsConfig
   security?: SecurityConfig
   diagnostics?: DiagnosticsConfig
@@ -469,10 +473,13 @@ export class ShellSession implements InteractionHandler {
   private pendingStartTime = new Date()
   private llmOptions: LLMOptions
   private shortcutSequence: string | null = null
-  private rawShortcut: string | undefined
+  private shortcutBindings: string[] = []
+  private shortcutModifiers: ReturnType<typeof getShortcutModifiers> = ['ctrl']
+  private rawShortcut: string | string[] | undefined
   private diagnosticsConfig: ResolvedDiagnosticsConfig
-  private diagnosticsRawShortcut: string | undefined
+  private diagnosticsRawShortcut: string | string[] | undefined
   private diagnosticsShortcutSequence: string | null = null
+  private diagnosticsShortcutBindings: string[] = []
   private lastCommand: LastCommandInfo | null = null
   private lastFailedCommand: LastCommandInfo | null = null
   private lastExitCode: number | null = null
@@ -636,8 +643,12 @@ export class ShellSession implements InteractionHandler {
     const shortcut = options.shortcut !== undefined ? options.shortcut : (config.shortcut || 'ctrl+space')
 
     this.llmOptions = options
+    this.shortcutModifiers = getShortcutModifiers({
+      shortcutModifiers: options.shortcutModifiers ?? config.shortcutModifiers ?? config.shortcut_modifiers
+    })
     this.rawShortcut = shortcut || undefined
-    this.shortcutSequence = parseShortcutToSequence(shortcut)
+    this.shortcutBindings = expandShortcutBindings(shortcut, this.shortcutModifiers)
+    this.shortcutSequence = parseShortcutToSequence(this.shortcutBindings[0])
     this.permissions = options.permissions ?? config.permissions
     this.securityConfig = getSecurityConfig(options.security ?? config.security)
     this.securityAgent = new SecurityAgent(this.securityConfig)
@@ -645,7 +656,8 @@ export class ShellSession implements InteractionHandler {
     const diagConfig = options.diagnostics ?? config.diagnostics
     this.diagnosticsConfig = getDiagnosticsConfig(diagConfig)
     this.diagnosticsRawShortcut = this.diagnosticsConfig.shortcut
-    this.diagnosticsShortcutSequence = parseShortcutToSequence(this.diagnosticsRawShortcut)
+    this.diagnosticsShortcutBindings = expandShortcutBindings(this.diagnosticsRawShortcut, this.shortcutModifiers)
+    this.diagnosticsShortcutSequence = parseShortcutToSequence(this.diagnosticsShortcutBindings[0])
     this.hiddenApps = getHiddenApps(config)
 
     this.sessionId = options.sessionId ?? options.persistentSession?.id ?? generateSessionId()
@@ -685,7 +697,8 @@ export class ShellSession implements InteractionHandler {
     this.scrollMode = options.scrollMode ?? getScrollMode(config)
     this.tabsConfig = getTabsConfig({
       tabs: options.tabs ?? config.tabs,
-      tabModifier: options.tabModifier ?? config.tabModifier ?? config.tab_modifier
+      tabModifier: options.tabModifier ?? config.tabModifier ?? config.tab_modifier,
+      shortcutModifiers: options.shortcutModifiers ?? config.shortcutModifiers ?? config.shortcut_modifiers
     })
     this.onStateChangeCallback = options.onStateChange
     this.onExitCallback = options.onExit
@@ -710,6 +723,7 @@ export class ShellSession implements InteractionHandler {
         getShortcutsText: () => formatShortcutsMenu({
           shortcut: this.rawShortcut,
           diagnosticsShortcut: this.diagnosticsRawShortcut,
+          shortcutModifiers: this.shortcutModifiers,
           tabsConfig: this.tabsConfig,
           configPath: getConfigPath()
         }),
@@ -723,7 +737,7 @@ export class ShellSession implements InteractionHandler {
       sessionId: options.isolateConversation ? this.sessionId : undefined
     })
     this.spinner = new Spinner(this.statusBarPosition, this.transport)
-    this.spinner.setShortcutHint(this.rawShortcut)
+    this.spinner.setShortcutHint(this.shortcutBindings.join(' / ') || (typeof this.rawShortcut === 'string' ? this.rawShortcut : undefined))
     if (options.tabBarProvider) {
       this.spinner.setTabBarProvider(options.tabBarProvider)
     }
@@ -1696,6 +1710,13 @@ export class ShellSession implements InteractionHandler {
     this.ipcServer.listen(this.socketPath, () => { })
   }
 
+  private isChatShortcut(chunk: string): boolean {
+    return (
+      matchesShortcutInput(chunk, this.shortcutBindings) ||
+      Boolean(this.shortcutSequence && chunk === this.shortcutSequence)
+    )
+  }
+
   async start() {
     await this.brain.init()
 
@@ -1745,8 +1766,8 @@ export class ShellSession implements InteractionHandler {
     }
 
     let shortcutMsg = 'type "hal <query>"'
-    if (this.rawShortcut && this.shortcutSequence) {
-      shortcutMsg = `press ${this.rawShortcut} or ` + shortcutMsg
+    if (this.rawShortcut && this.shortcutBindings.length > 0) {
+      shortcutMsg = `press ${this.shortcutBindings.join(' / ')} or ` + shortcutMsg
     }
     const startupLine = `Starting Hal Shell [${this.sessionId}]... (${shortcutMsg.charAt(0).toUpperCase() + shortcutMsg.slice(1)} to ask AI)`
     if (this.restoredScreen) {
@@ -2438,7 +2459,10 @@ export class ShellSession implements InteractionHandler {
 
   private isDiagnosticsShortcut(chunk: string): boolean {
     if (!this.diagnosticsConfig.enabled) return false
-    if (this.diagnosticsShortcutSequence && chunk === this.diagnosticsShortcutSequence) {
+    if (
+      matchesShortcutInput(chunk, this.diagnosticsShortcutBindings) ||
+      Boolean(this.diagnosticsShortcutSequence && chunk === this.diagnosticsShortcutSequence)
+    ) {
       return true
     }
     if (this.diagnosticsRawShortcut && this.diagnosticsRawShortcut !== 'none') {
@@ -2816,7 +2840,7 @@ export class ShellSession implements InteractionHandler {
           this.resetScrollViewport()
           return
         }
-        const isShortcut = Boolean(this.shortcutSequence && chunk === this.shortcutSequence)
+        const isShortcut = this.isChatShortcut(chunk)
         if (!isShortcut) {
           this.resetScrollViewport()
         }
@@ -2876,11 +2900,11 @@ export class ShellSession implements InteractionHandler {
     }
 
     if (this.isProcessing) {
-      if ((this.isPromptMode || this.spinner.isChatMode()) && (this.isEscapeKey(chunk) || (this.shortcutSequence && chunk === this.shortcutSequence))) {
+      if ((this.isPromptMode || this.spinner.isChatMode()) && (this.isEscapeKey(chunk) || this.isChatShortcut(chunk))) {
         this.minimizeProcessingDialog()
         return
       }
-      if (this.isBackgroundProcessing && this.shortcutSequence && chunk === this.shortcutSequence) {
+      if (this.isBackgroundProcessing && this.isChatShortcut(chunk)) {
         this.reopenProcessingDialog()
         return
       }
@@ -2977,7 +3001,7 @@ export class ShellSession implements InteractionHandler {
       !this.isPromptMode &&
       !this.isPersistentPromptMode &&
       !this.spinner.isShowingResponse() &&
-      !(this.shortcutSequence && chunk === this.shortcutSequence)
+      !this.isChatShortcut(chunk)
     ) {
       const isPasswordPrompt = this.isPasswordPromptActive()
       if (isPasswordPrompt || this.isForegroundProcessRunning()) {
@@ -3084,7 +3108,7 @@ export class ShellSession implements InteractionHandler {
     if (this.spinner.isShowingResponse()) {
       if (this.pendingFixCommand && (chunk === '\t' || this.isFixAcceptShortcut(chunk))) {
         // Handled by fix shortcuts below
-      } else if (this.isEscapeKey(chunk) || (this.shortcutSequence && chunk === this.shortcutSequence)) {
+      } else if (this.isEscapeKey(chunk) || this.isChatShortcut(chunk)) {
         this.pendingFixCommand = ''
         this.cancelPromptMode()
         return
@@ -3132,7 +3156,7 @@ export class ShellSession implements InteractionHandler {
       return
     }
 
-    if (this.shortcutSequence && chunk === this.shortcutSequence) {
+    if (this.isChatShortcut(chunk)) {
       this.startPromptMode(true)
       return
     }
@@ -3413,6 +3437,7 @@ export class ShellSession implements InteractionHandler {
       this.spinner.addChatResponse(formatShortcutsMenu({
         shortcut: this.rawShortcut,
         diagnosticsShortcut: this.diagnosticsRawShortcut,
+        shortcutModifiers: this.shortcutModifiers,
         tabsConfig: this.tabsConfig,
         configPath: getConfigPath()
       }))
@@ -4385,7 +4410,7 @@ export class ShellSession implements InteractionHandler {
       return
     }
 
-    if (this.shortcutSequence && chunk === this.shortcutSequence) {
+    if (this.isChatShortcut(chunk)) {
       this.cancelPromptMode()
       return
     }

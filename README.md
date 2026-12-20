@@ -9,6 +9,25 @@ workflows, tabs, sessions, and tools to LLMs.
 - **npm**
 - An LLM backend configured in `src/config.yaml` or `~/.hal/config.yaml` (e.g., Ollama or Google Gemini)
 
+### Terminal & Shortcut Support
+
+- **Letters (`Ctrl+T`, `Ctrl+N`, `Ctrl+P`, `Ctrl+W`, `Ctrl+Space`)** work in virtually every terminal.
+- **`Alt` shortcuts (`Alt+1..9`, `Alt+T`, `Alt+Space`)** also work broadly because terminals send `\x1b<key>`.
+- **`Ctrl+1..9`, `Super`/`Cmd`, and `Meta`** have no legacy ASCII control codes, so they require a terminal that supports the **Kitty keyboard protocol** or **xterm `modifyOtherKeys`** (for example: Kitty, WezTerm, Ghostty, Alacritty, or Foot).
+  - If you run Hal inside **`tmux`**, enable extended keys in `~/.tmux.conf`:
+    ```tmux
+    set -s extended-keys on
+    set -as terminal-features ',*:extkeys'
+    ```
+  - On Linux, the Windows key appears as `super` (which maps to the same modifier as `cmd`). Desktop environments/WMs often intercept `Super+<key>` before it reaches the terminal.
+- You can configure alternative modifiers to work alongside `ctrl` in `~/.hal/config.yaml`:
+  ```yaml
+  shortcut_modifiers:
+    - ctrl
+    - alt
+  ```
+  (Leave `tabs.modifier` commented out unless you want to override `shortcut_modifiers` for tabs specifically.)
+
 ## Setup & Installation
 
 ### Quick Install (recommended)

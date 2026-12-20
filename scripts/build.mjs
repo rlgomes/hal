@@ -1,6 +1,9 @@
 import { execSync } from 'node:child_process'
 import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
+import { ESLint } from 'eslint'
+import tseslint from 'typescript-eslint'
 import { build } from 'tsup'
+import { safetyPlugin } from './eslint-safety-plugin.mjs'
 
 const startTime = performance.now()
 const binDir = 'node_modules/.bin'
@@ -28,6 +31,36 @@ try {
 }
 const buildVersion = isDevBuild ? `${baseVersion}-dev+${gitCommit}` : baseVersion
 const builtAt = new Date().toISOString()
+
+console.log('Checking for duplicate class members and infinite recursion...')
+const eslint = new ESLint({
+  overrideConfigFile: true,
+  overrideConfig: [
+    {
+      files: ['src/**/*.ts'],
+      languageOptions: {
+        parser: tseslint.parser,
+        sourceType: 'module'
+      },
+      plugins: {
+        '@typescript-eslint': tseslint.plugin,
+        'hal-safety': safetyPlugin
+      },
+      rules: {
+        '@typescript-eslint/no-dupe-class-members': 'error',
+        'hal-safety/no-infinite-self-recursion': 'error',
+        'no-unreachable-loop': 'error'
+      }
+    }
+  ]
+})
+const results = await eslint.lintFiles(['src/**/*.ts'])
+const errors = results.filter((r) => r.errorCount > 0)
+if (errors.length > 0) {
+  const formatter = await eslint.loadFormatter('stylish')
+  console.error(formatter.format(errors))
+  process.exit(1)
+}
 
 console.log('Bundling src/index.ts...')
 await build({
