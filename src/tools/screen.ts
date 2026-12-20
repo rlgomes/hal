@@ -1,3 +1,7 @@
+import { spawn } from 'child_process'
+import * as fs from 'fs'
+import * as os from 'os'
+import * as path from 'path'
 import { tool } from '@langchain/core/tools'
 import { z } from 'zod'
 import type {
@@ -77,11 +81,194 @@ export async function readTerminalScreen(
 export const OSC_22_TEXT_CURSOR = '\x1b]22;text\x07'
 export const OSC_22_POINTER_CURSOR = '\x1b]22;pointer\x07'
 export const OSC_22_RESET_CURSOR = '\x1b]22;\x07'
-export const MANAGED_MOUSE_ENABLE = `\x1b[?1000h\x1b[?1003h\x1b[?1006h${OSC_22_TEXT_CURSOR}`
+export const MANAGED_MOUSE_ENABLE = '\x1b[?1000h\x1b[?1003h\x1b[?1006h'
 export const MANAGED_MOUSE_DISABLE = `${OSC_22_RESET_CURSOR}\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[?1006l`
 
 export function buildOsc52CopySequence(text: string, target: 'c' | 'p' | 'cp' = 'c'): string {
   return `\x1b]52;${target};${Buffer.from(text, 'utf8').toString('base64')}\x07`
+}
+
+const URL_REGEX = /https?:\/\/[^\s<>"'`\]]+/g
+
+function trimTrailingUrlPunctuation(raw: string): string {
+  let url = raw
+  while (url.length > 0) {
+    const last = url[url.length - 1]
+    if (last === '.' || last === ',' || last === ';' || last === ':' || last === '!' || last === '?') {
+      url = url.slice(0, -1)
+      continue
+    }
+    if (last === ')') {
+      const opens = (url.match(/\(/g) || []).length
+      const closes = (url.match(/\)/g) || []).length
+      if (closes > opens) {
+        url = url.slice(0, -1)
+        continue
+      }
+    }
+    break
+  }
+  return url
+}
+
+export function findUrlInTextAtCol(text: string, col: number): string | null {
+  if (col < 0 || col >= text.length) {
+    return null
+  }
+  URL_REGEX.lastIndex = 0
+  let match: RegExpExecArray | null
+  while ((match = URL_REGEX.exec(text)) !== null) {
+    const url = trimTrailingUrlPunctuation(match[0])
+    const start = match.index
+    const end = start + url.length
+    if (url.length > 0 && col >= start && col < end) {
+      return url
+    }
+  }
+  return null
+}
+
+function extractWrappedBufferLine(
+  terminal: TerminalType,
+  lineIndex: number,
+  colIndex: number,
+  buffer: IBuffer = terminal.buffer.active
+): { text: string; logicalCol: number } | null {
+  if (lineIndex < 0 || lineIndex >= buffer.length || colIndex < 0) {
+    return null
+  }
+  let startLine = lineIndex
+  while (startLine > 0) {
+    const cur = buffer.getLine(startLine)
+    if (!cur || !cur.isWrapped) {
+      break
+    }
+    startLine--
+  }
+  let endLine = lineIndex
+  while (endLine + 1 < buffer.length) {
+    const next = buffer.getLine(endLine + 1)
+    if (!next || !next.isWrapped) {
+      break
+    }
+    endLine++
+  }
+
+  let combined = ''
+  const cols = Math.max(1, terminal.cols)
+  for (let i = startLine; i <= endLine; i++) {
+    const line = buffer.getLine(i)
+    if (!line) {
+      break
+    }
+    const text = i === endLine ? line.translateToString(true) : line.translateToString(false)
+    combined += text
+  }
+  return {
+    text: combined,
+    logicalCol: (lineIndex - startLine) * cols + colIndex
+  }
+}
+
+export function findUrlAtBufferPoint(
+  terminal: TerminalType,
+  lineIndex: number,
+  colIndex: number,
+  buffer: IBuffer = terminal.buffer.active
+): string | null {
+  const extracted = extractWrappedBufferLine(terminal, lineIndex, colIndex, buffer)
+  return extracted ? findUrlInTextAtCol(extracted.text, extracted.logicalCol) : null
+}
+
+export function openExternalUrl(url: string, platform: string = os.platform()): void {
+  if (!/^https?:\/\//i.test(url)) {
+    return
+  }
+  openExternalTarget(url, platform)
+}
+
+const FILE_PATH_REGEX = /(?:~\/|\.\.?\/|\/)[A-Za-z0-9_.,:@%+=~/-]+|[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.,:@%+=~-]+)+|[A-Za-z0-9_.-]+\.[A-Za-z0-9]{1,10}(?::\d+(?::\d+)?)?/g
+
+function stripTrailingLineCol(candidate: string): string {
+  return candidate.replace(/:\d+(?::\d+)?$/, '')
+}
+
+function resolveExistingFilePath(rawToken: string, cwd: string): string | null {
+  const cleaned = trimTrailingUrlPunctuation(rawToken)
+  if (!cleaned) {
+    return null
+  }
+  const candidates = [cleaned, stripTrailingLineCol(cleaned)]
+  for (const candidate of candidates) {
+    if (!candidate) continue
+    let resolved = candidate
+    if (candidate.startsWith('~/')) {
+      resolved = path.join(os.homedir(), candidate.slice(2))
+    } else if (!path.isAbsolute(candidate)) {
+      resolved = path.resolve(cwd, candidate)
+    }
+    if (fs.existsSync(resolved)) {
+      return resolved
+    }
+  }
+  return null
+}
+
+export function findLinkTargetInTextAtCol(
+  text: string,
+  col: number,
+  cwd: string = process.cwd()
+): string | null {
+  const url = findUrlInTextAtCol(text, col)
+  if (url) {
+    return url
+  }
+  if (col < 0 || col >= text.length) {
+    return null
+  }
+
+  FILE_PATH_REGEX.lastIndex = 0
+  let match: RegExpExecArray | null
+  while ((match = FILE_PATH_REGEX.exec(text)) !== null) {
+    const token = trimTrailingUrlPunctuation(match[0])
+    const start = match.index
+    const end = start + token.length
+    if (token.length > 0 && col >= start && col < end) {
+      const resolved = resolveExistingFilePath(token, cwd)
+      if (resolved) {
+        return resolved
+      }
+    }
+  }
+  return null
+}
+
+export function findLinkTargetAtBufferPoint(
+  terminal: TerminalType,
+  lineIndex: number,
+  colIndex: number,
+  cwd: string = process.cwd(),
+  buffer: IBuffer = terminal.buffer.active
+): string | null {
+  const extracted = extractWrappedBufferLine(terminal, lineIndex, colIndex, buffer)
+  return extracted ? findLinkTargetInTextAtCol(extracted.text, extracted.logicalCol, cwd) : null
+}
+
+export function openExternalTarget(target: string, platform: string = os.platform()): void {
+  const isHttpUrl = /^https?:\/\//i.test(target)
+  const isLocalPath = !isHttpUrl && fs.existsSync(target)
+  if (!isHttpUrl && !isLocalPath) {
+    return
+  }
+  const cmd = platform === 'darwin'
+    ? 'open'
+    : (platform === 'win32' ? 'cmd' : 'xdg-open')
+  const args = platform === 'win32' ? ['/c', 'start', '', target] : [target]
+  const child = spawn(cmd, args, {
+    detached: true,
+    stdio: 'ignore'
+  })
+  child.unref()
 }
 
 export interface TerminalSelectionPoint {

@@ -119,13 +119,16 @@ import {
   MANAGED_MOUSE_DISABLE,
   MANAGED_MOUSE_ENABLE,
   OSC_22_RESET_CURSOR,
+  OSC_22_TEXT_CURSOR,
   SgrMouseEvent,
   TerminalSelectionPoint,
   TerminalSelectionRange,
   buildOsc52CopySequence,
   extractSelectionText,
+  findLinkTargetAtBufferPoint,
   getLineBoundsAt,
   getWordBoundsAt,
+  openExternalTarget,
   readTerminalScreen,
   renderTerminalBufferLine,
   renderTerminalRows,
@@ -509,6 +512,7 @@ export class ShellSession implements InteractionHandler {
   private lastClickAt = 0
   private lastClickPoint: TerminalSelectionPoint | null = null
   private clickStreak = 0
+  private pendingLinkUrl: string | null = null
   private tabsConfig: ResolvedTabsConfig
   private isActive = true
   private hasUnreadActivity = false
@@ -1549,6 +1553,28 @@ export class ShellSession implements InteractionHandler {
     return this.spinner.getTabIndexAt(col, row)
   }
 
+  getLinkAtScreenPoint(col: number, row: number): string | null {
+    if (!this.isActive || this.isHiddenForApp || this.inAlternateScreen || !this.isManagedScrollActive()) {
+      return null
+    }
+    const isOverlayOpen = this.spinner.isChatMode() || this.spinner.isAlertMode() || this.spinner.isPrompting() || this.spinner.isShowingResponse()
+    if (isOverlayOpen) {
+      const barHeight = this.spinner.getBarHeight()
+      const totalRows = this.transport.rows
+      const insideOverlay = this.statusBarPosition === 'top'
+        ? row <= barHeight
+        : row > totalRows - barHeight
+      if (insideOverlay) {
+        return null
+      }
+    }
+    const { point, logicalRow } = this.mapMouseToBufferPoint(row, col)
+    if (logicalRow < 1 || logicalRow > this.terminal.rows) {
+      return null
+    }
+    return findLinkTargetAtBufferPoint(this.terminal, point.line, point.col, this.cachedCwd)
+  }
+
   isInfoPopupOpen(): boolean {
     return this.infoPopupOpen
   }
@@ -1617,7 +1643,7 @@ export class ShellSession implements InteractionHandler {
     }
   }
 
-  attach() {
+  attach(afterAttach?: () => void) {
     const cols = this.transport.cols
     const totalRows = this.transport.rows
     const rows = this.isHiddenForApp ? totalRows : Math.max(1, totalRows - this.spinner.getBaseBarHeight())
@@ -1662,6 +1688,7 @@ export class ShellSession implements InteractionHandler {
           this.transport.write(`\x1b[${cursor.row};${cursor.col}H${showCursor}`)
         }
       }
+      afterAttach?.()
     })
   }
 
@@ -1755,7 +1782,7 @@ export class ShellSession implements InteractionHandler {
     if (this.transport.isTTY) {
       const startRow = 1 + this.getViewportRowOffset()
       if (!this.managed) {
-        const managedInit = this.scrollMode === 'managed' ? `\x1b[?1049h${MANAGED_MOUSE_ENABLE}` : ''
+        const managedInit = this.scrollMode === 'managed' ? `\x1b[?1049h${MANAGED_MOUSE_ENABLE}${OSC_22_TEXT_CURSOR}` : ''
         this.transport.write(`${managedInit}\x1b[?1004h\x1b[?2031h\x1b[=0u\x1b[<u\x1b[<2u\x1b[>4;0m\x1b[2J\x1b[${startRow};1H`)
       } else if (this.isActive) {
         this.transport.write(`\x1b[r\x1b[2J\x1b[${startRow};1H`)
@@ -4028,6 +4055,7 @@ export class ShellSession implements InteractionHandler {
         this.selectionEnd = bounds.end
         this.isSelecting = true
         this.selectionDragged = true
+        this.pendingLinkUrl = null
         return true
       }
       if (this.clickStreak === 3) {
@@ -4036,6 +4064,7 @@ export class ShellSession implements InteractionHandler {
         this.selectionEnd = bounds.end
         this.isSelecting = true
         this.selectionDragged = true
+        this.pendingLinkUrl = null
         return true
       }
 
@@ -4044,11 +4073,15 @@ export class ShellSession implements InteractionHandler {
       this.selectionEnd = point
       this.isSelecting = true
       this.selectionDragged = false
+      this.pendingLinkUrl = !this.inAlternateScreen
+        ? findLinkTargetAtBufferPoint(this.terminal, point.line, point.col, this.cachedCwd)
+        : null
       return hadVisible
     }
 
     // Left button drag
     if (!ev.isRelease && isMotion && this.isSelecting) {
+      this.pendingLinkUrl = null
       const initial = this.mapMouseToBufferPoint(ev.row, ev.col)
       if (!this.inAlternateScreen) {
         if (initial.logicalRow < 1) {
@@ -4076,6 +4109,8 @@ export class ShellSession implements InteractionHandler {
         }
       }
       const range = this.getActiveSelectionRange()
+      const clickedLink = this.pendingLinkUrl
+      this.pendingLinkUrl = null
       if (range) {
         const text = extractSelectionText(this.terminal, range)
         if (text) {
@@ -4084,6 +4119,9 @@ export class ShellSession implements InteractionHandler {
       } else {
         this.selectionAnchor = null
         this.selectionEnd = null
+        if (!this.selectionDragged && clickedLink) {
+          openExternalTarget(clickedLink)
+        }
       }
       return needsRepaint
     }
@@ -5087,18 +5125,7 @@ export class ShellSession implements InteractionHandler {
 
   private cleanup() {
     if (this.isCleanedUp) return
-    this.lastSerializedScreen = serializeTerminalBuffer(this.terminal)
-    this.persistSessionState(true)
     this.isCleanedUp = true
-
-    if (this.isPromptMode) {
-      this.cancelPromptMode()
-    }
-    if (this.isActive) {
-      this.spinner.hide()
-    } else {
-      this.spinner.pause()
-    }
 
     if (this.unsubscribeResize) {
       this.unsubscribeResize()
@@ -5129,6 +5156,18 @@ export class ShellSession implements InteractionHandler {
       process.off('SIGTERM', this.signalHandler)
       process.off('SIGHUP', this.signalHandler)
       process.off('SIGQUIT', this.signalHandler)
+    }
+
+    this.lastSerializedScreen = serializeTerminalBuffer(this.terminal)
+    this.persistSessionState(true)
+
+    if (this.isPromptMode) {
+      this.cancelPromptMode()
+    }
+    if (this.isActive) {
+      this.spinner.hide()
+    } else {
+      this.spinner.pause()
     }
 
     this.clearOverlayBackgroundRepaintTimer()

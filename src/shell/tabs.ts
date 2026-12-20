@@ -280,7 +280,7 @@ export class TabManager {
 
     if (this.transport.isTTY) {
       if (this.scrollMode === 'managed') {
-        this.transport.write(`\x1b[?1049h${MANAGED_MOUSE_ENABLE}`)
+        this.transport.write(`\x1b[?1049h${MANAGED_MOUSE_ENABLE}${OSC_22_TEXT_CURSOR}`)
       }
       this.transport.write(getTabKeyboardInitSequence(this.tabsConfig))
     }
@@ -361,6 +361,7 @@ export class TabManager {
   async createTab(cwd?: string, switchTo = true, restoredTab?: SavedTab): Promise<ShellSession | null> {
     if (this.isCreatingTab) return null
     this.isCreatingTab = true
+    this.isHoveringTab = false
 
     try {
       const current = this.getActiveSession()
@@ -561,7 +562,7 @@ export class TabManager {
     this.activeIndex = index
     const next = this.getActiveSession()
     if (next) {
-      next.attach()
+      next.attach(() => this.reapplyHoverCursor())
       this.logEvent('tab_switched', {
         fromIndex: previousIndex + 1,
         toIndex: index + 1,
@@ -885,6 +886,29 @@ export class TabManager {
     }
   }
 
+  private reapplyHoverCursor(): void {
+    const active = this.getActiveSession()
+    if (this.isHoveringTab && this.transport.isTTY && (!active || !active.isPtyMouseTrackingEnabled())) {
+      this.transport.write(`${OSC_22_TEXT_CURSOR}${OSC_22_POINTER_CURSOR}`)
+    }
+  }
+
+  private syncHoverCursorAt(col: number, row: number, active: ShellSession, forceWrite: boolean): void {
+    if (active.isPtyMouseTrackingEnabled()) return
+    const hoveringClickable =
+      active.getTabIndexAt(col, row) !== null ||
+      active.getLinkAtScreenPoint(col, row) !== null
+    if (!forceWrite && hoveringClickable === this.isHoveringTab) return
+    this.isHoveringTab = hoveringClickable
+    if (this.transport.isTTY) {
+      if (hoveringClickable) {
+        this.transport.write(forceWrite ? `${OSC_22_TEXT_CURSOR}${OSC_22_POINTER_CURSOR}` : OSC_22_POINTER_CURSOR)
+      } else {
+        this.transport.write(OSC_22_TEXT_CURSOR)
+      }
+    }
+  }
+
   private handleTabBarMouseInput(chunk: string, active: ShellSession): { consumed: boolean, remaining: string } {
     let consumed = false
 
@@ -902,16 +926,10 @@ export class TabManager {
         return match
       }
 
-      // Hover motion (no button held): switch cursor to pointer over clickable tabs
+      // Hover motion (no button held): switch cursor to pointer over clickable tabs or links
       if (isMotion && !isRelease && baseButton === 3) {
         if (!active.isPtyMouseTrackingEnabled()) {
-          const hoveringTab = active.getTabIndexAt(col, row) !== null
-          if (hoveringTab !== this.isHoveringTab) {
-            this.isHoveringTab = hoveringTab
-            if (this.transport.isTTY) {
-              this.transport.write(hoveringTab ? OSC_22_POINTER_CURSOR : OSC_22_TEXT_CURSOR)
-            }
-          }
+          this.syncHoverCursorAt(col, row, active, false)
           consumed = true
           return ''
         }
@@ -940,9 +958,14 @@ export class TabManager {
       if (this.suppressTabBarMouseUntilRelease) {
         if (isRelease) {
           this.suppressTabBarMouseUntilRelease = false
+          this.syncHoverCursorAt(col, row, active, true)
         }
         consumed = true
         return ''
+      }
+
+      if (isRelease) {
+        this.syncHoverCursorAt(col, row, active, true)
       }
 
       return match
@@ -1135,6 +1158,29 @@ export class TabManager {
     if (this.isCleanedUp) return
     this.isCleanedUp = true
 
+    if (this.unsubscribeResize) {
+      this.unsubscribeResize()
+      this.unsubscribeResize = undefined
+    }
+
+    if (this.unsubscribeData) {
+      this.unsubscribeData()
+      this.unsubscribeData = undefined
+    }
+
+    try {
+      if (this.transport.isTTY) {
+        const managedCleanup = this.scrollMode === 'managed' ? `${MANAGED_MOUSE_DISABLE}\x1b[?1049l` : ''
+        this.transport.write(`\x1b[?2004l\x1b[?1004l\x1b[?2031l\x1b[=0u\x1b[<u\x1b[<2u\x1b[>4;0m${managedCleanup}`)
+      }
+      if (this.transport.isInputTTY) {
+        this.transport.setRawMode(this.wasRaw)
+        this.transport.pauseInput()
+      }
+    } catch {
+      // ignore
+    }
+
     if (this.tabRefreshTimer) {
       clearTimeout(this.tabRefreshTimer)
       this.tabRefreshTimer = null
@@ -1173,29 +1219,6 @@ export class TabManager {
       this.attachServer = null
     }
     this.remoteClients.clear()
-
-    if (this.unsubscribeResize) {
-      this.unsubscribeResize()
-      this.unsubscribeResize = undefined
-    }
-
-    if (this.unsubscribeData) {
-      this.unsubscribeData()
-      this.unsubscribeData = undefined
-    }
-
-    try {
-      if (this.transport.isTTY) {
-        const managedCleanup = this.scrollMode === 'managed' ? `${MANAGED_MOUSE_DISABLE}\x1b[?1049l` : ''
-        this.transport.write(`\x1b[?2004l\x1b[?1004l\x1b[?2031l\x1b[=0u\x1b[<u\x1b[<2u\x1b[>4;0m${managedCleanup}`)
-      }
-      if (this.transport.isInputTTY) {
-        this.transport.setRawMode(this.wasRaw)
-        this.transport.pauseInput()
-      }
-    } catch {
-      // ignore
-    }
 
     process.off('exit', this.exitHandler)
     process.off('SIGINT', this.signalHandler)
