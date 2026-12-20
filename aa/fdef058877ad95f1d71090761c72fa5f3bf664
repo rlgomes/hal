@@ -1,0 +1,30 @@
+README.md
+  h_f290e669d7cd1b 133
+src/sessions/cli.ts
+  h_f290e669d7cd1b 18,21,351-412
+src/sessions/index.ts
+  h_f290e669d7cd1b 718-731,733-739,741-764,767,770-777,780-783,786,790,796-812
+src/sessions/store.ts
+  h_f290e669d7cd1b 1-2,44-103
+src/tools/router.ts
+  h_f290e669d7cd1b 75,137
+src/tools/sessions.ts
+  h_f290e669d7cd1b 15,19,291-333,339
+tests/index.cli.spec.ts
+  h_f290e669d7cd1b 357-406
+tests/perf/shell.perf.spec.ts
+  h_f290e669d7cd1b 93-94,101-102,104-105,117-120
+tests/tools/sessions.spec.ts
+  h_f290e669d7cd1b 207-280,291-292,307-310
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "aafdef058877ad95f1d71090761c72fa5f3bf664",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
