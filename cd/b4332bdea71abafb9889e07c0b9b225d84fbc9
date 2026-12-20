@@ -1,0 +1,24 @@
+scripts/build.mjs
+  h_f290e669d7cd1b 10,12,15-24,27,29,41,44
+src/build-info.ts
+  h_f290e669d7cd1b 1,9,15,39-51,53,56-62,68,71,78-80,82
+src/shell/index.ts
+  h_f290e669d7cd1b 27,3407-3413
+src/update.ts
+  h_f290e669d7cd1b 38-41
+tests/shell/shell.unit.spec.ts
+  h_f290e669d7cd1b 1070-1072
+tests/update.unit.spec.ts
+  h_f290e669d7cd1b 21,26,140-167
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "cdb4332bdea71abafb9889e07c0b9b225d84fbc9",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
