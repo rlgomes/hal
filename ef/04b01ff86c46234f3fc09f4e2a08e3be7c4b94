@@ -1,0 +1,16 @@
+README.md
+  h_f290e669d7cd1b 171,185-207
+tests/index.cli.spec.ts
+  h_f290e669d7cd1b 106,108,134,137,284,300,303,305
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ef04b01ff86c46234f3fc09f4e2a08e3be7c4b94",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
