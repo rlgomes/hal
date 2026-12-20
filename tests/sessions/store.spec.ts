@@ -18,10 +18,12 @@ import {
   getSessionsConfig
 } from '../../src/config'
 import {
+  getLastSessionId,
   getSessionDir,
   getSessionTabDir,
   loadSession,
   markSessionActive,
+  renameLocalSession,
   saveSession
 } from '../../src/sessions'
 import { registerSessionCommands } from '../../src/sessions/cli'
@@ -263,13 +265,19 @@ describe('GitSessionStore', () => {
     expect(fs.readFileSync(encPath, 'utf-8')).toContain('age-encryption.org/v1')
     expect(fs.readFileSync(encPath, 'utf-8')).not.toContain('hello screen')
 
-    // Another machine lists and pulls into a separate sessions directory
+    // Another machine lists, inspects info, and pulls into a separate sessions directory
     const otherSessionsDir = path.join(tmpDir, 'sessions-machine-b')
     process.env.HAL_SESSIONS_DIR = otherSessionsDir
     const remoteList = await storeB.list()
     expect(remoteList).toHaveLength(1)
     expect(remoteList[0].id).toBe('work-session')
     expect(remoteList[0].tabs).toBe(2)
+
+    const remoteInfo = await storeB.info('work-session')
+    expect(remoteInfo?.id).toBe('work-session')
+    expect(remoteInfo?.tabs).toHaveLength(2)
+    expect(remoteInfo?.tabs[0].runningCommand).toBe('vim src/index.ts')
+    expect(await storeB.info('missing-session')).toBeNull()
 
     const pulled = await storeB.pull('work-session')
     expect(pulled.id).toBe('work-session')
@@ -303,6 +311,55 @@ describe('GitSessionStore', () => {
     await expect(store.push('../bad')).rejects.toThrow(/Invalid session id/)
     await expect(store.push('does-not-exist')).rejects.toThrow(/not found/)
     await expect(store.pull('does-not-exist')).rejects.toThrow(/Remote session "does-not-exist" not found/)
+  })
+
+  it('renames local and remote sessions cleanly and enforces conflict/active guards', async () => {
+    const storeA = makeStore(remoteRepo, path.join(tmpDir, 'cache-rename-a'))
+    const storeB = makeStore(remoteRepo, path.join(tmpDir, 'cache-rename-b'))
+
+    saveSession({
+      id: 'existing-dest',
+      cwd: '/tmp/dest',
+      promptHistory: [],
+      screen: 'dest'
+    })
+    saveSession({
+      id: 'auto-1234',
+      cwd: '/tmp/auto',
+      promptHistory: ['pwd'],
+      screen: 'auto screen'
+    })
+
+    // Local rename guards
+    expect(() => renameLocalSession('missing', 'new-name')).toThrow(/not found/)
+    expect(() => renameLocalSession('auto-1234', 'existing-dest')).toThrow(/already exists/)
+    markSessionActive('auto-1234', process.pid)
+    expect(() => renameLocalSession('auto-1234', 'blah')).toThrow(/currently active/)
+    fs.unlinkSync(path.join(getSessionDir('auto-1234'), 'active.pid'))
+
+    // Local rename updates id, screen, and last pointer
+    const localRenamed = renameLocalSession('auto-1234', 'blah')
+    expect(localRenamed.id).toBe('blah')
+    expect(loadSession('auto-1234')).toBeNull()
+    expect(loadSession('blah')?.screen).toBe('auto screen')
+    expect(getLastSessionId()).toBe('blah')
+
+    // Push under renamed id, then rename remotely
+    await storeA.push('blah')
+    const remoteRenamed = await storeA.rename('blah', 'blah-v2')
+    expect(remoteRenamed.id).toBe('blah-v2')
+
+    const remoteList = await storeB.list()
+    expect(remoteList.map(s => s.id)).toEqual(['blah-v2'])
+
+    const pulled = await storeB.pull('blah-v2', { force: true })
+    expect(pulled.id).toBe('blah-v2')
+    expect(loadSession('blah-v2')?.screen).toBe('auto screen')
+
+    // Remote rename guards
+    await expect(storeA.rename('missing', 'x')).rejects.toThrow(/not found/)
+    await storeA.push('existing-dest')
+    await expect(storeA.rename('blah-v2', 'existing-dest')).rejects.toThrow(/already exists/)
   })
 
   it('updates origin url if the configured remote changes', async () => {
@@ -356,19 +413,30 @@ describe('GitSessionStore', () => {
       screen: 'cli output'
     })
 
-    // Populated local list
+    // Populated local list (name, date, tab count only) & session alias + --json
     logSpy.mockClear()
     await program.parseAsync(['node', 'hal', 'sessions'])
     expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('cli-sess'))
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('(1 tab)'))
+    expect(logSpy).not.toHaveBeenCalledWith(expect.stringContaining('/tmp/cli'))
+    expect(logSpy).not.toHaveBeenCalledWith(expect.stringContaining('vim index.ts'))
+
+    logSpy.mockClear()
+    await program.parseAsync(['node', 'hal', 'session', '--json'])
+    const localJson = logSpy.mock.calls.find(call => String(call[0]).startsWith('['))
+    expect(JSON.parse(String(localJson![0]))[0].id).toBe('cli-sess')
 
     logSpy.mockClear()
     await program.parseAsync(['node', 'hal', 'sessions', 'push', 'cli-sess'])
     expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('Pushed session'))
 
-    // Human-readable remote list
+    // Human-readable remote list (name, date, tab count only)
     logSpy.mockClear()
     await program.parseAsync(['node', 'hal', 'sessions', 'remote'])
     expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('cli-sess'))
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('(1 tab)'))
+    expect(logSpy).not.toHaveBeenCalledWith(expect.stringContaining('/tmp/cli'))
+    expect(logSpy).not.toHaveBeenCalledWith(expect.stringContaining('vim index.ts'))
 
     // JSON remote list
     logSpy.mockClear()
@@ -383,10 +451,59 @@ describe('GitSessionStore', () => {
     expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('Pulled session'))
     expect(loadSession('cli-sess')?.screen).toBe('cli output')
 
+    // Human-readable and JSON session info (local and remote)
+    logSpy.mockClear()
+    await program.parseAsync(['node', 'hal', 'sessions', 'info', 'cli-sess'])
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('/tmp/cli'))
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('vim index.ts'))
+
+    logSpy.mockClear()
+    await program.parseAsync(['node', 'hal', 'sessions', 'info', 'cli-sess', '--json'])
+    const infoJson = logSpy.mock.calls.find(call => String(call[0]).startsWith('{'))
+    expect(JSON.parse(String(infoJson![0])).id).toBe('cli-sess')
+
+    logSpy.mockClear()
+    await program.parseAsync(['node', 'hal', 'sessions', 'info', 'cli-sess', '--remote'])
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('/tmp/cli'))
+
+    await expect(program.parseAsync(['node', 'hal', 'sessions', 'info', 'missing-sess']))
+      .rejects.toThrow('EXIT:1')
+    await expect(program.parseAsync(['node', 'hal', 'sessions', 'info', 'missing-sess', '--remote']))
+      .rejects.toThrow('EXIT:1')
+
     // Error paths on push and pull
+    await expect(program.parseAsync(['node', 'hal', 'sessions', 'push']))
+      .rejects.toThrow('EXIT:1')
     await expect(program.parseAsync(['node', 'hal', 'sessions', 'push', 'missing-sess']))
       .rejects.toThrow('EXIT:1')
     await expect(program.parseAsync(['node', 'hal', 'sessions', 'pull', 'missing-sess']))
+      .rejects.toThrow('EXIT:1')
+
+    // Push current HAL_SESSION_ID without args
+    const origHalSessionId = process.env.HAL_SESSION_ID
+    process.env.HAL_SESSION_ID = 'cli-sess'
+    logSpy.mockClear()
+    try {
+      await program.parseAsync(['node', 'hal', 'sessions', 'push'])
+    } finally {
+      if (origHalSessionId === undefined) delete process.env.HAL_SESSION_ID
+      else process.env.HAL_SESSION_ID = origHalSessionId
+    }
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('cli-sess'))
+
+    // Rename local and remote via CLI (local first so Commander --remote flag isn't sticky on reused Command)
+    logSpy.mockClear()
+    await program.parseAsync(['node', 'hal', 'sessions', 'rename', 'cli-sess', 'cli-local-2'])
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('Renamed local session'))
+    expect(loadSession('cli-local-2')?.screen).toBe('cli output')
+    await program.parseAsync(['node', 'hal', 'sessions', 'rename', 'cli-local-2', 'cli-sess'])
+
+    logSpy.mockClear()
+    await program.parseAsync(['node', 'hal', 'sessions', 'rename', 'cli-sess', 'cli-remote-2', '--remote'])
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('Renamed remote session'))
+    await program.parseAsync(['node', 'hal', 'sessions', 'rename', 'cli-remote-2', 'cli-sess', '--remote'])
+
+    await expect(program.parseAsync(['node', 'hal', 'sessions', 'rename', 'missing', 'nope']))
       .rejects.toThrow('EXIT:1')
 
     logSpy.mockClear()
@@ -397,6 +514,14 @@ describe('GitSessionStore', () => {
       .rejects.toThrow('EXIT:1')
     expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('not found'))
     expect(exitSpy).toHaveBeenCalledWith(1)
+
+    // Delete local session via --local
+    logSpy.mockClear()
+    await program.parseAsync(['node', 'hal', 'sessions', 'delete', 'cli-sess', '--local'])
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('Deleted local session'))
+    expect(loadSession('cli-sess')).toBeNull()
+    await expect(program.parseAsync(['node', 'hal', 'sessions', 'delete', 'cli-sess', '--local']))
+      .rejects.toThrow('EXIT:1')
   })
 
   it('reports clear error when no remote store is configured in CLI', async () => {

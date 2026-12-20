@@ -69,10 +69,14 @@ const CONFIG_TOOLS = new Set([
 
 const SESSION_STORE_TOOLS = new Set([
   'list_saved_sessions',
+  'get_session_info',
+  'rename_local_session',
+  'delete_local_session',
   'configure_session_store',
   'list_remote_sessions',
   'push_session',
   'pull_session',
+  'rename_remote_session',
   'delete_remote_session'
 ])
 
@@ -129,7 +133,7 @@ const SKILL_INTENT_PATTERN = /\b(skill|skills|plugin|plugins|extension|extension
 const SECURITY_INTENT_PATTERN = /\b(safe|safety|unsafe|security|secure|harmful|dangerous|malicious|suspicious|homoglyph|unicode|invisible|bidi|trojan|pastejack|check\s+(this\s+)?command|inspect\s+command)\b/i
 const PERSONALITY_INTENT_PATTERN = /\b(personality|humor|sarcasm|sarcastic|honesty|candor|verbosity|verbose|warmth|tone|tone\s+down|dial\s+(up|down)|tars|hal9000|mentor|unix_purist)\b/i
 const CONFIG_INTENT_PATTERN = /\b(config|configs|configuration|setting|settings|status_bar_position|scroll_mode|ollama_host|showthinking|hide_for_apps|tabs\.modifier|shortcut|model\s+(to|as)|change\s+(the\s+)?(config|setting|model|shortcut|status\s+bar|scroll\s+mode)|set\s+(the\s+)?(config|setting|model|shortcut|status\s+bar|scroll\s+mode))\b/i
-const SESSION_STORE_INTENT_PATTERN = /\b(session|sessions)\b.*\b(store|git|ssh|repo|repository|remote|push|pull|sync|backup|delete|remove|saved|list)\b|\b(store|git|ssh|repo|repository|remote|push|pull|sync|backup|delete|remove|saved)\b.*\b(session|sessions)\b|\bsession[\s_-]?store\b/i
+const SESSION_STORE_INTENT_PATTERN = /\b(session|sessions)\b.*\b(store|git|ssh|repo|repository|remote|local|push|pull|sync|backup|rename|mv|delete|remove|saved|list|info|details?|inspect)\b|\b(store|git|ssh|repo|repository|remote|local|push|pull|sync|backup|rename|mv|delete|remove|saved|info|details?|inspect)\b.*\b(session|sessions)\b|\bsession[\s_-]?store\b/i
 const PEER_OVERRIDE_PATTERN = /\b(peer|peers|other\s+(hal|shell|shells|terminal|terminals|session|sessions)|another\s+(hal|shell|terminal|session)|active\s+(hal|shell|shells|session|sessions)|pid\s*\d+)\b/i
 const SHELL_CONTROL_INTENT_PATTERN = /\b(clear\s+(the\s+)?(chat|conversation|window|history)|reset\s+(the\s+)?chat|reload\s+hal|restart\s+hal|exit\s+hal|quit\s+hal|close\s+hal|shortcuts?|keybindings?|slash\s+commands?|help\s+menu|what\s+commands|update\s+hal|upgrade\s+hal|install\s+update)\b/i
 const RECIPE_TEACHING_PATTERN = /\b((?:when(?:ever)?|if)\s+i\s+(?:ask|say|tell|type|prompt)\b|this\s+is\s+how\s+i\b|here'?s?\s+how\s+i\b|remember\s+how\s+(?:i|to)\b|teach\s+you\b|(?:save|add|create|define|register)\s+(?:a\s+|this\s+|the\s+|new\s+)?(?:recipe|trick|macro|shortcut)\b|save\s+(?:this|a)\s+command\b)/i

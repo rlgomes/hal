@@ -28,6 +28,7 @@ Always prioritize the formatting rules in CONVENTIONS.md
 
 ### CLI / Prompt Parity
 - Every user-facing CLI command in Hal should also be accessible from the Hal prompt via a matching LLM tool (registered in `src/tools/index.ts`).
+- Whenever you add or change a CLI command, subcommand, flag, or slash command, update the **Command Reference** section in `README.md` in the same change.
 - Reuse shared logic between CLI handlers (e.g., `src/sessions/cli.ts`, `src/recipes/cli.ts`) and tool handlers (e.g., `src/tools/sessions.ts`, `src/tools/recipes.ts`) rather than duplicating behavior.
 - In tools, prefer reading `context.configPath` and defaulting optional target IDs to `context.sessionId` when appropriate (for example, `push_session` defaults to the active session so prompts like `"push this session"` work without requiring the user to paste an ID).
 - Return concise, structured JSON strings from tools so both local (Ollama) and hosted (Gemini) models can reliably interpret and summarize results.

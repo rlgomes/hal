@@ -50,6 +50,8 @@ import { ToolContext } from '../../src/tools/index'
 
 describe('TabManager unit tests', () => {
   const origColorFgBg = process.env.COLORFGBG
+  const origHalConfig = process.env.HAL_CONFIG
+  let tmpHalDir: string
   let stdoutWriteSpy: ReturnType<typeof vi.spyOn>
   let startSpy: ReturnType<typeof vi.spyOn>
   let attachSpy: ReturnType<typeof vi.spyOn>
@@ -63,6 +65,9 @@ describe('TabManager unit tests', () => {
 
   beforeEach(() => {
     vi.useFakeTimers()
+    tmpHalDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-tabs-unit-cfg-'))
+    fs.writeFileSync(path.join(tmpHalDir, 'config.yaml'), '')
+    process.env.HAL_CONFIG = tmpHalDir
     stdoutWriteSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
     startSpy = vi.spyOn(ShellSession.prototype, 'start').mockResolvedValue(undefined)
     attachSpy = vi.spyOn(ShellSession.prototype, 'attach').mockImplementation(() => {})
@@ -77,6 +82,12 @@ describe('TabManager unit tests', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+    if (origHalConfig === undefined) {
+      delete process.env.HAL_CONFIG
+    } else {
+      process.env.HAL_CONFIG = origHalConfig
+    }
+    fs.rmSync(tmpHalDir, { recursive: true, force: true })
     if (origColorFgBg === undefined) {
       delete process.env.COLORFGBG
     } else {

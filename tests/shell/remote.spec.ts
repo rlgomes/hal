@@ -180,12 +180,12 @@ describe('remote SSH daemon support', () => {
           halBin: 'hal',
           sshOptions: []
         },
-        ['ls', '--json']
+        ['sessions', '--json']
       )
       expect(defaultBinArgs).toEqual([
         '-T',
         'localhost',
-        'export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:$HOME/.volta/bin:/opt/homebrew/bin:/home/linuxbrew/.linuxbrew/bin:/usr/local/bin:$PATH" && exec hal ls --json'
+        'export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:$HOME/.volta/bin:/opt/homebrew/bin:/home/linuxbrew/.linuxbrew/bin:/usr/local/bin:$PATH" && exec hal sessions --json'
       ])
     })
 

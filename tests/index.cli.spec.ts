@@ -103,9 +103,9 @@ describe('hal CLI index.ts coverage', () => {
     let daemonPid: number | null = null
 
     try {
-      const emptyLs = runHalCli(['--config', tmpConfigDir, 'ls'], { env })
+      const emptyLs = runHalCli(['--config', tmpConfigDir, 'sessions'], { env })
       expect(emptyLs.status).toBe(0)
-      expect(emptyLs.stdout).toContain('No saved Hal sessions found.')
+      expect(emptyLs.stdout).toContain('No saved Hal sessions.')
 
       const noActiveAttach = runHalCli(['--config', tmpConfigDir, 'attach'], { env })
       expect(noActiveAttach.status).toBe(1)
@@ -131,10 +131,10 @@ describe('hal CLI index.ts coverage', () => {
         daemonPid = parseInt(fs.readFileSync(pidFile, 'utf8').trim(), 10)
       }
 
-      const activeLs = runHalCli(['--config', tmpConfigDir, 'ls'], { env })
+      const activeLs = runHalCli(['--config', tmpConfigDir, 'sessions'], { env })
       expect(activeLs.status).toBe(0)
       expect(activeLs.stdout).toContain('demo-sess')
-      expect(activeLs.stdout).toContain('active')
+      expect(activeLs.stdout).toContain('(1 tab)')
 
       const ptyClient = spawnHal(['--config', tmpConfigDir, 'attach', 'demo-sess'], { env })
       let clientOutput = ''
@@ -281,7 +281,7 @@ describe('hal CLI index.ts coverage', () => {
       expect(hostWithoutDaemon.status).toBe(1)
       expect(hostWithoutDaemon.stderr).toContain('--host requires --daemon')
 
-      const emptyRemoteLs = runHalCli(['--config', localConfigDir, 'ls', '--host', 'prod'], { env })
+      const emptyRemoteLs = runHalCli(['--config', localConfigDir, 'sessions', '--host', 'prod'], { env })
       expect(emptyRemoteLs.status).toBe(0)
       expect(emptyRemoteLs.stdout).toContain('No saved Hal sessions found on prod.')
 
@@ -297,12 +297,12 @@ describe('hal CLI index.ts coverage', () => {
         daemonPid = parseInt(fs.readFileSync(pidFile, 'utf8').trim(), 10)
       }
 
-      const remoteLs = runHalCli(['--config', localConfigDir, 'ls', '--host', 'prod'], { env })
+      const remoteLs = runHalCli(['--config', localConfigDir, 'sessions', '--host', 'prod'], { env })
       expect(remoteLs.status).toBe(0)
       expect(remoteLs.stdout).toContain('rem-sess')
-      expect(remoteLs.stdout).toContain('active')
+      expect(remoteLs.stdout).toContain('(1 tab)')
 
-      const remoteLsJson = runHalCli(['--config', localConfigDir, 'ls', '--host', 'prod', '--json'], { env })
+      const remoteLsJson = runHalCli(['--config', localConfigDir, 'sessions', '--host', 'prod', '--json'], { env })
       expect(remoteLsJson.status).toBe(0)
       const parsedSessions = JSON.parse(remoteLsJson.stdout)
       expect(parsedSessions).toHaveLength(1)

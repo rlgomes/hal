@@ -95,11 +95,17 @@ describe('ShellSession unit tests', () => {
   let stdoutWriteSpy: ReturnType<typeof vi.spyOn>
   let sessionsToCleanup: ShellSession[] = []
   let origMockLlm: string | undefined
+  let origHalConfig: string | undefined
 
   beforeEach(() => {
     origMockLlm = process.env.MOCK_LLM
+    origHalConfig = process.env.HAL_CONFIG
     process.env.MOCK_LLM = 'true'
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-shell-unit-'))
+    const halConfigDir = path.join(tmpDir, 'hal-config')
+    fs.mkdirSync(halConfigDir, { recursive: true })
+    fs.writeFileSync(path.join(halConfigDir, 'config.yaml'), 'hide_for_apps: []\n')
+    process.env.HAL_CONFIG = halConfigDir
     stdoutWriteSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
     sessionsToCleanup = []
   })
@@ -117,6 +123,8 @@ describe('ShellSession unit tests', () => {
     stdoutWriteSpy.mockRestore()
     if (origMockLlm === undefined) delete process.env.MOCK_LLM
     else process.env.MOCK_LLM = origMockLlm
+    if (origHalConfig === undefined) delete process.env.HAL_CONFIG
+    else process.env.HAL_CONFIG = origHalConfig
     fs.rmSync(tmpDir, { recursive: true, force: true })
   })
 

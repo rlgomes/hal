@@ -126,10 +126,10 @@ hal config sync
 
 | Command | Description |
 |---|---|
-| `hal ls [--host <target>] [--json]` | List active and saved sessions (locally or on an SSH host) |
 | `hal attach [target] [id]` / `hal attach --host <target> [id]` | Attach to a running local or remote session (`Ctrl+]` detaches) |
 | `hal remotes` | List named SSH host profiles from `~/.hal/config.yaml` |
-| `hal sessions` | List locally saved sessions that can be restored or pushed |
+| `hal sessions [-H, --host <target>] [--json]` (alias: `session`) | List locally saved sessions (or sessions on a remote SSH host) |
+| `hal sessions info [id] [-r, --remote] [--json]` | Show detailed metadata (cwd, tabs, running commands, timestamps) for a local or remote session |
 
 #### Remote Session Store (Encrypted with `age` + SSH Keys)
 
@@ -146,9 +146,10 @@ hal sessions store set git@github.com:you/hal-sessions.git
 | `hal sessions store set <url>` | Configure a remote store (`--type git`, `--branch main`, `--path <dir>`, `--identity-file <file>`, `--public-key <file>`, repeatable `--ssh-option <opt>`) |
 | `hal sessions store unset` (aliases: `clear`, `remove`) | Remove the remote session store configuration |
 | `hal sessions remote [--json]` (alias: `remote-ls`) | List sessions stored in the remote repository (decrypts metadata) |
-| `hal sessions push <id>` | Encrypt and push a saved local session to the remote store |
+| `hal sessions push [id]` | Encrypt and push a saved local session (defaults to active `HAL_SESSION_ID`) |
 | `hal sessions pull <id> [-f, --force]` | Pull and decrypt a remote session locally (`--force` overwrites existing) |
-| `hal sessions delete <id>` (alias: `rm`) | Delete a session from the remote store |
+| `hal sessions rename <old-id> <new-id> [-r, --remote]` (alias: `mv`) | Rename a saved local session (or a remote session with `-r, --remote`) |
+| `hal sessions delete <id> [--local]` (alias: `rm`) | Delete a session from the remote store (or locally with `-l, --local`) |
 
 Because Hal uses the standard `age` format, any session can also be recovered outside Hal:
 
@@ -167,7 +168,7 @@ age -d -i ~/.ssh/id_ed25519 sessions/<id>/session.tar.gz.age | tar -xzf -
 | `hal allow [command] [-l, --list] [-r, --remove <cmd>]` | Manage auto-run allowed commands |
 | `hal block [command] [-l, --list] [-r, --remove <cmd>]` | Manage blocked commands |
 
-#### History, Personality, Recipes, Hooks & Updates
+#### History, Personality, Recipes & Updates
 
 | Command | Description |
 |---|---|
@@ -179,8 +180,30 @@ age -d -i ~/.ssh/id_ed25519 sessions/<id>/session.tar.gz.age | tar -xzf -
 | `hal recipes auto-run <name> <on\|off>` | Toggle auto-run for a recipe |
 | `hal recipes run <name> [params...]` | Execute a saved recipe |
 | `hal recipes logs` | View recipe execution logs |
-| `hal hooks shell <shell>` | Print shell integration hook script |
 | `hal update [--check] [--version <tag>]` | Check for or install a Hal release (background check cached 12h; set `HAL_DISABLE_UPDATE_CHECK=1` to disable) |
+
+### Auto-Start Hal in Every Shell
+
+If you want Hal to launch automatically whenever you open a new interactive terminal (without recursing inside Hal), add one of the following snippets to your shell rc file:
+
+- **Zsh (`~/.zshrc`):**
+  ```zsh
+  if [[ -o interactive ]] && [[ -z "$HAL_SHELL" ]] && command -v hal &>/dev/null; then
+    exec hal
+  fi
+  ```
+- **Bash (`~/.bashrc` or `~/.bash_profile`):**
+  ```bash
+  if [[ $- == *i* ]] && [[ -z "$HAL_SHELL" ]] && command -v hal &>/dev/null; then
+    exec hal
+  fi
+  ```
+- **Fish (`~/.config/fish/config.fish`):**
+  ```fish
+  if status is-interactive; and test -z "$HAL_SHELL"; and type -q hal
+      exec hal
+  end
+  ```
 
 ### Daemon Mode & Shared Sessions
 
@@ -191,7 +214,7 @@ clients on both daemon and foreground sessions:
 hal --daemon                      # Start a background session and attach
 hal --daemon --no-attach          # Start a background session without attaching
 hal --daemon --session work       # Start or restore a named background session
-hal ls                            # List active and saved sessions
+hal sessions                      # List active and saved sessions
 hal attach [id]                   # Attach to a session (defaults to latest active)
 ```
 
@@ -207,7 +230,7 @@ Connect to Hal daemons running on remote machines over SSH without opening
 extra ports (uses your existing SSH keys and `~/.ssh/config`):
 
 ```bash
-hal ls --host user@host                        # List sessions on a remote machine
+hal sessions --host user@host                  # List sessions on a remote machine
 hal attach user@host                           # Attach to the active session on a remote machine
 hal attach user@host work                      # Attach to a named remote session
 hal attach user@host:work                      # Same as above (host:session shorthand)
@@ -254,7 +277,7 @@ remotes:
 ```
 
 You can then reference the profile by name (e.g., `hal attach prod work` or
-`hal ls --host prod`). Setting `hal_bin` bypasses the default `PATH` search and
+`hal sessions --host prod`). Setting `hal_bin` bypasses the default `PATH` search and
 runs that exact binary path on the remote host.
 
 ## Development

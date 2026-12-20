@@ -12,7 +12,6 @@ import {
   resolveRemoteTarget,
   setHalDir
 } from './config'
-import { registerHooksCommands } from './hooks/cli'
 import { registerRecipesCommands } from './recipes/cli'
 import { registerSessionCommands } from './sessions/cli'
 
@@ -205,7 +204,6 @@ program
     console.log(chalk.green(result.message))
   })
 
-registerHooksCommands(program)
 registerRecipesCommands(program)
 registerSessionCommands(program)
 
@@ -337,64 +335,6 @@ program
   })
 
 program
-  .command('ls')
-  .alias('sessions')
-  .description('List Hal shell sessions')
-  .option('-H, --host <target>', 'List sessions on a remote SSH host or configured remote profile')
-  .option('--json', 'Output sessions as JSON')
-  .action(async (cmdOptions: { host?: string, json?: boolean }) => {
-    if (cmdOptions.host) {
-      const { listRemoteSessions } = await import('./shell/remote')
-      const profile = resolveRemoteTarget(cmdOptions.host, loadConfig())
-      let remoteSessions
-      try {
-        remoteSessions = await listRemoteSessions(profile)
-      } catch (err) {
-        console.error(chalk.red((err as Error).message))
-        process.exit(1)
-      }
-      if (cmdOptions.json) {
-        console.log(JSON.stringify(remoteSessions))
-        return
-      }
-      if (remoteSessions.length === 0) {
-        console.log(`No saved Hal sessions found on ${cmdOptions.host}.`)
-        return
-      }
-      for (const meta of remoteSessions) {
-        const status = meta.active ? chalk.green('active') : chalk.gray('saved')
-        const tabLabel = meta.tabs === 1 ? '1 tab' : `${meta.tabs} tabs`
-        console.log(`${chalk.cyan(meta.id)} [${status}] ${tabLabel} ${chalk.gray(meta.cwd)}`)
-      }
-      return
-    }
-
-    const { isAttachSocketActive, listSessions } = await import('./sessions')
-    const sessions = listSessions()
-    const summaries = sessions.map((meta) => ({
-      id: meta.id,
-      active: isAttachSocketActive(meta.id),
-      tabs: meta.tabs.length,
-      cwd: meta.cwd,
-      updatedAt: meta.updatedAt
-    }))
-
-    if (cmdOptions.json) {
-      console.log(JSON.stringify(summaries))
-      return
-    }
-    if (summaries.length === 0) {
-      console.log('No saved Hal sessions found.')
-      return
-    }
-    for (const meta of summaries) {
-      const status = meta.active ? chalk.green('active') : chalk.gray('saved')
-      const tabLabel = meta.tabs === 1 ? '1 tab' : `${meta.tabs} tabs`
-      console.log(`${chalk.cyan(meta.id)} [${status}] ${tabLabel} ${chalk.gray(meta.cwd)}`)
-    }
-  })
-
-program
   .command('bridge [id]')
   .description('Bridge a running Hal session over stdio (used for remote SSH attach)')
   .action(async (id?: string) => {
@@ -498,7 +438,7 @@ program
 
       if (options.host) {
         if (!options.daemon) {
-          console.error(chalk.red('Option --host requires --daemon (or use \'hal attach --host <target>\' / \'hal ls --host <target>\').'))
+          console.error(chalk.red('Option --host requires --daemon (or use \'hal attach --host <target>\' / \'hal sessions --host <target>\').'))
           process.exit(1)
         }
         const { attachToRemoteSession, startRemoteDaemon } = await import('./shell/remote')
