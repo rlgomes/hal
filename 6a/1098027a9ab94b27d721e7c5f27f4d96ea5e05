@@ -1,0 +1,42 @@
+AGENTS.md
+  h_f290e669d7cd1b 31
+README.md
+  h_f290e669d7cd1b 131-132,149,151-152,195,211,258
+src/index.ts
+  h_f290e669d7cd1b 443
+src/sessions/cli.ts
+  h_f290e669d7cd1b 8,11-19,110-127,139,145,148,150-190,214,223-265,267,269-272,274,303-305,307-315,329-349
+src/sessions/git-store.ts
+  h_f290e669d7cd1b 15-16,352-375,465-518
+src/sessions/index.ts
+  h_f290e669d7cd1b 638-711
+src/sessions/store.ts
+  h_f290e669d7cd1b 22,25
+src/shell/remote.ts
+  h_f290e669d7cd1b 163
+src/tools/router.ts
+  h_f290e669d7cd1b 72-74,79,136
+src/tools/sessions.ts
+  h_f290e669d7cd1b 9-16,52,57-77,212-289,292-294,299
+tests/sessions/store.spec.ts
+  h_f290e669d7cd1b 21,26,268,276-281,316-364,416,420-427,433,437-439,454-473,475-476,482-508,517-524
+tests/shell/remote.spec.ts
+  h_f290e669d7cd1b 183,188
+tests/shell/shell.unit.spec.ts
+  h_f290e669d7cd1b 98,102,105-108,126-127
+tests/shell/tabs.unit.spec.ts
+  h_f290e669d7cd1b 53-54,68-70,85-90
+tests/tools/sessions.spec.ts
+  h_f290e669d7cd1b 14,100,105-107,140-145,159-164,169-173,184-201,215-218,227-234
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6a1098027a9ab94b27d721e7c5f27f4d96ea5e05",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
