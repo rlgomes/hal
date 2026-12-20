@@ -6,8 +6,8 @@ import {
 } from 'vitest'
 import { getSkillTools } from '../../src/tools/skills'
 
-const mockExecImpl = vi.hoisted(() => ({
-  handler: (cmd: string, options: unknown, callback: unknown) => {
+const mockExecFileImpl = vi.hoisted(() => ({
+  handler: (_file: string, _args: string[], options: unknown, callback: unknown) => {
     // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type
     const cb = (typeof options === 'function' ? options : callback) as Function
     const err = new Error('Simulated exec error') as Error & { stdout?: string }
@@ -18,11 +18,27 @@ const mockExecImpl = vi.hoisted(() => ({
 
 vi.mock('child_process', () => {
   return {
-    exec: (cmd: string, options: unknown, callback: unknown) => mockExecImpl.handler(cmd, options, callback)
+    execFile: (file: string, args: string[], options: unknown, callback: unknown) =>
+      mockExecFileImpl.handler(file, args, options, callback)
   }
 })
 
 describe('skills tool errors', () => {
+  test('rejects shell injection and flag injection in skill identifiers and queries', async () => {
+    const tools = getSkillTools({ skillManager: {} as unknown as import('../../src/skills').SkillManager })
+    const searchTool = tools.find(t => t.name === 'search_skills')!
+    const installTool = tools.find(t => t.name === 'install_skill')!
+    const updateTool = tools.find(t => t.name === 'update_skills')!
+    const removeTool = tools.find(t => t.name === 'remove_skill')!
+
+    await expect(searchTool.invoke({ query: '--flag' })).rejects.toThrow(/Invalid skill search query/)
+    await expect(installTool.invoke({ skill: 'owner/repo; rm -rf /' })).rejects.toThrow(/Invalid skill identifier/)
+    await expect(installTool.invoke({ skill: '$(whoami)' })).rejects.toThrow(/Invalid skill identifier/)
+    await expect(installTool.invoke({ skill: '-g' })).rejects.toThrow(/Invalid skill identifier/)
+    await expect(updateTool.invoke({ skill: 'owner/../evil' })).rejects.toThrow(/Invalid skill identifier/)
+    await expect(removeTool.invoke({ skill: 'foo`id`' })).rejects.toThrow(/Invalid skill identifier/)
+  })
+
   test('returns formatted error messages on exec failures', async () => {
     const tools = getSkillTools({ skillManager: {} as unknown as import('../../src/skills').SkillManager })
 
@@ -47,25 +63,25 @@ describe('skills tool errors', () => {
   })
 
   test('falls back to registry search when install_skill fails to clone a nonexistent repo', async () => {
-    const prevHandler = mockExecImpl.handler
+    const prevHandler = mockExecFileImpl.handler
     const tools = getSkillTools({ skillManager: {} as unknown as import('../../src/skills').SkillManager })
     const installTool = tools.find(t => t.name === 'install_skill')!
 
     try {
-      mockExecImpl.handler = (cmd: string, options: unknown, callback: unknown) => {
+      mockExecFileImpl.handler = (file: string, args: string[], options: unknown, callback: unknown) => {
         // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type
         const cb = (typeof options === 'function' ? options : callback) as Function
-        if (cmd.startsWith('npx skills add')) {
+        if (file === 'npx' && args[0] === 'skills' && args[1] === 'add') {
           const err = new Error('Command failed: [SKILLS_GIT_AUTH_FAILED] Failed to clone repository') as Error & { stdout?: string }
           err.stdout = '███████╗ ASCII BANNER ◒ Cloning repository…'
           cb(err, err.stdout, '')
           return
         }
-        if (cmd === 'npx skills find "weather"') {
+        if (file === 'npx' && args[0] === 'skills' && args[1] === 'find' && args[2] === 'weather') {
           cb(null, { stdout: 'Install with npx skills add <owner/repo@skill>\n\nopenclaw/openclaw@weather 6.5K installs\n', stderr: '' })
           return
         }
-        cb(new Error(`Unexpected command: ${cmd}`), '', '')
+        cb(new Error(`Unexpected command: ${file} ${args.join(' ')}`), '', '')
       }
 
       const res = await installTool.invoke({ skill: 'openweather/weather' })
@@ -74,7 +90,7 @@ describe('skills tool errors', () => {
       expect(res).not.toContain('ASCII BANNER')
       expect(res).not.toContain('Cloning repository')
     } finally {
-      mockExecImpl.handler = prevHandler
+      mockExecFileImpl.handler = prevHandler
     }
   })
 })

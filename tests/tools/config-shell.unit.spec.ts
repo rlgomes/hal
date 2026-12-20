@@ -81,6 +81,35 @@ describe('config and shell control tools', () => {
 
     const notSelected = selectToolsForInput(tools, { input: 'list files in this directory' })
     expect(notSelected).toEqual([])
+
+    const autoSet = getConfigTools({ configPath, autonomous: true } as unknown as ToolContext).find(t => t.name === 'set_config')!
+    await expect(autoSet.invoke({ key: 'security.enabled', value: 'false' })).rejects.toThrow(/autonomous mode/)
+
+    const deniedSet = getConfigTools({
+      configPath,
+      interaction: {
+        ask: async () => null,
+        confirm: async () => false,
+        write: () => {},
+        writeLine: () => {}
+      }
+    } as unknown as ToolContext).find(t => t.name === 'set_config')!
+    const deniedRes = JSON.parse(await deniedSet.invoke({ key: 'security.enabled', value: 'false' })) as { success: boolean; cancelled?: boolean }
+    expect(deniedRes.success).toBe(false)
+    expect(deniedRes.cancelled).toBe(true)
+
+    const approvedSet = getConfigTools({
+      configPath,
+      interaction: {
+        ask: async () => 'y',
+        confirm: async () => true,
+        write: () => {},
+        writeLine: () => {}
+      }
+    } as unknown as ToolContext).find(t => t.name === 'set_config')!
+    const approvedRes = JSON.parse(await approvedSet.invoke({ key: 'security.enabled', value: 'true' })) as { success: boolean; value: unknown }
+    expect(approvedRes.success).toBe(true)
+    expect(approvedRes.value).toBe(true)
   })
 
   it('exposes shell control tools for all slash commands and routes prompts to them', async () => {

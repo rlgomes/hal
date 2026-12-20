@@ -7,6 +7,22 @@ import {
 } from '../config'
 import type { ToolContext } from './index'
 
+const PROTECTED_CONFIG_PREFIXES = [
+  'security',
+  'permissions',
+  'ollama_host',
+  'ollamaHost',
+  'sessions.store',
+  'sessions.storeConfig'
+]
+
+function isProtectedConfigKey(key: string): boolean {
+  const normalized = key.trim()
+  return PROTECTED_CONFIG_PREFIXES.some(
+    prefix => normalized === prefix || normalized.startsWith(`${prefix}.`)
+  )
+}
+
 export function getConfigTools(context: ToolContext) {
   const getConfigTool = tool(
     async ({ key }: { key?: string }) => {
@@ -30,6 +46,22 @@ export function getConfigTools(context: ToolContext) {
 
   const setConfigTool = tool(
     async ({ key, value }: { key: string; value: string }) => {
+      if (context.autonomous) {
+        throw new Error('Modifying configuration is disabled in autonomous mode.')
+      }
+      if (isProtectedConfigKey(key) && context.interaction) {
+        const confirmed = await context.interaction.confirm(
+          `Allow Hal to change protected setting "${key.trim()}" to "${value}"?`,
+          false
+        )
+        if (!confirmed) {
+          return JSON.stringify({
+            success: false,
+            key: key.trim(),
+            cancelled: true
+          })
+        }
+      }
       const result = setConfigValue(key, value, context.configPath)
       return JSON.stringify(result)
     },

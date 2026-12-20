@@ -273,6 +273,8 @@ describe('session store LLM tools', () => {
     expect(purgedRemote.source).toBe('remote')
     expect(purgedRemote.purged).toEqual(['old-inactive'])
 
+    await expect(purge.invoke({ days: 0, remote: true })).rejects.toThrow(/positive number/)
+
     // Cleanup active lock
     fs.unlinkSync(path.join(getSessionDir('old-active'), 'active.pid'))
     await configure.invoke({ unset: true })

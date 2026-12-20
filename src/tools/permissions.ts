@@ -6,12 +6,43 @@ import {
   listAllowedCommands,
   addBlockedCommand,
   removeBlockedCommand,
-  listBlockedCommands
+  listBlockedCommands,
+  loadConfig
 } from '../config'
+import { checkCommandSecurity } from '../security'
+import type { InteractionHandler } from '../interaction'
 
-export function getPermissionTools(context: { configPath?: string } = {}) {
+export interface PermissionToolContext {
+  configPath?: string
+  autonomous?: boolean
+  interaction?: InteractionHandler
+}
+
+async function requirePermissionApproval(
+  context: PermissionToolContext,
+  action: string,
+  command: string
+): Promise<boolean> {
+  if (context.autonomous) {
+    throw new Error(`Refused to ${action} "${command}" in autonomous mode.`)
+  }
+  if (context.interaction) {
+    return context.interaction.confirm(`Allow Hal to ${action} "${command}"?`, false)
+  }
+  return true
+}
+
+export function getPermissionTools(context: PermissionToolContext = {}) {
   const addAllowedCommandTool = tool(
     async ({ command }) => {
+      const securityReport = checkCommandSecurity(command, loadConfig(context.configPath))
+      if (!securityReport.isSafe) {
+        const reason = securityReport.warningSummary || 'flagged by security check'
+        throw new Error(`Refused to allow "${command}": ${reason}`)
+      }
+      if (!await requirePermissionApproval(context, 'add allowed command', command)) {
+        return `Cancelled: did not add "${command}" to allowed commands.`
+      }
       const result = addAllowedCommand(command, context.configPath)
       return result.message
     },
@@ -26,6 +57,9 @@ export function getPermissionTools(context: { configPath?: string } = {}) {
 
   const removeAllowedCommandTool = tool(
     async ({ command }) => {
+      if (!await requirePermissionApproval(context, 'remove allowed command', command)) {
+        return `Cancelled: did not remove "${command}" from allowed commands.`
+      }
       const result = removeAllowedCommand(command, context.configPath)
       return result.message
     },
@@ -61,6 +95,9 @@ export function getPermissionTools(context: { configPath?: string } = {}) {
 
   const addBlockedCommandTool = tool(
     async ({ command }) => {
+      if (!await requirePermissionApproval(context, 'add blocked command', command)) {
+        return `Cancelled: did not add "${command}" to blocked commands.`
+      }
       const result = addBlockedCommand(command, context.configPath)
       return result.message
     },
@@ -75,6 +112,9 @@ export function getPermissionTools(context: { configPath?: string } = {}) {
 
   const removeBlockedCommandTool = tool(
     async ({ command }) => {
+      if (!await requirePermissionApproval(context, 'remove blocked command', command)) {
+        return `Cancelled: did not remove "${command}" from blocked commands.`
+      }
       const result = removeBlockedCommand(command, context.configPath)
       return result.message
     },

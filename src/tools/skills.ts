@@ -1,12 +1,42 @@
 import { tool } from '@langchain/core/tools'
 import { z } from 'zod'
-import { exec } from 'child_process'
+import { execFile } from 'child_process'
 import { promisify } from 'util'
 import { tmpdir } from 'os'
 import stripAnsi from 'strip-ansi'
 import { SkillManager } from '../skills'
 
-const execPromise = promisify(exec)
+const execFilePromise = promisify(execFile)
+const SKILL_IDENTIFIER_REGEX = /^[a-zA-Z0-9_.-]+(?:\/[a-zA-Z0-9_.-]+(?:@[a-zA-Z0-9_.-]+)?)?$/
+
+function validateSkillIdentifier(skill: string): string {
+  const trimmed = skill.trim()
+  if (
+    !trimmed ||
+    trimmed.startsWith('-') ||
+    trimmed.includes('..') ||
+    !SKILL_IDENTIFIER_REGEX.test(trimmed)
+  ) {
+    throw new Error(`Invalid skill identifier: "${skill}".`)
+  }
+  return trimmed
+}
+
+function hasControlChars(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i)
+    if (code < 0x20 || code === 0x7f) return true
+  }
+  return false
+}
+
+function validateSkillSearchQuery(query: string): string {
+  const trimmed = query.trim()
+  if (!trimmed || trimmed.startsWith('-') || hasControlChars(trimmed)) {
+    throw new Error(`Invalid skill search query: "${query}".`)
+  }
+  return trimmed
+}
 
 export function cleanListSkillsOutput(stdout: string): string {
   return stdout
@@ -40,7 +70,8 @@ function extractSkillSearchQuery(skill: string): string {
 export function getSkillTools(context: { skillManager: SkillManager }) {
   const searchSkillsTool = tool(
     async ({ query }) => {
-      const { stdout } = await execPromise(`npx skills find "${query}"`)
+      const safeQuery = validateSkillSearchQuery(query)
+      const { stdout } = await execFilePromise('npx', ['skills', 'find', safeQuery])
       return cleanSearchSkillsOutput(stdout)
     },
     {
@@ -59,25 +90,27 @@ export function getSkillTools(context: { skillManager: SkillManager }) {
 
   const installSkillTool = tool(
     async ({ skill }) => {
+      const safeSkill = validateSkillIdentifier(skill)
       try {
         // -g to install globally, -y to skip prompts
-        const { stdout } = await execPromise(`npx skills add -g ${skill} -y`, { cwd: tmpdir() })
-        return `Successfully installed skill: ${skill}\n\n${stdout}`
+        const { stdout } = await execFilePromise('npx', ['skills', 'add', '-g', safeSkill, '-y'], { cwd: tmpdir() })
+        return `Successfully installed skill: ${safeSkill}\n\n${stdout}`
       } catch (error) {
         const e = error as Error & { stdout?: string; stderr?: string }
         const combined = stripAnsi(`${e.message}\n${e.stderr || ''}\n${e.stdout || ''}`)
         if (/SKILLS_GIT_AUTH_FAILED|Failed to clone repository/i.test(combined)) {
-          const query = extractSkillSearchQuery(skill)
+          const query = extractSkillSearchQuery(safeSkill)
           try {
-            const { stdout } = await execPromise(`npx skills find "${query}"`)
+            const safeQuery = validateSkillSearchQuery(query)
+            const { stdout } = await execFilePromise('npx', ['skills', 'find', safeQuery])
             const cleaned = cleanSearchSkillsOutput(stdout)
             if (cleaned) {
-              return `Could not find skill "${skill}". Matching skills:\n\n${cleaned}`
+              return `Could not find skill "${safeSkill}". Matching skills:\n\n${cleaned}`
             }
           } catch {
             // Fall back to concise error message below
           }
-          return `Error installing skill "${skill}": repository not found or requires authentication. Try asking "find a ${query} skill".`
+          return `Error installing skill "${safeSkill}": repository not found or requires authentication. Try asking "find a ${query} skill".`
         }
         return `Error installing skill: ${e.message}\n${e.stdout || ''}`
       }
@@ -98,9 +131,11 @@ export function getSkillTools(context: { skillManager: SkillManager }) {
 
   const updateSkillsTool = tool(
     async ({ skill }) => {
+      const args = skill
+        ? ['skills', 'update', validateSkillIdentifier(skill), '-g', '-y']
+        : ['skills', 'update', '-g', '-y']
       try {
-        const cmd = skill ? `npx skills update ${skill} -g -y` : 'npx skills update -g -y'
-        const { stdout } = await execPromise(cmd, { cwd: tmpdir() })
+        const { stdout } = await execFilePromise('npx', args, { cwd: tmpdir() })
         return `Update successful.\n\n${stdout}`
       } catch (error) {
         const e = error as Error & { stdout?: string }
@@ -119,9 +154,10 @@ export function getSkillTools(context: { skillManager: SkillManager }) {
 
   const removeSkillTool = tool(
     async ({ skill }) => {
+      const safeSkill = validateSkillIdentifier(skill)
       try {
-        const { stdout } = await execPromise(`npx skills remove ${skill} -g -y`, { cwd: tmpdir() })
-        return `Successfully removed skill: ${skill}\n\n${stdout}`
+        const { stdout } = await execFilePromise('npx', ['skills', 'remove', safeSkill, '-g', '-y'], { cwd: tmpdir() })
+        return `Successfully removed skill: ${safeSkill}\n\n${stdout}`
       } catch (error) {
         const e = error as Error & { stdout?: string }
         return `Error removing skill: ${e.message}\n${e.stdout || ''}`
@@ -140,7 +176,7 @@ export function getSkillTools(context: { skillManager: SkillManager }) {
   const listSkillsTool = tool(
     async () => {
       try {
-        const { stdout } = await execPromise('npx skills ls -g')
+        const { stdout } = await execFilePromise('npx', ['skills', 'ls', '-g'])
         const cleanedOutput = cleanListSkillsOutput(stdout)
         return cleanedOutput || 'No skills found.'
       } catch (error) {
