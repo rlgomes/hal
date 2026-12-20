@@ -15,9 +15,10 @@ import {
   isAttachSocketActive,
   listSessions,
   loadSession,
+  purgeLocalSessions,
   renameLocalSession
 } from './index'
-import { SessionStore, createSessionStore } from './store'
+import { SessionStore, createSessionStore, purgeRemoteSessions } from './store'
 
 interface StoreSetOptions {
   type?: string
@@ -341,6 +342,68 @@ export function registerSessionCommands(program: Command): void {
         }
         const meta = renameLocalSession(oldId, newId)
         console.log(chalk.green(`Renamed local session ${chalk.cyan(oldId.trim())} -> ${chalk.cyan(meta.id)}.`))
+      } catch (err) {
+        console.error(chalk.red((err as Error).message))
+        process.exit(1)
+      }
+    })
+
+  sessionsCmd
+    .command('purge')
+    .aliases(['prune', 'clean'])
+    .description('Purge older inactive saved local sessions (or remote sessions with --remote)')
+    .option('-d, --days <days>', 'Delete sessions older than this many days (defaults to sessions.retention_days)')
+    .option('-a, --all', 'Delete all inactive saved sessions regardless of age')
+    .option('-n, --dry-run', 'Show which sessions would be purged without deleting them')
+    .option('-r, --remote', 'Purge older sessions from the remote session store instead of locally')
+    .action(async (cmdOptions: { days?: string; all?: boolean; dryRun?: boolean; remote?: boolean }) => {
+      try {
+        const parsedDays = cmdOptions.days !== undefined ? Number(cmdOptions.days) : undefined
+        if (parsedDays !== undefined && (!Number.isFinite(parsedDays) || parsedDays <= 0)) {
+          throw new Error('--days must be a positive number.')
+        }
+
+        if (cmdOptions.remote) {
+          const store = resolveConfiguredStore()
+          const result = await purgeRemoteSessions(store, {
+            days: parsedDays,
+            all: cmdOptions.all,
+            dryRun: cmdOptions.dryRun
+          })
+          if (result.cutoffDays === 0) {
+            console.log(chalk.gray('Session retention pruning is disabled (retention_days <= 0). Pass --days <n> or --all.'))
+            return
+          }
+          if (result.purged.length === 0) {
+            console.log(chalk.gray(`No remote sessions matched purge criteria in ${store.location}.`))
+            return
+          }
+          const verb = result.dryRun ? 'Would purge' : 'Purged'
+          console.log(chalk.green(`${verb} ${result.purged.length} remote session(s) from ${store.location}: ${result.purged.map(id => chalk.cyan(id)).join(', ')}`))
+          return
+        }
+
+        const result = purgeLocalSessions({
+          days: parsedDays,
+          all: cmdOptions.all,
+          dryRun: cmdOptions.dryRun
+        })
+        if (result.cutoffDays === 0) {
+          console.log(chalk.gray('Session retention pruning is disabled (retention_days <= 0). Pass --days <n> or --all.'))
+          return
+        }
+        if (result.purged.length === 0) {
+          const activeNote = result.skippedActive.length > 0
+            ? ` (skipped ${result.skippedActive.length} active)`
+            : ''
+          console.log(chalk.gray(`No local sessions matched purge criteria${activeNote}.`))
+          return
+        }
+        const verb = result.dryRun ? 'Would purge' : 'Purged'
+        console.log(chalk.green(`${verb} ${result.purged.length} local session(s): ${result.purged.map(id => chalk.cyan(id)).join(', ')}`))
+        if (result.skippedActive.length > 0) {
+          console.log(chalk.gray(`Skipped active session(s): ${result.skippedActive.join(', ')}`))
+        }
       } catch (err) {
         console.error(chalk.red((err as Error).message))
         process.exit(1)
