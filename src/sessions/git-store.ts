@@ -12,7 +12,8 @@ import {
   getSessionDir,
   isSessionActive,
   isValidSessionId,
-  loadSession
+  loadSession,
+  renameSessionDirMetadata
 } from './index'
 import {
   createTarGzArchive,
@@ -348,6 +349,30 @@ export class GitSessionStore implements SessionStore {
     return summaries.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
   }
 
+  async info(id: string): Promise<SessionMeta | null> {
+    assertValidSessionId(id)
+    const encPath = path.join(this.getRepoSessionDir(id), ENCRYPTED_ARCHIVE_FILE)
+
+    await this.syncFromRemote()
+    if (!fs.existsSync(encPath)) {
+      return null
+    }
+
+    const privateKeyPath = resolveSshPrivateKeyPath({ identityFile: this.identityFile })
+    const ageOptions = this.getAgeOptions()
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-session-info-'))
+    const archivePath = path.join(tempRoot, `${id}.tar.gz`)
+    const extractDir = path.join(tempRoot, id)
+
+    try {
+      await decryptFileWithAge(encPath, archivePath, privateKeyPath, ageOptions)
+      await extractTarGzArchive(archivePath, extractDir, ageOptions)
+      return readSessionMetaFromDir(extractDir, id)
+    } finally {
+      fs.rmSync(tempRoot, { recursive: true, force: true })
+    }
+  }
+
   async push(id: string): Promise<RemoteStoreSessionSummary> {
     assertValidSessionId(id)
     const localMeta = loadSession(id)
@@ -435,6 +460,60 @@ export class GitSessionStore implements SessionStore {
       throw new Error(`Pulled session "${id}" is missing valid session metadata.`)
     }
     return pulled
+  }
+
+  async rename(oldId: string, newId: string): Promise<RemoteStoreSessionSummary> {
+    assertValidSessionId(oldId)
+    assertValidSessionId(newId)
+    const oldDir = this.getRepoSessionDir(oldId)
+    const newDir = this.getRepoSessionDir(newId)
+    const oldEncPath = path.join(oldDir, ENCRYPTED_ARCHIVE_FILE)
+    const newEncPath = path.join(newDir, ENCRYPTED_ARCHIVE_FILE)
+
+    await this.syncFromRemote()
+    if (!fs.existsSync(oldEncPath)) {
+      throw new Error(`Remote session "${oldId}" not found in ${this.location}.`)
+    }
+    if (oldId !== newId && fs.existsSync(newEncPath)) {
+      throw new Error(`Remote session "${newId}" already exists in ${this.location}.`)
+    }
+
+    const privateKeyPath = resolveSshPrivateKeyPath({ identityFile: this.identityFile })
+    const publicKeyPath = resolveSshPublicKeyPath({
+      identityFile: this.identityFile,
+      publicKeyFile: this.publicKeyFile
+    })
+    const ageOptions = this.getAgeOptions()
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-session-rename-'))
+    const decArchivePath = path.join(tempRoot, `${oldId}.tar.gz`)
+    const extractDir = path.join(tempRoot, 'extracted')
+    const newArchivePath = path.join(tempRoot, `${newId}.tar.gz`)
+    let renamedMeta: SessionMeta | null = null
+
+    try {
+      await decryptFileWithAge(oldEncPath, decArchivePath, privateKeyPath, ageOptions)
+      await extractTarGzArchive(decArchivePath, extractDir, ageOptions)
+      if (oldId !== newId) {
+        renameSessionDirMetadata(extractDir, oldId, newId)
+      }
+      renamedMeta = readSessionMetaFromDir(extractDir, newId)
+      if (!renamedMeta) {
+        throw new Error(`Remote session "${oldId}" is missing valid session metadata.`)
+      }
+      if (oldId === newId) {
+        return toSummary(renamedMeta)
+      }
+
+      await createTarGzArchive(extractDir, newArchivePath, ageOptions)
+      fs.mkdirSync(newDir, { recursive: true, mode: 0o700 })
+      await encryptFileWithAge(newArchivePath, newEncPath, publicKeyPath, ageOptions)
+      fs.rmSync(oldDir, { recursive: true, force: true })
+    } finally {
+      fs.rmSync(tempRoot, { recursive: true, force: true })
+    }
+
+    await this.commitAndPush(SESSIONS_SUBDIR, `hal: rename encrypted session ${oldId} to ${newId}`)
+    return toSummary(renamedMeta)
   }
 
   async delete(id: string): Promise<boolean> {

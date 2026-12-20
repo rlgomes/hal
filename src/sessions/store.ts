@@ -19,8 +19,10 @@ export interface SessionStore {
   readonly type: string
   readonly location: string
   list(): Promise<RemoteStoreSessionSummary[]>
+  info(id: string): Promise<SessionMeta | null>
   push(id: string): Promise<RemoteStoreSessionSummary>
   pull(id: string, options?: PullSessionOptions): Promise<SessionMeta>
+  rename(oldId: string, newId: string): Promise<RemoteStoreSessionSummary>
   delete(id: string): Promise<boolean>
 }
 

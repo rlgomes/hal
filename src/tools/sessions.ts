@@ -6,7 +6,14 @@ import {
   loadConfig,
   setConfigValue
 } from '../config'
-import { getLastSessionId, listSessions } from '../sessions'
+import {
+  deleteLocalSession,
+  getLastSessionId,
+  isAttachSocketActive,
+  listSessions,
+  loadSession,
+  renameLocalSession
+} from '../sessions'
 import { configureSessionStore } from '../sessions/cli'
 import { SessionStore, createSessionStore } from '../sessions/store'
 import type { ToolContext } from './index'
@@ -42,8 +49,29 @@ export function getSessionTools(context: ToolContext) {
     },
     {
       name: 'list_saved_sessions',
-      description: 'List locally saved Hal sessions that can be restored or pushed to a remote session store.',
+      description: 'List locally saved Hal sessions on this machine that can be restored, pushed, or deleted.',
       schema: z.object({})
+    }
+  )
+
+  const renameLocalSessionTool = tool(
+    async ({ oldId, newId }: { oldId: string; newId: string }) => {
+      const meta = renameLocalSession(oldId, newId)
+      return JSON.stringify({
+        renamed: true,
+        oldId: oldId.trim(),
+        newId: meta.id,
+        tabs: meta.tabs.length,
+        cwd: meta.cwd
+      })
+    },
+    {
+      name: 'rename_local_session',
+      description: 'Rename a locally saved Hal session on this machine (refuses to rename an active running session).',
+      schema: z.object({
+        oldId: z.string().describe('Current local session id'),
+        newId: z.string().describe('New local session id')
+      })
     }
   )
 
@@ -181,12 +209,94 @@ export function getSessionTools(context: ToolContext) {
     }
   )
 
+  const deleteLocalSessionTool = tool(
+    async ({ id }: { id: string }) => {
+      const targetId = id.trim()
+      const deleted = deleteLocalSession(targetId)
+      return JSON.stringify({
+        deleted,
+        id: targetId
+      })
+    },
+    {
+      name: 'delete_local_session',
+      description: 'Delete a locally saved Hal session by id from this machine (refuses to delete an active running session).',
+      schema: z.object({
+        id: z.string().describe('The local session id to delete')
+      })
+    }
+  )
+
+  const renameRemoteSessionTool = tool(
+    async ({ oldId, newId }: { oldId: string; newId: string }) => {
+      const store = resolveStore(context.configPath)
+      const summary = await store.rename(oldId.trim(), newId.trim())
+      return JSON.stringify({
+        renamed: true,
+        oldId: oldId.trim(),
+        newId: summary.id,
+        location: store.location,
+        session: summary
+      })
+    },
+    {
+      name: 'rename_remote_session',
+      description: 'Rename a Hal session stored in the configured remote session store.',
+      schema: z.object({
+        oldId: z.string().describe('Current remote session id'),
+        newId: z.string().describe('New remote session id')
+      })
+    }
+  )
+
+  const getSessionInfoTool = tool(
+    async ({ id, remote }: { id?: string; remote?: boolean }) => {
+      const targetId = (id?.trim() || context.sessionId?.trim() || '')
+      if (!targetId) {
+        throw new Error('No session id provided and no active session id is available.')
+      }
+      if (remote) {
+        const store = resolveStore(context.configPath)
+        const meta = await store.info(targetId)
+        if (!meta) {
+          throw new Error(`Remote session "${targetId}" not found in ${store.location}.`)
+        }
+        return JSON.stringify({
+          source: 'remote',
+          location: store.location,
+          session: meta
+        })
+      }
+      const saved = loadSession(targetId)
+      if (!saved) {
+        throw new Error(`Local session "${targetId}" not found.`)
+      }
+      return JSON.stringify({
+        source: 'local',
+        active: isAttachSocketActive(targetId),
+        session: saved
+      })
+    },
+    {
+      name: 'get_session_info',
+      description: 'Show detailed metadata (cwd, tabs, running commands, timestamps) for a local or remote Hal session. Omit id to inspect the current active session.',
+      schema: z.object({
+        id: z.string().optional().describe('Optional session id (defaults to the current active session)'),
+        remote: z.boolean().optional().describe('Set to true to inspect the session in the remote store')
+      })
+    }
+  )
+
   return [
     listSavedSessionsTool,
+    getSessionInfoTool,
+    renameLocalSessionTool,
+    deleteLocalSessionTool,
     configureSessionStoreTool,
     listRemoteSessionsTool,
     pushSessionTool,
     pullSessionTool,
+    renameRemoteSessionTool,
     deleteRemoteSessionTool
   ]
 }

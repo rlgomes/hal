@@ -635,6 +635,80 @@ export function formatSessionRestoreHint(id: string): string {
   return `Hal session ${id} saved. Run 'hal -r' to restore the last session or 'hal --session ${id}' to restore this one.`
 }
 
+export function deleteLocalSession(id: string): boolean {
+  const trimmed = id.trim()
+  const sessionDir = getSessionDir(trimmed)
+
+  if (isSessionActive(trimmed)) {
+    throw new Error(`Hal session "${trimmed}" is currently active. Stop it before deleting.`)
+  }
+  if (!fs.existsSync(sessionDir)) {
+    return false
+  }
+
+  fs.rmSync(sessionDir, { recursive: true, force: true })
+
+  const lastPath = path.join(getSavedSessionsDir(), LAST_SESSION_FILE)
+  if (fs.existsSync(lastPath) && fs.readFileSync(lastPath, 'utf-8').trim() === trimmed) {
+    fs.unlinkSync(lastPath)
+  }
+
+  return true
+}
+
+export function renameSessionDirMetadata(sessionDir: string, oldId: string, newId: string): void {
+  const metaPath = path.join(sessionDir, SESSION_FILE)
+  const oldTabDir = path.join(sessionDir, TABS_DIR, oldId)
+  const newTabDir = path.join(sessionDir, TABS_DIR, newId)
+
+  if (fs.existsSync(oldTabDir) && !fs.existsSync(newTabDir)) {
+    fs.renameSync(oldTabDir, newTabDir)
+  }
+  if (fs.existsSync(metaPath)) {
+    const raw = JSON.parse(fs.readFileSync(metaPath, 'utf-8')) as SessionMeta
+    raw.id = newId
+    if (Array.isArray(raw.tabs)) {
+      raw.tabs = raw.tabs.map(tab =>
+        tab.id === oldId ? { ...tab, id: newId } : tab
+      )
+    }
+    writeFileAtomic(metaPath, JSON.stringify(raw, null, 2))
+  }
+}
+
+export function renameLocalSession(oldId: string, newId: string): SessionMeta {
+  const fromId = oldId.trim()
+  const toId = newId.trim()
+  const fromDir = getSessionDir(fromId)
+  const toDir = getSessionDir(toId)
+
+  if (isSessionActive(fromId)) {
+    throw new Error(`Hal session "${fromId}" is currently active. Stop it before renaming.`)
+  }
+  if (!fs.existsSync(fromDir) || !readSessionMeta(fromId)) {
+    throw new Error(`Local session "${fromId}" not found.`)
+  }
+  if (fromId === toId) {
+    return readSessionMeta(fromId)!
+  }
+  if (isSessionActive(toId)) {
+    throw new Error(`Hal session "${toId}" is currently active.`)
+  }
+  if (fs.existsSync(toDir)) {
+    throw new Error(`Local session "${toId}" already exists.`)
+  }
+
+  fs.renameSync(fromDir, toDir)
+  renameSessionDirMetadata(toDir, fromId, toId)
+
+  const lastPath = path.join(getSavedSessionsDir(), LAST_SESSION_FILE)
+  if (fs.existsSync(lastPath) && fs.readFileSync(lastPath, 'utf-8').trim() === fromId) {
+    writeFileAtomic(lastPath, toId)
+  }
+
+  return readSessionMeta(toId)!
+}
+
 export interface PruneExpiredSessionsOptions {
   retentionDays?: number
   now?: number

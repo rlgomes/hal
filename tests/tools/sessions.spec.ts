@@ -11,7 +11,7 @@ import {
   it
 } from 'vitest'
 
-import { saveSession, getSessionDir } from '../../src/sessions'
+import { getSessionDir, loadSession, markSessionActive, saveSession } from '../../src/sessions'
 import { selectToolsForInput } from '../../src/tools/router'
 import { getSessionTools } from '../../src/tools/sessions'
 import type { ToolContext } from '../../src/tools'
@@ -97,10 +97,14 @@ describe('session store LLM tools', () => {
   it('configures, lists, pushes, pulls, deletes, and unsets sessions through tools', async () => {
     const configure = toolByName('configure_session_store')
     const listSaved = toolByName('list_saved_sessions')
+    const getInfo = toolByName('get_session_info')
     const listRemote = toolByName('list_remote_sessions')
     const push = toolByName('push_session')
     const pull = toolByName('pull_session')
     const del = toolByName('delete_remote_session')
+    const delLocal = toolByName('delete_local_session')
+    const renameLocal = toolByName('rename_local_session')
+    const renameRemote = toolByName('rename_remote_session')
 
     // Unconfigured inspection and error on remote ops
     expect(JSON.parse(await configure.invoke({}))).toEqual({
@@ -133,6 +137,12 @@ describe('session store LLM tools', () => {
     expect(saved.sessions[0].id).toBe('tool-sess')
     expect(saved.sessions[0].runningCommands).toEqual(['vim app.ts'])
 
+    const localInfo = JSON.parse(await getInfo.invoke({ id: 'tool-sess' }))
+    expect(localInfo.source).toBe('local')
+    expect(localInfo.session.cwd).toBe('/tmp/tool')
+    await expect(getInfo.invoke({})).rejects.toThrow(/No session id provided/)
+    await expect(getInfo.invoke({ id: 'missing-sess' })).rejects.toThrow(/not found/)
+
     // Push using explicit id & list remote
     const pushed = JSON.parse(await push.invoke({ id: 'tool-sess' }))
     expect(pushed.pushed).toBe(true)
@@ -146,9 +156,20 @@ describe('session store LLM tools', () => {
       .find(t => t.name === 'push_session')!
     expect(JSON.parse(await pushCurrent.invoke({})).session.id).toBe('tool-sess')
 
+    // Rename remote session and rename it back
+    const renamedRemote = JSON.parse(await renameRemote.invoke({ oldId: 'tool-sess', newId: 'tool-sess-remote' }))
+    expect(renamedRemote.renamed).toBe(true)
+    expect(renamedRemote.newId).toBe('tool-sess-remote')
+    await renameRemote.invoke({ oldId: 'tool-sess-remote', newId: 'tool-sess' })
+
     const remote = JSON.parse(await listRemote.invoke({}))
     expect(remote.sessions).toHaveLength(1)
     expect(remote.sessions[0].id).toBe('tool-sess')
+
+    const remoteInfo = JSON.parse(await getInfo.invoke({ id: 'tool-sess', remote: true }))
+    expect(remoteInfo.source).toBe('remote')
+    expect(remoteInfo.session.id).toBe('tool-sess')
+    await expect(getInfo.invoke({ id: 'missing-sess', remote: true })).rejects.toThrow(/not found/)
 
     // Pull after removing local copy
     fs.rmSync(getSessionDir('tool-sess'), { recursive: true, force: true })
@@ -159,6 +180,24 @@ describe('session store LLM tools', () => {
     // Delete remote
     const deleted = JSON.parse(await del.invoke({ id: 'tool-sess' }))
     expect(deleted.deleted).toBe(true)
+
+    // Delete local (refuses active session, succeeds when inactive, returns false when missing)
+    markSessionActive('tool-sess', process.pid)
+    await expect(delLocal.invoke({ id: 'tool-sess' })).rejects.toThrow(/currently active/)
+    fs.unlinkSync(path.join(getSessionDir('tool-sess'), 'active.pid'))
+    // Rename local session and delete it
+    const renamedLocal = JSON.parse(await renameLocal.invoke({ oldId: 'tool-sess', newId: 'tool-sess-renamed' }))
+    expect(renamedLocal.renamed).toBe(true)
+    expect(renamedLocal.newId).toBe('tool-sess-renamed')
+    expect(JSON.parse(await delLocal.invoke({ id: 'tool-sess-renamed' }))).toEqual({
+      deleted: true,
+      id: 'tool-sess-renamed'
+    })
+    expect(loadSession('tool-sess-renamed')).toBeNull()
+    expect(JSON.parse(await delLocal.invoke({ id: 'tool-sess' }))).toEqual({
+      deleted: false,
+      id: 'tool-sess'
+    })
 
     // Unset store config
     const unset = JSON.parse(await configure.invoke({ unset: true }))
@@ -173,6 +212,10 @@ describe('session store LLM tools', () => {
     ]
     const namesForPush = selectToolsForInput(tools, { input: 'push my saved session to the git store' }).map(t => t.name)
     const namesForRemoteList = selectToolsForInput(tools, { input: 'list remote sessions' }).map(t => t.name)
+    const namesForLocalList = selectToolsForInput(tools, { input: 'list local sessions' }).map(t => t.name)
+    const namesForDelete = selectToolsForInput(tools, { input: 'delete session foo' }).map(t => t.name)
+    const namesForRename = selectToolsForInput(tools, { input: 'rename session foo to bar' }).map(t => t.name)
+    const namesForInfo = selectToolsForInput(tools, { input: 'show session info for foo' }).map(t => t.name)
     const namesForConfig = selectToolsForInput(tools, { input: 'configure session store git@github.com:me/hal.git' }).map(t => t.name)
     const namesForUnrelated = selectToolsForInput(tools, { input: 'what files are in this directory' }).map(t => t.name)
 
@@ -181,6 +224,14 @@ describe('session store LLM tools', () => {
     expect(namesForPush).not.toContain('list_peer_sessions')
     expect(namesForRemoteList).toContain('list_remote_sessions')
     expect(namesForRemoteList).not.toContain('list_peer_sessions')
+    expect(namesForLocalList).toContain('list_saved_sessions')
+    expect(namesForLocalList).not.toContain('list_peer_sessions')
+    expect(namesForDelete).toContain('delete_local_session')
+    expect(namesForDelete).toContain('delete_remote_session')
+    expect(namesForRename).toContain('rename_local_session')
+    expect(namesForRename).toContain('rename_remote_session')
+    expect(namesForInfo).toContain('get_session_info')
+    expect(namesForInfo).not.toContain('list_peer_sessions')
     expect(namesForConfig).toContain('configure_session_store')
     expect(namesForUnrelated).toEqual([])
   })

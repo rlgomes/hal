@@ -160,7 +160,7 @@ export async function listRemoteSessions(
   profile: ResolvedRemoteProfile,
   options: RemoteCommandOptions = {}
 ): Promise<RemoteSessionSummary[]> {
-  const { stdout } = await runSshCommand(profile, ['ls', '--json'], options)
+  const { stdout } = await runSshCommand(profile, ['sessions', '--json'], options)
   const trimmed = stdout.trim()
   if (!trimmed) {
     return []
