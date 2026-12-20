@@ -2436,20 +2436,18 @@ test('hal shell captures a running allowlisted app on exit and re-runs it on hal
 }, TEST_TIMEOUT)
 
 test('hal redraws top status bar after synchronized clear screen across chunks', async () => {
+  const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-sync-clear-cfg-'))
   const tmpBinDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-sync-clear-'))
   const fakeAppPath = path.join(tmpBinDir, 'fake-sync-clear')
 
   fs.writeFileSync(
     fakeAppPath,
     [
-      '#!/usr/bin/env node',
-      "process.stdout.write('\\x1b[?2026h\\x1b[2J\\x1b[HAPP_CLEARED_SCREEN\\r\\n')",
-      'setTimeout(() => {',
-      "  process.stdout.write('APP_FRAME_END\\x1b[?2026l')",
-      '}, 40)',
-      'setTimeout(() => {',
-      '  process.exit(0)',
-      '}, 800)'
+      '#!/bin/sh',
+      "printf '\\033[?2026h\\033[2J\\033[HAPP_CLEARED_SCREEN\\r\\n'",
+      'sleep 0.05',
+      "printf 'APP_FRAME_END\\033[?2026l'",
+      'sleep 0.5'
     ].join('\n'),
     { mode: 0o755 }
   )
@@ -2464,7 +2462,7 @@ test('hal redraws top status bar after synchronized clear screen across chunks',
         reject(new Error('Test timed out. Output:\n' + stripAnsi(output)))
       }, Math.max(1000, TEST_TIMEOUT - 1000))
 
-      const proc = spawnHal([], {
+      const proc = spawnHal(['--config', tmpConfigDir], {
         rows: 24,
         cols: 80,
         env: {
@@ -2488,7 +2486,7 @@ test('hal redraws top status bar after synchronized clear screen across chunks',
         const frameEndIdx = output.indexOf('APP_FRAME_END\x1b[?2026l')
         if (launched && frameEndIdx !== -1 && !completed) {
           const afterFrameEnd = output.slice(frameEndIdx + 'APP_FRAME_END\x1b[?2026l'.length)
-          if (afterFrameEnd.includes('\x1b[1;1H') && stripAnsi(afterFrameEnd).includes('fake-sync-clear')) {
+          if (afterFrameEnd.includes('\x1b[1;1H') && stripAnsi(afterFrameEnd).includes('to chat')) {
             completed = true
             clearTimeout(timeout)
             exitShellGracefully(proc, () => resolve())
@@ -2504,6 +2502,7 @@ test('hal redraws top status bar after synchronized clear screen across chunks',
       })
     })
   } finally {
-    fs.rmSync(tmpBinDir, { recursive: true, force: true })
+    fs.rmSync(tmpConfigDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+    fs.rmSync(tmpBinDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   }
 }, TEST_TIMEOUT)
