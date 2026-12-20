@@ -37,6 +37,11 @@ delete process.env.HAL_VIM_RESTORING
 delete process.env.HAL_CONFIG
 delete process.env.HAL_CONFIG_FILE
 
+// Default to mock LLM for fast local runs unless explicitly overridden (MOCK_LLM=false or REAL_LLM=true)
+if (process.env.MOCK_LLM === undefined && process.env.REAL_LLM !== 'true') {
+  process.env.MOCK_LLM = 'true'
+}
+
 export default defineConfig({
   test: {
     globals: false,
@@ -46,7 +51,8 @@ export default defineConfig({
     silent: true,
     onConsoleLog: () => false,
     watch: false,
-    fileParallelism: false,
+    fileParallelism: true,
+    maxWorkers: 3,
     testTimeout,
     coverage: {
       provider: 'v8',

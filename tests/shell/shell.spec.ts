@@ -29,7 +29,7 @@ function exitShellGracefully(
       // PTY already closed
     }
   }
-  const retryInterval = setInterval(sendEof, 150)
+  const retryInterval = setInterval(sendEof, 75)
   const forceKillTimer = setTimeout(() => {
     clearInterval(retryInterval)
     if (!finished) {
@@ -41,7 +41,7 @@ function exitShellGracefully(
       }
       onDone()
     }
-  }, 5000)
+  }, 1500)
 
   proc.onExit(() => {
     clearInterval(retryInterval)
@@ -52,7 +52,7 @@ function exitShellGracefully(
     }
   })
 
-  setTimeout(sendEof, 50)
+  setTimeout(sendEof, 10)
 }
 
 test('hal will prompt the user to run a command', async () => {
@@ -2303,7 +2303,7 @@ test('hal shell captures a running allowlisted app on exit and re-runs it on hal
 
   fs.writeFileSync(
     mockAppPath,
-    '#!/bin/sh\necho "MOCKAPP_STARTED:$*"\nsleep 30\n',
+    '#!/bin/sh\ntrap "exit 0" INT TERM\necho "MOCKAPP_STARTED:$*"\nsleep 30 &\nwait $!\n',
     { mode: 0o755 }
   )
   fs.writeFileSync(

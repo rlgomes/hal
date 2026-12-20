@@ -119,7 +119,7 @@ describe('ShellSession unit tests', () => {
         // ignore
       }
     }
-    await new Promise(resolve => setTimeout(resolve, 80))
+    await new Promise(resolve => setTimeout(resolve, 10))
     stdoutWriteSpy.mockRestore()
     if (origMockLlm === undefined) delete process.env.MOCK_LLM
     else process.env.MOCK_LLM = origMockLlm
@@ -785,7 +785,7 @@ describe('ShellSession unit tests', () => {
     // Inactive idle timer and syncTabTitle
     raw.isActive = false
     pty.emitData('bg output')
-    await new Promise(resolve => setTimeout(resolve, 80))
+    await new Promise(resolve => setTimeout(resolve, 10))
 
     // PTY exit flushes non-empty inputBuffer and invokes onExitCallback
     raw.inputBuffer = 'unfinished cmd'
