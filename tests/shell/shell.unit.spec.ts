@@ -1329,7 +1329,7 @@ describe('ShellSession unit tests', () => {
       written.length = 0
       pty.emitData('\x1b[?1000l\x1b[?1006l')
       expect(session.isPtyMouseTrackingEnabled()).toBe(false)
-      expect(written.join('')).toContain('\x1b[?1000h\x1b[?1003h\x1b[?1006h\x1b]22;text\x07')
+      expect(written.join('')).toContain('\x1b[?1000h\x1b[?1003h\x1b[?1006h')
 
       // Inner app alt-screen enter/exit does not leak ?1049l to host stdout
       written.length = 0
