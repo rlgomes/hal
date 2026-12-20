@@ -9,14 +9,19 @@
 # Show LLM thinking process (optional)
 # showThinking: false
 
-# Quick activation shortcut (default: ctrl+space)
+# Quick activation shortcut (default: ctrl+space; also accepts a list like [ctrl+space, alt+space])
 shortcut: ctrl+space
+
+# Modifiers that act as alternatives for ctrl-based shortcuts (chat, diagnostics, and tabs unless overridden)
+# Supported values: ctrl, alt, cmd, meta (e.g. [ctrl, alt] lets either Ctrl or Alt trigger shortcuts)
+# shortcut_modifiers:
+#   - ctrl
 
 # Tab management shortcuts (default modifier: ctrl)
 tabs:
-  # Modifier key for tab shortcuts: ctrl, alt, cmd, meta, or a list (default: ctrl)
+  # Modifier key for tab shortcuts: ctrl, alt, cmd, meta, or a list (inherits shortcut_modifiers by default)
   # Applies to <modifier>+t (new), <modifier>+n (next), <modifier>+p (prev), <modifier>+w (close), <modifier>+1-9 (switch)
-  modifier: ctrl
+  # modifier: ctrl
   # Optional per-action shortcut overrides (use 'none' to disable an action)
   # shortcuts:
   #   new: ctrl+t

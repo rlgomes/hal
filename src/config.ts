@@ -95,14 +95,14 @@ export interface DiagnosticsConfig {
   enabled?: boolean
   auto_diagnose?: boolean
   autoDiagnose?: boolean
-  shortcut?: string
+  shortcut?: string | string[]
   [key: string]: unknown
 }
 
 export interface ResolvedDiagnosticsConfig {
   enabled: boolean
   autoDiagnose: boolean
-  shortcut?: string
+  shortcut?: string | string[]
 }
 
 export function getDiagnosticsConfig(config?: Config | DiagnosticsConfig): ResolvedDiagnosticsConfig {
@@ -364,11 +364,11 @@ interface StatusBarConfig {
 export type TabModifier = 'ctrl' | 'alt' | 'cmd' | 'meta'
 
 interface TabShortcutsConfig {
-  new?: string
-  next?: string
-  prev?: string
-  previous?: string
-  close?: string
+  new?: string | string[]
+  next?: string | string[]
+  prev?: string | string[]
+  previous?: string | string[]
+  close?: string | string[]
 }
 
 export interface TabsConfig {
@@ -542,7 +542,9 @@ export interface Config {
   ollamaHost?: string
   ollama?: OllamaConfig
   showThinking?: boolean
-  shortcut?: string
+  shortcut?: string | string[]
+  shortcut_modifiers?: string | string[]
+  shortcutModifiers?: string | string[]
   status_bar_position?: StatusBarPosition
   statusBarPosition?: StatusBarPosition
   status_bar?: StatusBarConfig
@@ -606,26 +608,187 @@ function parseTabModifiers(raw?: string | string[]): TabModifier[] {
 }
 
 function parseTabActionShortcut(
-  raw: string | undefined,
+  raw: string | string[] | undefined,
   defaultKey: string,
   defaultModifiers: TabModifier[]
 ): ResolvedTabShortcut | null {
   if (raw === undefined || raw === null) {
     return defaultModifiers.length > 0 ? { modifiers: [...defaultModifiers], key: defaultKey } : null
   }
-  const trimmed = raw.trim().toLowerCase()
-  if (!trimmed || trimmed === 'none' || trimmed === 'disabled' || trimmed === 'off') {
+  const items = Array.isArray(raw) ? raw : [raw]
+  if (items.length === 0) {
     return null
   }
-  const plusIdx = trimmed.lastIndexOf('+')
-  if (plusIdx > 0 && plusIdx < trimmed.length - 1) {
-    const mod = normalizeTabModifier(trimmed.slice(0, plusIdx))
-    const key = trimmed.slice(plusIdx + 1).trim()
-    if (mod && key.length === 1) {
-      return { modifiers: [mod], key }
+  const modifiers: TabModifier[] = []
+  let resolvedKey: string | null = null
+  let explicitlyDisabled = false
+
+  for (const item of items) {
+    if (typeof item !== 'string') continue
+    const trimmed = item.trim().toLowerCase()
+    if (!trimmed || trimmed === 'none' || trimmed === 'disabled' || trimmed === 'off') {
+      explicitlyDisabled = true
+      continue
+    }
+    const plusIdx = trimmed.lastIndexOf('+')
+    if (plusIdx > 0 && plusIdx < trimmed.length - 1) {
+      const mod = normalizeTabModifier(trimmed.slice(0, plusIdx))
+      const key = trimmed.slice(plusIdx + 1).trim()
+      if (mod && key.length === 1) {
+        if (!resolvedKey) {
+          resolvedKey = key
+        }
+        if (key === resolvedKey && !modifiers.includes(mod)) {
+          modifiers.push(mod)
+        }
+      }
     }
   }
+
+  if (resolvedKey && modifiers.length > 0) {
+    return { modifiers, key: resolvedKey }
+  }
+  if (explicitlyDisabled) {
+    return null
+  }
   return defaultModifiers.length > 0 ? { modifiers: [...defaultModifiers], key: defaultKey } : null
+}
+
+export function getShortcutModifiers(config?: Config): TabModifier[] {
+  const raw = config?.shortcutModifiers ?? config?.shortcut_modifiers
+  return parseTabModifiers(raw)
+}
+
+export function expandShortcutBindings(
+  shortcut?: string | string[],
+  modifiers?: TabModifier[]
+): string[] {
+  if (shortcut === undefined || shortcut === null) {
+    return []
+  }
+  const items = Array.isArray(shortcut) ? shortcut : [shortcut]
+  const bindings: string[] = []
+
+  for (const item of items) {
+    if (typeof item !== 'string') continue
+    const trimmed = item.trim().toLowerCase()
+    if (!trimmed || trimmed === 'none' || trimmed === 'disabled' || trimmed === 'off') {
+      continue
+    }
+    const plusIdx = trimmed.lastIndexOf('+')
+    if (plusIdx === -1 || plusIdx >= trimmed.length - 1) {
+      continue
+    }
+    const modRaw = trimmed.slice(0, plusIdx)
+    const keyPart = trimmed.slice(plusIdx + 1).trim()
+    const key = keyPart === '@' ? 'space' : keyPart
+    const mod = normalizeTabModifier(modRaw)
+    if (!mod || !key) {
+      continue
+    }
+    const targetModifiers = (
+      !Array.isArray(shortcut) &&
+      modifiers &&
+      modifiers.length > 0 &&
+      mod === DEFAULT_TAB_MODIFIER
+    )
+      ? modifiers
+      : [mod]
+
+    for (const targetMod of targetModifiers) {
+      const normalized = `${targetMod}+${key}`
+      if (!bindings.includes(normalized)) {
+        bindings.push(normalized)
+      }
+    }
+  }
+
+  return bindings
+}
+
+const KEY_ALT_MASK = 2
+const KEY_CTRL_MASK = 4
+const KEY_SUPER_MASK = 8
+const KEY_META_MASK = 32
+const KEY_IGNORED_MODIFIER_BITS = 1 | 64 | 128
+
+function decodeProtocolModifier(modifier: number): TabModifier | null {
+  if (modifier <= 1) return null
+  const bits = (modifier - 1) & ~KEY_IGNORED_MODIFIER_BITS
+  if (bits === KEY_CTRL_MASK) return 'ctrl'
+  if (bits === KEY_ALT_MASK) return 'alt'
+  if (bits === KEY_SUPER_MASK) return 'cmd'
+  if (bits === KEY_META_MASK) return 'meta'
+  return null
+}
+
+function decodeCodepointKey(code: number): string | null {
+  if (code >= 65 && code <= 90) {
+    return String.fromCharCode(code + 32)
+  }
+  if (code >= 32 && code <= 126) {
+    return String.fromCharCode(code)
+  }
+  return null
+}
+
+export function decodeKeyInput(chunk: string): { modifier: TabModifier; key: string } | null {
+  // eslint-disable-next-line no-control-regex
+  const kittyMatch = chunk.match(/^\x1b\[(\d+)(?::\d*)*;(\d+)(?::(\d+))?u$/)
+  // eslint-disable-next-line no-control-regex
+  const modOtherMatch = chunk.match(/^\x1b\[27;(\d+);(\d+)~$/)
+
+  if (chunk.length === 1) {
+    const code = chunk.charCodeAt(0)
+    if (code === 0) {
+      return { modifier: 'ctrl', key: ' ' }
+    }
+    if (code >= 1 && code <= 26) {
+      return { modifier: 'ctrl', key: String.fromCharCode(code + 96) }
+    }
+  }
+
+  if (chunk.length === 2 && chunk[0] === '\x1b') {
+    return { modifier: 'alt', key: chunk[1].toLowerCase() }
+  }
+
+  if (kittyMatch) {
+    const code = parseInt(kittyMatch[1], 10)
+    const modifier = parseInt(kittyMatch[2], 10)
+    const event = kittyMatch[3]
+    const decodedModifier = decodeProtocolModifier(modifier)
+    const decodedKey = decodeCodepointKey(code)
+    if (event === '3' || !decodedModifier || !decodedKey) {
+      return null
+    }
+    return { modifier: decodedModifier, key: decodedKey }
+  }
+
+  if (modOtherMatch) {
+    const modifier = parseInt(modOtherMatch[1], 10)
+    const code = parseInt(modOtherMatch[2], 10)
+    const decodedModifier = decodeProtocolModifier(modifier)
+    const decodedKey = decodeCodepointKey(code)
+    if (!decodedModifier || !decodedKey) {
+      return null
+    }
+    return { modifier: decodedModifier, key: decodedKey }
+  }
+
+  return null
+}
+
+export function matchesShortcutInput(chunk: string, bindings: string[]): boolean {
+  if (bindings.length === 0) {
+    return false
+  }
+  const decoded = decodeKeyInput(chunk)
+  if (!decoded) {
+    return false
+  }
+  const normalizedKey = decoded.key === ' ' ? 'space' : decoded.key
+  const candidate = `${decoded.modifier}+${normalizedKey}`
+  return bindings.includes(candidate)
 }
 
 export function getTabsConfig(config?: Config | TabsConfig): ResolvedTabsConfig {
@@ -634,6 +797,8 @@ export function getTabsConfig(config?: Config | TabsConfig): ResolvedTabsConfig 
     'tabModifier' in config ||
     'tab_modifier' in config ||
     'shortcut' in config ||
+    'shortcutModifiers' in config ||
+    'shortcut_modifiers' in config ||
     'model' in config
   ))
   const tabs: TabsConfig = isRootConfig
@@ -641,7 +806,12 @@ export function getTabsConfig(config?: Config | TabsConfig): ResolvedTabsConfig 
     : ((config as TabsConfig) || {})
   const rawModifiers = tabs.modifier ??
     tabs.modifiers ??
-    (isRootConfig ? ((config as Config).tabModifier ?? (config as Config).tab_modifier) : undefined)
+    (isRootConfig
+      ? ((config as Config).tabModifier ??
+        (config as Config).tab_modifier ??
+        (config as Config).shortcutModifiers ??
+        (config as Config).shortcut_modifiers)
+      : undefined)
   const modifiers = parseTabModifiers(rawModifiers)
   const shortcuts = tabs.shortcuts || {}
 
@@ -689,15 +859,20 @@ function formatResolvedTabShortcut(shortcut: ResolvedTabShortcut | null): string
 }
 
 export function formatShortcutsMenu(options: {
-  shortcut?: string
-  diagnosticsShortcut?: string
+  shortcut?: string | string[]
+  diagnosticsShortcut?: string | string[]
+  shortcutModifiers?: TabModifier[]
   tabsConfig: ResolvedTabsConfig
   configPath?: string
 }): string {
-  const { shortcut, diagnosticsShortcut, tabsConfig, configPath } = options
-  const chatShortcutLabel = formatShortcutString(shortcut)
-  const diagShortcutLabel = diagnosticsShortcut && diagnosticsShortcut.trim().toLowerCase() !== 'none'
-    ? formatShortcutString(diagnosticsShortcut)
+  const { shortcut, diagnosticsShortcut, shortcutModifiers, tabsConfig, configPath } = options
+  const expandedChat = expandShortcutBindings(shortcut, shortcutModifiers)
+  const chatShortcutLabel = expandedChat.length > 0
+    ? expandedChat.map(formatShortcutString).join(' / ')
+    : 'disabled'
+  const expandedDiag = expandShortcutBindings(diagnosticsShortcut, shortcutModifiers)
+  const diagShortcutLabel = expandedDiag.length > 0
+    ? expandedDiag.map(formatShortcutString).join(' / ')
     : null
   const modifierSummary = tabsConfig.modifiers.length > 0
     ? tabsConfig.modifiers.join(', ')

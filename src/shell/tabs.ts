@@ -60,6 +60,7 @@ import {
   ResolvedTabsConfig,
   ScrollMode,
   TabModifier,
+  decodeKeyInput,
   getScrollMode,
   getSessionsConfig,
   getTabsConfig,
@@ -99,32 +100,6 @@ export function formatTabLabel(
   return label
 }
 
-const TAB_KEY_ALT_MASK = 2
-const TAB_KEY_CTRL_MASK = 4
-const TAB_KEY_SUPER_MASK = 8
-const TAB_KEY_META_MASK = 32
-const TAB_KEY_IGNORED_MODIFIER_BITS = 1 | 64 | 128
-
-function decodeTabShortcutModifier(modifier: number): TabModifier | null {
-  if (modifier <= 1) return null
-  const bits = (modifier - 1) & ~TAB_KEY_IGNORED_MODIFIER_BITS
-  if (bits === TAB_KEY_CTRL_MASK) return 'ctrl'
-  if (bits === TAB_KEY_ALT_MASK) return 'alt'
-  if (bits === TAB_KEY_SUPER_MASK) return 'cmd'
-  if (bits === TAB_KEY_META_MASK) return 'meta'
-  return null
-}
-
-function decodeCodepointKey(code: number): string | null {
-  if (code >= 65 && code <= 90) {
-    return String.fromCharCode(code + 32)
-  }
-  if (code >= 32 && code <= 126) {
-    return String.fromCharCode(code)
-  }
-  return null
-}
-
 function matchTabAction(
   modifier: TabModifier,
   key: string,
@@ -155,49 +130,11 @@ export function parseTabShortcut(
   tabsConfig?: ResolvedTabsConfig
 ): TabShortcutAction | null {
   const config = tabsConfig ?? getTabsConfig()
-  // eslint-disable-next-line no-control-regex
-  const kittyMatch = chunk.match(/^\x1b\[(\d+)(?::\d*)*;(\d+)(?::(\d+))?u$/)
-  // eslint-disable-next-line no-control-regex
-  const modOtherMatch = chunk.match(/^\x1b\[27;(\d+);(\d+)~$/)
-
-  if (chunk.length === 1) {
-    const code = chunk.charCodeAt(0)
-    if (code >= 1 && code <= 26) {
-      const key = String.fromCharCode(code + 96)
-      return matchTabAction('ctrl', key, config)
-    }
+  const decoded = decodeKeyInput(chunk)
+  if (!decoded) {
+    return null
   }
-
-  if (chunk.length === 2 && chunk[0] === '\x1b') {
-    const key = chunk[1].toLowerCase()
-    return matchTabAction('alt', key, config)
-  }
-
-  // Kitty keyboard protocol (\x1b[<codepoint>;<mod>u) and xterm modifyOtherKeys (\x1b[27;<mod>;<codepoint>~)
-  if (kittyMatch) {
-    const code = parseInt(kittyMatch[1], 10)
-    const modifier = parseInt(kittyMatch[2], 10)
-    const event = kittyMatch[3]
-    const decodedModifier = decodeTabShortcutModifier(modifier)
-    const decodedKey = decodeCodepointKey(code)
-    if (event === '3' || !decodedModifier || !decodedKey) {
-      return null
-    }
-    return matchTabAction(decodedModifier, decodedKey, config)
-  }
-
-  if (modOtherMatch) {
-    const modifier = parseInt(modOtherMatch[1], 10)
-    const code = parseInt(modOtherMatch[2], 10)
-    const decodedModifier = decodeTabShortcutModifier(modifier)
-    const decodedKey = decodeCodepointKey(code)
-    if (!decodedModifier || !decodedKey) {
-      return null
-    }
-    return matchTabAction(decodedModifier, decodedKey, config)
-  }
-
-  return null
+  return matchTabAction(decoded.modifier, decoded.key, config)
 }
 
 export function getTabKeyboardInitSequence(tabsConfig: ResolvedTabsConfig): string {
@@ -261,7 +198,8 @@ export class TabManager {
     this.persistentSession = persistentSession
     this.tabsConfig = getTabsConfig({
       tabs: options.tabs ?? config.tabs,
-      tabModifier: options.tabModifier ?? config.tabModifier ?? config.tab_modifier
+      tabModifier: options.tabModifier ?? config.tabModifier ?? config.tab_modifier,
+      shortcutModifiers: options.shortcutModifiers ?? config.shortcutModifiers ?? config.shortcut_modifiers
     })
     this.sessionsConfig = getSessionsConfig(options.sessions ?? config.sessions)
     this.scrollMode = options.scrollMode ?? getScrollMode(config)

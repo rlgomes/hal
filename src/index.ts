@@ -601,6 +601,7 @@ program
       const savedCwd = startup.session.saved?.cwd
       const tabManager = new TabManager({
         shortcut: config.shortcut,
+        shortcutModifiers: config.shortcutModifiers ?? config.shortcut_modifiers,
         permissions: config.permissions,
         security: config.security,
         statusBarPosition: getStatusBarPosition(config),
