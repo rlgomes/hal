@@ -831,7 +831,7 @@ describe('think execution', () => {
     async function* fakeStream() {
       yield {
         tool_call_chunks: [
-          { index: 0, name: 'update_skills', args: '{}' }
+          { index: 0, name: 'search_memory', args: '{"query":"test"}' }
         ]
       }
     }
@@ -841,7 +841,7 @@ describe('think execution', () => {
         turn++
         if (turn === 1) return fakeStream()
         async function* finalStream() {
-          yield { content: 'Skills updated.' }
+          yield { content: 'Memory searched.' }
         }
         return finalStream()
       })
@@ -855,7 +855,7 @@ describe('think execution', () => {
     } as unknown as LLM
     brain.llm = mockLLM
 
-    const responses = await collectResponses(brain.think('update skills'))
+    const responses = await collectResponses(brain.think('search memory for test'))
     expect(responses.some(r => (r as { type: string }).type === 'content')).toBe(true)
   })
 
