@@ -74,7 +74,7 @@ describe('recipes', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true })
   })
 
-  it('normalizes names and extracts/resolves <param> slots', () => {
+  it('normalizes names and extracts/resolves <param> slots', async () => {
     expect(normalizeRecipeName('Upgrade Brew Packages!')).toBe('upgrade-brew-packages')
     expect(extractRecipeParams('make deploy ENV=<env> SERVICE=<service> TARGET=<env>')).toEqual(['env', 'service'])
 
@@ -90,6 +90,35 @@ describe('recipes', () => {
     const resolved = resolveRecipeCommand(recipe, { env: 'prod', service: 'api' })
     expect(resolved.missingParams).toEqual([])
     expect(resolved.command).toBe('make deploy ENV=prod SERVICE=api')
+
+    const injected = resolveRecipeCommand(recipe, { env: 'prod; rm -rf /', service: "a'b" })
+    expect(injected.command).toBe("make deploy ENV='prod; rm -rf /' SERVICE='a'\\''b'")
+
+    const manager = new RecipeManager()
+    const deniedTools = Object.fromEntries(getRecipeTools({
+      recipeManager: manager,
+      interaction: {
+        ask: async () => null,
+        confirm: async () => false,
+        write: () => {},
+        writeLine: () => {}
+      }
+    }).map(t => [t.name, t]))
+    await expect(deniedTools.save_recipe.invoke({
+      name: 'bad',
+      description: 'bad',
+      command: 'rm -rf /'
+    })).rejects.toThrow(/Refused to save recipe/)
+    const downgraded = await deniedTools.save_recipe.invoke({
+      name: 'echo-test',
+      description: 'echo',
+      command: 'echo ok',
+      autoRun: true
+    })
+    expect(downgraded).toContain('[confirms before running]')
+
+    const autoTools = Object.fromEntries(getRecipeTools({ recipeManager: manager, autonomous: true }).map(t => [t.name, t]))
+    await expect(autoTools.save_recipe.invoke({ name: 'x', description: 'x', command: 'echo ok' })).rejects.toThrow(/autonomous mode/)
   })
 
   it('persists, finds, updates, and deletes recipes in recipes.yaml', () => {

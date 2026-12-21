@@ -1,3 +1,4 @@
+import * as crypto from 'crypto'
 import * as http from 'http'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js'
@@ -186,16 +187,30 @@ export function startHalMcpServer(options: McpServerOptions): Promise<RunningMcp
     return server
   }
 
+  const expectedAuth = Buffer.from(`Bearer ${options.token}`, 'utf8')
+  const isAuthorized = (authHeader: string | undefined): boolean => {
+    if (!authHeader) return false
+    const provided = Buffer.from(authHeader, 'utf8')
+    if (provided.length !== expectedAuth.length) return false
+    return crypto.timingSafeEqual(provided, expectedAuth)
+  }
+
   const httpServer = http.createServer(async (req, res) => {
     const host = req.headers['host'] || ''
-    if (!host.startsWith('127.0.0.1:') && !host.startsWith('localhost:')) {
+    if (!/^(127\.0\.0\.1|localhost):\d+$/.test(host)) {
       res.writeHead(403, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify({ error: 'Forbidden host header' }))
       return
     }
 
-    const authHeader = req.headers['authorization']
-    if (authHeader !== `Bearer ${options.token}`) {
+    const origin = req.headers['origin']
+    if (origin && !/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(origin)) {
+      res.writeHead(403, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: 'Forbidden origin header' }))
+      return
+    }
+
+    if (!isAuthorized(req.headers['authorization'])) {
       res.writeHead(401, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify({ error: 'Unauthorized' }))
       return

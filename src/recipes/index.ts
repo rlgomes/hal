@@ -105,6 +105,13 @@ export function extractRecipeParams(command: string): string[] {
   return params
 }
 
+function quoteRecipeParam(value: string): string {
+  if (/^[a-zA-Z0-9_./:@-]+$/.test(value)) {
+    return value
+  }
+  return `'${value.replace(/'/g, "'\\''")}'`
+}
+
 export function resolveRecipeCommand(
   recipe: Recipe,
   params: Record<string, string> = {}
@@ -119,7 +126,7 @@ export function resolveRecipeCommand(
       }
       return fullMatch
     }
-    return String(value)
+    return quoteRecipeParam(String(value))
   })
 
   for (const param of requiredParams) {

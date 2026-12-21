@@ -12,7 +12,7 @@ import {
   InteractionHandler,
   ConsoleInteractionHandler
 } from '../interaction'
-import { SecurityAgent } from '../security'
+import { SecurityAgent, checkCommandSecurity } from '../security'
 import {
   getSecurityConfig,
   loadConfig
@@ -35,8 +35,26 @@ export function getRecipeTools(context: RecipeToolContext = {}) {
 
   const saveRecipeTool = tool(
     async ({ name, description, command, autoRun }) => {
+      if (context.autonomous) {
+        throw new Error('Saving recipes is disabled in autonomous mode.')
+      }
+      const securityReport = checkCommandSecurity(command, loadConfig(context.configPath))
+      if (!securityReport.isSafe) {
+        const reason = securityReport.warningSummary || 'flagged by security check'
+        throw new Error(`Refused to save recipe "${name}": ${reason}`)
+      }
+      let effectiveAutoRun = Boolean(autoRun)
+      if (effectiveAutoRun && context.interaction) {
+        const confirmed = await context.interaction.confirm(
+          `Allow recipe "${name}" to auto-run "${command}" without confirmation?`,
+          false
+        )
+        if (!confirmed) {
+          effectiveAutoRun = false
+        }
+      }
       const manager = getManager()
-      const saved = manager.save({ name, description, command, autoRun })
+      const saved = manager.save({ name, description, command, autoRun: effectiveAutoRun })
       const paramsInfo = saved.params && saved.params.length > 0
         ? ` (params: ${saved.params.map(p => `<${p}>`).join(', ')})`
         : ''

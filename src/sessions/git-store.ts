@@ -241,13 +241,20 @@ export class GitSessionStore implements SessionStore {
       fs.rmSync(this.cacheDir, { recursive: true, force: true })
     }
 
+    if (!this.repoUrl || this.repoUrl.startsWith('-')) {
+      throw new Error(`Invalid git repository URL: "${this.repoUrl}"`)
+    }
+    if (!this.branch || this.branch.startsWith('-')) {
+      throw new Error(`Invalid git branch name: "${this.branch}"`)
+    }
+
     try {
-      await this.runGit(['clone', '--branch', this.branch, this.repoUrl, this.cacheDir])
+      await this.runGit(['clone', '--branch', this.branch, '--', this.repoUrl, this.cacheDir])
     } catch {
       if (fs.existsSync(this.cacheDir)) {
         fs.rmSync(this.cacheDir, { recursive: true, force: true })
       }
-      await this.runGit(['clone', this.repoUrl, this.cacheDir])
+      await this.runGit(['clone', '--', this.repoUrl, this.cacheDir])
       await this.runGit(['checkout', '-B', this.branch], this.cacheDir)
     }
   }

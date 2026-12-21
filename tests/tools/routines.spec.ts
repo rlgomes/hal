@@ -76,6 +76,17 @@ steps:
       id: 'test-routine',
       content
     })
+    expect(result).toContain('Routine successfully saved')
+
+    const deniedSave = getRoutineTools({
+      interaction: {
+        ask: async () => null,
+        confirm: async () => false,
+        write: () => {},
+        writeLine: () => {}
+      }
+    }).find(t => t.name === 'save_routine')!
+    expect(await deniedSave.invoke({ id: 'test-routine', content })).toContain('Cancelled')
 
     const expectedPath = path.join(tmpDir, 'routines', 'test-routine', 'ROUTINE.md')
     expect(result).toBe(`Routine successfully saved to ${expectedPath}`)

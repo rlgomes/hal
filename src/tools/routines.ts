@@ -168,6 +168,18 @@ export function getRoutineTools(context?: { interaction?: InteractionHandler, au
 
   const saveRoutineTool = tool(
     async ({ id, content }) => {
+      if (context?.autonomous) {
+        throw new Error('Saving routines is disabled in autonomous mode.')
+      }
+      if (context?.interaction) {
+        const confirmed = await context.interaction.confirm(
+          `Save routine "${id}" to run on schedule?`,
+          false
+        )
+        if (!confirmed) {
+          return `Cancelled: did not save routine "${id}".`
+        }
+      }
       const savedPath = saveRoutine(id, content)
       return `Routine successfully saved to ${savedPath}`
     },

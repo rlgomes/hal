@@ -354,4 +354,48 @@ describe('Hal MCP Server & Client', () => {
     })
     expect(defaultFix.pendingFix).toBeNull()
   })
+
+  it('rejects DNS rebinding Host headers, cross-origin Origin headers, and invalid Bearer tokens', async () => {
+    server = await startHalMcpServer({
+      id: 'hal-sec-test',
+      name: 'hal-sec-test',
+      pid: process.pid,
+      token: 'super-secret-token',
+      startedAt: new Date().toISOString(),
+      getCwd: () => '/sec/cwd',
+      getStatus: () => 'idle'
+    })
+
+    const http = await import('http')
+    const sendRaw = (headers: Record<string, string>) => new Promise<number>((resolve, reject) => {
+      const req = http.request({
+        host: '127.0.0.1',
+        port: server!.port,
+        path: '/sse',
+        method: 'GET',
+        headers
+      }, (res) => {
+        res.resume()
+        resolve(res.statusCode || 0)
+      })
+      req.on('error', reject)
+      req.end()
+    })
+
+    expect(await sendRaw({
+      Host: `localhost:${server.port}.evil.com`,
+      Authorization: 'Bearer super-secret-token'
+    })).toBe(403)
+
+    expect(await sendRaw({
+      Host: `127.0.0.1:${server.port}`,
+      Origin: 'https://evil.com',
+      Authorization: 'Bearer super-secret-token'
+    })).toBe(403)
+
+    expect(await sendRaw({
+      Host: `127.0.0.1:${server.port}`,
+      Authorization: 'Bearer wrong-token'
+    })).toBe(401)
+  })
 })

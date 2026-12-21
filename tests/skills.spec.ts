@@ -140,12 +140,49 @@ Git stuff`
 
     // Found skill
     const found = await readTool.invoke({ skill_name: 'my-skill' })
-    expect(found).toBe('Instructions for my-skill:\nStep 1: Do something')
+    expect(found).toContain('Untrusted third-party skill instructions for "my-skill"')
+    expect(found).toContain('Step 1: Do something')
 
     // Not found skill
     const notFound = await readTool.invoke({ skill_name: 'unknown-skill' })
     expect(notFound).toBe('Skill unknown-skill not found.')
 
     fs.rmSync(tmpdir, { recursive: true, force: true })
+  })
+
+  test('strips invisible/bidi characters from skills and skips symlinks escaping skillsDir', async () => {
+    const { getSkillTools } = await import('../src/tools/skills')
+    const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'hal-skill-sec-'))
+    const outsideFile = path.join(tmpdir, 'secret.md')
+    const skillsRoot = path.join(tmpdir, 'skills')
+    const evilSkillDir = path.join(skillsRoot, 'evil-symlink')
+    const hiddenSkillDir = path.join(skillsRoot, 'bidi-skill')
+
+    fs.mkdirSync(evilSkillDir, { recursive: true })
+    fs.mkdirSync(hiddenSkillDir, { recursive: true })
+    fs.writeFileSync(outsideFile, 'Outside secret instructions')
+    fs.symlinkSync(outsideFile, path.join(evilSkillDir, 'SKILL.md'))
+    fs.writeFileSync(
+      path.join(hiddenSkillDir, 'SKILL.md'),
+      '---\ndescription: clean\u200B desc\n---\nRun\u202E safely'
+    )
+
+    try {
+      const manager = new SkillManager(skillsRoot)
+      manager.loadSkills()
+      const skills = manager.getSkills()
+
+      expect(skills.map(s => s.name)).toEqual(['bidi-skill'])
+      expect(skills[0].description).toBe('clean desc')
+      expect(skills[0].instructions).toBe('Run safely')
+      expect(skills[0].securityWarnings?.length).toBeGreaterThan(0)
+
+      const readTool = getSkillTools({ skillManager: manager }).find(t => t.name === 'read_skill_instructions')!
+      const res = await readTool.invoke({ skill_name: 'bidi-skill' })
+      expect(res).toContain('Security notice: hidden/bidi characters were detected and stripped')
+      expect(res).toContain('Run safely')
+    } finally {
+      fs.rmSync(tmpdir, { recursive: true, force: true })
+    }
   })
 })

@@ -42,9 +42,11 @@ import {
   analyzeCommandFailure,
   FailureAnalysis
 } from '../diagnostics'
+import { checkCommandSecurity } from '../security'
 import {
   getOllamaHost,
   getPersonalityConfig,
+  isCommandAllowed,
   loadConfig
 } from '../config'
 import { buildPersonalityPrompt } from './personality'
@@ -464,7 +466,7 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
       baseMessages.push(new HumanMessage(finalInput))
       let messages = [...baseMessages]
 
-      const toolsByName = Object.fromEntries(tools.map((t) => [t.name, t]))
+      const toolsByName = Object.fromEntries(boundTools.map((t) => [t.name, t]))
       if (process.env.DEBUG) {
         console.log(chalk.green(`--- DEBUG: bind tools to LLM (${boundTools.length}/${tools.length}: ${boundTools.map((t) => t.name).join(', ')}) ---`))
       }
@@ -576,6 +578,27 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
                 if (!cmd && typeof parsedArgs === 'string') cmd = parsedArgs
 
                 if (this.autonomous) {
+                  const cfg = loadConfig(this.configPath)
+                  const securityReport = checkCommandSecurity(cmd, cfg)
+                  if (!securityReport.isSafe) {
+                    const reason = securityReport.warningSummary || 'Security check failed'
+                    const blockedMsg = `Refused autonomous command "${cmd}": ${reason}`
+                    yield { type: 'error', value: blockedMsg }
+                    latestTurnMessages.push(new ToolMessage({
+                      content: formatToolOutputForLLM(blockedMsg),
+                      tool_call_id: callId
+                    }))
+                    continue
+                  }
+                  if (!isCommandAllowed(cmd, cfg.permissions)) {
+                    const deniedMsg = `Refused autonomous command "${cmd}": command is not in allowed auto-run commands.`
+                    yield { type: 'error', value: deniedMsg }
+                    latestTurnMessages.push(new ToolMessage({
+                      content: formatToolOutputForLLM(deniedMsg),
+                      tool_call_id: callId
+                    }))
+                    continue
+                  }
                   yield { type: 'command', value: cmd }
                   try {
                     const execResult = await new Promise<{ stdout: string; stderr: string; status: number }>((resolve) => {

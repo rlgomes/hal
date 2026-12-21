@@ -93,4 +93,38 @@ describe('Permission Tools', () => {
     const listAfterRemove = await toolsByName.list_blocked_commands.invoke({})
     expect(listAfterRemove).toBe('No blocked commands configured in settings.')
   })
+
+  it('refuses dangerous allowlist entries, autonomous mutations, and unconfirmed interactive changes', async () => {
+    const autoTools = Object.fromEntries(getPermissionTools({ configPath: tempConfigFile, autonomous: true }).map(t => [t.name, t]))
+    await expect(autoTools.add_allowed_command.invoke({ command: 'git status' })).rejects.toThrow(/autonomous mode/)
+    await expect(autoTools.add_blocked_command.invoke({ command: 'ls' })).rejects.toThrow(/autonomous mode/)
+
+    const deniedTools = Object.fromEntries(getPermissionTools({
+      configPath: tempConfigFile,
+      interaction: {
+        ask: async () => null,
+        confirm: async () => false,
+        write: () => {},
+        writeLine: () => {}
+      }
+    }).map(t => [t.name, t]))
+
+    await expect(deniedTools.add_allowed_command.invoke({ command: 'rm -rf /' })).rejects.toThrow(/Refused to allow/)
+    expect(await deniedTools.add_allowed_command.invoke({ command: 'git status' })).toContain('Cancelled')
+    expect(await deniedTools.remove_allowed_command.invoke({ command: 'git status' })).toContain('Cancelled')
+    expect(await deniedTools.add_blocked_command.invoke({ command: 'rm -rf /' })).toContain('Cancelled')
+    expect(await deniedTools.remove_blocked_command.invoke({ command: 'rm -rf /' })).toContain('Cancelled')
+
+    const approvedTools = Object.fromEntries(getPermissionTools({
+      configPath: tempConfigFile,
+      interaction: {
+        ask: async () => 'y',
+        confirm: async () => true,
+        write: () => {},
+        writeLine: () => {}
+      }
+    }).map(t => [t.name, t]))
+    expect(await approvedTools.add_allowed_command.invoke({ command: 'git status' })).toContain('Added "git status"')
+    expect(await approvedTools.remove_allowed_command.invoke({ command: 'git status' })).toContain('Removed "git status"')
+  })
 })

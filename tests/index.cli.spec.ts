@@ -400,6 +400,23 @@ describe('hal CLI index.ts coverage', () => {
       expect(purgedAll.status).toBe(0)
       expect(purgedAll.stdout).toContain('Purged 1 local session(s): recent-cli-sess')
       expect(fs.existsSync(path.join(sessionsDir, 'recent-cli-sess'))).toBe(false)
+
+      // Active session is skipped and empty purge prints clear message
+      writeSession('active-cli-sess', oldDate)
+      fs.writeFileSync(path.join(sessionsDir, 'active-cli-sess', 'active.pid'), String(process.pid))
+      const skippedRes = runHalCli(['--config', configDir, 'sessions', 'purge', '--days', '7'], { env })
+      expect(skippedRes.status).toBe(0)
+      expect(skippedRes.stdout).toContain('No local sessions matched purge criteria (skipped 1 active)')
+
+      // Default retention_days applies when --days/--all are omitted
+      const defaultPurge = runHalCli(['--config', configDir, 'sessions', 'purge'], { env })
+      expect(defaultPurge.status).toBe(0)
+      expect(defaultPurge.stdout).toContain('No local sessions matched purge criteria')
+
+      // --remote without configured store exits 1
+      const noStoreRemote = runHalCli(['--config', configDir, 'sessions', 'purge', '--remote'], { env })
+      expect(noStoreRemote.status).toBe(1)
+      expect(noStoreRemote.stderr).toContain('No remote session store configured')
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true })
     }

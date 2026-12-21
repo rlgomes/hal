@@ -82,9 +82,26 @@ function writeManifestAtomically(manifestPath: string, manifest: SessionManifest
   fs.renameSync(tmpPath, manifestPath)
 }
 
+const SAFE_MANIFEST_ID_REGEX = /^[a-zA-Z0-9._-]+$/
+
+function getManifestPath(id: string): string | null {
+  if (!id || id.includes('..') || !SAFE_MANIFEST_ID_REGEX.test(id)) {
+    return null
+  }
+  const sessionsDir = path.resolve(getSessionsDir())
+  const resolved = path.resolve(sessionsDir, `${id}.json`)
+  if (!resolved.startsWith(sessionsDir + path.sep)) {
+    return null
+  }
+  return resolved
+}
+
 export function registerSession(manifest: SessionManifest): void {
   const sessionsDir = getSessionsDir()
-  const manifestPath = path.join(sessionsDir, `${manifest.id}.json`)
+  const manifestPath = getManifestPath(manifest.id)
+  if (!manifestPath) {
+    throw new Error(`Invalid session id: "${manifest.id}"`)
+  }
 
   if (!fs.existsSync(sessionsDir)) {
     fs.mkdirSync(sessionsDir, { recursive: true, mode: 0o700 })
@@ -94,18 +111,18 @@ export function registerSession(manifest: SessionManifest): void {
 }
 
 export function unregisterSession(id: string): void {
-  const manifestPath = path.join(getSessionsDir(), `${id}.json`)
-  if (fs.existsSync(manifestPath)) {
+  const manifestPath = getManifestPath(id)
+  if (manifestPath && fs.existsSync(manifestPath)) {
     fs.unlinkSync(manifestPath)
   }
 }
 
 export function updateSessionCwd(id: string, cwd: string): void {
-  const manifestPath = path.join(getSessionsDir(), `${id}.json`)
+  const manifestPath = getManifestPath(id)
   let raw = ''
   let manifest: SessionManifest
 
-  if (!fs.existsSync(manifestPath)) {
+  if (!manifestPath || !fs.existsSync(manifestPath)) {
     return
   }
 
@@ -120,11 +137,11 @@ export function updateSessionCwd(id: string, cwd: string): void {
 }
 
 export function getSessionManifest(id: string): SessionManifest | null {
-  const manifestPath = path.join(getSessionsDir(), `${id}.json`)
+  const manifestPath = getManifestPath(id)
   let raw = ''
   let manifest: SessionManifest
 
-  if (!fs.existsSync(manifestPath)) {
+  if (!manifestPath || !fs.existsSync(manifestPath)) {
     return null
   }
 
