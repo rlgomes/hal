@@ -893,11 +893,17 @@ export class TabManager {
     }
   }
 
-  private syncHoverCursorAt(col: number, row: number, active: ShellSession, forceWrite: boolean): void {
+  private syncHoverCursorAt(
+    col: number,
+    row: number,
+    active: ShellSession,
+    forceWrite: boolean,
+    hasLinkModifier: boolean
+  ): void {
     if (active.isPtyMouseTrackingEnabled()) return
     const hoveringClickable =
       active.getTabIndexAt(col, row) !== null ||
-      active.getLinkAtScreenPoint(col, row) !== null
+      (hasLinkModifier && active.getLinkAtScreenPoint(col, row) !== null)
     if (!forceWrite && hoveringClickable === this.isHoveringTab) return
     this.isHoveringTab = hoveringClickable
     if (this.transport.isTTY) {
@@ -921,15 +927,17 @@ export class TabManager {
       const isMotion = (button & 32) !== 0
       const isWheel = (button & 64) !== 0
       const baseButton = button & 0b11
+      const hasLinkModifier = (button & 24) !== 0
 
       if (isWheel) {
         return match
       }
 
-      // Hover motion (no button held): switch cursor to pointer over clickable tabs or links
+      // Hover motion (no button held): switch cursor to pointer over clickable tabs,
+      // or over links when Ctrl/Alt is held.
       if (isMotion && !isRelease && baseButton === 3) {
         if (!active.isPtyMouseTrackingEnabled()) {
-          this.syncHoverCursorAt(col, row, active, false)
+          this.syncHoverCursorAt(col, row, active, false, hasLinkModifier)
           consumed = true
           return ''
         }
@@ -958,14 +966,14 @@ export class TabManager {
       if (this.suppressTabBarMouseUntilRelease) {
         if (isRelease) {
           this.suppressTabBarMouseUntilRelease = false
-          this.syncHoverCursorAt(col, row, active, true)
+          this.syncHoverCursorAt(col, row, active, true, hasLinkModifier)
         }
         consumed = true
         return ''
       }
 
       if (isRelease) {
-        this.syncHoverCursorAt(col, row, active, true)
+        this.syncHoverCursorAt(col, row, active, true, hasLinkModifier)
       }
 
       return match

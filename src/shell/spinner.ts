@@ -346,12 +346,23 @@ export class Spinner {
   setShortcutHint(shortcut?: string) {
     if (!shortcut || shortcut === 'none') {
       this.shortcutHint = 'Ctrl + Space'
-    } else {
-      this.shortcutHint = shortcut
-        .split('+')
-        .map(part => part.charAt(0).toUpperCase() + part.slice(1))
-        .join(' + ')
+      return
     }
+    const formatPart = (part: string) => {
+      const trimmed = part.trim()
+      return trimmed.charAt(0).toUpperCase() + trimmed.slice(1)
+    }
+    const bindings = shortcut
+      .split(' / ')
+      .map(binding => binding.split('+').map(formatPart).filter(Boolean))
+      .filter(parts => parts.length > 0)
+
+    if (bindings.length > 1 && bindings.every(parts => parts.length === 2 && parts[1] === bindings[0][1])) {
+      this.shortcutHint = `${bindings.map(parts => parts[0]).join('/')} + ${bindings[0][1]}`
+      return
+    }
+
+    this.shortcutHint = bindings.map(parts => parts.join(' + ')).join(' / ')
   }
 
   getShortcutHint(): string {
