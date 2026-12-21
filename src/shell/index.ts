@@ -4069,11 +4069,12 @@ export class ShellSession implements InteractionHandler {
       }
 
       const hadVisible = Boolean(this.getActiveSelectionRange())
+      const hasLinkModifier = (ev.button & 24) !== 0
       this.selectionAnchor = point
       this.selectionEnd = point
       this.isSelecting = true
       this.selectionDragged = false
-      this.pendingLinkUrl = !this.inAlternateScreen
+      this.pendingLinkUrl = (!this.inAlternateScreen && hasLinkModifier)
         ? findLinkTargetAtBufferPoint(this.terminal, point.line, point.col, this.cachedCwd)
         : null
       return hadVisible

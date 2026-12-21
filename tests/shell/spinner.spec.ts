@@ -646,6 +646,11 @@ describe('spinner', () => {
       // Custom shortcut hint
       spinner.setShortcutHint('alt+h')
       expect(spinner.getShortcutHint()).toBe('Alt + H')
+      spinner.setShortcutHint('ctrl+space / alt+space')
+      expect(spinner.getShortcutHint()).toBe('Ctrl/Alt + Space')
+      spinner.setShortcutHint('ctrl+space / alt+h')
+      expect(spinner.getShortcutHint()).toBe('Ctrl + Space / Alt + H')
+      spinner.setShortcutHint('alt+h')
       spinner.idle(true)
       header = getLastRenderedHeader()
       expect(header.startsWith('━━ ⦿  Watching • <Alt + H> to chat')).toBe(true)
