@@ -43,6 +43,9 @@ export function shellQuote(arg: string): string {
 }
 
 export function buildSshArgs(profile: ResolvedRemoteProfile, remoteArgs: string[]): string[] {
+  if (!profile.host || profile.host.startsWith('-')) {
+    throw new Error(`Invalid SSH host: "${profile.host}"`)
+  }
   const args: string[] = ['-T']
   const remoteCommandParts: string[] = [profile.halBin]
 
@@ -65,7 +68,7 @@ export function buildSshArgs(profile: ResolvedRemoteProfile, remoteArgs: string[
     ? `export PATH="${DEFAULT_REMOTE_PATH_PREFIX}:$PATH" && exec ${quotedCmd}`
     : quotedCmd
 
-  args.push(profile.host, remoteCommand)
+  args.push('--', profile.host, remoteCommand)
   return args
 }
 

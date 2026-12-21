@@ -37,6 +37,25 @@ describe('skills tool errors', () => {
     await expect(installTool.invoke({ skill: '-g' })).rejects.toThrow(/Invalid skill identifier/)
     await expect(updateTool.invoke({ skill: 'owner/../evil' })).rejects.toThrow(/Invalid skill identifier/)
     await expect(removeTool.invoke({ skill: 'foo`id`' })).rejects.toThrow(/Invalid skill identifier/)
+
+    const autoTools = getSkillTools({
+      skillManager: {} as unknown as import('../../src/skills').SkillManager,
+      autonomous: true
+    })
+    await expect(autoTools.find(t => t.name === 'install_skill')!.invoke({ skill: 'owner/repo' })).rejects.toThrow(/autonomous mode/)
+    await expect(autoTools.find(t => t.name === 'update_skills')!.invoke({})).rejects.toThrow(/autonomous mode/)
+
+    const deniedTools = getSkillTools({
+      skillManager: {} as unknown as import('../../src/skills').SkillManager,
+      interaction: {
+        ask: async () => null,
+        confirm: async () => false,
+        write: () => {},
+        writeLine: () => {}
+      }
+    })
+    expect(await deniedTools.find(t => t.name === 'install_skill')!.invoke({ skill: 'owner/repo' })).toContain('Cancelled')
+    expect(await deniedTools.find(t => t.name === 'update_skills')!.invoke({})).toContain('Cancelled')
   })
 
   test('returns formatted error messages on exec failures', async () => {

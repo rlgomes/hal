@@ -315,4 +315,24 @@ describe('MCP Registry', () => {
     expect(getSessionManifest('hal-deadpid')).toBeNull()
     expect(fs.existsSync(deadPidPath)).toBe(false)
   })
+
+  it('rejects path traversal in session ids across registry helpers', () => {
+    const outsideJson = path.join(tmpDir, 'outside.json')
+    fs.writeFileSync(outsideJson, JSON.stringify({ id: 'outside' }), 'utf-8')
+
+    expect(getSessionManifest('../outside')).toBeNull()
+    expect(fs.existsSync(outsideJson)).toBe(true)
+    expect(() => unregisterSession('../outside')).not.toThrow()
+    expect(fs.existsSync(outsideJson)).toBe(true)
+    expect(() => updateSessionCwd('../outside', '/tmp')).not.toThrow()
+    expect(() => registerSession({
+      id: '../outside',
+      name: 'bad',
+      pid: process.pid,
+      port: 1234,
+      token: 'tok',
+      cwd: '/tmp',
+      startedAt: new Date().toISOString()
+    })).toThrow(/Invalid session id/)
+  })
 })

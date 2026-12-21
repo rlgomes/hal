@@ -50,6 +50,7 @@ describe('Skills CLI', () => {
     ] = await Promise.all([
       hal({
         args: ['--config', tmpConfigDir, 'install the skill vercel-labs/skills@find-skills'],
+        input: 'y\n',
         env: {
           HAL_MOCK_RULES: JSON.stringify([
             {

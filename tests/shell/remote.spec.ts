@@ -169,6 +169,7 @@ describe('remote SSH daemon support', () => {
         '-p', '2222',
         '-i', '/keys/id_ed25519',
         '-o', 'BatchMode=yes',
+        '--',
         'deploy@prod.example.com',
         '/opt/hal/bin/hal --config \'/srv/hal config\' bridge work'
       ])
@@ -184,9 +185,15 @@ describe('remote SSH daemon support', () => {
       )
       expect(defaultBinArgs).toEqual([
         '-T',
+        '--',
         'localhost',
         'export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:$HOME/.volta/bin:/opt/homebrew/bin:/home/linuxbrew/.linuxbrew/bin:/usr/local/bin:$PATH" && exec hal sessions --json'
       ])
+
+      expect(() => buildSshArgs(
+        { name: 'bad', host: '-oProxyCommand=evil', halBin: 'hal', sshOptions: [] },
+        ['sessions']
+      )).toThrow(/Invalid SSH host/)
     })
 
     it('parses local vs remote attach target specs unambiguously', () => {
