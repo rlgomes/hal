@@ -1,0 +1,42 @@
+src/mcp/registry.ts
+  h_f290e669d7cd1b 85-98,101-104,114-115,121,125,140,144
+src/recipes/index.ts
+  h_f290e669d7cd1b 108-114,129
+src/sessions/git-store.ts
+  h_f290e669d7cd1b 244-250,252,257
+src/shell/remote.ts
+  h_f290e669d7cd1b 46-48,71
+src/skills.ts
+  h_f290e669d7cd1b 7,14-26,44,54-64,71-72,79,82-93,96-102,105-112
+src/tools/recipes.ts
+  h_f290e669d7cd1b 15,38-55,57
+src/tools/routines.ts
+  h_f290e669d7cd1b 171-182
+src/tools/skills.ts
+  h_f290e669d7cd1b 8-28,91,115-117,158-161,230-237
+tests/mcp/registry.spec.ts
+  h_f290e669d7cd1b 318-337
+tests/recipes/recipes.spec.ts
+  h_f290e669d7cd1b 77,93-121
+tests/shell/remote.spec.ts
+  h_f290e669d7cd1b 172,188,192-196
+tests/shell/skills.spec.ts
+  h_f290e669d7cd1b 53
+tests/skills.spec.ts
+  h_f290e669d7cd1b 143-144,152-187
+tests/tools/routines.spec.ts
+  h_f290e669d7cd1b 79-89
+tests/tools/skills.error.spec.ts
+  h_f290e669d7cd1b 40-58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d46642327190cd9af17a58270c95e380c4013979",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
