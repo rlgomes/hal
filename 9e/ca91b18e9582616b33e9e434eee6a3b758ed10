@@ -1,0 +1,36 @@
+README.md
+  h_f290e669d7cd1b 109
+src/index.ts
+  h_f290e669d7cd1b 351-410
+src/shell/index.ts
+  h_f290e669d7cd1b 532,746-747,1747-1754,3683-3692,3696,3699-3700,3702-3704,3714
+src/shell/spinner.ts
+  h_f290e669d7cd1b 204-205,461,554-561,564,702-727,1287,1377,2375,2383,2406-2422,2425,2428-2429
+src/tools/router.ts
+  h_f290e669d7cd1b 94-95,144
+src/tools/shell.ts
+  h_f290e669d7cd1b 12,106-140,147-148
+tests/index.cli.spec.ts
+  h_f290e669d7cd1b 6,8,425-507
+tests/shell/shell.spec.ts
+  h_f290e669d7cd1b 385,1389,1398,1449,1458,1517,1522,1608-1611,1683,1947,1952,2042,2197,2269,2509-2560
+tests/shell/shell.unit.spec.ts
+  h_f290e669d7cd1b 1563-1577
+tests/shell/spinner.spec.ts
+  h_f290e669d7cd1b 57,73,84,96,102,109,116,123,164,172,182,193,233-234,240,252,270,282,286,290,299,304,309,631,638,656,912,995,1147,1152,1543,1548,1550,1555,1563,1691,1696,1698,1702-1708,1714,1725,1729-1752
+tests/shell/tabs.spec.ts
+  h_f290e669d7cd1b 337
+tests/tools/config-shell.unit.spec.ts
+  h_f290e669d7cd1b 120,128-129,148-155,163,168,180
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9eca91b18e9582616b33e9e434eee6a3b758ed10",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
