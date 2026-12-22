@@ -54,6 +54,17 @@ security:
   detect_homoglyphs: true
   detect_invisible: true
   detect_pastejacking: true
+  # Background CVE scanning using osv-scanner
+  # cve:
+  #   enabled: true
+  #   auto_start_service: true
+  #   interval_minutes: 60        # 60 = hourly, 1440 = daily
+  #   min_severity: high          # low | medium | high | critical
+  #   scan_workspace: true
+  #   scan_toolchain: true        # node, npm, typescript, python, git, docker
+  #   scan_brew: true             # brew packages on macOS/Linux
+  #   notify: true
+  #   ignored_cves: []
 
 # Diagnostics configuration (Automatic command failure assistance)
 diagnostics:

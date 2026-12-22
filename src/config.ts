@@ -29,6 +29,43 @@ export interface PermissionsConfig {
   [key: string]: unknown
 }
 
+export type CveSeverityLevel = 'low' | 'medium' | 'high' | 'critical'
+
+export interface CveSecurityConfig {
+  enabled?: boolean
+  auto_start_service?: boolean
+  autoStartService?: boolean
+  interval_minutes?: number
+  intervalMinutes?: number
+  min_severity?: CveSeverityLevel
+  minSeverity?: CveSeverityLevel
+  scan_workspace?: boolean
+  scanWorkspace?: boolean
+  scan_toolchain?: boolean
+  scanToolchain?: boolean
+  scan_brew?: boolean
+  scanBrew?: boolean
+  notify?: boolean
+  ignored_cves?: string[]
+  ignoredCves?: string[]
+  osv_scanner_path?: string
+  osvScannerPath?: string
+  [key: string]: unknown
+}
+
+export interface ResolvedCveSecurityConfig {
+  enabled: boolean
+  autoStartService: boolean
+  intervalMinutes: number
+  minSeverity: CveSeverityLevel
+  scanWorkspace: boolean
+  scanToolchain: boolean
+  scanBrew: boolean
+  notify: boolean
+  ignoredCves: string[]
+  osvScannerPath?: string
+}
+
 export interface SecurityConfig {
   enabled?: boolean
   alert_on_harmful?: boolean
@@ -43,6 +80,7 @@ export interface SecurityConfig {
   blockedCommands?: string[]
   dangerous_patterns?: string[]
   dangerousPatterns?: string[]
+  cve?: CveSecurityConfig
   [key: string]: unknown
 }
 
@@ -54,6 +92,49 @@ export interface ResolvedSecurityConfig {
   detectPastejacking: boolean
   blockedCommands: string[]
   dangerousPatterns: string[]
+}
+
+const VALID_CVE_SEVERITIES = new Set<CveSeverityLevel>(['low', 'medium', 'high', 'critical'])
+
+export function getCveSecurityConfig(config?: Config | SecurityConfig): ResolvedCveSecurityConfig {
+  const sec: SecurityConfig = (config && 'security' in config ? ((config as Config).security || {}) : (config as SecurityConfig || {}))
+  const cve: CveSecurityConfig = sec.cve || {}
+  const enabled = sec.enabled !== false && cve.enabled !== false
+  const autoStartService = cve.autoStartService !== false && cve.auto_start_service !== false
+  const rawInterval = cve.intervalMinutes ?? cve.interval_minutes
+  const intervalMinutes = typeof rawInterval === 'number' && Number.isFinite(rawInterval) && rawInterval > 0
+    ? Math.floor(rawInterval)
+    : 60
+  const rawSeverity = (cve.minSeverity ?? cve.min_severity ?? 'high').toLowerCase() as CveSeverityLevel
+  const minSeverity: CveSeverityLevel = VALID_CVE_SEVERITIES.has(rawSeverity) ? rawSeverity : 'high'
+  const scanWorkspace = cve.scanWorkspace !== false && cve.scan_workspace !== false
+  const scanToolchain = cve.scanToolchain !== false && cve.scan_toolchain !== false
+  const scanBrew = cve.scanBrew !== false && cve.scan_brew !== false
+  const notify = cve.notify !== false
+  const ignoredList: string[] = []
+  if (Array.isArray(cve.ignoredCves)) {
+    ignoredList.push(...cve.ignoredCves)
+  }
+  if (Array.isArray(cve.ignored_cves)) {
+    ignoredList.push(...cve.ignored_cves)
+  }
+  const rawScannerPath = (cve.osvScannerPath ?? cve.osv_scanner_path)
+  const osvScannerPath = typeof rawScannerPath === 'string' && rawScannerPath.trim()
+    ? rawScannerPath.trim()
+    : undefined
+
+  return {
+    enabled,
+    autoStartService,
+    intervalMinutes,
+    minSeverity,
+    scanWorkspace,
+    scanToolchain,
+    scanBrew,
+    notify,
+    ignoredCves: [...new Set(ignoredList.map(s => s.trim()).filter(Boolean))],
+    ...(osvScannerPath ? { osvScannerPath } : {})
+  }
 }
 
 export function getSecurityConfig(config?: Config | SecurityConfig): ResolvedSecurityConfig {

@@ -64,7 +64,7 @@ export function getTools(context: ToolContext) {
     ...getSkillTools(context),
     ...getRoutineTools(context),
     ...getPeerTools(context),
-    ...getSecurityTools(),
+    ...getSecurityTools(context),
     ...getPermissionTools(context),
     ...getPersonalityTools(context),
     ...getConfigTools(context),

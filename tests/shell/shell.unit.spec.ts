@@ -1461,4 +1461,108 @@ describe('ShellSession unit tests', () => {
       Object.defineProperty(process.stdout, 'isTTY', { value: origIsTTY, configurable: true })
     }
   })
+
+  it('updates and clears status bar when CVE state changes', async () => {
+    const { setHalDir, getHalDir } = await import('../../src/config')
+    const prevHalDir = getHalDir()
+    setHalDir(tmpDir)
+    try {
+      const { session } = createSession(tmpDir)
+      sessionsToCleanup.push(session)
+      await session.start()
+
+      const raw = session as unknown as {
+        refreshCveStatusBar: () => void
+        cveStatusActive: boolean
+        cveNotice: string | null
+        getShellCwd: () => string
+      }
+      const cwd = raw.getShellCwd()
+      const statePath = path.join(tmpDir, 'security', 'cve-state.json')
+      fs.mkdirSync(path.dirname(statePath), { recursive: true })
+      fs.writeFileSync(statePath, JSON.stringify({
+        version: 1,
+        updatedAt: new Date().toISOString(),
+        ignored: [],
+        targets: {
+          [`workspace:${path.resolve(cwd)}`]: {
+            targetKey: `workspace:${path.resolve(cwd)}`,
+            targetPath: cwd,
+            fingerprint: 'fp',
+            lastScannedAt: new Date().toISOString(),
+            findings: [{
+              id: 'CVE-2021-23337',
+              displayId: 'CVE-2021-23337',
+              aliases: [],
+              severity: 'high',
+              packageName: 'lodash',
+              packageVersion: '4.17.20',
+              ecosystem: 'npm',
+              source: 'workspace',
+              summary: 'Command injection',
+              fixedVersions: ['4.17.21'],
+              references: []
+            }]
+          }
+        }
+      }), 'utf8')
+
+      raw.refreshCveStatusBar()
+      expect(raw.cveStatusActive).toBe(true)
+      expect(raw.cveNotice).toContain('lodash@4.17.20')
+      const spinnerRaw = (raw as unknown as {
+        spinner: {
+          getCveDisplayMessage: () => string
+          cveMarqueeOffset: number
+          setCveAlert: (m: string | null) => void
+          thinking: (m?: string) => void
+          hide: () => void
+        }
+      }).spinner
+      expect(spinnerRaw.getCveDisplayMessage().length).toBeGreaterThanOrEqual(24)
+
+      const topStripFn = (spinnerRaw as unknown as {
+        formatTopTabStrip: (items: Array<{ index: number, label: string, active: boolean }>, maxWidth: number) => { middle: string } | null
+      }).formatTopTabStrip.bind(spinnerRaw)
+      const activeKept = topStripFn([
+        { index: 1, label: 'hal-workspace', active: true },
+        { index: 2, label: 'other-project', active: false },
+        { index: 3, label: 'logs-server', active: false }
+      ], 48)
+      expect(activeKept?.middle).toContain('1: hal-workspace')
+      expect(activeKept?.middle).toContain('2: other-project')
+      expect(activeKept?.middle).not.toContain('logs-server')
+
+      spinnerRaw.setCveAlert(null)
+      vi.useFakeTimers()
+      try {
+        spinnerRaw.setCveAlert('CVE: 5 high+ in lodash@4.17.20 -> fix: 4.17.21 • hal security cve list — extra details for wide terminals')
+        vi.advanceTimersByTime(1050)
+        expect(spinnerRaw.cveMarqueeOffset).toBeGreaterThan(0)
+        spinnerRaw.setCveAlert(null)
+      } finally {
+        vi.useRealTimers()
+      }
+
+      spinnerRaw.thinking('Working')
+      spinnerRaw.setCveAlert('short cve')
+      spinnerRaw.hide()
+      session.showInfoPopup()
+      session.closeInfoPopup()
+
+      fs.writeFileSync(statePath, JSON.stringify({
+        version: 1,
+        updatedAt: new Date().toISOString(),
+        ignored: [],
+        targets: {}
+      }), 'utf8')
+      raw.refreshCveStatusBar()
+      expect(raw.cveStatusActive).toBe(false)
+      expect(raw.cveNotice).toBeNull()
+
+      session.terminate()
+    } finally {
+      setHalDir(prevHalDir)
+    }
+  })
 })

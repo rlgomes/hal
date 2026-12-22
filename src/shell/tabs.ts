@@ -316,13 +316,6 @@ export class TabManager {
 
     if (this.persistentSession) {
       markSessionActive(this.persistentSession.id, process.pid)
-      if (this.options.enableAttachServer !== false) {
-        this.attachServer = new AttachServer(getSessionAttachSocketPath(this.persistentSession.id), {
-          onClientAttach: (client) => this.handleClientAttach(client),
-          onClientDetach: (client) => this.handleClientDetach(client)
-        })
-        await this.attachServer.start()
-      }
       this.startCheckpointTimer()
       this.logEvent('session_started', {
         pid: process.pid,
@@ -352,10 +345,17 @@ export class TabManager {
       this.activeIndex = targetActiveIndex
       this.getActiveSession()?.refreshStatusBar()
       this.persistSession(false)
-      return
+    } else {
+      await this.createTab(this.options.cwd || process.cwd())
     }
 
-    await this.createTab(this.options.cwd || process.cwd())
+    if (this.persistentSession && this.options.enableAttachServer !== false) {
+      this.attachServer = new AttachServer(getSessionAttachSocketPath(this.persistentSession.id), {
+        onClientAttach: (client) => this.handleClientAttach(client),
+        onClientDetach: (client) => this.handleClientDetach(client)
+      })
+      await this.attachServer.start()
+    }
   }
 
   async createTab(cwd?: string, switchTo = true, restoredTab?: SavedTab): Promise<ShellSession | null> {

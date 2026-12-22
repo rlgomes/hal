@@ -54,7 +54,11 @@ const SKILL_MANAGEMENT_TOOLS = new Set([
 const SKILL_READ_TOOL = 'read_skill_instructions'
 
 const SECURITY_TOOLS = new Set([
-  'check_command_security'
+  'check_command_security',
+  'check_workspace_cves',
+  'list_workspace_cves',
+  'ignore_cve',
+  'cve_service_control'
 ])
 
 const PERSONALITY_TOOLS = new Set([
@@ -131,7 +135,7 @@ const ROUTINE_INTENT_PATTERN = /\b(routine|routines|schedule|scheduled|schedulin
 const PEER_EXPLICIT_INTENT_PATTERN = /\b(peer|peers|session|sessions|other\s+(hal|shell|shells|terminal|terminals|tab|tabs|window|windows|pane|panes)|active\s+(hal|shell|shells|session|sessions)|another\s+(hal|shell|terminal|tab|window|session)|how\s+many\s+(shells|sessions|terminals)|all\s+(shells|sessions|terminals)|pid\s*\d+)\b/i
 const PEER_CONTEXTUAL_INTENT_PATTERN = /\b(shell|shells|terminal|terminals|tab|tabs|window|windows|pane|panes)\b/i
 const SKILL_INTENT_PATTERN = /\b(skill|skills|plugin|plugins|extension|extensions)\b/i
-const SECURITY_INTENT_PATTERN = /\b(safe|safety|unsafe|security|secure|harmful|dangerous|malicious|suspicious|homoglyph|unicode|invisible|bidi|trojan|pastejack|check\s+(this\s+)?command|inspect\s+command)\b/i
+const SECURITY_INTENT_PATTERN = /\b(safe|safety|unsafe|security|secure|harmful|dangerous|malicious|suspicious|homoglyph|unicode|invisible|bidi|trojan|pastejack|cve|cves|vulnerability|vulnerabilities|osv[\s_-]?scanner|advisory|advisories|check\s+(this\s+)?command|inspect\s+command)\b/i
 const PERSONALITY_INTENT_PATTERN = /\b(personality|humor|sarcasm|sarcastic|honesty|candor|verbosity|verbose|warmth|tone|tone\s+down|dial\s+(up|down)|tars|hal9000|mentor|unix_purist)\b/i
 const CONFIG_INTENT_PATTERN = /\b(config|configs|configuration|setting|settings|status_bar_position|scroll_mode|ollama_host|showthinking|hide_for_apps|tabs\.modifier|shortcut|model\s+(to|as)|change\s+(the\s+)?(config|setting|model|shortcut|status\s+bar|scroll\s+mode)|set\s+(the\s+)?(config|setting|model|shortcut|status\s+bar|scroll\s+mode))\b/i
 const SESSION_STORE_INTENT_PATTERN = /\b(session|sessions)\b.*\b(store|git|ssh|repo|repository|remote|local|push|pull|sync|backup|rename|mv|delete|remove|purge|prune|clean|cleanup|older|expired|saved|list|info|details?|inspect)\b|\b(store|git|ssh|repo|repository|remote|local|push|pull|sync|backup|rename|mv|delete|remove|purge|prune|clean|cleanup|older|expired|saved|info|details?|inspect)\b.*\b(session|sessions)\b|\bsession[\s_-]?store\b/i
