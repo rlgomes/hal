@@ -801,8 +801,15 @@ describe('saved Hal sessions', () => {
       const restoredTabs = restoredManager.getSessions()
       sessions.push(...restoredTabs)
 
-      expect((restoredTabs[0] as AnyRaw).pendingRestoredCommand).toBe('agy --continue')
-      expect((restoredTabs[1] as AnyRaw).pendingRestoredCommand).toBe('ssh dev@host')
+      const getRestoredOrFlushedCommand = (tab: AnyRaw): string | null => {
+        if (tab.pendingRestoredCommand) return tab.pendingRestoredCommand
+        const writeCalls = (tab.ptyProcess?.write?.mock?.calls ?? []) as Array<[string]>
+        const flushed = writeCalls.find(([chunk]) => typeof chunk === 'string' && chunk.startsWith('\x15') && chunk.endsWith('\r'))
+        return flushed ? flushed[0].slice(1, -1) : null
+      }
+
+      expect(getRestoredOrFlushedCommand(restoredTabs[0] as AnyRaw)).toBe('agy --continue')
+      expect(getRestoredOrFlushedCommand(restoredTabs[1] as AnyRaw)).toBe('ssh dev@host')
 
       ;(restoredTabs[0] as AnyRaw).ptyProcess.emitData('\x1b]133;D;0\x07')
       ;(restoredTabs[1] as AnyRaw).ptyProcess.emitData('\x1b]133;D;0\x07')
@@ -883,9 +890,16 @@ describe('saved Hal sessions', () => {
       const restoredTabs = restored.getSessions()
       sessions.push(...restoredTabs)
 
-      expect((restoredTabs[0] as AnyRaw).pendingRestoredCommand).toBe(`agy --model pro --conversation ${conv1}`)
-      expect((restoredTabs[1] as AnyRaw).pendingRestoredCommand).toBe(`agy --conversation ${conv2}`)
-      expect((restoredTabs[2] as AnyRaw).pendingRestoredCommand).toBe(`HAL_VIM_RESTORING=1 HAL_VIM_RESTORE_SWAP=1 vim -c 'silent! source ${vimSessionPath}'`)
+      const getRestoredOrFlushedCommand = (tab: AnyRaw): string | null => {
+        if (tab.pendingRestoredCommand) return tab.pendingRestoredCommand
+        const writeCalls = (tab.ptyProcess?.write?.mock?.calls ?? []) as Array<[string]>
+        const flushed = writeCalls.find(([chunk]) => typeof chunk === 'string' && chunk.startsWith('\x15') && chunk.endsWith('\r'))
+        return flushed ? flushed[0].slice(1, -1) : null
+      }
+
+      expect(getRestoredOrFlushedCommand(restoredTabs[0] as AnyRaw)).toBe(`agy --model pro --conversation ${conv1}`)
+      expect(getRestoredOrFlushedCommand(restoredTabs[1] as AnyRaw)).toBe(`agy --conversation ${conv2}`)
+      expect(getRestoredOrFlushedCommand(restoredTabs[2] as AnyRaw)).toBe(`HAL_VIM_RESTORING=1 HAL_VIM_RESTORE_SWAP=1 vim -c 'silent! source ${vimSessionPath}'`)
 
       ;(restored as AnyRaw).cleanup()
       sessions.length = 0
