@@ -1,0 +1,16 @@
+tests/index.cli.spec.ts
+  h_f290e669d7cd1b 449-454
+tests/shell/spinner.spec.ts
+  h_f290e669d7cd1b 1753-1764
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c8c339767357034f129092004de6fa855c5f9c4e",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
