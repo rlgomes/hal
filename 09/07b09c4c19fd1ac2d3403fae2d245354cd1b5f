@@ -1,0 +1,16 @@
+tests/sessions/store.spec.ts
+  h_f290e669d7cd1b 518-527
+tests/tools/skills.error.spec.ts
+  h_f290e669d7cd1b 59-70
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0907b09c4c19fd1ac2d3403fae2d245354cd1b5f",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
