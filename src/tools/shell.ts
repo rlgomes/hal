@@ -9,6 +9,7 @@ export interface ShellControlHandler {
   getShortcutsText: () => string
   getHelpText: () => string
   runUpdate: (checkOnly: boolean) => Promise<void>
+  notify?: (message: string, options?: { color?: 'green' | 'orange' | 'yellow' | 'red', ttlMs?: number }) => void
 }
 
 export function getShellControlTools(context: ToolContext) {
@@ -102,12 +103,48 @@ export function getShellControlTools(context: ToolContext) {
     }
   )
 
+  const notifyBannerTool = tool(
+    async ({
+      message,
+      color,
+      durationSeconds
+    }: {
+      message: string
+      color?: 'green' | 'orange' | 'yellow' | 'red'
+      durationSeconds?: number
+    }) => {
+      if (!context.shellControl?.notify) {
+        return 'Status bar notifications are not available in this session.'
+      }
+      const trimmed = message.trim()
+      const ttlMs = durationSeconds !== undefined ? Math.max(0, Math.round(durationSeconds * 1000)) : undefined
+      context.shellControl.notify(trimmed, { color, ttlMs })
+      return JSON.stringify({
+        ok: true,
+        cleared: trimmed.length === 0,
+        message: trimmed,
+        color: color ?? 'default',
+        durationSeconds: durationSeconds ?? 8
+      })
+    },
+    {
+      name: 'notify_banner',
+      description: 'Display or clear a temporary banner message in the Hal status bar (equivalent to hal notify).',
+      schema: z.object({
+        message: z.string().describe('Banner text to display, or empty string to clear the active banner'),
+        color: z.enum(['green', 'orange', 'yellow', 'red']).optional().describe('Optional banner text color'),
+        durationSeconds: z.number().nonnegative().optional().describe('Duration in seconds (default: 8, 0 to keep until replaced)')
+      })
+    }
+  )
+
   return [
     clearChatTool,
     reloadHalTool,
     exitHalTool,
     showShortcutsTool,
     showHelpTool,
-    updateHalTool
+    updateHalTool,
+    notifyBannerTool
   ]
 }

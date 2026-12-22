@@ -334,7 +334,7 @@ describe('spinner tab bar integration', () => {
       expect(collapsedTop.startsWith(' ┏━━━━━━━━━━┓┌──────────┐')).toBe(true)
       expect(collapsedTop.endsWith(' ')).toBe(true)
       expect(collapsedMid.startsWith(' ┃ ● 1: hal ┃│ ● 2: api │')).toBe(true)
-      expect(collapsedMid).toContain('<Ctrl + Space> to chat • Watching  ⦿')
+      expect(collapsedMid).toContain('<Ctrl + Space> to chat • Watching ⦿')
       expect(collapsedMid.endsWith(' ')).toBe(true)
       expect(collapsedBottom.startsWith('━┛          ┗┷━━━━━━━━━━┷━')).toBe(true)
       expect(collapsedBottom.endsWith('━')).toBe(true)

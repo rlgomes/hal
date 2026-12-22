@@ -201,6 +201,8 @@ export class Spinner {
   private blinkOn = true
   private voiceMessage: { text: string, color?: SpinnerColor } | null = null
   private voiceTimer: ReturnType<typeof setTimeout> | null = null
+  private voiceMarqueeOffset = 0
+  private voiceMarqueeTimer: ReturnType<typeof setInterval> | null = null
   private cveAlert: string | null = null
   private cveMarqueeOffset = 0
   private cveMarqueeTimer: ReturnType<typeof setInterval> | null = null
@@ -456,7 +458,7 @@ export class Spinner {
   }
 
   private formatEyeStatus(eye: string, statusText: string): string {
-    return this.position === 'top' ? `${statusText}  ${eye}` : `${eye}  ${statusText}`
+    return this.position === 'top' ? `${statusText} ${eye}` : `${eye} ${statusText}`
   }
 
   private formatStatusWithDetail(statusPart: string, detailStyled?: string): string {
@@ -549,13 +551,17 @@ export class Spinner {
     return Math.max(24, targetWidth - 4 - 12 - 3 - reservedForTabs - minGap)
   }
 
+  private getMarqueeSlice(text: string, maxLen: number, offset: number): string {
+    if (maxLen <= 0) return ''
+    if (text.length <= maxLen) return text
+    const padded = `${text}   •   `
+    const start = offset % padded.length
+    return `${padded}${padded}`.slice(start, start + maxLen)
+  }
+
   private getCveDisplayMessage(): string {
     if (!this.cveAlert) return ''
-    const maxLen = this.getCveMaxWidth()
-    if (this.cveAlert.length <= maxLen) return this.cveAlert
-    const padded = `${this.cveAlert}   •   `
-    const start = this.cveMarqueeOffset % padded.length
-    return `${padded}${padded}`.slice(start, start + maxLen)
+    return this.getMarqueeSlice(this.cveAlert, this.getCveMaxWidth(), this.cveMarqueeOffset)
   }
 
   private syncCveMarqueeTimer(): void {
@@ -693,6 +699,32 @@ export class Spinner {
       clearTimeout(this.voiceTimer)
       this.voiceTimer = null
     }
+    if (this.voiceMarqueeTimer) {
+      clearInterval(this.voiceMarqueeTimer)
+      this.voiceMarqueeTimer = null
+    }
+    this.voiceMarqueeOffset = 0
+  }
+
+  private syncVoiceMarqueeTimer(shouldRun: boolean): void {
+    if (!shouldRun) {
+      if (this.voiceMarqueeTimer) {
+        clearInterval(this.voiceMarqueeTimer)
+        this.voiceMarqueeTimer = null
+      }
+      return
+    }
+    if (!this.voiceMarqueeTimer) {
+      this.voiceMarqueeTimer = setInterval(() => {
+        if (!this.voiceMessage || this.paused || this.chatMode || this.alertMode || this.responseMode || this.promptMode) {
+          this.syncVoiceMarqueeTimer(false)
+          return
+        }
+        this.voiceMarqueeOffset += 1
+        this.refresh()
+      }, 333)
+      this.voiceMarqueeTimer.unref?.()
+    }
   }
 
   say(text: string, options: { color?: SpinnerColor, ttlMs?: number } = {}) {
@@ -733,24 +765,6 @@ export class Spinner {
 
   getVoiceMessage(): string | null {
     return this.voiceMessage?.text ?? null
-  }
-
-  private wrapTwoLines(text: string, maxWidth: number): string[] {
-    const normalized = text.replace(/\s+/g, ' ').trim()
-    if (maxWidth <= 0 || !normalized) return []
-    if (normalized.length <= maxWidth) return [normalized]
-
-    let splitIdx = normalized.lastIndexOf(' ', maxWidth)
-    if (splitIdx <= 0) {
-      splitIdx = maxWidth
-    }
-    const first = normalized.slice(0, splitIdx).trimEnd()
-    const rest = normalized.slice(splitIdx).trimStart()
-    if (!rest) return [first]
-    const second = rest.length > maxWidth
-      ? (maxWidth > 3 ? `${rest.slice(0, maxWidth - 3)}...` : rest.slice(0, maxWidth))
-      : rest
-    return [first, second]
   }
 
   fix(message = 'Fix available') {
@@ -1270,7 +1284,7 @@ export class Spinner {
     const cols = this.transport.cols
     const totalRows = this.transport.rows
     const targetWidth = Math.max(0, cols - 1)
-    const rightSideSample = `Response  ${HAL_EYE}`
+    const rightSideSample = `Response ${HAL_EYE}`
     const rightLen = stripAnsi(rightSideSample).length
     const maxTextWidth = Math.max(10, targetWidth - rightLen - 2)
 
@@ -1360,7 +1374,7 @@ export class Spinner {
           hint = '<Escape> to exit'
         }
         const hintStyled = hint ? `${chalk.hex(palette.muted)(hint)} ${chalk.hex(palette.rule)(BULLET)} ` : ''
-        const rightSide = `${hintStyled}${statusText}  ${eye}`
+        const rightSide = `${hintStyled}${statusText} ${eye}`
         const rightLen = stripAnsi(rightSide).length
         const leftStyled = chalk.hex(palette.text)(lineText)
         const leftLen = stripAnsi(lineText).length
@@ -2358,6 +2372,7 @@ export class Spinner {
     const minGap = tabs.length > 0 && this.position === 'top' ? 6 : 0
 
     if (this.consoleScrollOffset > 0) {
+      this.syncVoiceMarqueeTimer(false)
       const scrollLabel = `↑${this.consoleScrollOffset}/${this.consoleScrollTotal} (Esc)`
       const maxMsgLen = Math.max(0, targetWidth - 4 - leftPrefixLen - 3 - reservedForTabs - minGap)
       if (maxMsgLen >= 6) {
@@ -2365,6 +2380,7 @@ export class Spinner {
         leftSide = this.formatStatusWithDetail(leftPrefix, chalk.bold.hex(palette.warn)(displayScroll))
       }
     } else if (activeMsg) {
+      this.syncVoiceMarqueeTimer(false)
       const rawLeft = activeMsg.trim()
       const maxMsgLen = Math.max(0, targetWidth - 4 - leftPrefixLen - 3 - reservedForTabs - minGap)
       if (maxMsgLen > 0) {
@@ -2387,31 +2403,30 @@ export class Spinner {
         leftSide = this.formatStatusWithDetail(leftPrefix, leftStyled)
       }
     } else if (this.voiceMessage) {
-      const voiceColor = this.voiceMessage.color || activeColor
-      const voiceEye = voiceColor === 'green'
-        ? chalk.bold.hex(palette.success)(eyeGlyph)
-        : (voiceColor === 'red' ? chalk.bold.hex(palette.danger)(eyeGlyph) : chalk.bold.hex(palette.warn)(eyeGlyph))
-      const maxVoiceWidth = Math.max(0, targetWidth - 2 - reservedForTabs - 3)
-      if (maxVoiceWidth >= 10) {
-        if (this.position === 'top') {
-          const wrapped = this.wrapTwoLines(this.voiceMessage.text, maxVoiceWidth)
-          if (wrapped.length === 2) {
-            topRightSide = `${chalk.italic.hex(palette.text)(wrapped[0])}  ${voiceEye}`
-            leftSide = chalk.italic.hex(palette.text)(wrapped[1])
-          } else if (wrapped.length === 1) {
-            leftSide = `${chalk.italic.hex(palette.text)(wrapped[0])}  ${voiceEye}`
-          }
-        } else {
-          const raw = this.voiceMessage.text
-          const display = raw.length > maxVoiceWidth
-            ? (maxVoiceWidth > 3 ? `${raw.slice(0, maxVoiceWidth - 3)}...` : raw.slice(0, maxVoiceWidth))
-            : raw
-          leftSide = `${voiceEye}  ${chalk.italic.hex(palette.text)(display)}`
-        }
+      const voiceColor = this.voiceMessage.color
+      const voiceHex = voiceColor === 'green'
+        ? palette.success
+        : (voiceColor === 'red'
+          ? palette.danger
+          : (voiceColor === 'orange' || voiceColor === 'yellow' ? palette.warn : palette.text))
+      const maxVoiceWidth = Math.max(0, targetWidth - 4 - leftPrefixLen - 3 - reservedForTabs - minGap)
+      const normalizedVoice = this.voiceMessage.text.replace(/\s+/g, ' ').trim()
+      if (maxVoiceWidth >= 10 && normalizedVoice) {
+        const needsMarquee = normalizedVoice.length > maxVoiceWidth
+        const display = needsMarquee
+          ? this.getMarqueeSlice(normalizedVoice, maxVoiceWidth, this.voiceMarqueeOffset)
+          : normalizedVoice
+        leftSide = this.formatStatusWithDetail(leftPrefix, chalk.italic.hex(voiceHex)(display))
+        this.syncVoiceMarqueeTimer(needsMarquee && !this.paused && !this.chatMode && !this.alertMode && !this.responseMode && !this.promptMode)
+      } else {
+        this.syncVoiceMarqueeTimer(false)
       }
     } else if (targetWidth - reservedForTabs >= (tabs.length > 0 ? 44 : 35)) {
+      this.syncVoiceMarqueeTimer(false)
       const hint = `<${this.shortcutHint}> to chat`
       leftSide = this.formatStatusWithDetail(leftPrefix, chalk.hex(palette.muted)(hint))
+    } else {
+      this.syncVoiceMarqueeTimer(false)
     }
 
     if (this.position === 'top') {

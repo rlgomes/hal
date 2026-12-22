@@ -529,6 +529,7 @@ export class ShellSession implements InteractionHandler {
   private infoPopupSnapshot: SpinnerStatusSnapshot | null = null
   private availableUpdate: UpdateCheckResult | null = null
   private cveNotice: string | null = null
+  private cveStartupNotice: string | null = null
   private cveStateWatcher: CveWatcherHandle | null = null
   private cveStatusActive = false
   private onStateChangeCallback?: () => void
@@ -742,7 +743,8 @@ export class ShellSession implements InteractionHandler {
           configPath: getConfigPath()
         }),
         getHelpText: () => this.getHelpText(),
-        runUpdate: (checkOnly) => this.handleUpdateCommand({ checkOnly })
+        runUpdate: (checkOnly) => this.handleUpdateCommand({ checkOnly }),
+        notify: (message, opts) => this.spinner.say(message, opts)
       }
     })
     this.history = new ShellHistory(this.brain.llm)
@@ -1742,6 +1744,14 @@ export class ShellSession implements InteractionHandler {
             this.processNextQuery()
           } else if (payload.type === 'command') {
             this.ptyProcess.write(payload.command + '\r')
+          } else if (payload.type === 'notify') {
+            const message = typeof payload.message === 'string' ? payload.message : ''
+            const validColors = new Set(['green', 'orange', 'yellow', 'red'])
+            const color = validColors.has(payload.color) ? payload.color : undefined
+            const ttlMs = typeof payload.ttlMs === 'number' && Number.isFinite(payload.ttlMs) && payload.ttlMs >= 0
+              ? payload.ttlMs
+              : undefined
+            this.spinner.say(message, { color, ttlMs })
           } else {
             this.ptyProcess.write(buffer + '\r')
           }
@@ -3670,13 +3680,28 @@ export class ShellSession implements InteractionHandler {
     }).catch(() => {})
   }
 
+  private formatMissingToolNotice(rawNotice: string | null): string | null {
+    if (!rawNotice) return null
+    const trimmed = rawNotice.trim()
+    if (!trimmed) return null
+    if (/osv-scanner not found/i.test(trimmed)) {
+      return 'Missing osv-scanner (brew install osv-scanner)'
+    }
+    return trimmed
+  }
+
   private scheduleCveCheck(): void {
     if (isMockLLM() || process.env.HAL_DISABLE_CVE_CHECK === '1') return
     try {
-      this.cveNotice = initializeSessionCveMonitoring({
+      const initNotice = initializeSessionCveMonitoring({
         workspacePath: this.getShellCwd()
       })
+      this.cveStartupNotice = this.formatMissingToolNotice(initNotice)
+      this.cveNotice = initNotice ?? this.cveStartupNotice
       this.refreshCveStatusBar()
+      if (!this.cveStatusActive && this.cveStartupNotice) {
+        this.spinner.say(this.cveStartupNotice, { color: 'orange', ttlMs: 15000 })
+      }
       this.cveStateWatcher = watchCveStateChanges(() => this.refreshCveStatusBar())
     } catch {
       // Non-fatal background check on startup
@@ -3686,7 +3711,7 @@ export class ShellSession implements InteractionHandler {
   private refreshCveStatusBar(): void {
     try {
       const barSummary = getWorkspaceCveStatusBarSummary({ workspacePath: this.getShellCwd() })
-      this.cveNotice = barSummary
+      this.cveNotice = barSummary ?? this.cveStartupNotice
       this.cveStatusActive = Boolean(barSummary)
       this.spinner.setCveAlert(barSummary)
     } catch {

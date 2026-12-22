@@ -1560,6 +1560,21 @@ describe('ShellSession unit tests', () => {
       expect(raw.cveStatusActive).toBe(false)
       expect(raw.cveNotice).toBeNull()
 
+      // Missing dependency startup notice surfaces in status message area when no CVE findings exist
+      const rawWithFormat = raw as unknown as {
+        cveStartupNotice: string | null
+        formatMissingToolNotice: (n: string | null) => string | null
+        spinner: { say: (m: string, opts?: { color?: 'green' | 'orange' | 'red'; ttlMs?: number }) => void; getVoiceMessage: () => string | null }
+      }
+      rawWithFormat.cveStartupNotice = rawWithFormat.formatMissingToolNotice(
+        'CVE checks: osv-scanner not found. Install osv-scanner with: brew install osv-scanner'
+      )
+      raw.refreshCveStatusBar()
+      expect(raw.cveStatusActive).toBe(false)
+      expect(raw.cveNotice).toBe('Missing osv-scanner (brew install osv-scanner)')
+      rawWithFormat.spinner.say(rawWithFormat.cveStartupNotice!, { color: 'orange', ttlMs: 15000 })
+      expect(rawWithFormat.spinner.getVoiceMessage()).toBe('Missing osv-scanner (brew install osv-scanner)')
+
       session.terminate()
     } finally {
       setHalDir(prevHalDir)

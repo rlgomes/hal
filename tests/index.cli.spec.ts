@@ -3,8 +3,9 @@ import {
   it,
   expect
 } from 'vitest'
-import { spawnSync } from 'child_process'
+import { spawn, spawnSync } from 'child_process'
 import * as fs from 'fs'
+import * as net from 'net'
 import * as os from 'os'
 import * as path from 'path'
 
@@ -418,6 +419,89 @@ describe('hal CLI index.ts coverage', () => {
       expect(noStoreRemote.status).toBe(1)
       expect(noStoreRemote.stderr).toContain('No remote session store configured')
     } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true })
+    }
+  })
+
+  it('validates hal notify flags and sends notify payloads over HAL_SHELL_SOCKET', async () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-cli-notify-'))
+    const configDir = path.join(tmpRoot, 'cfg')
+    const socketPath = path.join(tmpRoot, 'shell.sock')
+    const received: string[] = []
+
+    const server = net.createServer((client) => {
+      let buf = ''
+      client.on('data', (chunk) => {
+        buf += chunk.toString()
+      })
+      client.on('end', () => {
+        received.push(buf)
+      })
+    })
+
+    try {
+      await new Promise<void>((resolve) => server.listen(socketPath, resolve))
+
+      const noSocket = runHalCli(['--config', configDir, 'notify', 'hello'])
+      expect(noSocket.status).toBe(1)
+      expect(noSocket.stderr).toContain('HAL_SHELL_SOCKET is not set')
+
+      const badColor = runHalCli(['--config', configDir, 'notify', 'hello', '--color', 'blue'], {
+        env: { HAL_SHELL_SOCKET: socketPath }
+      })
+      expect(badColor.status).toBe(1)
+      expect(badColor.stderr).toContain('Invalid color')
+
+      const badDuration = runHalCli(['--config', configDir, 'notify', 'hello', '--duration', '-1'], {
+        env: { HAL_SHELL_SOCKET: socketPath }
+      })
+      expect(badDuration.status).toBe(1)
+      expect(badDuration.stderr).toContain('Invalid duration')
+
+      const missingMsg = runHalCli(['--config', configDir, 'notify'], {
+        env: { HAL_SHELL_SOCKET: socketPath }
+      })
+      expect(missingMsg.status).toBe(1)
+      expect(missingMsg.stderr).toContain('Provide a message')
+
+      const runHalCliAsync = (args: string[], env?: NodeJS.ProcessEnv) => new Promise<{ status: number | null, stdout: string, stderr: string }>((resolve, reject) => {
+        const halBin = path.resolve(process.cwd(), 'node_modules/.bin/hal')
+        const child = spawn(halBin, args, {
+          env: getTestEnv({
+            MOCK_LLM: 'true',
+            MODEL: 'mock/default',
+            ...env
+          })
+        })
+        let stdout = ''
+        let stderr = ''
+        child.stdout.on('data', (d) => { stdout += d.toString() })
+        child.stderr.on('data', (d) => { stderr += d.toString() })
+        child.on('error', reject)
+        child.on('close', (status) => resolve({ status, stdout, stderr }))
+      })
+
+      const okRes = await runHalCliAsync(['--config', configDir, 'notify', 'Deploy', 'finished', '-c', 'green', '-d', '5'], {
+        HAL_SHELL_SOCKET: socketPath
+      })
+      expect(okRes.status).toBe(0)
+      expect(JSON.parse(received[0])).toEqual({
+        type: 'notify',
+        message: 'Deploy finished',
+        color: 'green',
+        ttlMs: 5000
+      })
+
+      const clearRes = await runHalCliAsync(['--config', configDir, 'notify', '--clear'], {
+        HAL_SHELL_SOCKET: socketPath
+      })
+      expect(clearRes.status).toBe(0)
+      expect(JSON.parse(received[1])).toEqual({
+        type: 'notify',
+        message: ''
+      })
+    } finally {
+      server.close()
       fs.rmSync(tmpRoot, { recursive: true, force: true })
     }
   })
