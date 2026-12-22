@@ -1,0 +1,22 @@
+.github/workflows/ci.yml
+  h_f290e669d7cd1b 25
+.github/workflows/release.yml
+  h_f290e669d7cd1b 21
+.nvmrc
+  h_f290e669d7cd1b 1
+README.md
+  h_f290e669d7cd1b 8
+package.json
+  h_f290e669d7cd1b 7-9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "67483d0f7c2e799fdb15c7491ff59e89e69ba5cc",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
