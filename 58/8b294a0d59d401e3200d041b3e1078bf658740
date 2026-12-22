@@ -1,0 +1,14 @@
+src/shell/tabs.ts
+  h_f290e669d7cd1b 348-349,352-358
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "588b294a0d59d401e3200d041b3e1078bf658740",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
