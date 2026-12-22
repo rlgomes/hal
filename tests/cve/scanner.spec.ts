@@ -108,6 +108,7 @@ describe('CVE Security Config & Scanner', () => {
 
     const toolchain = detectToolchainComponents(runner)
     expect(toolchain.map(c => c.name)).toEqual(['node', 'npm', 'typescript', 'python3', 'git', 'docker'])
+    expect(toolchain.find(c => c.name === 'node')?.purl).toBe('pkg:npm/node@22.11.0')
     expect(toolchain.find(c => c.name === 'typescript')?.purl).toBe('pkg:npm/typescript@5.7.2')
 
     const brew = detectBrewComponents(runner)
