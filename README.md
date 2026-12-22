@@ -5,7 +5,7 @@ workflows, tabs, sessions, and tools to LLMs.
 
 ## Prerequisites
 
-- **Node.js** 22+
+- **Node.js** 26.15.1+
 - **npm**
 - An LLM backend configured in `src/config.yaml` or `~/.hal/config.yaml` (e.g., Ollama or Google Gemini)
 
