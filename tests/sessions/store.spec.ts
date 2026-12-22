@@ -515,6 +515,16 @@ describe('GitSessionStore', () => {
     expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('not found'))
     expect(exitSpy).toHaveBeenCalledWith(1)
 
+    // Purge remote sessions via CLI (no matches, dry-run, and --all)
+    await program.parseAsync(['node', 'hal', 'sessions', 'push', 'cli-sess'])
+    logSpy.mockClear()
+    await program.parseAsync(['node', 'hal', 'sessions', 'purge', '--remote', '--days', '7'])
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('No remote sessions matched purge criteria'))
+
+    logSpy.mockClear()
+    await program.parseAsync(['node', 'hal', 'sessions', 'purge', '--remote', '--all', '--dry-run'])
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('Would purge'))
+
     // Delete local session via --local
     logSpy.mockClear()
     await program.parseAsync(['node', 'hal', 'sessions', 'delete', 'cli-sess', '--local'])

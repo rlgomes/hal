@@ -56,6 +56,18 @@ describe('skills tool errors', () => {
     })
     expect(await deniedTools.find(t => t.name === 'install_skill')!.invoke({ skill: 'owner/repo' })).toContain('Cancelled')
     expect(await deniedTools.find(t => t.name === 'update_skills')!.invoke({})).toContain('Cancelled')
+
+    const approvedTools = getSkillTools({
+      skillManager: {} as unknown as import('../../src/skills').SkillManager,
+      interaction: {
+        ask: async () => 'y',
+        confirm: async () => true,
+        write: () => {},
+        writeLine: () => {}
+      }
+    })
+    expect(await approvedTools.find(t => t.name === 'install_skill')!.invoke({ skill: 'owner/repo' })).toContain('Error installing skill')
+    expect(await approvedTools.find(t => t.name === 'update_skills')!.invoke({})).toContain('Error updating skills')
   })
 
   test('returns formatted error messages on exec failures', async () => {
