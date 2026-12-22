@@ -24,9 +24,9 @@ function defaultCommandRunner(command: string, args: string[]) {
 }
 
 function extractSemver(raw: string): string | null {
-  const match = raw.match(/\b(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\b/)
+  const match = raw.match(/(?:^|[^0-9.])v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\b/)
   if (match) return match[1]
-  const twoPart = raw.match(/\b(\d+\.\d+)\b/)
+  const twoPart = raw.match(/(?:^|[^0-9.])v?(\d+\.\d+)\b/)
   return twoPart ? `${twoPart[1]}.0` : null
 }
 
@@ -44,7 +44,7 @@ const TOOLCHAIN_SPECS: ToolchainSpec[] = [
     command: 'node',
     args: ['--version'],
     ecosystem: 'Node.js',
-    buildPurl: (v) => `pkg:generic/node@${v}`
+    buildPurl: (v) => `pkg:npm/node@${v}`
   },
   {
     name: 'npm',
