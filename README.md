@@ -1,7 +1,19 @@
 # Hal
 
-An interactive AI-powered Unix shell assistant that connects command-line
-workflows, tabs, sessions, and tools to LLMs.
+An interactive AI-powered Unix shell assistant that brings together a tabbed PTY terminal, real-time screen awareness, persistent and SSH-shared daemon sessions, cross-session peer coordination (MCP), scheduled background routines, recipes, skills, persistent memory, automatic failure diagnostics, and built-in security and CVE scanning.
+
+## Features
+
+- **AI Shell & Screen Awareness:** Summon Hal from any prompt (`Ctrl+Space` by default) or run one-shot queries (`hal "..."`). Hal can inspect your active terminal screen and scrollback, execute commands with `allow`/`block` permissions, and manage its own config, tabs, and history in natural language.
+- **Multi-Tab Workspace:** Open, switch, reorder, rename, and close shell tabs using keyboard shortcuts (`Ctrl+T`, `Ctrl+N`, `Ctrl+P`, `Ctrl+W`, `Ctrl+1..9`), `/tab`, or natural language.
+- **Persistent, Shared & Remote Sessions:** Restore sessions (`hal -r`, `hal --session <id>`), recover foreground apps (including Vim/Neovim `:mksession!` and swap recovery), run background daemons (`hal --daemon`) with multi-client real-time sharing (`hal attach`, `Ctrl+]` to detach), connect over SSH (`--host`, `hal remotes`), and sync `age`-encrypted session backups via Git.
+- **Cross-Session Peer Coordination (MCP):** Active Hal sessions expose a local authenticated MCP server, letting Hal inspect other running Hal sessions (working directory, active command, output, history) and run commands across peer sessions.
+- **Scheduled Background Routines:** Define recurring autonomous tasks in `~/.hal/routines/<id>/ROUTINE.md` with natural-language or cron schedules, persistent state, and daily logs.
+- **Recipes & Agent Skills:** Teach Hal reusable command macros in natural language or via `hal recipes`, and search, install, update, and use community agent skills (`npx skills`).
+- **Persistent Memory & History:** Ask Hal to remember facts across sessions and search or prune your command history (`hal history` or natural language).
+- **Automatic Failure Diagnostics:** Detects command typos, subcommand misspellings, syntax errors, permission errors, and port conflicts on failed commands and suggests fixes.
+- **Security & CVE Scanning:** Guards against harmful commands, Unicode homoglyphs, invisible/bidi characters, and pastejacking, and runs on-demand or background `osv-scanner` CVE checks across your workspace, toolchain, and Homebrew packages (`hal security cve`).
+- **TARS-Inspired Personality:** Tune `preset`, `humor`, `sarcasm`, `honesty`, `verbosity`, `warmth`, and ambient status-bar `commentary` (`hal personality` or `/personality`).
 
 ## Prerequisites
 
@@ -88,106 +100,7 @@ hal config sync
 
 - Launch an interactive Hal shell with `hal` (or pass a one-shot prompt: `hal "find large files in /var/log"`).
 - Almost every CLI capability is also available directly from the Hal chat prompt in natural language (for example, `"push this session"`, `"list remote sessions"`, `"set status_bar_position to bottom"`, or `"allow git status"`).
-
-### Command Reference
-
-#### Shell & One-Shot Prompts
-
-| Command | Description |
-|---|---|
-| `hal` | Start an interactive Hal shell session |
-| `hal "<prompt>"` | Run a one-shot LLM prompt (also accepts piped stdin) |
-| `hal -c, --config <dir>` | Use an alternate config directory (default: `~/.hal`) |
-| `hal -m, --model <provider/model>` | Override the configured model for this run |
-| `hal -r, --restore` | Restore the most recently saved session |
-| `hal --session <id>` | Start or restore a named persistent session |
-| `hal --daemon [--no-attach]` | Run a persistent background daemon (and optionally attach) |
-| `hal --daemon --host <target> [--session <id>]` | Start or restore a daemon on a remote SSH host |
-| `hal --show-thinking` | Display model reasoning/think tags |
-| `hal -d, --debug` | Print debug information including loaded config |
-| `hal init` | Initialize `~/.hal` with default config and skills |
-| `hal notify "<message>" [-c, --color <color>] [-d, --duration <sec>] [--clear]` | Display or clear a temporary banner in the active Hal status bar |
-
-#### In-Shell Slash Commands
-
-| Command | Description |
-|---|---|
-| `/help` | Show available slash commands and help |
-| `/shortcuts` | Show configured keyboard shortcuts |
-| `/info` (alias: `/version`) | Open build info dialog (version, commit, build time, Node, platform) |
-| `/update` | Check for and install updates from GitHub Releases |
-| `/config [args]` | View or update Hal configuration |
-| `/personality [args]` (alias: `/mood`) | View or update Hal's personality calibration |
-| `/tab [args]` | Manage shell tabs (new, switch, move, rename, close, list) |
-| `/clear` | Clear the chat window history |
-| `/reload` | Reload Hal while preserving the current session |
-| `/exit` | Exit the Hal shell (saves the session for restore) |
-
-#### Sessions & Listing
-
-| Command | Description |
-|---|---|
-| `hal attach [target] [id]` / `hal attach --host <target> [id]` | Attach to a running local or remote session (`Ctrl+]` detaches) |
-| `hal remotes` | List named SSH host profiles from `~/.hal/config.yaml` |
-| `hal sessions [-H, --host <target>] [--json]` (alias: `session`) | List locally saved sessions (or sessions on a remote SSH host) |
-| `hal sessions info [id] [-r, --remote] [--json]` | Show detailed metadata (cwd, tabs, running commands, timestamps) for a local or remote session |
-| `hal sessions purge [-d, --days <n>] [-a, --all] [-n, --dry-run] [-r, --remote]` (aliases: `prune`, `clean`) | Purge older inactive saved local sessions (or remote sessions with `-r, --remote`) |
-
-#### Remote Session Store (Encrypted with `age` + SSH Keys)
-
-Back up and sync saved sessions across machines using a private Git repository over SSH. Sessions are always archived and encrypted with your SSH public key (`sessions/<id>/session.tar.gz.age`) using the standard [`age`](https://github.com/FiloSottile/age) CLI, and decrypted with your matching SSH private key.
-
-```bash
-brew install age
-hal sessions store set git@github.com:you/hal-sessions.git
-```
-
-| Command | Description |
-|---|---|
-| `hal sessions store [show]` | Show the currently configured remote session store |
-| `hal sessions store set <url>` | Configure a remote store (`--type git`, `--branch main`, `--path <dir>`, `--identity-file <file>`, `--public-key <file>`, repeatable `--ssh-option <opt>`) |
-| `hal sessions store unset` (aliases: `clear`, `remove`) | Remove the remote session store configuration |
-| `hal sessions remote [--json]` (alias: `remote-ls`) | List sessions stored in the remote repository (decrypts metadata) |
-| `hal sessions push [id]` | Encrypt and push a saved local session (defaults to active `HAL_SESSION_ID`) |
-| `hal sessions pull <id> [-f, --force]` | Pull and decrypt a remote session locally (`--force` overwrites existing) |
-| `hal sessions rename <old-id> <new-id> [-r, --remote]` (alias: `mv`) | Rename a saved local session (or a remote session with `-r, --remote`) |
-| `hal sessions delete <id> [--local]` (alias: `rm`) | Delete a session from the remote store (or locally with `-l, --local`) |
-
-Because Hal uses the standard `age` format, any session can also be recovered outside Hal:
-
-```bash
-age -d -i ~/.ssh/id_ed25519 sessions/<id>/session.tar.gz.age | tar -xzf -
-```
-
-> **Note:** Key lookup defaults to `~/.ssh/id_ed25519(.pub)` or `~/.ssh/id_rsa(.pub)` unless `--identity-file` / `--public-key` is configured. Both `git@github.com:you/repo.git` and `ssh://git@github.com/you/repo.git` (or `git+ssh://...`) URLs are accepted—do not mix `ssh://` with `:owner/repo`.
-
-#### Configuration, Permissions & Security
-
-| Command | Description |
-|---|---|
-| `hal config show` | Show effective configuration (defaults merged with user overrides) |
-| `hal config sync` | Append newly added commented defaults to `config.yaml` without overwriting existing values |
-| `hal allow [command] [-l, --list] [-r, --remove <cmd>]` | Manage auto-run allowed commands |
-| `hal block [command] [-l, --list] [-r, --remove <cmd>]` | Manage blocked commands |
-| `hal security cve check [workspace] [--no-toolchain] [--no-brew] [--json]` | Run an immediate `osv-scanner` CVE check on the workspace and local toolchain/Brew packages |
-| `hal security cve list [workspace] [--json]` | Show cached CVE findings for the workspace and toolchain |
-| `hal security cve ignore <id> [--reason <text>]` | Ignore a CVE or GHSA identifier in future scans |
-| `hal security cve unignore <id>` | Remove a CVE or GHSA identifier from the ignore list |
-| `hal security cve service <start\|stop\|status>` | Manage the external Hal background CVE scanning service |
-
-#### History, Personality, Recipes & Updates
-
-| Command | Description |
-|---|---|
-| `hal history [--clear] [--all] [--older-than <days>] [--before <date>]` | View or prune command history |
-| `hal personality [--preset <name>] [--humor <n>] [--sarcasm <n>] [--honesty <n>] [--verbosity <n>] [--warmth <n>]` | View or calibrate Hal's personality (`default`, `tars`, `hal9000`, `unix_purist`, `mentor`) |
-| `hal recipes [list\|ls]` | List saved command recipes |
-| `hal recipes add <name> <command> [-d, --description <text>] [--auto-run]` | Save or update a command recipe |
-| `hal recipes remove <name>` (alias: `rm`) | Delete a saved recipe |
-| `hal recipes auto-run <name> <on\|off>` | Toggle auto-run for a recipe |
-| `hal recipes run <name> [params...]` | Execute a saved recipe |
-| `hal recipes logs` | View recipe execution logs |
-| `hal update [--check] [--version <tag>]` | Check for or install a Hal release (background check cached 12h; set `HAL_DISABLE_UPDATE_CHECK=1` to disable) |
+- See [COMMANDS.md](./COMMANDS.md) for the full CLI and in-shell slash command reference.
 
 ### Auto-Start Hal in Every Shell
 
