@@ -186,6 +186,30 @@ import {
 } from '../sessions'
 
 const { Terminal } = headless
+const INLINE_INTERACTIVE_APPS = new Set([
+  'agy',
+  'claude',
+  'codex',
+  'gemini',
+  'ssh',
+  'mosh',
+  'python',
+  'python3',
+  'node',
+  'irb',
+  'psql',
+  'mysql',
+  'sqlite3',
+  'bash',
+  'zsh',
+  'sh',
+  'fish'
+])
+
+function isInlineInteractiveCommand(command?: string): boolean {
+  const program = command ? extractCommandProgram(command)?.program : undefined
+  return Boolean(program && INLINE_INTERACTIVE_APPS.has(program))
+}
 let sharedPrimarySelection = ''
 // eslint-disable-next-line no-control-regex
 const ALT_SCREEN_ENTER_REGEX = /\x1b\[\?(?:\d+;)*(?:1049|1047|47)(?:;\d+)*h/g
@@ -2094,6 +2118,10 @@ export class ShellSession implements InteractionHandler {
       }
 
       if (idleTimer) clearTimeout(idleTimer)
+      const isInteractiveFg = this.isCommandRunning() && isInlineInteractiveCommand(this.activeShellCommand || this.pendingInput)
+      const idleDelayMs = isInteractiveFg
+        ? (isMockLLM() ? 50 : this.idleTimeoutMs)
+        : (process.platform === 'linux' || isMockLLM() ? 50 : this.idleTimeoutMs)
       idleTimer = setTimeout(() => {
         if (this.isHiddenForApp) {
           if (!isMockLLM() && !this.isCommandRunning() && !this.inAlternateScreen) {
@@ -2102,7 +2130,8 @@ export class ShellSession implements InteractionHandler {
           return
         }
         if (!this.isProcessing && !this.waitingForCommandConfirm && !this.waitingForSecurityConfirm && !this.activeInteractionPrompt && !this.spinner.isShowingResponse() && !this.isPromptMode) {
-          if (!this.pendingFixCommand && (!this.isCommandRunning() || this.spinner.getStatus() === 'Working')) {
+          const canReturnInteractiveToWatching = this.spinner.getStatus() === 'Working' && isInlineInteractiveCommand(this.activeShellCommand || this.pendingInput)
+          if (!this.pendingFixCommand && (!this.isCommandRunning() || canReturnInteractiveToWatching)) {
             if (this.isActive) {
               if (process.platform === 'darwin' && !isMockLLM()) {
                 this.refreshCwdAsync()
@@ -2127,7 +2156,7 @@ export class ShellSession implements InteractionHandler {
         } else {
           this.syncTabTitle()
         }
-      }, process.platform === 'linux' || isMockLLM() ? 50 : this.idleTimeoutMs)
+      }, idleDelayMs)
     })
 
     this.ptyProcess.onExit(() => {

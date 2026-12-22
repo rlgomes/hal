@@ -1179,6 +1179,29 @@ describe('ShellSession unit tests', () => {
     session.terminate()
   })
 
+  it('keeps non-interactive running commands in Working state until they exit', async () => {
+    const { session, pty, raw } = createSession(tmpDir)
+    sessionsToCleanup.push(session)
+    await session.start()
+
+    const fgSpy = vi.spyOn(raw, 'isForegroundProcessRunning').mockReturnValue(false)
+
+    await session.handleInput('sleep 5\r')
+    fgSpy.mockReturnValue(true)
+    expect(session.getTabStatus().color).toBe('orange')
+
+    pty.emitData('still running...\r\n')
+    await new Promise(resolve => setTimeout(resolve, 100))
+    expect(session.getTabStatus().color).toBe('orange')
+
+    fgSpy.mockReturnValue(false)
+    pty.emitData('\x1b]133;D;0\x07')
+    await new Promise(resolve => setTimeout(resolve, 100))
+    expect(session.getTabStatus().color).toBe('green')
+
+    session.terminate()
+  })
+
   it('tracks per-tab claude session IDs across explicit args and cwd session files', async () => {
     const claudeUuid1 = '11111111-1111-4111-8111-111111111111'
     const claudeUuid2 = '22222222-2222-4222-8222-222222222222'
