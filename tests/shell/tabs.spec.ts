@@ -269,7 +269,8 @@ describe('spinner tab bar integration', () => {
       spinner.openChatView('')
 
       let header = getLastRenderedHeader()
-      expect(header).toContain('┃4┃')
+      expect(header).toContain('4: project-4')
+      expect(header).toContain('│1│')
       expect(header.length).toBeLessThanOrEqual(79)
 
       Object.defineProperty(process.stdout, 'columns', { value: 55, configurable: true })

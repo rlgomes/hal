@@ -201,6 +201,9 @@ export class Spinner {
   private blinkOn = true
   private voiceMessage: { text: string, color?: SpinnerColor } | null = null
   private voiceTimer: ReturnType<typeof setTimeout> | null = null
+  private cveAlert: string | null = null
+  private cveMarqueeOffset = 0
+  private cveMarqueeTimer: ReturnType<typeof setInterval> | null = null
   private transport: TerminalTransport
 
   constructor(position: StatusBarPosition = 'bottom', transport: TerminalTransport = new ProcessTerminalTransport()) {
@@ -522,10 +525,82 @@ export class Spinner {
     this.state = 'idle'
     this.promptMode = false
     this.runningCmd = ''
-    this.message = ''
-    this.status = 'Watching'
-    this.color = 'green'
+    if (this.cveAlert) {
+      this.message = this.getCveDisplayMessage()
+      this.status = 'Warning'
+      this.color = 'orange'
+    } else {
+      this.message = ''
+      this.status = 'Watching'
+      this.color = 'green'
+    }
+    this.syncCveMarqueeTimer()
     this.refresh()
+  }
+
+  private getCveMaxWidth(): number {
+    const targetWidth = Math.max(40, (this.transport.cols || 80) - 1)
+    const tabs = this.tabBarProvider?.() || []
+    const tabsWidth = tabs.reduce((sum, tab) => sum + (tab.isAddButton ? 5 : tab.label.length + 7), 0)
+    const reservedForTabs = tabs.length > 0
+      ? (this.position === 'top' ? Math.min(Math.floor(targetWidth * 0.5), tabsWidth) : 0)
+      : 0
+    const minGap = tabs.length > 0 && this.position === 'top' ? 6 : 0
+    return Math.max(24, targetWidth - 4 - 12 - 3 - reservedForTabs - minGap)
+  }
+
+  private getCveDisplayMessage(): string {
+    if (!this.cveAlert) return ''
+    const maxLen = this.getCveMaxWidth()
+    if (this.cveAlert.length <= maxLen) return this.cveAlert
+    const padded = `${this.cveAlert}   •   `
+    const start = this.cveMarqueeOffset % padded.length
+    return `${padded}${padded}`.slice(start, start + maxLen)
+  }
+
+  private syncCveMarqueeTimer(): void {
+    const maxLen = this.getCveMaxWidth()
+    const shouldRun = Boolean(
+      this.cveAlert &&
+      this.cveAlert.length > maxLen &&
+      this.state === 'idle' &&
+      !this.paused &&
+      !this.chatMode &&
+      !this.alertMode &&
+      !this.responseMode &&
+      !this.promptMode
+    )
+    if (!shouldRun) {
+      if (this.cveMarqueeTimer) {
+        clearInterval(this.cveMarqueeTimer)
+        this.cveMarqueeTimer = null
+      }
+      return
+    }
+    if (!this.cveMarqueeTimer) {
+      this.cveMarqueeTimer = setInterval(() => {
+        if (!this.cveAlert || this.state !== 'idle' || this.paused) {
+          this.syncCveMarqueeTimer()
+          return
+        }
+        this.cveMarqueeOffset += 1
+        this.message = this.getCveDisplayMessage()
+        this.refresh()
+      }, 333)
+      this.cveMarqueeTimer.unref?.()
+    }
+  }
+
+  setCveAlert(message: string | null) {
+    if (this.cveAlert !== message) {
+      this.cveMarqueeOffset = 0
+    }
+    this.cveAlert = message
+    if (this.state === 'idle' && !this.promptMode && !this.chatMode && !this.alertMode && !this.responseMode) {
+      this.idle(true)
+    } else {
+      this.syncCveMarqueeTimer()
+    }
   }
 
   watching(force = false) {
@@ -699,6 +774,10 @@ export class Spinner {
 
   hide() {
     const wasPaused = this.paused
+    if (this.cveMarqueeTimer) {
+      clearInterval(this.cveMarqueeTimer)
+      this.cveMarqueeTimer = null
+    }
     const rows = this.transport.rows
     const baseHeight = this.getBaseBarHeight()
     const { save, restore } = this.getCursorSaveRestore()
@@ -1424,32 +1503,49 @@ export class Spinner {
     }
   }
 
+  private selectProgressiveTabParts<T extends { len: number }>(
+    items: TabBarItem[],
+    maxWidth: number,
+    formatFn: (item: TabBarItem, maxLabelLen: number | null) => T
+  ): T[] | null {
+    const sumLen = (parts: T[]) => parts.reduce((sum, part) => sum + part.len, 0)
+    for (const maxLabelLen of [null, 16] as Array<number | null>) {
+      const parts = items.map(item => formatFn(item, maxLabelLen))
+      if (sumLen(parts) <= maxWidth) return parts
+    }
+
+    // Compact inactive tabs from right to left so left-to-right tabs and the active tab keep their names
+    const progressive = items.map(item => formatFn(item, 16))
+    let totalLen = sumLen(progressive)
+    for (let idx = items.length - 1; idx >= 0; idx--) {
+      if (items[idx].active || items[idx].isAddButton) continue
+      const compacted = formatFn(items[idx], 0)
+      totalLen -= progressive[idx].len - compacted.len
+      progressive[idx] = compacted
+      if (totalLen <= maxWidth) return progressive
+    }
+
+    const allCompact = items.map(item => formatFn(item, 0))
+    return sumLen(allCompact) <= maxWidth ? allCompact : null
+  }
+
   private formatTabStrip(items: TabBarItem[], maxWidth: number): { styled: string, visibleLen: number, spans: TabStripSpan[] } | null {
     const palette = this.palette()
-    const modes: Array<{ maxLabelLen: number | null, sep: string }> = [
-      { maxLabelLen: null, sep: '' },
-      { maxLabelLen: 16, sep: '' },
-      { maxLabelLen: 0, sep: '' }
-    ]
 
     if (!items || items.length === 0 || maxWidth < 3) return null
 
-    for (const mode of modes) {
-      const parts = items.map(item => this.formatSingleTab(item, mode.maxLabelLen))
-      const totalLen = parts.reduce((sum, part, idx) => sum + part.len + (idx > 0 ? mode.sep.length : 0), 0)
-      if (totalLen <= maxWidth) {
-        const spans: TabStripSpan[] = []
-        let offset = 0
-        for (let idx = 0; idx < parts.length; idx++) {
-          if (idx > 0) offset += mode.sep.length
-          spans.push({ index: idx, offset, len: parts[idx].len })
-          offset += parts[idx].len
-        }
-        return {
-          styled: parts.map(part => part.styled).join(mode.sep),
-          visibleLen: totalLen,
-          spans
-        }
+    const fitted = this.selectProgressiveTabParts(items, maxWidth, (item, len) => this.formatSingleTab(item, len))
+    if (fitted) {
+      const spans: TabStripSpan[] = []
+      let offset = 0
+      for (let idx = 0; idx < fitted.length; idx++) {
+        spans.push({ index: idx, offset, len: fitted[idx].len })
+        offset += fitted[idx].len
+      }
+      return {
+        styled: fitted.map(part => part.styled).join(''),
+        visibleLen: offset,
+        spans
       }
     }
 
@@ -1620,31 +1716,23 @@ export class Spinner {
     const middleSep = ''
     const bottomSep = ''
     const overflowSep = chalk.hex(palette.accent)(BORDER_HORIZONTAL)
-    const modes: Array<{ maxLabelLen: number | null }> = [
-      { maxLabelLen: null },
-      { maxLabelLen: 16 },
-      { maxLabelLen: 0 }
-    ]
 
     if (!items || items.length === 0 || maxWidth < 3) return null
 
-    for (const mode of modes) {
-      const parts = items.map(item => this.formatSingleTopTab(item, mode.maxLabelLen))
-      const totalLen = parts.reduce((sum, part) => sum + part.len, 0)
-      if (totalLen <= maxWidth) {
-        const spans: TabStripSpan[] = []
-        let offset = 0
-        for (let idx = 0; idx < parts.length; idx++) {
-          spans.push({ index: idx, offset, len: parts[idx].len })
-          offset += parts[idx].len
-        }
-        return {
-          top: parts.map(part => part.top).join(topSep),
-          middle: parts.map(part => part.middle).join(middleSep),
-          bottom: parts.map(part => part.bottom).join(bottomSep),
-          visibleLen: totalLen,
-          spans
-        }
+    const fitted = this.selectProgressiveTabParts(items, maxWidth, (item, len) => this.formatSingleTopTab(item, len))
+    if (fitted) {
+      const spans: TabStripSpan[] = []
+      let offset = 0
+      for (let idx = 0; idx < fitted.length; idx++) {
+        spans.push({ index: idx, offset, len: fitted[idx].len })
+        offset += fitted[idx].len
+      }
+      return {
+        top: fitted.map(part => part.top).join(topSep),
+        middle: fitted.map(part => part.middle).join(middleSep),
+        bottom: fitted.map(part => part.bottom).join(bottomSep),
+        visibleLen: offset,
+        spans
       }
     }
 
@@ -1730,7 +1818,8 @@ export class Spinner {
     const leadBottom = chalk.hex(palette.accent)(BORDER_HORIZONTAL)
     const rightWall = ' '
     const rightCorner = chalk.hex(palette.accent)(BORDER_HORIZONTAL)
-    const maxTabWidth = targetWidth - 1 - rightWidth - 2
+    const minGap = 6
+    const maxTabWidth = Math.max(Math.floor(targetWidth * 0.5), targetWidth - 1 - rightWidth - minGap)
     const tabStrip = tabs.length > 0 ? this.formatTopTabStrip(tabs, maxTabWidth) : null
 
     if (tabStrip) {
@@ -2263,19 +2352,21 @@ export class Spinner {
     const reservedForTabs = tabs.length > 0
       ? (!hasRightMessage
         ? Math.min(Math.floor(targetWidth * 0.45), tabsWidth)
-        : (this.position === 'top' ? Math.min(Math.floor(targetWidth * 0.35), tabsWidth) : 0))
+        : (this.position === 'top' ? Math.min(Math.floor(targetWidth * 0.5), tabsWidth) : 0))
       : 0
+
+    const minGap = tabs.length > 0 && this.position === 'top' ? 6 : 0
 
     if (this.consoleScrollOffset > 0) {
       const scrollLabel = `↑${this.consoleScrollOffset}/${this.consoleScrollTotal} (Esc)`
-      const maxMsgLen = Math.max(0, targetWidth - 4 - leftPrefixLen - 3 - reservedForTabs)
+      const maxMsgLen = Math.max(0, targetWidth - 4 - leftPrefixLen - 3 - reservedForTabs - minGap)
       if (maxMsgLen >= 6) {
         const displayScroll = scrollLabel.length > maxMsgLen ? `↑${this.consoleScrollOffset}` : scrollLabel
         leftSide = this.formatStatusWithDetail(leftPrefix, chalk.bold.hex(palette.warn)(displayScroll))
       }
     } else if (activeMsg) {
       const rawLeft = activeMsg.trim()
-      const maxMsgLen = Math.max(0, targetWidth - 4 - leftPrefixLen - 3 - reservedForTabs)
+      const maxMsgLen = Math.max(0, targetWidth - 4 - leftPrefixLen - 3 - reservedForTabs - minGap)
       if (maxMsgLen > 0) {
         const rawLeftLen = stripAnsi(rawLeft).length
         const displayLeft = rawLeftLen > maxMsgLen

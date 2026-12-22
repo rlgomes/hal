@@ -27,6 +27,13 @@ import { ProcessTerminalTransport, TerminalTransport } from './transport'
 import { formatHalBuildInfo } from '../build-info'
 import { UpdateCheckResult, checkForHalUpdate, isDevVersion, runHalUpdate } from '../update'
 import {
+  CveWatcherHandle,
+  getWorkspaceCveStatusBarSummary,
+  initializeSessionCveMonitoring,
+  notifySessionCommandCompleted,
+  watchCveStateChanges
+} from '../cve/service'
+import {
   LLMOptions,
   isMockLLM
 } from '../llm'
@@ -521,6 +528,9 @@ export class ShellSession implements InteractionHandler {
   private infoPopupOpen = false
   private infoPopupSnapshot: SpinnerStatusSnapshot | null = null
   private availableUpdate: UpdateCheckResult | null = null
+  private cveNotice: string | null = null
+  private cveStateWatcher: CveWatcherHandle | null = null
+  private cveStatusActive = false
   private onStateChangeCallback?: () => void
   private onExitCallback?: (session: ShellSession) => void
   private onReloadCallback?: (cwd: string) => void
@@ -1588,10 +1598,18 @@ export class ShellSession implements InteractionHandler {
     this.isPromptMode = false
     this.promptBuffer = ''
     this.promptCursor = 0
+    const extraLines: string[] = []
+    if (this.availableUpdate?.updateAvailable) {
+      extraLines.push(`Update available: v${this.availableUpdate.latestVersion} (run /update)`)
+    }
+    if (this.cveNotice) {
+      extraLines.push(this.cveNotice)
+    }
+    const infoBody = extraLines.length > 0
+      ? `${formatHalBuildInfo()}\n\n${extraLines.join('\n')}`
+      : formatHalBuildInfo()
     this.spinner.showAlert(
-      this.availableUpdate?.updateAvailable
-        ? `${formatHalBuildInfo()}\n\nUpdate available: v${this.availableUpdate.latestVersion} (run /update)`
-        : formatHalBuildInfo(),
+      infoBody,
       'Press Esc to close',
       'Watching',
       'green'
@@ -1749,6 +1767,7 @@ export class ShellSession implements InteractionHandler {
 
     cleanStaleSessions()
     this.scheduleUpdateCheck()
+    this.scheduleCveCheck()
 
     this.mcpServer = await startHalMcpServer({
       id: this.sessionId,
@@ -2355,6 +2374,14 @@ export class ShellSession implements InteractionHandler {
 
     const durationMs = this.lastCommandStartMs > 0 ? Math.max(0, Date.now() - this.lastCommandStartMs) : 0
     this.lastCommandStartMs = 0
+
+    if (!isMockLLM() && process.env.HAL_DISABLE_CVE_CHECK !== '1') {
+      try {
+        notifySessionCommandCompleted(commandInfo.cwd, input, exitCode)
+      } catch {
+        // Non-fatal trigger write failure
+      }
+    }
 
     // Ignore success (0) and user cancellation via Ctrl+C (130) or SIGTERM (143)
     if (exitCode !== 0 && exitCode !== 130 && exitCode !== 143) {
@@ -3641,6 +3668,30 @@ export class ShellSession implements InteractionHandler {
         this.availableUpdate = result
       }
     }).catch(() => {})
+  }
+
+  private scheduleCveCheck(): void {
+    if (isMockLLM() || process.env.HAL_DISABLE_CVE_CHECK === '1') return
+    try {
+      this.cveNotice = initializeSessionCveMonitoring({
+        workspacePath: this.getShellCwd()
+      })
+      this.refreshCveStatusBar()
+      this.cveStateWatcher = watchCveStateChanges(() => this.refreshCveStatusBar())
+    } catch {
+      // Non-fatal background check on startup
+    }
+  }
+
+  private refreshCveStatusBar(): void {
+    try {
+      const barSummary = getWorkspaceCveStatusBarSummary({ workspacePath: this.getShellCwd() })
+      this.cveNotice = barSummary
+      this.cveStatusActive = Boolean(barSummary)
+      this.spinner.setCveAlert(barSummary)
+    } catch {
+      // Non-fatal status bar refresh failure
+    }
   }
 
   private exitAll() {
@@ -5127,6 +5178,11 @@ export class ShellSession implements InteractionHandler {
   private cleanup() {
     if (this.isCleanedUp) return
     this.isCleanedUp = true
+
+    if (this.cveStateWatcher) {
+      this.cveStateWatcher.close()
+      this.cveStateWatcher = null
+    }
 
     if (this.unsubscribeResize) {
       this.unsubscribeResize()
