@@ -1,0 +1,14 @@
+tests/sessions/sessions.spec.ts
+  h_f290e669d7cd1b 804-812,893-902
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b91b49288d3162c37620b07ff2f1454fc7abe52b",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
