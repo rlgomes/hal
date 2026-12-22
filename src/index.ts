@@ -349,6 +349,66 @@ program
   })
 
 program
+  .command('notify [message...]')
+  .description('Display a temporary banner message in the active Hal status bar')
+  .option('-c, --color <color>', 'Banner text color (green, orange, yellow, red)')
+  .option('-d, --duration <seconds>', 'Duration in seconds (default: 8, 0 to keep until replaced)')
+  .option('--clear', 'Clear any active banner message')
+  .action(async (messageParts: string[] = [], cmdOptions: { color?: string, duration?: string, clear?: boolean } = {}) => {
+    const validColors = new Set(['green', 'orange', 'yellow', 'red'])
+    if (cmdOptions.color !== undefined && !validColors.has(cmdOptions.color)) {
+      console.error(chalk.red(`Invalid color "${cmdOptions.color}". Expected one of: green, orange, yellow, red.`))
+      process.exit(1)
+    }
+
+    let ttlMs: number | undefined
+    if (cmdOptions.duration !== undefined) {
+      const seconds = Number(cmdOptions.duration)
+      if (!Number.isFinite(seconds) || seconds < 0) {
+        console.error(chalk.red(`Invalid duration "${cmdOptions.duration}". Expected a non-negative number of seconds.`))
+        process.exit(1)
+      }
+      ttlMs = Math.round(seconds * 1000)
+    }
+
+    const message = cmdOptions.clear ? '' : messageParts.join(' ').trim()
+    if (!cmdOptions.clear && !message) {
+      console.error(chalk.red('Provide a message or pass --clear to dismiss the banner.'))
+      process.exit(1)
+    }
+
+    const socketPath = process.env.HAL_SHELL_SOCKET
+    if (!socketPath) {
+      console.error(chalk.red('hal notify requires an active Hal shell (HAL_SHELL_SOCKET is not set).'))
+      process.exit(1)
+    }
+
+    const payload = JSON.stringify({
+      type: 'notify',
+      message,
+      ...(cmdOptions.color ? { color: cmdOptions.color } : {}),
+      ...(ttlMs !== undefined ? { ttlMs } : {})
+    })
+
+    await new Promise<void>((resolve) => {
+      let failed = false
+      const client = net.createConnection(socketPath, () => {
+        client.write(payload)
+        client.end()
+      })
+      client.on('close', () => {
+        if (failed) process.exit(1)
+        resolve()
+      })
+      client.on('error', (err) => {
+        failed = true
+        console.error(chalk.red(`Failed to notify Hal shell: ${err.message}`))
+        resolve()
+      })
+    })
+  })
+
+program
   .command('attach [target] [id]')
   .description('Attach to a running local or remote Hal shell session')
   .option('-H, --host <target>', 'Attach to a session on a remote SSH host or configured remote profile')

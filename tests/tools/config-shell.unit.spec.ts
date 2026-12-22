@@ -117,6 +117,7 @@ describe('config and shell control tools', () => {
     const reloadHal = vi.fn()
     const exitHal = vi.fn()
     const runUpdate = vi.fn().mockResolvedValue(undefined)
+    const notify = vi.fn()
     const tools = getShellControlTools({
       shellControl: {
         clearChat,
@@ -124,7 +125,8 @@ describe('config and shell control tools', () => {
         exitHal,
         getShortcutsText: () => 'Shortcuts: ctrl+space',
         getHelpText: () => 'Help: /clear, /reload, /exit',
-        runUpdate
+        runUpdate,
+        notify
       }
     } as unknown as ToolContext)
 
@@ -143,6 +145,14 @@ describe('config and shell control tools', () => {
     await tools.find(t => t.name === 'update_hal')!.invoke({ checkOnly: true })
     expect(runUpdate).toHaveBeenCalledWith(true)
 
+    const notifyRes = JSON.parse(await tools.find(t => t.name === 'notify_banner')!.invoke({
+      message: 'Deploy done',
+      color: 'green',
+      durationSeconds: 5
+    }))
+    expect(notify).toHaveBeenCalledWith('Deploy done', { color: 'green', ttlMs: 5000 })
+    expect(notifyRes).toMatchObject({ ok: true, cleared: false, message: 'Deploy done', color: 'green', durationSeconds: 5 })
+
     const unavailableTools = getShellControlTools({} as unknown as ToolContext)
     expect(await unavailableTools.find(t => t.name === 'clear_chat')!.invoke({})).toContain('not available')
     expect(await unavailableTools.find(t => t.name === 'reload_hal')!.invoke({})).toContain('not available')
@@ -150,10 +160,12 @@ describe('config and shell control tools', () => {
     expect(await unavailableTools.find(t => t.name === 'show_shortcuts')!.invoke({})).toContain('not available')
     expect(await unavailableTools.find(t => t.name === 'show_help')!.invoke({})).toContain('not available')
     expect(await unavailableTools.find(t => t.name === 'update_hal')!.invoke({})).toContain('not available')
+    expect(await unavailableTools.find(t => t.name === 'notify_banner')!.invoke({ message: 'hi' })).toContain('not available')
 
     expect(selectToolsForInput(tools, { input: 'clear the chat history' }).map(t => t.name)).toContain('clear_chat')
     expect(selectToolsForInput(tools, { input: 'reload hal' }).map(t => t.name)).toContain('reload_hal')
     expect(selectToolsForInput(tools, { input: 'what are my keyboard shortcuts' }).map(t => t.name)).toContain('show_shortcuts')
+    expect(selectToolsForInput(tools, { input: 'show a banner saying build finished' }).map(t => t.name)).toContain('notify_banner')
     expect(selectToolsForInput(tools, { input: 'list files in this directory' })).toEqual([])
 
     const allToolNames = getTools({ configPath } as unknown as ToolContext).map(t => t.name)
@@ -165,5 +177,6 @@ describe('config and shell control tools', () => {
     expect(allToolNames).toContain('show_shortcuts')
     expect(allToolNames).toContain('show_help')
     expect(allToolNames).toContain('update_hal')
+    expect(allToolNames).toContain('notify_banner')
   })
 })

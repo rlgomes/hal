@@ -106,6 +106,7 @@ hal config sync
 | `hal --show-thinking` | Display model reasoning/think tags |
 | `hal -d, --debug` | Print debug information including loaded config |
 | `hal init` | Initialize `~/.hal` with default config and skills |
+| `hal notify "<message>" [-c, --color <color>] [-d, --duration <sec>] [--clear]` | Display or clear a temporary banner in the active Hal status bar |
 
 #### In-Shell Slash Commands
 
