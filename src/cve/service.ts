@@ -410,12 +410,15 @@ export function initializeSessionCveMonitoring(options: {
   }
 
   if (cveConfig.autoStartService) {
-    startCveService({
+    const startRes = startCveService({
       halDir,
       config,
       configPath: options.configPath,
       entryScript: options.entryScript
     })
+    if (startRes.alreadyRunning && (cveConfig.scanToolchain || cveConfig.scanBrew)) {
+      triggerCveRescan(options.workspacePath, 'session:reload', halDir)
+    }
   }
 
   const summary = getCachedCveSummary({
@@ -481,11 +484,11 @@ export function runCveTriggeredScan(options: {
     return { newFindings: [], osvScannerAvailable: false }
   }
 
-  const isBrewTrigger = /\bbrew\b/i.test(options.reason)
+  const includeToolchainAndBrew = /\b(?:brew|reload|startup)\b/i.test(options.reason)
   const report = runCveScan({
     workspacePath: options.workspacePath,
-    includeToolchain: isBrewTrigger ? cveConfig.scanToolchain : false,
-    includeBrew: isBrewTrigger ? cveConfig.scanBrew : false,
+    includeToolchain: includeToolchainAndBrew ? cveConfig.scanToolchain : false,
+    includeBrew: includeToolchainAndBrew ? cveConfig.scanBrew : false,
     config,
     halDir,
     runner: options.runner,

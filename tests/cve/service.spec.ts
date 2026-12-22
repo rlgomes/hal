@@ -471,6 +471,36 @@ describe('CVE Background Service', () => {
       runner: () => ({ status: 0, stdout: 'osv-scanner version: 2.0.0\n', stderr: '' })
     })
     expect(alertNotice).toContain('CVE alert: 1 high+')
+
+    // Re-initializing while service is already running (e.g. /reload) triggers toolchain/brew rescan
+    const reloadNotice = initializeSessionCveMonitoring({
+      workspacePath: workspaceDir,
+      halDir,
+      entryScript: stubEntry,
+      runner: () => ({ status: 0, stdout: 'osv-scanner version: 2.0.0\n', stderr: '' })
+    })
+    expect(reloadNotice).toContain('CVE alert: 1 high+')
+    expect(readCveTrigger(halDir)?.reason).toBe('session:reload')
+
+    const sbomScans: string[] = []
+    runCveTriggeredScan({
+      workspacePath: workspaceDir,
+      reason: 'session:reload',
+      halDir,
+      runner: (cmd, args) => {
+        if (cmd === 'osv-scanner' && args.includes('--version')) {
+          return { status: 0, stdout: 'osv-scanner version: 2.0.0\n', stderr: '' }
+        }
+        if (cmd === 'node') return { status: 0, stdout: 'v26.15.1\n', stderr: '' }
+        if (cmd === 'osv-scanner' && args.includes('--sbom')) {
+          sbomScans.push('sbom')
+          return { status: 0, stdout: '{"results":[]}', stderr: '' }
+        }
+        if (cmd === 'osv-scanner') return { status: 0, stdout: '{"results":[]}', stderr: '' }
+        return { status: 1, stdout: '', stderr: '' }
+      }
+    })
+    expect(sbomScans).toEqual(['sbom'])
     stopCveService(halDir)
   })
 })
