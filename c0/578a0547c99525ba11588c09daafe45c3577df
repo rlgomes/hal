@@ -1,0 +1,16 @@
+src/cve/sbom.ts
+  h_f290e669d7cd1b 27,29,47
+tests/cve/scanner.spec.ts
+  h_f290e669d7cd1b 111
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c0578a0547c99525ba11588c09daafe45c3577df",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
