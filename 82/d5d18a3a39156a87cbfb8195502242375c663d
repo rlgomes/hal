@@ -1,0 +1,16 @@
+src/cve/service.ts
+  h_f290e669d7cd1b 413,419-421,487,490-491
+tests/cve/service.spec.ts
+  h_f290e669d7cd1b 474-503
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "82d5d18a3a39156a87cbfb8195502242375c663d",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
