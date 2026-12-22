@@ -446,6 +446,12 @@ describe('hal CLI index.ts coverage', () => {
       expect(noSocket.status).toBe(1)
       expect(noSocket.stderr).toContain('HAL_SHELL_SOCKET is not set')
 
+      const deadSocket = runHalCli(['--config', configDir, 'notify', 'hello'], {
+        env: { HAL_SHELL_SOCKET: path.join(tmpRoot, 'missing.sock') }
+      })
+      expect(deadSocket.status).toBe(1)
+      expect(deadSocket.stderr).toContain('Failed to notify Hal shell:')
+
       const badColor = runHalCli(['--config', configDir, 'notify', 'hello', '--color', 'blue'], {
         env: { HAL_SHELL_SOCKET: socketPath }
       })

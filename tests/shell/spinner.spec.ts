@@ -1750,6 +1750,18 @@ describe('spinner', () => {
       const bottomMarquee1 = stripAnsi(writtenChunks[writtenChunks.length - 1])
       expect(bottomMarquee1).toContain('⦿ Watching • LPHA-START')
       bottomSpinner.clearVoice(true)
+
+      // Pausing stops the voice marquee timer on the next tick and red color is supported
+      topSpinner.say('RED-ALERT ' + 'R'.repeat(100), { color: 'red', ttlMs: 0 })
+      topSpinner.pause()
+      vi.advanceTimersByTime(333)
+      topSpinner.resume()
+
+      // Very narrow terminal skips voice rendering without throwing
+      Object.defineProperty(process.stdout, 'columns', { value: 20, configurable: true })
+      topSpinner.say('Narrow test', { ttlMs: 0 })
+      topSpinner.clearVoice(true)
+      Object.defineProperty(process.stdout, 'columns', { value: 90, configurable: true })
     } finally {
       topSpinner.hide()
       bottomSpinner.hide()
