@@ -60,11 +60,19 @@ function createLineParser<T>(onMessage: (msg: T) => void): (chunk: string | Buff
 }
 
 function writeFrame(output: NodeJS.WritableStream, message: AttachClientMessage | AttachHostMessage): void {
-  const maybeDestroyed = output as NodeJS.WritableStream & { destroyed?: boolean }
-  if (maybeDestroyed.destroyed || !output.writable) {
+  const maybeDestroyed = output as NodeJS.WritableStream & {
+    destroyed?: boolean
+    writableEnded?: boolean
+    closed?: boolean
+  }
+  if (maybeDestroyed.destroyed || maybeDestroyed.writableEnded || maybeDestroyed.closed || !output.writable) {
     return
   }
-  output.write(`${JSON.stringify(message)}\n`)
+  output.write(`${JSON.stringify(message)}\n`, (err) => {
+    // Ignore async write errors (e.g., EPIPE) when the peer/child closes mid-write;
+    // stream 'error'/'close' handlers settle the bridge lifecycle.
+    void err
+  })
 }
 
 export class RemoteClientTransport implements TerminalTransport {
@@ -358,11 +366,14 @@ export async function attachToStream(
       }
     })
 
+    const onStreamError = (err: Error) => {
+      if (settled) return
+      fail(err)
+    }
+    stream.input.on('error', onStreamError)
+    stream.output.on('error', onStreamError)
     if (stream.onError) {
       stream.onError(fail)
-    } else {
-      stream.input.once('error', fail)
-      stream.output.once('error', fail)
     }
 
     if (stream.onClose) {
