@@ -492,7 +492,11 @@ export function renderTerminalBufferLine(
     return padToCols ? ' '.repeat(padToCols) : ''
   }
 
-  for (let col = terminal.cols - 1; col >= 0; col--) {
+  const maxScanCol = padToCols !== undefined
+    ? Math.min(terminal.cols - 1, padToCols - 1)
+    : terminal.cols - 1
+
+  for (let col = maxScanCol; col >= 0; col--) {
     const cell = line.getCell(col)
     if (!cell) continue
     const chars = cell.getChars()
@@ -504,12 +508,24 @@ export function renderTerminalBufferLine(
   }
 
   if (lineSelection) {
-    lastNonEmptyCol = Math.max(lastNonEmptyCol, lineSelection.endCol)
+    lastNonEmptyCol = Math.max(lastNonEmptyCol, Math.min(maxScanCol, lineSelection.endCol))
   }
 
+  let renderedCols = 0
   for (let col = 0; col <= lastNonEmptyCol; col++) {
     const cell = line.getCell(col)
     if (!cell || cell.getWidth() === 0) continue
+
+    const width = cell.getWidth()
+    if (padToCols !== undefined && col + width > padToCols) {
+      if (currentStyle) {
+        output += '\x1b[0m'
+        currentStyle = ''
+      }
+      output += ' '
+      renderedCols = col + 1
+      continue
+    }
 
     const isSelected = Boolean(lineSelection && col >= lineSelection.startCol && col <= lineSelection.endCol)
     const nextStyle = buildCellStyle(cell, isSelected)
@@ -518,10 +534,11 @@ export function renderTerminalBufferLine(
       currentStyle = nextStyle
     }
     output += cell.getChars() || ' '
+    renderedCols = col + width
   }
 
   if (padToCols !== undefined) {
-    const padCols = Math.max(0, padToCols - (lastNonEmptyCol + 1))
+    const padCols = Math.max(0, padToCols - renderedCols)
     if (padCols > 0) {
       if (currentStyle) {
         output += '\x1b[0m'
@@ -807,9 +824,20 @@ export function extractSgrMouseEvents(chunk: string): { events: SgrMouseEvent[],
   return { events, remaining }
 }
 
-export function shiftInputRowsForTopBar(chunk: string, totalRows: number, rowOffset = 1): string {
+export function shiftInputRowsForTopBar(
+  chunk: string,
+  totalRows: number,
+  rowOffset = 1,
+  colOffset = 0,
+  maxCols?: number
+): string {
   const offset = Math.max(0, rowOffset)
+  const cOffset = Math.max(0, colOffset)
   const maxLogicalRow = Math.max(1, totalRows - offset)
+  const clampCol = (rawCol: number) => {
+    const shifted = Math.max(1, rawCol - cOffset)
+    return maxCols !== undefined ? Math.min(Math.max(1, maxCols), shifted) : shifted
+  }
 
   if (!chunk.includes('\x1b[')) {
     return chunk
@@ -820,12 +848,14 @@ export function shiftInputRowsForTopBar(chunk: string, totalRows: number, rowOff
     // eslint-disable-next-line no-control-regex
     .replace(/\x1b\[(\d+);(\d+)R/g, (_match, rowStr: string, colStr: string) => {
       const row = Math.max(1, Math.min(maxLogicalRow, parseInt(rowStr, 10) - offset))
-      return `\x1b[${row};${colStr}R`
+      const col = cOffset > 0 || maxCols !== undefined ? clampCol(parseInt(colStr, 10)) : parseInt(colStr, 10)
+      return `\x1b[${row};${col}R`
     })
     // SGR mouse events: \x1b[<btn;col;rowM / \x1b[<btn;col;rowm
     // eslint-disable-next-line no-control-regex
-    .replace(/\x1b\[<(\d+);(\d+);(\d+)([Mm])/g, (_match, btn: string, col: string, rowStr: string, kind: string) => {
+    .replace(/\x1b\[<(\d+);(\d+);(\d+)([Mm])/g, (_match, btn: string, colStr: string, rowStr: string, kind: string) => {
       const row = Math.max(1, Math.min(maxLogicalRow, parseInt(rowStr, 10) - offset))
+      const col = cOffset > 0 || maxCols !== undefined ? clampCol(parseInt(colStr, 10)) : parseInt(colStr, 10)
       return `\x1b[<${btn};${col};${row}${kind}`
     })
 }

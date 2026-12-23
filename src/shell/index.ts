@@ -579,6 +579,8 @@ export class ShellSession implements InteractionHandler {
   private isActive = true
   private isPaneFocused = true
   private viewportBounds: ViewportBounds | null = null
+  private onUnfocusedRepaintCallback?: () => void
+  private onOverlayClearCallback?: () => void
   private hasUnreadActivity = false
   private hasUnreadFailure = false
   private lastTabStatusChangeOutput = ''
@@ -831,14 +833,27 @@ export class ShellSession implements InteractionHandler {
       const repaintStart = this.ptyOutputWhileOverlayOpen ? 1 : Math.max(1, startRow - rowOffset)
       const repaintEnd = this.ptyOutputWhileOverlayOpen ? this.terminal.rows : Math.min(this.terminal.rows, endRow - rowOffset)
       this.ptyOutputWhileOverlayOpen = false
-      const rendered = renderTerminalRows(this.terminal, repaintStart, repaintEnd, rowOffset, this.scrollOffset, this.getActiveSelectionRange())
+      const rendered = renderTerminalRows(
+        this.terminal,
+        repaintStart,
+        repaintEnd,
+        rowOffset,
+        this.scrollOffset,
+        this.getActiveSelectionRange(),
+        this.getViewportColOffset(),
+        this.viewportBounds?.cols
+      )
       if (this.scrollOffset > 0) {
         this.transport.write(`\x1b[?25l${rendered}`)
+      } else if (!this.isPaneFocused) {
+        this.transport.write(`\x1b7\x1b[?25l${rendered}\x1b8`)
+        this.onUnfocusedRepaintCallback?.()
       } else {
         const cursor = this.getPhysicalCursorPosition()
         const showCursor = this.ptyCursorHidden ? '' : '\x1b[?25h'
         this.transport.write(`\x1b[?25l${rendered}\x1b[${cursor.row};${cursor.col}H${showCursor}`)
       }
+      this.onOverlayClearCallback?.()
     })
     if (!this.managed) {
       this.routineScheduler = new RoutineScheduler()
@@ -1360,7 +1375,16 @@ export class ShellSession implements InteractionHandler {
       return
     }
     const cursor = this.getPhysicalCursorPosition()
-    const rendered = renderTerminalRows(this.terminal, 1, this.terminal.rows, this.getViewportRowOffset())
+    const rendered = renderTerminalRows(
+      this.terminal,
+      1,
+      this.terminal.rows,
+      this.getViewportRowOffset(),
+      0,
+      null,
+      this.getViewportColOffset(),
+      this.viewportBounds?.cols
+    )
     this.transport.write(`${rendered}\x1b[${cursor.row};${cursor.col}H`)
   }
 
@@ -1704,6 +1728,9 @@ export class ShellSession implements InteractionHandler {
 
   setViewportBounds(bounds: ViewportBounds | null) {
     this.viewportBounds = bounds
+    if (bounds && this.isHiddenForApp) {
+      this.isHiddenForApp = false
+    }
     const totalRows = this.transport.rows
     const cols = bounds?.cols ?? this.transport.cols
     const rows = bounds?.rows ?? (this.isHiddenForApp ? totalRows : Math.max(1, totalRows - this.spinner.getBaseBarHeight()))
@@ -1728,6 +1755,22 @@ export class ShellSession implements InteractionHandler {
     } else {
       this.spinner.pause()
     }
+  }
+
+  setOnUnfocusedRepaint(callback?: () => void) {
+    this.onUnfocusedRepaintCallback = callback
+  }
+
+  setOnOverlayClear(callback?: () => void) {
+    this.onOverlayClearCallback = callback
+  }
+
+  getStatusBarPosition(): StatusBarPosition {
+    return this.statusBarPosition
+  }
+
+  repaintViewport() {
+    this.repaintConsoleViewport()
   }
 
   focusCursor() {
@@ -3486,8 +3529,14 @@ export class ShellSession implements InteractionHandler {
   }
 
   private writeInputToPty(chunk: string) {
-    const ptyChunk = (this.statusBarPosition === 'top' && !this.isHiddenForApp)
-      ? shiftInputRowsForTopBar(chunk, this.transport.rows, this.getViewportRowOffset())
+    const ptyChunk = (this.viewportBounds || (this.statusBarPosition === 'top' && !this.isHiddenForApp))
+      ? shiftInputRowsForTopBar(
+        chunk,
+        this.transport.rows,
+        this.getViewportRowOffset(),
+        this.getViewportColOffset(),
+        this.viewportBounds?.cols
+      )
       : chunk
     this.ptyProcess.write(ptyChunk)
   }
@@ -3944,11 +3993,23 @@ export class ShellSession implements InteractionHandler {
       const barHeight = this.spinner.getBarHeight()
       const rowOffset = this.getViewportRowOffset()
       const startRow = this.statusBarPosition === 'top' ? Math.max(1, barHeight + 1 - rowOffset) : 1
-      const endRow = this.statusBarPosition === 'top' ? this.terminal.rows : Math.max(0, totalRows - barHeight)
+      const endRow = this.statusBarPosition === 'top' ? this.terminal.rows : Math.max(0, totalRows - barHeight - rowOffset)
       if (endRow < startRow) return
-      const rendered = renderTerminalRows(this.terminal, startRow, endRow, rowOffset, this.scrollOffset)
-      const cursorShow = this.isProcessing ? '' : '\x1b[?25h'
+      const rendered = renderTerminalRows(
+        this.terminal,
+        startRow,
+        endRow,
+        rowOffset,
+        this.scrollOffset,
+        this.getActiveSelectionRange(),
+        this.getViewportColOffset(),
+        this.viewportBounds?.cols
+      )
+      const cursorShow = (this.isProcessing || !this.isPaneFocused) ? '' : '\x1b[?25h'
       this.transport.write(`\x1b7\x1b[?25l${rendered}\x1b8${cursorShow}`)
+      if (!this.isPaneFocused) {
+        this.onUnfocusedRepaintCallback?.()
+      }
     }, delayMs)
   }
 
@@ -4462,6 +4523,9 @@ export class ShellSession implements InteractionHandler {
     if (isOverlayOpen || !this.isPaneFocused) {
       const cursorShow = (this.isPaneFocused && this.isProcessing) || (!this.isPaneFocused) ? '' : '\x1b[?25h'
       this.transport.write(`\x1b7\x1b[?25l${rendered}\x1b8${cursorShow}`)
+      if (!this.isPaneFocused) {
+        this.onUnfocusedRepaintCallback?.()
+      }
     } else if (this.scrollOffset > 0) {
       this.transport.write(`\x1b[?25l${rendered}`)
     } else {
@@ -4562,7 +4626,7 @@ export class ShellSession implements InteractionHandler {
       this.pendingScrollbackLines = []
       return
     }
-    if (this.inAlternateScreen || this.inSynchronizedUpdate || this.pendingTerminalWrites > 0) {
+    if (this.viewportBounds || this.inAlternateScreen || this.inSynchronizedUpdate || this.pendingTerminalWrites > 0) {
       return
     }
     if (this.spinner.isChatMode() || this.spinner.isAlertMode() || this.spinner.isPrompting()) {
@@ -5013,7 +5077,7 @@ export class ShellSession implements InteractionHandler {
   }
 
   private hideForForegroundApp() {
-    if (this.isHiddenForApp) return
+    if (this.isHiddenForApp || this.viewportBounds) return
     this.isHiddenForApp = true
     this.clearSelection(false)
     this.scrollOffset = 0

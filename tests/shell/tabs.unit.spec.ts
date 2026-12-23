@@ -902,6 +902,87 @@ describe('TabManager unit tests', () => {
     }
   })
 
+  it('persists and restores splitState across session reloads', async () => {
+    const tmpSessionsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-tab-split-persist-'))
+    const prevSessionsDir = process.env.HAL_SESSIONS_DIR
+    process.env.HAL_SESSIONS_DIR = tmpSessionsDir
+    try {
+      const sessionId = 'split-persist-test'
+      const manager = new TabManager({
+        persistentSession: { id: sessionId }
+      })
+      const rawManager = manager as unknown as {
+        exitHandler: () => void
+      }
+
+      await manager.start()
+      await manager.createTab(process.cwd())
+      await manager.createTab(process.cwd())
+      const splitRes = manager.splitTabs(0, 2, 'vertical')
+      expect(splitRes.ok).toBe(true)
+
+      const saved = loadSession(sessionId)
+      expect(saved?.splitState).toEqual({
+        direction: 'vertical',
+        firstIndex: 0,
+        secondIndex: 2
+      })
+
+      rawManager.exitHandler()
+
+      const restoredManager = new TabManager({
+        persistentSession: { id: sessionId, saved: saved! }
+      })
+      const rawRestored = restoredManager as unknown as {
+        exitHandler: () => void
+      }
+      await restoredManager.start()
+
+      const restoredSessions = restoredManager.getSessions()
+      expect(restoredSessions).toHaveLength(3)
+      expect(restoredSessions[0].getViewportBounds()).not.toBeNull()
+      expect(restoredSessions[1].getViewportBounds()).toBeNull()
+      expect(restoredSessions[2].getViewportBounds()).not.toBeNull()
+      expect(restoredSessions[2].getViewportBounds()!.rowOffset).toBeGreaterThan(
+        restoredSessions[0].getViewportBounds()!.rowOffset
+      )
+
+      restoredManager.unsplitTabs()
+      expect(loadSession(sessionId)?.splitState).toBeUndefined()
+
+      // Also verify restoring when activeTabIndex is outside the split keeps splitState parked
+      const parkedSave = {
+        ...saved!,
+        activeTabIndex: 1
+      }
+      const parkedManager = new TabManager({
+        persistentSession: { id: sessionId, saved: parkedSave }
+      })
+      const rawParked = parkedManager as unknown as {
+        exitHandler: () => void
+      }
+      await parkedManager.start()
+      expect(parkedManager.getActiveIndex()).toBe(1)
+      expect(parkedManager.getSessions()[0].getViewportBounds()).toBeNull()
+      expect(parkedManager.getSessions()[1].getViewportBounds()).toBeNull()
+      expect(parkedManager.getSessions()[2].getViewportBounds()).toBeNull()
+      // Unsplitting while parked clears splitState without changing active tab
+      parkedManager.unsplitTabs()
+      expect(parkedManager.getActiveIndex()).toBe(1)
+      expect(loadSession(sessionId)?.splitState).toBeUndefined()
+      rawParked.exitHandler()
+
+      rawRestored.exitHandler()
+    } finally {
+      if (prevSessionsDir === undefined) {
+        delete process.env.HAL_SESSIONS_DIR
+      } else {
+        process.env.HAL_SESSIONS_DIR = prevSessionsDir
+      }
+      fs.rmSync(tmpSessionsDir, { recursive: true, force: true })
+    }
+  })
+
   it('parses /tab split, vsplit, split switch, and unsplit commands and manages split panes', async () => {
     expect(parseTabCommand('/tab split 1 2')).toEqual({
       type: 'split',
@@ -950,6 +1031,8 @@ describe('TabManager unit tests', () => {
       expect(leftBounds).not.toBeNull()
       expect(rightBounds).not.toBeNull()
       expect(leftBounds!.colOffset).toBe(0)
+      expect(leftBounds!.rowOffset).toBe(3)
+      expect(rightBounds!.rowOffset).toBe(3)
       expect(rightBounds!.colOffset).toBeGreaterThan(leftBounds!.cols)
 
       // Both split tabs render as active in the tab bar, with focused=true on active and focused=false on the other
@@ -988,15 +1071,47 @@ describe('TabManager unit tests', () => {
       manager.moveTab(0, 1)
       expect(manager.getSessions()[0].getViewportBounds()).toBeNull()
 
-      // Switching to a 3rd tab unsplits cleanly
+      // Cycling via nextTab/prevTab or switching to a 3rd tab leaves the split intact;
+      // returning to either split tab restores the split view
       manager.splitTabs(0, 1, 'horizontal')
-      manager.switchToTab(2)
+      manager.switchToTab(0)
+      expect(manager.getActiveIndex()).toBe(0)
+      manager.nextTab()
+      expect(manager.getActiveIndex()).toBe(1)
+      expect(manager.getSessions()[0].getViewportBounds()).not.toBeNull()
+      expect(manager.getSessions()[1].getViewportBounds()).not.toBeNull()
+
+      // Moving to tab 3 shows tab 3 full-screen without clearing splitState
+      manager.nextTab()
       expect(manager.getActiveIndex()).toBe(2)
+      expect(manager.getSessions()[0].getViewportBounds()).toBeNull()
+      expect(manager.getSessions()[1].getViewportBounds()).toBeNull()
+      expect(manager.getSessions()[2].getViewportBounds()).toBeNull()
+      expect(manager.getTabBarItems().map(i => i.active)).toEqual([false, false, true, false])
+
+      // Returning to tab 1 restores the split view automatically
+      manager.nextTab()
+      expect(manager.getActiveIndex()).toBe(0)
+      expect(manager.getSessions()[0].getViewportBounds()).not.toBeNull()
+      expect(manager.getSessions()[1].getViewportBounds()).not.toBeNull()
+
+      // Explicit unsplit clears splitState
+      manager.unsplitTabs()
       expect(manager.getSessions()[0].getViewportBounds()).toBeNull()
       expect(manager.getSessions()[1].getViewportBounds()).toBeNull()
 
       // Closing a split tab unsplits cleanly
       manager.splitTabs(0, 1, 'horizontal')
+      const rawFocused = manager.getActiveSession() as unknown as {
+        onOverlayClearCallback?: () => void
+      }
+      const rawUnfocused = manager.getSessions()[manager.getActiveIndex() === 0 ? 1 : 0] as unknown as {
+        onUnfocusedRepaintCallback?: () => void
+      }
+      rawUnfocused.onUnfocusedRepaintCallback?.()
+      rawFocused.onOverlayClearCallback?.()
+      expect(manager.getTabController().switchTab({ label: '   ' })).toBeNull()
+      expect(manager.getTabController().switchTab({ label: 'does-not-exist' })).toBeNull()
       rawManager.closeTabAt(1)
       expect(manager.getSessions()[0].getViewportBounds()).toBeNull()
 

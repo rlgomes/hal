@@ -151,6 +151,41 @@ describe('saved Hal sessions', () => {
     expect(savedMeta.activeTabIndex).toBe(1)
     expect(savedMeta.tabs.map(t => t.id)).toEqual(['tab-a', 'tab-b', 'tab-c'])
 
+    // splitState normalizes swapped indices and ignores invalid/out-of-range values
+    const withSplit = saveSession({
+      id: 'workspace-split',
+      activeTabIndex: 0,
+      splitState: { direction: 'horizontal', firstIndex: 2, secondIndex: 0 },
+      tabs: [
+        { id: 'tab-a', cwd: dirA, promptHistory: [] },
+        { id: 'tab-b', cwd: dirB, promptHistory: [] },
+        { id: 'tab-c', cwd: dirC, promptHistory: [] }
+      ]
+    })
+    expect(withSplit.splitState).toEqual({ direction: 'horizontal', firstIndex: 0, secondIndex: 2 })
+    expect(loadSession('workspace-split')?.splitState).toEqual({ direction: 'horizontal', firstIndex: 0, secondIndex: 2 })
+
+    const invalidSplit = saveSession({
+      id: 'workspace-split-invalid',
+      activeTabIndex: 0,
+      splitState: { direction: 'diagonal' as 'horizontal', firstIndex: 0, secondIndex: 1 },
+      tabs: [
+        { id: 'tab-a', cwd: dirA, promptHistory: [] },
+        { id: 'tab-b', cwd: dirB, promptHistory: [] }
+      ]
+    })
+    expect(invalidSplit.splitState).toBeUndefined()
+    const oobSplit = saveSession({
+      id: 'workspace-split-oob',
+      activeTabIndex: 0,
+      splitState: { direction: 'vertical', firstIndex: 0, secondIndex: 9 },
+      tabs: [
+        { id: 'tab-a', cwd: dirA, promptHistory: [] },
+        { id: 'tab-b', cwd: dirB, promptHistory: [] }
+      ]
+    })
+    expect(oobSplit.splitState).toBeUndefined()
+
     const loaded = loadSession('workspace')!
     expect(loaded.activeTabIndex).toBe(1)
     expect(loaded.screen).toBe('screen-b')
