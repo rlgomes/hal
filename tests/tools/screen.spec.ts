@@ -375,6 +375,15 @@ describe('Screen Tools', () => {
         })
         expect(rowsWithSelection).toContain('\x1b[0;7mhello')
 
+        // Bounded pane rendering clamps wide chars at pane edge and pads to boundedCols
+        const wideTerm = new Terminal({ cols: 10, rows: 3, allowProposedApi: true })
+        await new Promise<void>(resolve => wideTerm.write('abcde中\r\n\x1b[32mhi\x1b[0m', resolve))
+        const boundedRows = renderTerminalRows(wideTerm, 1, 3, 2, 0, null, 10, 6)
+        expect(boundedRows).toContain('\x1b[3;11H')
+        expect(boundedRows).toContain('abcde ')
+        expect(boundedRows).toContain('\x1b[5;11H\x1b[0m      ')
+        wideTerm.dispose()
+
         // OSC 52 and mouse mode constants
         expect(buildOsc52CopySequence('hello')).toBe(`\x1b]52;c;${Buffer.from('hello', 'utf8').toString('base64')}\x07`)
         expect(buildOsc52CopySequence('hello', 'p')).toBe(`\x1b]52;p;${Buffer.from('hello', 'utf8').toString('base64')}\x07`)

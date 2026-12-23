@@ -43,6 +43,15 @@ export interface TabRenameResult {
   newLabel: string
 }
 
+export type SplitDirection = 'horizontal' | 'vertical'
+
+export interface TabSplitResult {
+  direction: SplitDirection
+  firstTab: TabInfo
+  secondTab: TabInfo
+  focusedTab?: TabInfo
+}
+
 export interface TabController {
   listTabs: () => TabInfo[]
   openTab: (options?: { cwd?: string, switchTo?: boolean, count?: number }) => Promise<TabInfo[]>
@@ -51,6 +60,9 @@ export interface TabController {
   renameTab: (target: TabRenameTarget) => TabRenameResult | null
   closeTab: (target?: { index?: number, label?: string }) => TabCloseResult
   closeOtherTabs: (keep?: { index?: number, label?: string }) => TabCloseResult
+  splitTabs?: (options?: { firstIndex?: number, secondIndex?: number, direction?: SplitDirection }) => { ok: boolean, message: string, result?: TabSplitResult }
+  switchSplitPane?: () => TabInfo | null
+  unsplitTabs?: () => TabInfo | null
 }
 
 function formatTabList(tabs: TabInfo[]): string {
@@ -75,6 +87,9 @@ export type DirectTabIntent =
   | { type: 'close_current' }
   | { type: 'close_index', index: number }
   | { type: 'close_others', index?: number }
+  | { type: 'split', direction: SplitDirection, firstIndex?: number, secondIndex?: number }
+  | { type: 'split_switch' }
+  | { type: 'unsplit' }
 
 const COMPLEX_TAB_MODIFIER_PATTERN = /\b(run|exec|execute|running|launch|in\s+(?:dir|folder|directory|path|[~/]))\b|(?<!\b(?:the|to|at)\s+)\bstart\b/i
 const TAB_NUMBER_WORDS: Record<string, number> = {
@@ -174,6 +189,25 @@ export function matchDirectTabIntent(input: string): DirectTabIntent | null {
       type: 'rename',
       name: '',
       ...(index !== null ? { index } : {})
+    }
+  }
+
+  if (/\bunsplit\b|\b(?:close|exit|end|stop)\s+(?:the\s+)?split\b/i.test(trimmed)) {
+    return { type: 'unsplit' }
+  }
+
+  if (/\b(?:switch|toggle|swap)\s+(?:the\s+)?(?:split|pane)\b|\bswitch\s+to\s+(?:the\s+)?other\s+(?:split|pane)\b/i.test(trimmed)) {
+    return { type: 'split_switch' }
+  }
+
+  const isVerticalSplit = /\bvsplit\b|\bvertical(?:ly)?\s+split\b|\bover\s+each\s+other\b|\bstack(?:ed)?\b.*\btabs?\b|\btabs?\b.*\bstack(?:ed)?\b|\btop\s+(?:and|&)\s+bottom\b/i.test(trimmed)
+  const isHorizontalSplit = !isVerticalSplit && /\bsplit\b|\bside\s+by\s+side\b/i.test(trimmed)
+  if ((isVerticalSplit || isHorizontalSplit) && !COMPLEX_TAB_MODIFIER_PATTERN.test(trimmed)) {
+    const nums = Array.from(trimmed.matchAll(/\b([1-9])\b/g)).map(m => parseInt(m[1], 10) - 1)
+    return {
+      type: 'split',
+      direction: isVerticalSplit ? 'vertical' : 'horizontal',
+      ...(nums.length >= 2 ? { firstIndex: nums[0], secondIndex: nums[1] } : {})
     }
   }
 
@@ -345,6 +379,34 @@ export async function executeDirectTabIntent(
       return `Tab ${intent.index} not found. Open tabs:\n${formatTabList(controller.listTabs())}`
     }
     return `Switched to tab ${target.index} (${target.label}).`
+  }
+
+  if (intent.type === 'split') {
+    if (!controller.splitTabs) {
+      return 'Splitting tabs is not available in this session.'
+    }
+    const res = controller.splitTabs({
+      firstIndex: intent.firstIndex,
+      secondIndex: intent.secondIndex,
+      direction: intent.direction
+    })
+    return res.message
+  }
+
+  if (intent.type === 'split_switch') {
+    if (!controller.switchSplitPane) {
+      return 'Split pane switching is not available in this session.'
+    }
+    const focused = controller.switchSplitPane()
+    return focused ? `Switched split focus to tab ${focused.index} (${focused.label}).` : 'No active split view.'
+  }
+
+  if (intent.type === 'unsplit') {
+    if (!controller.unsplitTabs) {
+      return 'Unsplitting tabs is not available in this session.'
+    }
+    const focused = controller.unsplitTabs()
+    return focused ? `Unsplit view; restored tab ${focused.index} (${focused.label}).` : 'No active split view.'
   }
 
   if (intent.type === 'move_position') {
@@ -540,12 +602,71 @@ export function getTabTools(context: ToolContext) {
     }
   )
 
+  const splitTabsTool = tool(
+    async ({ firstTab, secondTab, direction }) => {
+      if (!controller.splitTabs) {
+        return 'Splitting tabs is not available in this session.'
+      }
+      const res = controller.splitTabs({
+        firstIndex: firstTab !== undefined ? firstTab - 1 : undefined,
+        secondIndex: secondTab !== undefined ? secondTab - 1 : undefined,
+        direction: direction ?? 'horizontal'
+      })
+      return res.message
+    },
+    {
+      name: 'split_tabs',
+      description: 'Split two Hal session tabs side by side (horizontal) or stacked over each other (vertical), ordered left-to-right or top-to-bottom by tab number.',
+      metadata: { breaksLoop: true, directUIOutput: true },
+      schema: z.object({
+        firstTab: z.number().int().min(1).optional().describe('1-based tab number for the first pane'),
+        secondTab: z.number().int().min(1).optional().describe('1-based tab number for the second pane'),
+        direction: z.enum(['horizontal', 'vertical']).optional().describe('"horizontal" for side-by-side (split), "vertical" for over-each-other (vsplit)')
+      })
+    }
+  )
+
+  const switchSplitPaneTool = tool(
+    async () => {
+      if (!controller.switchSplitPane) {
+        return 'Split pane switching is not available in this session.'
+      }
+      const focused = controller.switchSplitPane()
+      return focused ? `Switched split focus to tab ${focused.index} (${focused.label}).` : 'No active split view.'
+    },
+    {
+      name: 'switch_split_pane',
+      description: 'Switch active keyboard and cursor focus between the two panes in a split tab view.',
+      metadata: { breaksLoop: true, directUIOutput: true },
+      schema: z.object({})
+    }
+  )
+
+  const unsplitTabsTool = tool(
+    async () => {
+      if (!controller.unsplitTabs) {
+        return 'Unsplitting tabs is not available in this session.'
+      }
+      const focused = controller.unsplitTabs()
+      return focused ? `Unsplit view; restored tab ${focused.index} (${focused.label}).` : 'No active split view.'
+    },
+    {
+      name: 'unsplit_tabs',
+      description: 'Exit split tab view and restore the focused tab to full screen.',
+      metadata: { breaksLoop: true, directUIOutput: true },
+      schema: z.object({})
+    }
+  )
+
   return [
     listTabsTool,
     openTabTool,
     switchTabTool,
     moveTabTool,
     renameTabTool,
-    closeTabsTool
+    closeTabsTool,
+    splitTabsTool,
+    switchSplitPaneTool,
+    unsplitTabsTool
   ]
 }

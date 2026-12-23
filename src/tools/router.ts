@@ -109,7 +109,10 @@ const TAB_TOOLS = new Set([
   'switch_tab',
   'move_tab',
   'rename_tab',
-  'close_tabs'
+  'close_tabs',
+  'split_tabs',
+  'switch_split_pane',
+  'unsplit_tabs'
 ])
 
 const OPTIONAL_TOOLS = new Set([
@@ -144,8 +147,8 @@ const PEER_OVERRIDE_PATTERN = /\b(peer|peers|other\s+(hal|shell|shells|terminal|
 const SHELL_CONTROL_INTENT_PATTERN = /\b(clear\s+(the\s+)?(chat|conversation|window|history)|reset\s+(the\s+)?chat|reload\s+hal|restart\s+hal|exit\s+hal|quit\s+hal|close\s+hal|shortcuts?|keybindings?|slash\s+commands?|help\s+menu|what\s+commands|update\s+hal|upgrade\s+hal|install\s+update|notify|notification|banner|status\s+banner|show\s+(a\s+)?banner|clear\s+(the\s+)?banner|dismiss\s+(the\s+)?banner)\b/i
 const RECIPE_TEACHING_PATTERN = /\b((?:when(?:ever)?|if)\s+i\s+(?:ask|say|tell|type|prompt)\b|this\s+is\s+how\s+i\b|here'?s?\s+how\s+i\b|remember\s+how\s+(?:i|to)\b|teach\s+you\b|(?:save|add|create|define|register)\s+(?:a\s+|this\s+|the\s+|new\s+)?(?:recipe|trick|macro|shortcut)\b|save\s+(?:this|a)\s+command\b)/i
 const RECIPE_INTENT_PATTERN = /\b(recipe|recipes|trick|tricks|macro|macros|shortcut|shortcuts|this\s+is\s+how\s+i|here'?s?\s+how\s+i|remember\s+how\s+(i|to)|teach\s+you|save\s+(this|a)\s+(command|recipe)|when(ever)?\s+i\s+(ask|say|tell|type|prompt)|if\s+i\s+(ask|say|tell|type|prompt)\s+(you\s+)?(to\s+)?.*(run|execute|do)|you\s+should\s+(simply\s+|just\s+)?(run|execute))\b/i
-const TAB_INTENT_PATTERN = /\b(tab|tabs)\b/i
-const PURE_TAB_ACTION_PATTERN = /\b(add|open|create|new|switch|go\s+to|next|prev|previous|move|shift|reorder|close|remove|kill|list|show)\b.*\b(tab|tabs)\b|\b(tab|tabs)\b.*\b(add|open|create|new|switch|next|prev|previous|move|shift|reorder|close|remove|kill|list|show)\b/i
+const TAB_INTENT_PATTERN = /\b(tab|tabs|split|vsplit|unsplit|side\s+by\s+side)\b/i
+const PURE_TAB_ACTION_PATTERN = /\b(add|open|create|new|switch|go\s+to|next|prev|previous|move|shift|reorder|close|remove|kill|list|show|split|vsplit|unsplit)\b.*\b(tab|tabs|split|pane)\b|\b(tab|tabs)\b.*\b(add|open|create|new|switch|next|prev|previous|move|shift|reorder|close|remove|kill|list|show|split|vsplit|unsplit|side\s+by\s+side)\b|\b(unsplit|vsplit|split)\b/i
 const COMMAND_IN_TAB_PATTERN = /\b(run|exec|execute|running|start|launch)\b/i
 
 export function isRecipeTeachingIntent(input: string): boolean {

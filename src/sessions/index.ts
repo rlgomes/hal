@@ -65,6 +65,12 @@ export interface SessionTabSaveRequest {
   appState?: SavedTabAppState
 }
 
+export interface SavedSplitState {
+  direction: 'horizontal' | 'vertical'
+  firstIndex: number
+  secondIndex: number
+}
+
 export interface SessionMeta {
   id: string
   cwd: string
@@ -72,6 +78,7 @@ export interface SessionMeta {
   runningCommand?: string
   appState?: SavedTabAppState
   activeTabIndex: number
+  splitState?: SavedSplitState
   tabs: SavedTabMeta[]
   createdAt: string
   updatedAt: string
@@ -90,6 +97,7 @@ export interface SessionSaveRequest {
   runningCommand?: string
   appState?: SavedTabAppState
   activeTabIndex?: number
+  splitState?: SavedSplitState
   tabs?: SessionTabSaveRequest[]
 }
 
@@ -355,6 +363,29 @@ export function resolveRestoredCommand(
   return null
 }
 
+function normalizeSplitState(rawSplit: unknown, tabCount: number): SavedSplitState | undefined {
+  if (!rawSplit || typeof rawSplit !== 'object') return undefined
+  const candidate = rawSplit as Partial<SavedSplitState>
+  if (
+    (candidate.direction !== 'horizontal' && candidate.direction !== 'vertical') ||
+    !Number.isInteger(candidate.firstIndex) ||
+    !Number.isInteger(candidate.secondIndex)
+  ) {
+    return undefined
+  }
+  const first = candidate.firstIndex as number
+  const second = candidate.secondIndex as number
+  if (first < 0 || first >= tabCount || second < 0 || second >= tabCount || first === second) {
+    return undefined
+  }
+  const [low, high] = first < second ? [first, second] : [second, first]
+  return {
+    direction: candidate.direction,
+    firstIndex: low,
+    secondIndex: high
+  }
+}
+
 function normalizeSessionMeta(raw: Partial<SessionMeta> & { id: string, cwd?: string, createdAt: string, updatedAt: string }): SessionMeta {
   const fallbackCwd = typeof raw.cwd === 'string' ? raw.cwd : process.cwd()
   const fallbackHistory = normalizePromptHistory(raw.promptHistory)
@@ -391,6 +422,7 @@ function normalizeSessionMeta(raw: Partial<SessionMeta> & { id: string, cwd?: st
     : 0
   const activeTabIndex = Math.max(0, Math.min(tabs.length - 1, rawActiveIndex))
   const activeTab = tabs[activeTabIndex]
+  const splitState = normalizeSplitState(raw.splitState, tabs.length)
 
   return {
     id: raw.id,
@@ -399,6 +431,7 @@ function normalizeSessionMeta(raw: Partial<SessionMeta> & { id: string, cwd?: st
     ...(activeTab.runningCommand ? { runningCommand: activeTab.runningCommand } : {}),
     ...(activeTab.appState ? { appState: activeTab.appState } : {}),
     activeTabIndex,
+    ...(splitState ? { splitState } : {}),
     tabs,
     createdAt: raw.createdAt,
     updatedAt: raw.updatedAt
@@ -460,6 +493,7 @@ export function saveSession(request: SessionSaveRequest): SessionMeta {
     }]
   const activeTabIndex = Math.max(0, Math.min(normalizedTabs.length - 1, request.activeTabIndex ?? 0))
   const activeTab = normalizedTabs[activeTabIndex]
+  const splitState = normalizeSplitState(request.splitState, normalizedTabs.length)
   const meta: SessionMeta = {
     id: request.id,
     cwd: activeTab.cwd,
@@ -467,6 +501,7 @@ export function saveSession(request: SessionSaveRequest): SessionMeta {
     ...(activeTab.runningCommand ? { runningCommand: activeTab.runningCommand } : {}),
     ...(activeTab.appState ? { appState: activeTab.appState } : {}),
     activeTabIndex,
+    ...(splitState ? { splitState } : {}),
     tabs: normalizedTabs.map(({ id, cwd, promptHistory, name, runningCommand, appState }) => ({
       id,
       cwd,

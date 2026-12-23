@@ -100,4 +100,67 @@ describe('tab tools and direct intents', () => {
     expect(await closeTool.invoke({ mode: 'by_label', label: 'server' })).toContain('Closed tab 2 (server).')
     expect(await closeTool.invoke({ mode: 'by_index', index: 99 })).toContain('No tabs were closed.')
   })
+
+  it('supports split, vsplit, split switch, and unsplit intents, tools, and router gating', async () => {
+    expect(matchDirectTabIntent('put tab 1 and 2 side by side')).toEqual({
+      type: 'split',
+      direction: 'horizontal',
+      firstIndex: 0,
+      secondIndex: 1
+    })
+    expect(matchDirectTabIntent('vsplit 1 2')).toEqual({
+      type: 'split',
+      direction: 'vertical',
+      firstIndex: 0,
+      secondIndex: 1
+    })
+    expect(matchDirectTabIntent('put tab 1 and 2 over each other')).toEqual({
+      type: 'split',
+      direction: 'vertical',
+      firstIndex: 0,
+      secondIndex: 1
+    })
+    expect(matchDirectTabIntent('switch split pane')).toEqual({ type: 'split_switch' })
+    expect(matchDirectTabIntent('unsplit')).toEqual({ type: 'unsplit' })
+
+    const splitTabs = vi.fn(() => ({ ok: true, message: 'Split tabs 1 and 2 (horizontal).' }))
+    const switchSplitPane = vi.fn(() => ({ index: 2, label: 'server', cwd: '/srv', active: true, status: 'Watching' }))
+    const unsplitTabs = vi.fn(() => ({ index: 2, label: 'server', cwd: '/srv', active: true, status: 'Watching' }))
+    const controller = createMockController({ splitTabs, switchSplitPane, unsplitTabs })
+
+    expect(await executeDirectTabIntent('put tab 1 and 2 side by side', controller)).toBe('Split tabs 1 and 2 (horizontal).')
+    expect(splitTabs).toHaveBeenCalledWith({ firstIndex: 0, secondIndex: 1, direction: 'horizontal' })
+    expect(await executeDirectTabIntent('switch split pane', controller)).toContain('Switched split focus to tab 2')
+    expect(await executeDirectTabIntent('unsplit', controller)).toContain('Unsplit view; restored tab 2')
+
+    const tools = getTabTools({ tabController: controller } as Parameters<typeof getTabTools>[0])
+    expect(await tools.find(t => t.name === 'split_tabs')!.invoke({ firstTab: 1, secondTab: 2, direction: 'vertical' })).toBe('Split tabs 1 and 2 (horizontal).')
+    expect(splitTabs).toHaveBeenCalledWith({ firstIndex: 0, secondIndex: 1, direction: 'vertical' })
+    expect(await tools.find(t => t.name === 'switch_split_pane')!.invoke({})).toContain('Switched split focus to tab 2')
+    expect(await tools.find(t => t.name === 'unsplit_tabs')!.invoke({})).toContain('Unsplit view; restored tab 2')
+
+    const noSplitController = createMockController({
+      splitTabs: undefined,
+      switchSplitPane: undefined,
+      unsplitTabs: undefined
+    })
+    expect(await executeDirectTabIntent('split 1 2', noSplitController)).toContain('not available')
+    expect(await executeDirectTabIntent('switch split pane', noSplitController)).toContain('not available')
+    expect(await executeDirectTabIntent('unsplit', noSplitController)).toContain('not available')
+    const noSplitTools = getTabTools({ tabController: noSplitController } as Parameters<typeof getTabTools>[0])
+    expect(await noSplitTools.find(t => t.name === 'split_tabs')!.invoke({})).toContain('not available')
+    expect(await noSplitTools.find(t => t.name === 'switch_split_pane')!.invoke({})).toContain('not available')
+    expect(await noSplitTools.find(t => t.name === 'unsplit_tabs')!.invoke({})).toContain('not available')
+
+    const { selectToolsForInput } = await import('../../src/tools/router')
+    const allTools = [
+      ...tools,
+      { name: 'execute_command' },
+      { name: 'list_peer_sessions' }
+    ]
+    const routed = selectToolsForInput(allTools, { input: 'put tab 1 and 2 side by side', hasActivePeers: true }).map(t => t.name)
+    expect(routed).toContain('split_tabs')
+    expect(routed).not.toContain('execute_command')
+    expect(routed).not.toContain('list_peer_sessions')
+  })
 })

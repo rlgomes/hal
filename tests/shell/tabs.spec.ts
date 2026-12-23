@@ -389,6 +389,8 @@ describe('spinner tab bar integration', () => {
     expect(shiftInputRowsForTopBar('\x1b[2;1R', 24)).toBe('\x1b[1;1R')
     expect(shiftInputRowsForTopBar('\x1b[<0;15;12M', 24)).toBe('\x1b[<0;15;11M')
     expect(shiftInputRowsForTopBar('\x1b[<0;15;12m', 24)).toBe('\x1b[<0;15;11m')
+    expect(shiftInputRowsForTopBar('\x1b[<0;65;12M', 24, 3, 50, 40)).toBe('\x1b[<0;15;9M')
+    expect(shiftInputRowsForTopBar('\x1b[10;65R', 24, 3, 50, 40)).toBe('\x1b[7;15R')
   })
 
   it('handles chunk-split ANSI sequences, DECOM, and alt-screen TUI frames in a simulated host terminal', async () => {

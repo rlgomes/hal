@@ -479,7 +479,8 @@ export function renderTerminalBufferLine(
   terminal: TerminalType,
   lineIndex: number,
   buffer: IBuffer = terminal.buffer.active,
-  selection?: TerminalSelectionRange | null
+  selection?: TerminalSelectionRange | null,
+  padToCols?: number
 ): string {
   const line = buffer.getLine(lineIndex)
   const lineSelection = getLineSelectionCols(lineIndex, terminal.cols, selection)
@@ -488,10 +489,14 @@ export function renderTerminalBufferLine(
   let output = ''
 
   if (!line) {
-    return ''
+    return padToCols ? ' '.repeat(padToCols) : ''
   }
 
-  for (let col = terminal.cols - 1; col >= 0; col--) {
+  const maxScanCol = padToCols !== undefined
+    ? Math.min(terminal.cols - 1, padToCols - 1)
+    : terminal.cols - 1
+
+  for (let col = maxScanCol; col >= 0; col--) {
     const cell = line.getCell(col)
     if (!cell) continue
     const chars = cell.getChars()
@@ -503,12 +508,24 @@ export function renderTerminalBufferLine(
   }
 
   if (lineSelection) {
-    lastNonEmptyCol = Math.max(lastNonEmptyCol, lineSelection.endCol)
+    lastNonEmptyCol = Math.max(lastNonEmptyCol, Math.min(maxScanCol, lineSelection.endCol))
   }
 
+  let renderedCols = 0
   for (let col = 0; col <= lastNonEmptyCol; col++) {
     const cell = line.getCell(col)
     if (!cell || cell.getWidth() === 0) continue
+
+    const width = cell.getWidth()
+    if (padToCols !== undefined && col + width > padToCols) {
+      if (currentStyle) {
+        output += '\x1b[0m'
+        currentStyle = ''
+      }
+      output += ' '
+      renderedCols = col + 1
+      continue
+    }
 
     const isSelected = Boolean(lineSelection && col >= lineSelection.startCol && col <= lineSelection.endCol)
     const nextStyle = buildCellStyle(cell, isSelected)
@@ -517,6 +534,17 @@ export function renderTerminalBufferLine(
       currentStyle = nextStyle
     }
     output += cell.getChars() || ' '
+    renderedCols = col + width
+  }
+
+  if (padToCols !== undefined) {
+    const padCols = Math.max(0, padToCols - renderedCols)
+    if (padCols > 0) {
+      if (currentStyle) {
+        output += '\x1b[0m'
+      }
+      output += ' '.repeat(padCols)
+    }
   }
 
   return output
@@ -548,25 +576,33 @@ export function renderTerminalRows(
   endRow: number,
   rowOffset = 0,
   scrollOffset = 0,
-  selection?: TerminalSelectionRange | null
+  selection?: TerminalSelectionRange | null,
+  colOffset = 0,
+  boundedCols?: number
 ): string {
   const buffer = terminal.buffer.active
   const clampedStart = Math.max(1, startRow)
   const clampedEnd = Math.min(terminal.rows, endRow)
   const clampedScroll = Math.max(0, Math.min(buffer.baseY, Math.floor(scrollOffset)))
   const baseLine = buffer.baseY - clampedScroll
+  const useBounded = colOffset > 0 || boundedCols !== undefined
+  const paneCols = boundedCols ?? terminal.cols
   let output = ''
 
   for (let row = clampedStart; row <= clampedEnd; row++) {
     const lineIndex = baseLine + (row - 1)
     const line = buffer.getLine(lineIndex)
-    output += `\x1b[${row + rowOffset};1H\x1b[0m`
+    output += `\x1b[${row + rowOffset};${colOffset + 1}H\x1b[0m`
     if (!line) {
-      output += '\x1b[2K'
+      output += useBounded ? ' '.repeat(paneCols) : '\x1b[2K'
       continue
     }
 
-    output += renderTerminalBufferLine(terminal, lineIndex, buffer, selection) + '\x1b[0m\x1b[K'
+    if (useBounded) {
+      output += renderTerminalBufferLine(terminal, lineIndex, buffer, selection, paneCols) + '\x1b[0m'
+    } else {
+      output += renderTerminalBufferLine(terminal, lineIndex, buffer, selection) + '\x1b[0m\x1b[K'
+    }
   }
 
   return output
@@ -788,9 +824,20 @@ export function extractSgrMouseEvents(chunk: string): { events: SgrMouseEvent[],
   return { events, remaining }
 }
 
-export function shiftInputRowsForTopBar(chunk: string, totalRows: number, rowOffset = 1): string {
+export function shiftInputRowsForTopBar(
+  chunk: string,
+  totalRows: number,
+  rowOffset = 1,
+  colOffset = 0,
+  maxCols?: number
+): string {
   const offset = Math.max(0, rowOffset)
+  const cOffset = Math.max(0, colOffset)
   const maxLogicalRow = Math.max(1, totalRows - offset)
+  const clampCol = (rawCol: number) => {
+    const shifted = Math.max(1, rawCol - cOffset)
+    return maxCols !== undefined ? Math.min(Math.max(1, maxCols), shifted) : shifted
+  }
 
   if (!chunk.includes('\x1b[')) {
     return chunk
@@ -801,12 +848,14 @@ export function shiftInputRowsForTopBar(chunk: string, totalRows: number, rowOff
     // eslint-disable-next-line no-control-regex
     .replace(/\x1b\[(\d+);(\d+)R/g, (_match, rowStr: string, colStr: string) => {
       const row = Math.max(1, Math.min(maxLogicalRow, parseInt(rowStr, 10) - offset))
-      return `\x1b[${row};${colStr}R`
+      const col = cOffset > 0 || maxCols !== undefined ? clampCol(parseInt(colStr, 10)) : parseInt(colStr, 10)
+      return `\x1b[${row};${col}R`
     })
     // SGR mouse events: \x1b[<btn;col;rowM / \x1b[<btn;col;rowm
     // eslint-disable-next-line no-control-regex
-    .replace(/\x1b\[<(\d+);(\d+);(\d+)([Mm])/g, (_match, btn: string, col: string, rowStr: string, kind: string) => {
+    .replace(/\x1b\[<(\d+);(\d+);(\d+)([Mm])/g, (_match, btn: string, colStr: string, rowStr: string, kind: string) => {
       const row = Math.max(1, Math.min(maxLogicalRow, parseInt(rowStr, 10) - offset))
+      const col = cOffset > 0 || maxCols !== undefined ? clampCol(parseInt(colStr, 10)) : parseInt(colStr, 10)
       return `\x1b[<${btn};${col};${row}${kind}`
     })
 }
