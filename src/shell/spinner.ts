@@ -18,6 +18,7 @@ export interface TabBarItem {
   index: number
   label: string
   active: boolean
+  focused?: boolean
   color?: SpinnerColor
   hasActivity?: boolean
   isAddButton?: boolean
@@ -75,6 +76,7 @@ interface ThemePalette {
 
 const HAL_EYE = '⦿'
 const TAB_STATUS_DOT = '●'
+const TAB_UNFOCUSED_DOT = '○'
 const BULLET = '•'
 const ARROW_UP = '↑'
 const ARROW_DOWN = '↓'
@@ -1647,7 +1649,8 @@ export class Spinner {
       }
     }
     const dotColor = this.getTabDotColor(item.color)
-    const dot = chalk.bold.hex(dotColor)(TAB_STATUS_DOT)
+    const dotGlyph = (item.active && item.focused === false) ? TAB_UNFOCUSED_DOT : TAB_STATUS_DOT
+    const dot = chalk.bold.hex(dotColor)(dotGlyph)
 
     text = rawLabel ? `${item.index}: ${rawLabel}` : `${item.index}`
     if (item.active) {
@@ -1842,7 +1845,8 @@ export class Spinner {
     }
 
     const dotColor = this.getTabDotColor(item.color)
-    const dot = chalk.bold.hex(dotColor)(TAB_STATUS_DOT)
+    const dotGlyph = (item.active && item.focused === false) ? TAB_UNFOCUSED_DOT : TAB_STATUS_DOT
+    const dot = chalk.bold.hex(dotColor)(dotGlyph)
 
     text = rawLabel ? `${item.index}: ${rawLabel}` : `${item.index}`
     const innerLen = text.length + 4

@@ -479,7 +479,8 @@ export function renderTerminalBufferLine(
   terminal: TerminalType,
   lineIndex: number,
   buffer: IBuffer = terminal.buffer.active,
-  selection?: TerminalSelectionRange | null
+  selection?: TerminalSelectionRange | null,
+  padToCols?: number
 ): string {
   const line = buffer.getLine(lineIndex)
   const lineSelection = getLineSelectionCols(lineIndex, terminal.cols, selection)
@@ -488,7 +489,7 @@ export function renderTerminalBufferLine(
   let output = ''
 
   if (!line) {
-    return ''
+    return padToCols ? ' '.repeat(padToCols) : ''
   }
 
   for (let col = terminal.cols - 1; col >= 0; col--) {
@@ -517,6 +518,16 @@ export function renderTerminalBufferLine(
       currentStyle = nextStyle
     }
     output += cell.getChars() || ' '
+  }
+
+  if (padToCols !== undefined) {
+    const padCols = Math.max(0, padToCols - (lastNonEmptyCol + 1))
+    if (padCols > 0) {
+      if (currentStyle) {
+        output += '\x1b[0m'
+      }
+      output += ' '.repeat(padCols)
+    }
   }
 
   return output
@@ -548,25 +559,33 @@ export function renderTerminalRows(
   endRow: number,
   rowOffset = 0,
   scrollOffset = 0,
-  selection?: TerminalSelectionRange | null
+  selection?: TerminalSelectionRange | null,
+  colOffset = 0,
+  boundedCols?: number
 ): string {
   const buffer = terminal.buffer.active
   const clampedStart = Math.max(1, startRow)
   const clampedEnd = Math.min(terminal.rows, endRow)
   const clampedScroll = Math.max(0, Math.min(buffer.baseY, Math.floor(scrollOffset)))
   const baseLine = buffer.baseY - clampedScroll
+  const useBounded = colOffset > 0 || boundedCols !== undefined
+  const paneCols = boundedCols ?? terminal.cols
   let output = ''
 
   for (let row = clampedStart; row <= clampedEnd; row++) {
     const lineIndex = baseLine + (row - 1)
     const line = buffer.getLine(lineIndex)
-    output += `\x1b[${row + rowOffset};1H\x1b[0m`
+    output += `\x1b[${row + rowOffset};${colOffset + 1}H\x1b[0m`
     if (!line) {
-      output += '\x1b[2K'
+      output += useBounded ? ' '.repeat(paneCols) : '\x1b[2K'
       continue
     }
 
-    output += renderTerminalBufferLine(terminal, lineIndex, buffer, selection) + '\x1b[0m\x1b[K'
+    if (useBounded) {
+      output += renderTerminalBufferLine(terminal, lineIndex, buffer, selection, paneCols) + '\x1b[0m'
+    } else {
+      output += renderTerminalBufferLine(terminal, lineIndex, buffer, selection) + '\x1b[0m\x1b[K'
+    }
   }
 
   return output

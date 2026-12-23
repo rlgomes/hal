@@ -39,7 +39,7 @@ vi.mock('node-pty', () => ({
 import { TabManager, getTabKeyboardInitSequence } from '../../src/shell/tabs'
 import { getTabsConfig } from '../../src/config'
 import { loadSession } from '../../src/sessions'
-import { ShellSession } from '../../src/shell'
+import { ShellSession, parseTabCommand } from '../../src/shell'
 import {
   executeDirectTabIntent,
   getTabTools,
@@ -379,11 +379,12 @@ describe('TabManager unit tests', () => {
 
     await manager.start()
     const tools = getTabTools({ tabController: manager.getTabController() } as unknown as ToolContext)
-    expect(tools.map(t => t.name)).toEqual(['list_tabs', 'open_tab', 'switch_tab', 'move_tab', 'rename_tab', 'close_tabs'])
+    const expectedTabTools = ['list_tabs', 'open_tab', 'switch_tab', 'move_tab', 'rename_tab', 'close_tabs', 'split_tabs', 'switch_split_pane', 'unsplit_tabs']
+    expect(tools.map(t => t.name)).toEqual(expectedTabTools)
 
     // Router selects tab tools only when input mentions tab/tabs
-    expect(selectToolsForInput(tools, { input: 'add another tab and switch to it' }).map(t => t.name)).toEqual(['list_tabs', 'open_tab', 'switch_tab', 'move_tab', 'rename_tab', 'close_tabs'])
-    expect(selectToolsForInput(tools, { input: 'move this tab to position 1' }).map(t => t.name)).toEqual(['list_tabs', 'open_tab', 'switch_tab', 'move_tab', 'rename_tab', 'close_tabs'])
+    expect(selectToolsForInput(tools, { input: 'add another tab and switch to it' }).map(t => t.name)).toEqual(expectedTabTools)
+    expect(selectToolsForInput(tools, { input: 'move this tab to position 1' }).map(t => t.name)).toEqual(expectedTabTools)
     expect(selectToolsForInput(tools, { input: 'list files in this directory' })).toEqual([])
 
     const listTool = tools.find(t => t.name === 'list_tabs')!
@@ -898,6 +899,111 @@ describe('TabManager unit tests', () => {
         process.env.HAL_SESSIONS_DIR = prevSessionsDir
       }
       fs.rmSync(tmpSessionsDir, { recursive: true, force: true })
+    }
+  })
+
+  it('parses /tab split, vsplit, split switch, and unsplit commands and manages split panes', async () => {
+    expect(parseTabCommand('/tab split 1 2')).toEqual({
+      type: 'split',
+      direction: 'horizontal',
+      firstIndex: 0,
+      secondIndex: 1
+    })
+    expect(parseTabCommand('/tab vsplit 2 1')).toEqual({
+      type: 'split',
+      direction: 'vertical',
+      firstIndex: 1,
+      secondIndex: 0
+    })
+    expect(parseTabCommand('/tab split')).toEqual({ type: 'split', direction: 'horizontal' })
+    expect(parseTabCommand('/tab vsplit')).toEqual({ type: 'split', direction: 'vertical' })
+    expect(parseTabCommand('/tab split switch')).toEqual({ type: 'split_switch' })
+    expect(parseTabCommand('/tab unsplit')).toEqual({ type: 'unsplit' })
+
+    const manager = new TabManager()
+    const rawManager = manager as unknown as {
+      exitHandler: () => void
+      handleInput: (chunk: string) => Promise<void>
+      executeTabAction: (action: NonNullable<ReturnType<typeof parseTabCommand>>) => Promise<void>
+      closeTabAt: (idx: number) => void
+    }
+    const origIsTTY = process.stdout.isTTY
+    Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true })
+    const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
+    try {
+      await manager.start()
+      expect(manager.splitTabs(0, 1).ok).toBe(false)
+
+      await manager.createTab()
+      await manager.createTab()
+      expect(manager.getSessions()).toHaveLength(3)
+      expect(manager.splitTabs(0, 0).ok).toBe(false)
+
+      // Horizontal split orders lower index on the left and higher index on the right
+      const hSplit = manager.splitTabs(1, 0, 'horizontal')
+      expect(hSplit.ok).toBe(true)
+      expect(hSplit.result?.firstTab.index).toBe(1)
+      expect(hSplit.result?.secondTab.index).toBe(2)
+
+      const leftBounds = manager.getSessions()[0].getViewportBounds()
+      const rightBounds = manager.getSessions()[1].getViewportBounds()
+      expect(leftBounds).not.toBeNull()
+      expect(rightBounds).not.toBeNull()
+      expect(leftBounds!.colOffset).toBe(0)
+      expect(rightBounds!.colOffset).toBeGreaterThan(leftBounds!.cols)
+
+      // Both split tabs render as active in the tab bar, with focused=true on active and focused=false on the other
+      const barItems = manager.getTabBarItems()
+      expect(barItems[0].active).toBe(true)
+      expect(barItems[1].active).toBe(true)
+      expect(barItems[2].active).toBe(false)
+      expect([barItems[0].focused, barItems[1].focused]).toContain(true)
+      expect([barItems[0].focused, barItems[1].focused]).toContain(false)
+
+      // Switching split focus toggles between tab 1 and tab 2 (via switchSplitPane & switchToTab)
+      const initialActive = manager.getActiveIndex()
+      const switched = manager.switchSplitPane()
+      expect(switched).not.toBeNull()
+      expect(manager.getActiveIndex()).toBe(initialActive === 0 ? 1 : 0)
+      manager.switchToTab(initialActive)
+      expect(manager.getActiveIndex()).toBe(initialActive)
+
+      // Vertical split stacks top and bottom and handles terminal resize
+      const vSplit = manager.splitTabs(0, 1, 'vertical')
+      expect(vSplit.ok).toBe(true)
+      const topBounds = manager.getSessions()[0].getViewportBounds()
+      const bottomBounds = manager.getSessions()[1].getViewportBounds()
+      expect(bottomBounds!.rowOffset).toBeGreaterThan(topBounds!.rowOffset + topBounds!.rows)
+      process.stdout.emit('resize')
+
+      // Clicking the unfocused pane switches focus to it
+      const targetBounds = manager.getActiveIndex() === 0 ? bottomBounds! : topBounds!
+      await rawManager.handleInput(`\x1b[<0;${targetBounds.colOffset + 2};${targetBounds.rowOffset + 1}M\x1b[<0;${targetBounds.colOffset + 2};${targetBounds.rowOffset + 1}m`)
+      expect(manager.getActiveIndex()).toBe(targetBounds === bottomBounds ? 1 : 0)
+
+      // Execute slash actions for split, split_switch, unsplit and moveTab auto-unsplit
+      await rawManager.executeTabAction({ type: 'split_switch' })
+      await rawManager.executeTabAction({ type: 'unsplit' })
+      await rawManager.executeTabAction({ type: 'split', direction: 'horizontal', firstIndex: 0, secondIndex: 1 })
+      manager.moveTab(0, 1)
+      expect(manager.getSessions()[0].getViewportBounds()).toBeNull()
+
+      // Switching to a 3rd tab unsplits cleanly
+      manager.splitTabs(0, 1, 'horizontal')
+      manager.switchToTab(2)
+      expect(manager.getActiveIndex()).toBe(2)
+      expect(manager.getSessions()[0].getViewportBounds()).toBeNull()
+      expect(manager.getSessions()[1].getViewportBounds()).toBeNull()
+
+      // Closing a split tab unsplits cleanly
+      manager.splitTabs(0, 1, 'horizontal')
+      rawManager.closeTabAt(1)
+      expect(manager.getSessions()[0].getViewportBounds()).toBeNull()
+
+      rawManager.exitHandler()
+    } finally {
+      writeSpy.mockRestore()
+      Object.defineProperty(process.stdout, 'isTTY', { value: origIsTTY, configurable: true })
     }
   })
 })

@@ -24,6 +24,7 @@ import {
   ShellOptions,
   ShellSession,
   TabAction,
+  ViewportBounds,
   extractProgramName
 } from './index'
 import {
@@ -43,11 +44,13 @@ import {
 import { RoutineScheduler } from '../routines/scheduler'
 import { isMockLLM } from '../llm'
 import {
+  SplitDirection,
   TabCloseResult,
   TabController,
   TabInfo,
   TabMoveResult,
-  TabRenameResult
+  TabRenameResult,
+  TabSplitResult
 } from '../tools/tabs'
 import {
   MANAGED_MOUSE_DISABLE,
@@ -152,6 +155,7 @@ export class TabManager {
   private scrollMode: ScrollMode
   private sessions: ShellSession[] = []
   private activeIndex = -1
+  private splitState: { direction: SplitDirection, firstIndex: number, secondIndex: number } | null = null
   private routineScheduler: RoutineScheduler
   private currentTheme: TerminalTheme | undefined
   private wasRaw = false
@@ -258,12 +262,17 @@ export class TabManager {
   getTabBarItems(): TabBarItem[] {
     const items: TabBarItem[] = this.sessions.map((session, index) => {
       const { color, hasActivity } = session.getTabStatus()
+      const isSplitTab = Boolean(
+        this.splitState &&
+        (index === this.splitState.firstIndex || index === this.splitState.secondIndex)
+      )
       return {
         index: index + 1,
         label: this.getTabLabel(session),
-        active: index === this.activeIndex,
+        active: index === this.activeIndex || isSplitTab,
+        focused: index === this.activeIndex,
         color,
-        hasActivity: index !== this.activeIndex && hasActivity
+        hasActivity: index !== this.activeIndex && !isSplitTab && hasActivity
       }
     })
     items.push({
@@ -294,6 +303,10 @@ export class TabManager {
     })
 
     this.unsubscribeResize = this.transport.onResize((cols: number, totalRows: number) => {
+      if (this.splitState) {
+        this.applySplitLayout()
+        return
+      }
       for (const session of this.sessions) {
         session.handleResize(cols, totalRows)
       }
@@ -548,9 +561,201 @@ export class TabManager {
     })
   }
 
+  private computeSplitLayout(direction: SplitDirection): {
+    first: ViewportBounds
+    second: ViewportBounds
+    dividerCol?: number
+    dividerRow?: number
+    contentStartRow: number
+    contentRows: number
+    totalCols: number
+  } {
+    const totalCols = Math.max(2, this.transport.cols)
+    const totalRows = Math.max(2, this.transport.rows)
+    const barHeight = this.statusBarPosition === 'top' ? 3 : 1
+    const contentStartRow = this.statusBarPosition === 'top' ? barHeight + 1 : 1
+    const contentRows = Math.max(1, totalRows - barHeight)
+
+    if (direction === 'horizontal') {
+      const dividerCol = Math.max(2, Math.floor(totalCols / 2) + 1)
+      return {
+        first: {
+          rowOffset: contentStartRow - 1,
+          colOffset: 0,
+          rows: contentRows,
+          cols: Math.max(1, dividerCol - 1)
+        },
+        second: {
+          rowOffset: contentStartRow - 1,
+          colOffset: dividerCol,
+          rows: contentRows,
+          cols: Math.max(1, totalCols - dividerCol)
+        },
+        dividerCol,
+        contentStartRow,
+        contentRows,
+        totalCols
+      }
+    }
+
+    const topRows = Math.max(1, Math.floor((contentRows - 1) / 2))
+    const dividerRow = contentStartRow + topRows
+    const bottomRows = Math.max(1, contentRows - topRows - 1)
+    return {
+      first: {
+        rowOffset: contentStartRow - 1,
+        colOffset: 0,
+        rows: topRows,
+        cols: totalCols
+      },
+      second: {
+        rowOffset: dividerRow,
+        colOffset: 0,
+        rows: bottomRows,
+        cols: totalCols
+      },
+      dividerRow,
+      contentStartRow,
+      contentRows,
+      totalCols
+    }
+  }
+
+  private drawSplitDivider(): void {
+    if (!this.splitState || !this.transport.isTTY) return
+    const layout = this.computeSplitLayout(this.splitState.direction)
+    let seq = '\x1b7\x1b[?25l\x1b[90m'
+    if (this.splitState.direction === 'horizontal' && layout.dividerCol) {
+      for (let r = 0; r < layout.contentRows; r++) {
+        seq += `\x1b[${layout.contentStartRow + r};${layout.dividerCol}H│`
+      }
+    } else if (this.splitState.direction === 'vertical' && layout.dividerRow) {
+      seq += `\x1b[${layout.dividerRow};1H${'─'.repeat(layout.totalCols)}`
+    }
+    seq += '\x1b[0m\x1b8'
+    this.transport.write(seq)
+  }
+
+  private applySplitLayout(): void {
+    if (!this.splitState) return
+    const { direction, firstIndex, secondIndex } = this.splitState
+    const first = this.sessions[firstIndex]
+    const second = this.sessions[secondIndex]
+    if (!first || !second) return
+
+    const layout = this.computeSplitLayout(direction)
+    first.setViewportBounds(layout.first)
+    second.setViewportBounds(layout.second)
+    first.setPaneFocused(this.activeIndex === firstIndex)
+    second.setPaneFocused(this.activeIndex === secondIndex)
+
+    this.drawSplitDivider()
+    const unfocused = this.activeIndex === firstIndex ? second : first
+    const focused = this.activeIndex === firstIndex ? first : second
+    unfocused.attach()
+    focused.attach(() => {
+      this.reapplyHoverCursor()
+      focused.refreshStatusBar()
+    })
+  }
+
+  splitTabs(
+    firstIndex?: number,
+    secondIndex?: number,
+    direction: SplitDirection = 'horizontal'
+  ): { ok: boolean, message: string, result?: TabSplitResult } {
+    if (this.sessions.length < 2) {
+      return { ok: false, message: 'At least 2 tabs are required to split.' }
+    }
+    const rawFirst = firstIndex ?? (this.activeIndex >= 0 ? this.activeIndex : 0)
+    const rawSecond = secondIndex ?? ((rawFirst + 1) % this.sessions.length)
+    if (
+      rawFirst < 0 || rawFirst >= this.sessions.length ||
+      rawSecond < 0 || rawSecond >= this.sessions.length ||
+      rawFirst === rawSecond
+    ) {
+      return { ok: false, message: `Invalid tab indices for split (${rawFirst + 1}, ${rawSecond + 1}).` }
+    }
+
+    const [low, high] = rawFirst < rawSecond ? [rawFirst, rawSecond] : [rawSecond, rawFirst]
+    for (let i = 0; i < this.sessions.length; i++) {
+      if (i !== low && i !== high) {
+        this.sessions[i].setPaneFocused(true)
+        this.sessions[i].setViewportBounds(null)
+        this.sessions[i].detach()
+      }
+    }
+
+    this.splitState = { direction, firstIndex: low, secondIndex: high }
+    if (this.activeIndex !== low && this.activeIndex !== high) {
+      this.activeIndex = low
+    }
+    this.applySplitLayout()
+    this.trackTabStatusChanges()
+    this.persistSession(false)
+
+    const allTabs = this.getTabInfoList()
+    return {
+      ok: true,
+      message: `Split tabs ${low + 1} and ${high + 1} (${direction}).`,
+      result: {
+        direction,
+        firstTab: allTabs[low],
+        secondTab: allTabs[high],
+        focusedTab: allTabs[this.activeIndex]
+      }
+    }
+  }
+
+  switchSplitPane(): TabInfo | null {
+    if (!this.splitState) return null
+    const { firstIndex, secondIndex } = this.splitState
+    const nextIndex = this.activeIndex === firstIndex ? secondIndex : firstIndex
+    const prev = this.getActiveSession()
+    const next = this.sessions[nextIndex]
+    if (!next) return null
+
+    prev?.setPaneFocused(false)
+    this.activeIndex = nextIndex
+    next.setPaneFocused(true)
+    next.refreshStatusBar()
+    next.focusCursor()
+    this.trackTabStatusChanges()
+    this.persistSession(false)
+    return this.getTabInfoList()[this.activeIndex] || null
+  }
+
+  unsplitTabs(): TabInfo | null {
+    if (!this.splitState) return null
+    const { firstIndex, secondIndex } = this.splitState
+    const focused = this.getActiveSession()
+    const otherIdx = this.activeIndex === firstIndex ? secondIndex : firstIndex
+    const other = this.sessions[otherIdx]
+
+    this.splitState = null
+    other?.setPaneFocused(true)
+    other?.setViewportBounds(null)
+    other?.detach()
+
+    focused?.setPaneFocused(true)
+    focused?.setViewportBounds(null)
+    focused?.attach(() => this.reapplyHoverCursor())
+    this.trackTabStatusChanges()
+    this.persistSession(false)
+    return this.getTabInfoList()[this.activeIndex] || null
+  }
+
   switchToTab(index: number): void {
     if (index < 0 || index >= this.sessions.length || index === this.activeIndex) {
       return
+    }
+
+    if (this.splitState) {
+      if (index === this.splitState.firstIndex || index === this.splitState.secondIndex) {
+        this.switchSplitPane()
+        return
+      }
+      this.unsplitTabs()
     }
 
     const previousIndex = this.activeIndex
@@ -591,6 +796,9 @@ export class TabManager {
     const clampedTo = Math.max(0, Math.min(this.sessions.length - 1, toIndex))
     if (fromIndex === clampedTo) {
       return false
+    }
+    if (this.splitState) {
+      this.unsplitTabs()
     }
 
     const activeSession = this.getActiveSession()
@@ -782,6 +990,9 @@ export class TabManager {
           remaining: this.getTabInfoList()
         }
       },
+      splitTabs: (options) => this.splitTabs(options?.firstIndex, options?.secondIndex, options?.direction ?? 'horizontal'),
+      switchSplitPane: () => this.switchSplitPane(),
+      unsplitTabs: () => this.unsplitTabs(),
       closeOtherTabs: (keep): TabCloseResult => {
         const before = this.getTabInfoList()
         const keepIdx = this.findTabIndex(keep)
@@ -831,6 +1042,14 @@ export class TabManager {
 
     const idx = this.sessions.indexOf(exitedSession)
     if (idx === -1) return
+
+    if (this.splitState && (idx === this.splitState.firstIndex || idx === this.splitState.secondIndex)) {
+      const otherIdx = idx === this.splitState.firstIndex ? this.splitState.secondIndex : this.splitState.firstIndex
+      const surviving = this.sessions[otherIdx]
+      this.splitState = null
+      surviving?.setPaneFocused(true)
+      surviving?.setViewportBounds(null)
+    }
 
     const wasActive = idx === this.activeIndex
     const closedLabel = this.getTabLabel(exitedSession)
@@ -883,6 +1102,12 @@ export class TabManager {
         direction: action.direction,
         steps: action.steps
       })
+    } else if (action.type === 'split') {
+      this.splitTabs(action.firstIndex, action.secondIndex, action.direction)
+    } else if (action.type === 'split_switch') {
+      this.switchSplitPane()
+    } else if (action.type === 'unsplit') {
+      this.unsplitTabs()
     }
   }
 
@@ -941,6 +1166,19 @@ export class TabManager {
           consumed = true
           return ''
         }
+        if (this.splitState) {
+          const otherIdx = this.activeIndex === this.splitState.firstIndex ? this.splitState.secondIndex : this.splitState.firstIndex
+          const otherBounds = this.sessions[otherIdx]?.getViewportBounds()
+          if (
+            otherBounds &&
+            col >= otherBounds.colOffset + 1 &&
+            col <= otherBounds.colOffset + otherBounds.cols &&
+            row >= otherBounds.rowOffset + 1 &&
+            row <= otherBounds.rowOffset + otherBounds.rows
+          ) {
+            this.switchSplitPane()
+          }
+        }
         return match
       }
 
@@ -959,6 +1197,19 @@ export class TabManager {
           }
           consumed = true
           return ''
+        }
+        if (this.splitState) {
+          const otherIdx = this.activeIndex === this.splitState.firstIndex ? this.splitState.secondIndex : this.splitState.firstIndex
+          const otherBounds = this.sessions[otherIdx]?.getViewportBounds()
+          if (
+            otherBounds &&
+            col >= otherBounds.colOffset + 1 &&
+            col <= otherBounds.colOffset + otherBounds.cols &&
+            row >= otherBounds.rowOffset + 1 &&
+            row <= otherBounds.rowOffset + otherBounds.rows
+          ) {
+            this.switchSplitPane()
+          }
         }
         return match
       }
