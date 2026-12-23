@@ -31,6 +31,13 @@ export interface TabBarHitTarget {
   endRow: number
 }
 
+export interface OverlaySelectionRange {
+  startRow: number
+  startCol: number
+  endRow: number
+  endCol: number
+}
+
 interface TabBarColSpan {
   index: number
   startCol: number
@@ -206,6 +213,8 @@ export class Spinner {
   private cveAlert: string | null = null
   private cveMarqueeOffset = 0
   private cveMarqueeTimer: ReturnType<typeof setInterval> | null = null
+  private overlaySelection: OverlaySelectionRange | null = null
+  private renderedOverlayRows = new Map<number, { text: string, startCol: number }>()
   private transport: TerminalTransport
 
   constructor(position: StatusBarPosition = 'bottom', transport: TerminalTransport = new ProcessTerminalTransport()) {
@@ -496,6 +505,8 @@ export class Spinner {
     this.clearExtraRows(this.getBaseBarHeight())
     this.responseMode = false
     this.responseLines = []
+    this.overlaySelection = null
+    this.renderedOverlayRows.clear()
     this.chatMode = false
     this.alertMode = false
     this.promptMode = false
@@ -516,6 +527,8 @@ export class Spinner {
     this.clearExtraRows(this.getBaseBarHeight())
     this.responseMode = false
     this.responseLines = []
+    this.overlaySelection = null
+    this.renderedOverlayRows.clear()
     this.chatMode = false
     this.chatHistory = []
     this.chatThinking = false
@@ -1445,6 +1458,141 @@ export class Spinner {
     return ` ${innerStyled}${' '.repeat(padLen)} `
   }
 
+  private normalizeOverlaySelection(sel: OverlaySelectionRange): OverlaySelectionRange {
+    if (sel.startRow > sel.endRow || (sel.startRow === sel.endRow && sel.startCol > sel.endCol)) {
+      return {
+        startRow: sel.endRow,
+        startCol: sel.endCol,
+        endRow: sel.startRow,
+        endCol: sel.startCol
+      }
+    }
+    return { ...sel }
+  }
+
+  setOverlaySelection(sel: OverlaySelectionRange | null): void {
+    this.overlaySelection = sel ? this.normalizeOverlaySelection(sel) : null
+    if (this.alertMode) {
+      this.renderAlert()
+    } else if (this.chatMode) {
+      this.renderChat()
+    }
+  }
+
+  clearOverlaySelection(redraw = false): void {
+    const hadSelection = this.overlaySelection !== null
+    this.overlaySelection = null
+    if (redraw && hadSelection) {
+      if (this.alertMode) {
+        this.renderAlert()
+      } else if (this.chatMode) {
+        this.renderChat()
+      }
+    }
+  }
+
+  hasOverlaySelection(): boolean {
+    return Boolean(this.overlaySelection && this.getOverlaySelectionText().length > 0)
+  }
+
+  getOverlayWordRangeAt(row: number, col: number): OverlaySelectionRange | null {
+    const info = this.renderedOverlayRows.get(row)
+    if (!info || info.text.length === 0) return null
+    const rawIdx = col - info.startCol
+    if (rawIdx < 0 || rawIdx >= info.text.length) return null
+    let startIdx = rawIdx
+    let endIdx = rawIdx
+    const targetChar = info.text[rawIdx]
+    const wordCharRegex = /[A-Za-z0-9_./:~@-]/
+    const matchesClass = /\s/.test(targetChar)
+      ? (ch: string) => /\s/.test(ch)
+      : (wordCharRegex.test(targetChar)
+        ? (ch: string) => wordCharRegex.test(ch)
+        : (ch: string) => !/\s/.test(ch) && !wordCharRegex.test(ch))
+    while (startIdx > 0 && matchesClass(info.text[startIdx - 1])) startIdx--
+    while (endIdx + 1 < info.text.length && matchesClass(info.text[endIdx + 1])) endIdx++
+    return {
+      startRow: row,
+      startCol: info.startCol + startIdx,
+      endRow: row,
+      endCol: info.startCol + endIdx
+    }
+  }
+
+  getOverlayLineRangeAt(row: number): OverlaySelectionRange | null {
+    const info = this.renderedOverlayRows.get(row)
+    if (!info || info.text.length === 0) return null
+    return {
+      startRow: row,
+      startCol: info.startCol,
+      endRow: row,
+      endCol: info.startCol + info.text.length - 1
+    }
+  }
+
+  getOverlaySelectionText(): string {
+    const sel = this.overlaySelection
+    if (!sel) return ''
+    const lines: string[] = []
+    for (let r = sel.startRow; r <= sel.endRow; r++) {
+      const info = this.renderedOverlayRows.get(r)
+      if (!info) continue
+      const from = r === sel.startRow ? Math.max(0, sel.startCol - info.startCol) : 0
+      const to = r === sel.endRow ? Math.min(info.text.length, sel.endCol - info.startCol + 1) : info.text.length
+      if (to > from) {
+        lines.push(info.text.slice(from, to).trimEnd())
+      }
+    }
+    return lines.join('\n')
+  }
+
+  private getRowSelectionSpan(row: number, textLen: number, startCol: number): { from: number, to: number } | null {
+    const sel = this.overlaySelection
+    if (!sel || row < sel.startRow || row > sel.endRow) return null
+    const from = row === sel.startRow ? Math.max(0, sel.startCol - startCol) : 0
+    const to = row === sel.endRow ? Math.min(textLen, sel.endCol - startCol + 1) : textLen
+    return to > from ? { from, to } : null
+  }
+
+  private applyInverseSelection(styled: string, from: number, to: number): string {
+    if (to <= from) return styled
+    let out = ''
+    let visibleIdx = 0
+    let inSelection = false
+    let i = 0
+    while (i < styled.length) {
+      if (styled[i] === '\x1b' && styled[i + 1] === '[') {
+        const end = styled.indexOf('m', i + 2)
+        if (end !== -1) {
+          out += styled.slice(i, end + 1)
+          i = end + 1
+          continue
+        }
+      }
+      if (!inSelection && visibleIdx === from) {
+        out += '\x1b[7m'
+        inSelection = true
+      }
+      out += styled[i]
+      visibleIdx += 1
+      if (inSelection && visibleIdx === to) {
+        out += '\x1b[27m'
+        inSelection = false
+      }
+      i += 1
+    }
+    if (inSelection) {
+      out += '\x1b[27m'
+    }
+    return out
+  }
+
+  private styleOverlayRow(row: number, plainText: string, styledText: string): string {
+    this.renderedOverlayRows.set(row, { text: plainText, startCol: 2 })
+    const span = this.getRowSelectionSpan(row, plainText.length, 2)
+    return span ? this.applyInverseSelection(styledText, span.from, span.to) : styledText
+  }
+
   private getTabDotColor(color?: SpinnerColor): string {
     const palette = this.palette()
     if (color === 'red') return palette.danger
@@ -1975,6 +2123,7 @@ export class Spinner {
     const bodyRowCount = this.getChatHistoryRowCount()
     const visibleLines = this.alertLines.slice(this.alertScrollOffset, this.alertScrollOffset + bodyRowCount)
     const isScrollable = this.alertLines.length > bodyRowCount
+    this.renderedOverlayRows.clear()
 
     let buffer = '\x1b[?25l'
     let promptRow: number | undefined
@@ -2049,7 +2198,8 @@ export class Spinner {
           leftStyled = chalk.hex(palette.text)(lineText).replace(/\[(HIGH|MEDIUM|LOW)\]/, (m) => chalk.bold.hex(palette.warn)(m))
         }
         const leftLen = stripAnsi(lineText).length
-        content = this.buildFramedRow(leftStyled, leftLen, targetWidth)
+        const selectedStyled = this.styleOverlayRow(r, lineText, leftStyled)
+        content = this.buildFramedRow(selectedStyled, leftLen, targetWidth)
       }
 
       const styledBar = chalk.bgHex(palette.bg)(content)
@@ -2084,6 +2234,7 @@ export class Spinner {
     const bgSeq = chalk.bgHex(palette.bg)(' ').replace(' ', '').replace('\x1b[49m', '')
     const historyRowCount = this.getChatHistoryRowCount()
     const visibleHistory = this.chatHistory.slice(this.chatScrollOffset, this.chatScrollOffset + historyRowCount)
+    this.renderedOverlayRows.clear()
 
     let buffer = '\x1b[?25l'
     let activePromptRow: number | undefined
@@ -2178,7 +2329,8 @@ export class Spinner {
             leftStyled = chalk.hex(palette.text)(entry.text)
           }
           const leftLen = stripAnsi(displayText).length
-          content = this.buildFramedRow(leftStyled, leftLen, targetWidth)
+          const selectedStyled = this.styleOverlayRow(r, displayText, leftStyled)
+          content = this.buildFramedRow(selectedStyled, leftLen, targetWidth)
         } else {
           content = this.buildFramedRow('', 0, targetWidth)
         }
