@@ -540,6 +540,13 @@ export class ShellSession implements InteractionHandler {
   private selectionEnd: TerminalSelectionPoint | null = null
   private isSelecting = false
   private selectionDragged = false
+  private isSelectingOverlay = false
+  private overlaySelectionAnchor: { row: number, col: number } | null = null
+  private overlaySelectionDragged = false
+  private overlayMultiClick = false
+  private overlayLastClickAt = 0
+  private overlayLastClickPoint: { row: number, col: number } | null = null
+  private overlayClickStreak = 0
   private lastClickAt = 0
   private lastClickPoint: TerminalSelectionPoint | null = null
   private clickStreak = 0
@@ -4093,6 +4100,7 @@ export class ShellSession implements InteractionHandler {
       const isWheelDown = (ev.button & 67) === 65
       if (!isWheelUp && !isWheelDown) return false
       if (insideOverlay) {
+        this.spinner.clearOverlaySelection(false)
         if (isWheelUp) this.spinner.scrollUp(3)
         else this.spinner.scrollDown(3)
       } else if (!this.inAlternateScreen) {
@@ -4113,6 +4121,14 @@ export class ShellSession implements InteractionHandler {
     // otherwise show a hint for opening the terminal's native context menu.
     if (baseButton === 2) {
       if (!ev.isRelease && !isMotion) {
+        if (this.spinner.hasOverlaySelection()) {
+          const text = this.spinner.getOverlaySelectionText()
+          if (text) {
+            this.copyTextToClipboard(text)
+          }
+          this.spinner.clearOverlaySelection(true)
+          return false
+        }
         const range = this.getActiveSelectionRange()
         if (range) {
           const text = extractSelectionText(this.terminal, range)
@@ -4134,8 +4150,48 @@ export class ShellSession implements InteractionHandler {
       if (insideOverlay) {
         const hadVisible = Boolean(this.getActiveSelectionRange())
         this.clearSelection(false)
+        const now = Date.now()
+        const samePoint = Boolean(
+          this.overlayLastClickPoint &&
+          this.overlayLastClickPoint.row === ev.row &&
+          this.overlayLastClickPoint.col === ev.col &&
+          (now - this.overlayLastClickAt) <= 400
+        )
+        this.overlayClickStreak = samePoint ? ((this.overlayClickStreak % 3) + 1) : 1
+        this.overlayLastClickAt = now
+        this.overlayLastClickPoint = { row: ev.row, col: ev.col }
+
+        if (this.overlayClickStreak === 2) {
+          const wordRange = this.spinner.getOverlayWordRangeAt(ev.row, ev.col)
+          if (wordRange) {
+            this.spinner.setOverlaySelection(wordRange)
+            this.overlaySelectionAnchor = { row: wordRange.startRow, col: wordRange.startCol }
+            this.isSelectingOverlay = true
+            this.overlaySelectionDragged = true
+            this.overlayMultiClick = true
+            return hadVisible
+          }
+        }
+        if (this.overlayClickStreak === 3) {
+          const lineRange = this.spinner.getOverlayLineRangeAt(ev.row)
+          if (lineRange) {
+            this.spinner.setOverlaySelection(lineRange)
+            this.overlaySelectionAnchor = { row: lineRange.startRow, col: lineRange.startCol }
+            this.isSelectingOverlay = true
+            this.overlaySelectionDragged = true
+            this.overlayMultiClick = true
+            return hadVisible
+          }
+        }
+
+        this.spinner.clearOverlaySelection(true)
+        this.overlaySelectionAnchor = { row: ev.row, col: ev.col }
+        this.isSelectingOverlay = true
+        this.overlaySelectionDragged = false
+        this.overlayMultiClick = false
         return hadVisible
       }
+      this.spinner.clearOverlaySelection(true)
       const { point, logicalRow } = this.mapMouseToBufferPoint(ev.row, ev.col)
       if (logicalRow < 1 || logicalRow > this.terminal.rows) {
         const hadVisible = Boolean(this.getActiveSelectionRange())
@@ -4186,6 +4242,18 @@ export class ShellSession implements InteractionHandler {
     }
 
     // Left button drag
+    if (!ev.isRelease && isMotion && this.isSelectingOverlay && this.overlaySelectionAnchor) {
+      this.overlaySelectionDragged = true
+      this.overlayMultiClick = false
+      this.spinner.setOverlaySelection({
+        startRow: this.overlaySelectionAnchor.row,
+        startCol: this.overlaySelectionAnchor.col,
+        endRow: ev.row,
+        endCol: ev.col
+      })
+      return false
+    }
+
     if (!ev.isRelease && isMotion && this.isSelecting) {
       this.pendingLinkUrl = null
       const initial = this.mapMouseToBufferPoint(ev.row, ev.col)
@@ -4203,6 +4271,34 @@ export class ShellSession implements InteractionHandler {
     }
 
     // Left button release
+    if (ev.isRelease && this.isSelectingOverlay) {
+      this.isSelectingOverlay = false
+      const anchor = this.overlaySelectionAnchor
+      const wasMultiClick = this.overlayMultiClick
+      this.overlaySelectionAnchor = null
+      this.overlayMultiClick = false
+      if (wasMultiClick && this.spinner.hasOverlaySelection()) {
+        const text = this.spinner.getOverlaySelectionText()
+        if (text) {
+          this.copyTextToClipboard(text)
+        }
+      } else if (anchor && (this.overlaySelectionDragged || ev.row !== anchor.row || ev.col !== anchor.col)) {
+        this.spinner.setOverlaySelection({
+          startRow: anchor.row,
+          startCol: anchor.col,
+          endRow: ev.row,
+          endCol: ev.col
+        })
+        const text = this.spinner.getOverlaySelectionText()
+        if (text) {
+          this.copyTextToClipboard(text)
+        }
+      } else {
+        this.spinner.clearOverlaySelection(true)
+      }
+      return false
+    }
+
     if (ev.isRelease && this.isSelecting) {
       this.isSelecting = false
       let needsRepaint = false

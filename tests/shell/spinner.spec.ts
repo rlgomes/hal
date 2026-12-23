@@ -1762,6 +1762,25 @@ describe('spinner', () => {
       topSpinner.say('Narrow test', { ttlMs: 0 })
       topSpinner.clearVoice(true)
       Object.defineProperty(process.stdout, 'columns', { value: 90, configurable: true })
+
+      // Overlay text selection highlights and extracts chat & alert lines cleanly
+      topSpinner.addChatPrompt('hello world')
+      topSpinner.addChatResponse('reply line two')
+      writtenChunks.length = 0
+      topSpinner.setOverlaySelection({ startRow: 2, startCol: 10, endRow: 1, endCol: 4 })
+      expect(topSpinner.hasOverlaySelection()).toBe(true)
+      const selectedChat = topSpinner.getOverlaySelectionText()
+      expect(selectedChat).toContain('lo world')
+      expect(selectedChat).toContain('reply lin')
+      expect(writtenChunks[writtenChunks.length - 1]).toContain('\x1b[7m')
+      topSpinner.clearOverlaySelection(true)
+      expect(topSpinner.hasOverlaySelection()).toBe(false)
+
+      topSpinner.showAlert('Hal detected issue\nCommand: rm -rf /tmp/x', 'Proceed? ', 'Warning', 'red')
+      topSpinner.setOverlaySelection({ startRow: 1, startCol: 2, endRow: 1, endCol: 13 })
+      expect(topSpinner.getOverlaySelectionText()).toBe('Hal detected')
+      topSpinner.clearOverlaySelection(true)
+      topSpinner.idle(true)
     } finally {
       topSpinner.hide()
       bottomSpinner.hide()

@@ -1603,4 +1603,64 @@ describe('ShellSession unit tests', () => {
       setHalDir(prevHalDir)
     }
   })
+
+  it('supports mouse drag and right-click text selection and OSC 52 copy inside the chat overlay', async () => {
+    const origIsTTY = process.stdout.isTTY
+    Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true })
+    const written: string[] = []
+    const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation((chunk: string | Uint8Array) => {
+      written.push(typeof chunk === 'string' ? chunk : chunk.toString())
+      return true
+    })
+
+    try {
+      const { session, raw } = createSession(tmpDir, { managed: false, scrollMode: 'managed', statusBarPosition: 'top' })
+      sessionsToCleanup.push(session)
+      await session.start()
+
+      raw.spinner.addChatPrompt('copy me please')
+      raw.spinner.addChatResponse('hal response text')
+
+      // Drag across "hal response" on row 2 (starts at col 2)
+      written.length = 0
+      await session.handleInput('\x1b[<0;2;2M')
+      await session.handleInput('\x1b[<32;13;2M')
+      expect(raw.spinner.hasOverlaySelection()).toBe(true)
+      expect(raw.spinner.getOverlaySelectionText()).toBe('hal response')
+      expect(written.join('')).toContain('\x1b[7m')
+
+      // Release copies "hal response" via OSC 52
+      written.length = 0
+      await session.handleInput('\x1b[<0;13;2m')
+      const expectedB64 = Buffer.from('hal response', 'utf8').toString('base64')
+      expect(written.join('')).toContain(`\x1b]52;c;${expectedB64}\x07`)
+      expect(written.join('')).toContain(`\x1b]52;p;${expectedB64}\x07`)
+
+      // Right-click copies active overlay selection and clears it
+      written.length = 0
+      await session.handleInput('\x1b[<2;10;2M')
+      expect(written.join('')).toContain(`\x1b]52;c;${expectedB64}\x07`)
+      expect(raw.spinner.hasOverlaySelection()).toBe(false)
+
+      // Double-click selects word ("response") and copies on release
+      written.length = 0
+      await session.handleInput('\x1b[<0;8;2M\x1b[<0;8;2m')
+      await session.handleInput('\x1b[<0;8;2M\x1b[<0;8;2m')
+      expect(raw.spinner.getOverlaySelectionText()).toBe('response')
+      const wordB64 = Buffer.from('response', 'utf8').toString('base64')
+      expect(written.join('')).toContain(`\x1b]52;c;${wordB64}\x07`)
+
+      // Triple-click selects whole line ("hal response text") and copies on release
+      written.length = 0
+      await session.handleInput('\x1b[<0;8;2M\x1b[<0;8;2m')
+      expect(raw.spinner.getOverlaySelectionText()).toBe('hal response text')
+      const lineB64 = Buffer.from('hal response text', 'utf8').toString('base64')
+      expect(written.join('')).toContain(`\x1b]52;c;${lineB64}\x07`)
+
+      session.terminate()
+    } finally {
+      writeSpy.mockRestore()
+      Object.defineProperty(process.stdout, 'isTTY', { value: origIsTTY, configurable: true })
+    }
+  })
 })
