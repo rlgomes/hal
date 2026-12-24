@@ -1,0 +1,14 @@
+src/shell/remote.ts
+  h_f290e669d7cd1b 234-238,246,251,253
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d3a262cc8bce9533b0ea208fdcd24821d2a33820",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
