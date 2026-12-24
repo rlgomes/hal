@@ -131,7 +131,7 @@ describe('TabManager unit tests', () => {
     // Initial tab created with envTheme applied
     expect(manager.getSessions()).toHaveLength(1)
     expect(manager.getActiveIndex()).toBe(0)
-    expect(themeSpy).toHaveBeenCalledWith('dark')
+    expect(themeSpy).toHaveBeenCalledWith('dark', undefined)
 
     // Single-tab nextTab / prevTab and out-of-bounds switchToTab are no-ops
     manager.nextTab()
@@ -183,21 +183,21 @@ describe('TabManager unit tests', () => {
 
     themeSpy.mockClear()
     await rawManager.handleInput('\x1b]11;rgb:ffff/ffff/ffff\x07')
-    expect(themeSpy).toHaveBeenCalledWith('light')
+    expect(themeSpy).toHaveBeenCalledWith('light', '#f2f2f2')
     expect(inputSpy).not.toHaveBeenCalled()
 
     themeSpy.mockClear()
     await rawManager.handleInput('\x1b[?997;1n')
-    expect(themeSpy).toHaveBeenCalledWith('dark')
+    expect(themeSpy).toHaveBeenCalledWith('dark', undefined)
     await rawManager.handleInput('\x1b[?997;2n')
-    expect(themeSpy).toHaveBeenCalledWith('light')
+    expect(themeSpy).toHaveBeenCalledWith('light', undefined)
     await rawManager.handleInput('\x1b]11;rgba:0000/0000/0000/ffff\x07')
-    expect(themeSpy).toHaveBeenCalledWith('dark')
+    expect(themeSpy).toHaveBeenCalledWith('dark', undefined)
     expect(inputSpy).not.toHaveBeenCalled()
 
     // OSC 11 with trailing input forwards remainder to active session
     await rawManager.handleInput('\x1b]11;rgb:0000/0000/0000\x07abc')
-    expect(themeSpy).toHaveBeenCalledWith('dark')
+    expect(themeSpy).toHaveBeenCalledWith('dark', undefined)
     expect(inputSpy).toHaveBeenCalledWith('abc')
 
     // scheduleTabBarRefresh debounces and refreshes active session status bar

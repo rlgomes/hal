@@ -1615,9 +1615,9 @@ export class ShellSession implements InteractionHandler {
     }
   }
 
-  setTheme(theme: TerminalTheme) {
+  setTheme(theme: TerminalTheme, customBgHex?: string) {
     this.terminal.write('', () => {
-      this.spinner.setTheme(theme)
+      this.spinner.setTheme(theme, customBgHex)
     })
   }
 
@@ -3023,10 +3023,10 @@ export class ShellSession implements InteractionHandler {
     }
 
     if (chunk.includes('\x1b]11;') || chunk.includes('\x1b[?997;')) {
-      const { theme, cleaned } = parseOsc11Theme(chunk)
+      const { theme, bgHex, cleaned } = parseOsc11Theme(chunk)
       if (theme) {
         this.terminal.write('', () => {
-          this.spinner.setTheme(theme)
+          this.spinner.setTheme(theme, bgHex)
         })
       }
       chunk = cleaned
