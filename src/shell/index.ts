@@ -59,6 +59,7 @@ import {
   Spinner,
   SpinnerColor,
   SpinnerStatusSnapshot,
+  TabBarHitTarget,
   TabBarItem,
   TerminalTheme,
   detectThemeFromColorFgBg,
@@ -1647,6 +1648,11 @@ export class ShellSession implements InteractionHandler {
   getTabIndexAt(col: number, row: number): number | null {
     if (!this.isActive || this.isHiddenForApp) return null
     return this.spinner.getTabIndexAt(col, row)
+  }
+
+  getTabBarHitTargets(): TabBarHitTarget[] {
+    if (!this.isActive || this.isHiddenForApp) return []
+    return this.spinner.getTabBarHitTargets()
   }
 
   getLinkAtScreenPoint(col: number, row: number): string | null {
