@@ -231,6 +231,11 @@ export async function attachToRemoteSession(
     closeListener?.()
   })
 
+  const isBrokenPipeError = (err: unknown): boolean => {
+    const code = (err as NodeJS.ErrnoException | null)?.code
+    return code === 'EPIPE' || code === 'ERR_STREAM_DESTROYED'
+  }
+
   const output = new Writable({
     write(chunk, encoding, callback) {
       if (child.stdin.destroyed || child.stdin.writableEnded) {
@@ -238,26 +243,14 @@ export async function attachToRemoteSession(
         return
       }
       child.stdin.write(chunk, encoding, (err) => {
-        const code = (err as NodeJS.ErrnoException | null)?.code
-        if (err && (code === 'EPIPE' || code === 'ERR_STREAM_DESTROYED')) {
-          callback()
-          return
-        }
-        callback(err)
+        callback(err && !isBrokenPipeError(err) ? err : undefined)
       })
-    },
-    final(callback) {
-      if (!child.stdin.destroyed && !child.stdin.writableEnded) {
-        child.stdin.end(callback)
-      } else {
-        callback()
-      }
     }
   })
 
-  child.stdin.on('error', (err: NodeJS.ErrnoException) => {
+  child.stdin.on('error', (err) => {
     // EPIPE / ERR_STREAM_DESTROYED means ssh already exited; let child 'close' surface stderr.
-    if (err.code === 'EPIPE' || err.code === 'ERR_STREAM_DESTROYED') {
+    if (isBrokenPipeError(err)) {
       return
     }
     output.destroy(err)
