@@ -1,0 +1,14 @@
+tests/index.cli.spec.ts
+  h_f290e669d7cd1b 194-200
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8274d42704a61de7370e2c9464c8d891b921bd9e",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
