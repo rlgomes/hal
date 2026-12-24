@@ -1121,4 +1121,101 @@ describe('TabManager unit tests', () => {
       Object.defineProperty(process.stdout, 'isTTY', { value: origIsTTY, configurable: true })
     }
   })
+
+  it('supports click-and-drag tab reordering and overlap-to-split with grabbing cursor', async () => {
+    const origIsTTY = process.stdout.isTTY
+    const origCols = process.stdout.columns
+    const origRows = process.stdout.rows
+    Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true })
+    Object.defineProperty(process.stdout, 'columns', { value: 100, configurable: true })
+    Object.defineProperty(process.stdout, 'rows', { value: 24, configurable: true })
+    const written: string[] = []
+    const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(((chunk: string) => {
+      written.push(chunk)
+      return true
+    }) as typeof process.stdout.write)
+
+    try {
+      const manager = new TabManager({})
+      const rawManager = manager as unknown as {
+        exitHandler: () => void
+        handleTabBarMouseInput: (chunk: string, active: ShellSession) => { consumed: boolean, remaining: string }
+      }
+
+      await manager.start()
+      await manager.createTab(process.cwd())
+      await manager.createTab(process.cwd())
+      manager.renameTab(0, 'alpha')
+      manager.renameTab(1, 'beta')
+      manager.renameTab(2, 'gamma')
+      manager.switchToTab(0)
+      const refreshSpinner = () => {
+        const sp = (manager.getActiveSession() as unknown as { spinner: { idle: (force?: boolean) => void } }).spinner
+        sp.idle(true)
+      }
+      refreshSpinner()
+
+      const getTargets = () => (manager.getActiveSession()!).getTabBarHitTargets().filter(t => t.index < 3)
+      const initialTargets = getTargets()
+      expect(initialTargets).toHaveLength(3)
+      const [t0, t1] = initialTargets
+
+      // 1. Mouse down on tab 0 starts drag and sets grabbing cursor
+      written.length = 0
+      const downRes = rawManager.handleTabBarMouseInput(`\x1b[<0;${t0.startCol + 1};${t0.startRow}M`, manager.getActiveSession()!)
+      expect(downRes.consumed).toBe(true)
+      expect(written.join('')).toContain('\x1b]22;grabbing\x07')
+
+      // 2. Dragging into tab 1's overlap zone shows merged tab preview (1◫2), and dragging back to tab 0 clears it
+      const t1Mid = Math.floor((t1.startCol + t1.endCol) / 2)
+      rawManager.handleTabBarMouseInput(`\x1b[<32;${t1Mid};${t0.startRow}M`, manager.getActiveSession()!)
+      const mergedItems = manager.getTabBarItems()
+      expect(mergedItems.some(i => i.mergeIndex === 1 && i.index === 2)).toBe(true)
+      rawManager.handleTabBarMouseInput(`\x1b[<32;${t0.startCol + 1};${t0.startRow}M`, manager.getActiveSession()!)
+      expect(manager.getTabBarItems().some(i => i.mergeIndex !== undefined)).toBe(false)
+      // Drag back into tab 1's overlap zone and release -> splits tabs 0 and 1 horizontally
+      rawManager.handleTabBarMouseInput(`\x1b[<32;${t1Mid};${t0.startRow}M`, manager.getActiveSession()!)
+
+      // 3. Releasing while overlapping splits tabs 0 and 1 horizontally
+      rawManager.handleTabBarMouseInput(`\x1b[<0;${t1Mid};${t0.startRow}m`, manager.getActiveSession()!)
+      expect(manager.getSessions()[0].getViewportBounds()).not.toBeNull()
+      expect(manager.getSessions()[1].getViewportBounds()).not.toBeNull()
+
+      // Unsplit and test dragging past tab 1 to reorder tab 0 -> position 1, then past tab 2 -> position 2, then back left
+      manager.unsplitTabs()
+      manager.switchToTab(0)
+      refreshSpinner()
+      const afterUnsplitTargets = getTargets()
+      const [u0, u1, u2] = afterUnsplitTargets
+      rawManager.handleTabBarMouseInput(`\x1b[<0;${u0.startCol + 1};${u0.startRow}M`, manager.getActiveSession()!)
+      // Drag past tab 1's right edge threshold -> separates and moves tab 0 ('alpha') to index 1
+      rawManager.handleTabBarMouseInput(`\x1b[<32;${u1.endCol};${u0.startRow}M`, manager.getActiveSession()!)
+      expect(manager.getTabBarItems().slice(0, 3).map(i => i.label)).toEqual(['beta', 'alpha', 'gamma'])
+      refreshSpinner()
+      // Drag past far right edge (col > last.endCol) -> moves 'alpha' to index 2
+      rawManager.handleTabBarMouseInput(`\x1b[<32;${u2.endCol + 5};${u0.startRow}M`, manager.getActiveSession()!)
+      expect(manager.getTabBarItems().slice(0, 3).map(i => i.label)).toEqual(['beta', 'gamma', 'alpha'])
+      refreshSpinner()
+      // Drag left back into tab 1's overlap zone -> shows merge preview, then past left edge (col < first.startCol) -> moves back to index 0
+      const movedTargets = getTargets()
+      const m1Mid = Math.floor((movedTargets[1].startCol + movedTargets[1].endCol) / 2)
+      rawManager.handleTabBarMouseInput(`\x1b[<32;${m1Mid};${u0.startRow}M`, manager.getActiveSession()!)
+      expect(manager.getTabBarItems().some(i => i.mergeIndex === 3 && i.index === 2)).toBe(true)
+      rawManager.handleTabBarMouseInput(`\x1b[<32;${movedTargets[1].startCol};${u0.startRow}M`, manager.getActiveSession()!)
+      expect(manager.getTabBarItems().slice(0, 3).map(i => i.label)).toEqual(['beta', 'alpha', 'gamma'])
+      refreshSpinner()
+      rawManager.handleTabBarMouseInput(`\x1b[<32;1;${u0.startRow}M`, manager.getActiveSession()!)
+      expect(manager.getTabBarItems().slice(0, 3).map(i => i.label)).toEqual(['alpha', 'beta', 'gamma'])
+      // Release finishes drag without splitting
+      rawManager.handleTabBarMouseInput(`\x1b[<0;1;${u0.startRow}m`, manager.getActiveSession()!)
+      expect(manager.getSessions()[0].getViewportBounds()).toBeNull()
+
+      rawManager.exitHandler()
+    } finally {
+      writeSpy.mockRestore()
+      Object.defineProperty(process.stdout, 'isTTY', { value: origIsTTY, configurable: true })
+      Object.defineProperty(process.stdout, 'columns', { value: origCols, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
+    }
+  })
 })

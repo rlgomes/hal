@@ -36,6 +36,7 @@ import { AttachServer, RemoteClientTransport } from './attach'
 import {
   OSC_11_QUERY,
   SpinnerColor,
+  TabBarHitTarget,
   TabBarItem,
   TerminalTheme,
   detectThemeFromColorFgBg,
@@ -55,6 +56,7 @@ import {
 import {
   MANAGED_MOUSE_DISABLE,
   MANAGED_MOUSE_ENABLE,
+  OSC_22_GRABBING_CURSOR,
   OSC_22_POINTER_CURSOR,
   OSC_22_TEXT_CURSOR
 } from '../tools/screen'
@@ -181,6 +183,9 @@ export class TabManager {
   private primaryTabCreated = false
   private suppressTabBarMouseUntilRelease = false
   private isHoveringTab = false
+  private draggingTabIndex: number | null = null
+  private dragMergeTargetIndex: number | null = null
+  private dragSnapshots: TabBarHitTarget[] = []
   private customTabNames = new WeakMap<ShellSession, string>()
   private lastTabStatuses = new Map<ShellSession, SpinnerColor>()
   private localColorLevel = chalk.level
@@ -272,21 +277,44 @@ export class TabManager {
 
   getTabBarItems(): TabBarItem[] {
     const viewingSplit = this.isViewingSplit()
-    const items: TabBarItem[] = this.sessions.map((session, index) => {
+    const mergeSourceIdx = this.draggingTabIndex
+    const mergeTargetIdx = this.dragMergeTargetIndex
+    const isMerging = mergeSourceIdx !== null && mergeTargetIdx !== null && mergeSourceIdx !== mergeTargetIdx
+      && mergeSourceIdx >= 0 && mergeSourceIdx < this.sessions.length
+      && mergeTargetIdx >= 0 && mergeTargetIdx < this.sessions.length
+
+    const items: TabBarItem[] = []
+    this.sessions.forEach((session, index) => {
+      if (isMerging && index === mergeSourceIdx) {
+        return
+      }
+      if (isMerging && index === mergeTargetIdx) {
+        const draggedSession = this.sessions[mergeSourceIdx]
+        items.push({
+          index: index + 1,
+          mergeIndex: mergeSourceIdx + 1,
+          label: `${this.getTabLabel(session)} + ${this.getTabLabel(draggedSession)}`,
+          active: true,
+          focused: true,
+          color: draggedSession.getTabStatus().color,
+          hasActivity: false
+        })
+        return
+      }
       const { color, hasActivity } = session.getTabStatus()
       const isSplitTab = Boolean(
         viewingSplit &&
         this.splitState &&
         (index === this.splitState.firstIndex || index === this.splitState.secondIndex)
       )
-      return {
+      items.push({
         index: index + 1,
         label: this.getTabLabel(session),
         active: index === this.activeIndex || isSplitTab,
         focused: index === this.activeIndex,
         color,
         hasActivity: index !== this.activeIndex && !isSplitTab && hasActivity
-      }
+      })
     })
     items.push({
       index: -1,
@@ -1247,6 +1275,83 @@ export class TabManager {
     }
   }
 
+  private startTabDrag(hitIndex: number, active: ShellSession): void {
+    this.draggingTabIndex = hitIndex
+    this.dragMergeTargetIndex = null
+    this.dragSnapshots = active.getTabBarHitTargets().filter(t => t.index < this.sessions.length)
+    if (this.transport.isTTY && !active.isPtyMouseTrackingEnabled()) {
+      this.transport.write(OSC_22_GRABBING_CURSOR)
+    }
+  }
+
+  private handleTabDragMotion(col: number, active: ShellSession): void {
+    if (this.draggingTabIndex === null || this.dragSnapshots.length === 0) return
+
+    let target = this.dragSnapshots.find(t => col >= t.startCol && col <= t.endCol)
+    if (!target) {
+      const first = this.dragSnapshots[0]
+      const last = this.dragSnapshots[this.dragSnapshots.length - 1]
+      if (col < first.startCol) {
+        target = first
+      } else if (col > last.endCol) {
+        target = last
+      } else {
+        target = this.dragSnapshots.reduce((best, curr) => {
+          const bestDist = Math.min(Math.abs(col - best.startCol), Math.abs(col - best.endCol))
+          const currDist = Math.min(Math.abs(col - curr.startCol), Math.abs(col - curr.endCol))
+          return currDist < bestDist ? curr : best
+        })
+      }
+    }
+
+    if (target.index === this.draggingTabIndex) {
+      if (this.dragMergeTargetIndex !== null) {
+        this.dragMergeTargetIndex = null
+        active.refreshStatusBar()
+      }
+      return
+    }
+
+    const width = target.endCol - target.startCol + 1
+    const edgeThreshold = Math.max(1, Math.floor(width * 0.25))
+    const draggingRight = target.index > this.draggingTabIndex
+    const pastMergeZone = draggingRight
+      ? col >= target.endCol - edgeThreshold
+      : col <= target.startCol + edgeThreshold
+
+    if (!pastMergeZone) {
+      if (this.dragMergeTargetIndex !== target.index) {
+        this.dragMergeTargetIndex = target.index
+        active.refreshStatusBar()
+      }
+      return
+    }
+
+    const fromIndex = this.draggingTabIndex
+    const toIndex = target.index
+    this.dragMergeTargetIndex = null
+    if (this.moveTab(fromIndex, toIndex)) {
+      this.draggingTabIndex = toIndex
+      const updatedActive = this.getActiveSession() ?? active
+      this.dragSnapshots = updatedActive.getTabBarHitTargets().filter(t => t.index < this.sessions.length)
+    }
+  }
+
+  private finishTabDrag(col: number, row: number, active: ShellSession, hasLinkModifier: boolean): void {
+    const dragFrom = this.draggingTabIndex
+    const mergeTarget = this.dragMergeTargetIndex
+    this.draggingTabIndex = null
+    this.dragMergeTargetIndex = null
+    this.dragSnapshots = []
+
+    if (dragFrom !== null && mergeTarget !== null && dragFrom !== mergeTarget) {
+      this.splitTabs(dragFrom, mergeTarget, 'horizontal')
+    } else if (dragFrom !== null) {
+      active.refreshStatusBar()
+    }
+    this.syncHoverCursorAt(col, row, this.getActiveSession() ?? active, true, hasLinkModifier)
+  }
+
   private handleTabBarMouseInput(chunk: string, active: ShellSession): { consumed: boolean, remaining: string } {
     let consumed = false
 
@@ -1301,6 +1406,8 @@ export class TabManager {
             void this.createTab()
           } else {
             this.switchToTab(hitIndex)
+            const currentActive = this.getActiveSession() ?? active
+            this.startTabDrag(hitIndex, currentActive)
           }
           consumed = true
           return ''
@@ -1322,9 +1429,11 @@ export class TabManager {
       }
 
       if (this.suppressTabBarMouseUntilRelease) {
-        if (isRelease) {
+        if (isMotion && !isRelease) {
+          this.handleTabDragMotion(col, this.getActiveSession() ?? active)
+        } else if (isRelease) {
           this.suppressTabBarMouseUntilRelease = false
-          this.syncHoverCursorAt(col, row, active, true, hasLinkModifier)
+          this.finishTabDrag(col, row, this.getActiveSession() ?? active, hasLinkModifier)
         }
         consumed = true
         return ''

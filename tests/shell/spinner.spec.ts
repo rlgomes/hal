@@ -1781,6 +1781,31 @@ describe('spinner', () => {
       expect(topSpinner.getOverlaySelectionText()).toBe('Hal detected')
       topSpinner.clearOverlaySelection(true)
       topSpinner.idle(true)
+
+      // Merged tab preview renders in both top and bottom tab bars (normal & compact widths)
+      topSpinner.setTabBarProvider(() => [
+        { index: 2, mergeIndex: 1, label: 'alpha + beta', active: true, focused: true, color: 'green' },
+        { index: 3, label: 'gamma', active: false, color: 'green' }
+      ])
+      writtenChunks.length = 0
+      topSpinner.idle(true)
+      expect(stripAnsi(writtenChunks[writtenChunks.length - 1])).toContain('2◫1: alpha + beta')
+
+      bottomSpinner.setTabBarProvider(() => [
+        { index: 2, mergeIndex: 1, label: 'alpha + beta', active: true, focused: true, color: 'green' },
+        { index: 3, label: 'gamma', active: false, color: 'green' }
+      ])
+      writtenChunks.length = 0
+      bottomSpinner.idle(true)
+      expect(stripAnsi(writtenChunks[writtenChunks.length - 1])).toContain('2◫1: alpha + beta')
+
+      Object.defineProperty(process.stdout, 'columns', { value: 38, configurable: true })
+      writtenChunks.length = 0
+      topSpinner.idle(true)
+      expect(stripAnsi(writtenChunks[writtenChunks.length - 1])).toContain('2◫1')
+      writtenChunks.length = 0
+      bottomSpinner.idle(true)
+      expect(stripAnsi(writtenChunks[writtenChunks.length - 1])).toContain('2◫1')
     } finally {
       topSpinner.hide()
       bottomSpinner.hide()

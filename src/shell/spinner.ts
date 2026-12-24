@@ -22,6 +22,7 @@ export interface TabBarItem {
   color?: SpinnerColor
   hasActivity?: boolean
   isAddButton?: boolean
+  mergeIndex?: number
 }
 
 export interface TabBarHitTarget {
@@ -1623,9 +1624,10 @@ export class Spinner {
     }
 
     if (maxLabelLen === 0) {
-      text = `${item.index}`
-      if (item.active) {
-        const thickPipe = chalk.bold.hex(palette.activeTabBorder)(BORDER_VERTICAL)
+      text = item.mergeIndex !== undefined ? `${item.index}◫${item.mergeIndex}` : `${item.index}`
+      if (item.active || item.mergeIndex !== undefined) {
+        const borderColor = item.mergeIndex !== undefined ? palette.accent : palette.activeTabBorder
+        const thickPipe = chalk.bold.hex(borderColor)(BORDER_VERTICAL)
         const activeText = chalk.bold.hex(palette.activeTabText)(text)
         wrapped = `${BORDER_VERTICAL}${text}${BORDER_VERTICAL}`
         return {
@@ -1652,9 +1654,11 @@ export class Spinner {
     const dotGlyph = (item.active && item.focused === false) ? TAB_UNFOCUSED_DOT : TAB_STATUS_DOT
     const dot = chalk.bold.hex(dotColor)(dotGlyph)
 
-    text = rawLabel ? `${item.index}: ${rawLabel}` : `${item.index}`
-    if (item.active) {
-      const thickPipe = chalk.bold.hex(palette.activeTabBorder)(BORDER_VERTICAL)
+    const prefix = item.mergeIndex !== undefined ? `${item.index}◫${item.mergeIndex}` : `${item.index}`
+    text = rawLabel ? `${prefix}: ${rawLabel}` : prefix
+    if (item.active || item.mergeIndex !== undefined) {
+      const borderColor = item.mergeIndex !== undefined ? palette.accent : palette.activeTabBorder
+      const thickPipe = chalk.bold.hex(borderColor)(BORDER_VERTICAL)
       return {
         styled: `${thickPipe} ${dot} ${chalk.bold.hex(palette.activeTabText)(text)} ${thickPipe}`,
         len: text.length + 6
@@ -1809,15 +1813,16 @@ export class Spinner {
     }
 
     if (maxLabelLen === 0) {
-      text = `${item.index}`
+      text = item.mergeIndex !== undefined ? `${item.index}◫${item.mergeIndex}` : `${item.index}`
       const cap = `${BORDER_TOP_LEFT}${BORDER_HORIZONTAL.repeat(text.length)}${BORDER_TOP_RIGHT}`
-      if (item.active) {
-        const wall = chalk.bold.hex(palette.activeTabBorder)(BORDER_VERTICAL)
-        const leftCorner = chalk.bold.hex(palette.activeTabBorder)(BORDER_BOTTOM_RIGHT)
-        const rightCorner = chalk.bold.hex(palette.activeTabBorder)(BORDER_BOTTOM_LEFT)
+      if (item.active || item.mergeIndex !== undefined) {
+        const borderColor = item.mergeIndex !== undefined ? palette.accent : palette.activeTabBorder
+        const wall = chalk.bold.hex(borderColor)(BORDER_VERTICAL)
+        const leftCorner = chalk.bold.hex(borderColor)(BORDER_BOTTOM_RIGHT)
+        const rightCorner = chalk.bold.hex(borderColor)(BORDER_BOTTOM_LEFT)
         const activeText = chalk.bold.hex(palette.activeTabText)(text)
         return {
-          top: chalk.bold.hex(palette.activeTabBorder)(cap),
+          top: chalk.bold.hex(borderColor)(cap),
           middle: `${wall}${activeText}${wall}`,
           bottom: `${leftCorner}${' '.repeat(text.length)}${rightCorner}`,
           len: text.length + 2
@@ -1848,16 +1853,18 @@ export class Spinner {
     const dotGlyph = (item.active && item.focused === false) ? TAB_UNFOCUSED_DOT : TAB_STATUS_DOT
     const dot = chalk.bold.hex(dotColor)(dotGlyph)
 
-    text = rawLabel ? `${item.index}: ${rawLabel}` : `${item.index}`
+    const prefix = item.mergeIndex !== undefined ? `${item.index}◫${item.mergeIndex}` : `${item.index}`
+    text = rawLabel ? `${prefix}: ${rawLabel}` : prefix
     const innerLen = text.length + 4
     const cap = `${BORDER_TOP_LEFT}${BORDER_HORIZONTAL.repeat(innerLen)}${BORDER_TOP_RIGHT}`
 
-    if (item.active) {
-      const wall = chalk.bold.hex(palette.activeTabBorder)(BORDER_VERTICAL)
-      const leftCorner = chalk.bold.hex(palette.activeTabBorder)(BORDER_BOTTOM_RIGHT)
-      const rightCorner = chalk.bold.hex(palette.activeTabBorder)(BORDER_BOTTOM_LEFT)
+    if (item.active || item.mergeIndex !== undefined) {
+      const borderColor = item.mergeIndex !== undefined ? palette.accent : palette.activeTabBorder
+      const wall = chalk.bold.hex(borderColor)(BORDER_VERTICAL)
+      const leftCorner = chalk.bold.hex(borderColor)(BORDER_BOTTOM_RIGHT)
+      const rightCorner = chalk.bold.hex(borderColor)(BORDER_BOTTOM_LEFT)
       return {
-        top: chalk.bold.hex(palette.activeTabBorder)(cap),
+        top: chalk.bold.hex(borderColor)(cap),
         middle: `${wall} ${dot} ${chalk.bold.hex(palette.activeTabText)(text)} ${wall}`,
         bottom: `${leftCorner}${' '.repeat(innerLen)}${rightCorner}`,
         len: innerLen + 2
