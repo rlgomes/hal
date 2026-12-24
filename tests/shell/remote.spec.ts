@@ -1,7 +1,8 @@
 import {
   describe,
   it,
-  expect
+  expect,
+  vi
 } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
@@ -31,7 +32,7 @@ import { MemoryTerminalTransport } from '../../src/shell/transport'
 
 function createFakeSshScript(dir: string, scriptBody: string): string {
   const scriptPath = path.join(dir, 'fake-ssh.sh')
-  fs.writeFileSync(scriptPath, `#!/usr/bin/env bash\nset -euo pipefail\n${scriptBody}\n`, { mode: 0o755 })
+  fs.writeFileSync(scriptPath, `#!/bin/bash\nset -euo pipefail\n${scriptBody}\n`, { mode: 0o755 })
   return scriptPath
 }
 
@@ -396,18 +397,23 @@ describe('remote SSH daemon support', () => {
           { sshBin: sshBridge }
         )
 
-        await new Promise((resolve) => setTimeout(resolve, 100))
-        expect(transport.getOutput()).toContain('REMOTE_HELLO')
+        await Promise.race([
+          attachPromise.then(() => { throw new Error('attachPromise resolved early') }),
+          vi.waitFor(() => {
+            expect(transport.getOutput()).toContain('REMOTE_HELLO')
+          }, { timeout: 3000 })
+        ])
 
         transport.emitData('hi')
-        await new Promise((resolve) => setTimeout(resolve, 60))
-        expect(transport.getOutput()).toContain('REMOTE_ECHO:hi')
+        await vi.waitFor(() => {
+          expect(transport.getOutput()).toContain('REMOTE_ECHO:hi')
+        }, { timeout: 3000 })
 
         transport.emitData('\x1d')
         const detachResult = await attachPromise
         expect(detachResult.detached).toBe(true)
 
-        const failSsh = createFakeSshScript(tmpDir, 'echo "No active attachable Hal session" >&2; exit 1')
+        const failSsh = createFakeSshScript(tmpDir, 'exec 0<&-; echo "No active attachable Hal session" >&2; exit 1')
         const failTransport = new MemoryTerminalTransport()
         await expect(attachToRemoteSession(
           { host: 'user@remote', halBin: 'hal', sshOptions: [] },

@@ -1,4 +1,5 @@
 import { spawn } from 'child_process'
+import { Writable } from 'stream'
 
 import { ResolvedRemoteProfile } from '../config'
 import { AttachOptions, AttachResult, attachToStream } from './attach'
@@ -230,10 +231,42 @@ export async function attachToRemoteSession(
     closeListener?.()
   })
 
+  const output = new Writable({
+    write(chunk, encoding, callback) {
+      if (child.stdin.destroyed || child.stdin.writableEnded) {
+        callback()
+        return
+      }
+      child.stdin.write(chunk, encoding, (err) => {
+        const code = (err as NodeJS.ErrnoException | null)?.code
+        if (err && (code === 'EPIPE' || code === 'ERR_STREAM_DESTROYED')) {
+          callback()
+          return
+        }
+        callback(err)
+      })
+    },
+    final(callback) {
+      if (!child.stdin.destroyed && !child.stdin.writableEnded) {
+        child.stdin.end(callback)
+      } else {
+        callback()
+      }
+    }
+  })
+
+  child.stdin.on('error', (err: NodeJS.ErrnoException) => {
+    // EPIPE / ERR_STREAM_DESTROYED means ssh already exited; let child 'close' surface stderr.
+    if (err.code === 'EPIPE' || err.code === 'ERR_STREAM_DESTROYED') {
+      return
+    }
+    output.destroy(err)
+  })
+
   return await attachToStream(
     {
       input: child.stdout,
-      output: child.stdin,
+      output,
       close: () => {
         closingByClient = true
         if (!child.stdin.destroyed) {
