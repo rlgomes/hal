@@ -371,8 +371,8 @@ describe('spinner', () => {
       expect(lastChunk).toContain('> ')
       expect(lastChunk).toContain('list docker containers')
       expect(lastChunk).toContain('Ask')
-      // Row 24, column = 3 (border + space) + 2 (prefix length) + 4 (cursor) = 9
-      expect(lastChunk).toContain('\x1b[24;9H')
+      // Row 21 (above pinned 3-row bottom tab bar at 22..24), column = 3 (border + space) + 2 (prefix length) + 4 (cursor) = 9
+      expect(lastChunk).toContain('\x1b[21;9H')
       expect(lastChunk).toContain('\x1b[?25h')
 
       // Cursor bounds and scrolling for long input
@@ -1425,7 +1425,7 @@ describe('spinner', () => {
       Object.defineProperty(process.stdout, 'rows', { value: 3, configurable: true })
       writtenChunks.length = 0
       bottomPromptSpinner.prompt('bot3')
-      expect(extractRow(writtenChunks[writtenChunks.length - 1], 3)).toContain('> bot3')
+      expect(extractRow(writtenChunks[writtenChunks.length - 1], 1)).toContain('> bot3')
 
       bottomPromptSpinner.setTabBarProvider(() => [
         { index: 1, label: 't1', active: false, color: 'green' },
@@ -1457,7 +1457,7 @@ describe('spinner', () => {
       Object.defineProperty(process.stdout, 'rows', { value: 2, configurable: true })
       writtenChunks.length = 0
       bottomPromptSpinner.prompt('bot2')
-      expect(extractRow(writtenChunks[writtenChunks.length - 1], 2)).toContain('> bot2')
+      expect(extractRow(writtenChunks[writtenChunks.length - 1], 1)).toContain('> bot2')
 
       Object.defineProperty(process.stdout, 'rows', { value: 1, configurable: true })
       writtenChunks.length = 0
@@ -1710,6 +1710,11 @@ describe('spinner', () => {
       expect(bottomSpinner.getTabIndexAt(bottomTargets[1].startCol, 28)).toBe(1)
       expect(bottomSpinner.getTabIndexAt(bottomTargets[1].startCol, 30)).toBe(1)
       expect(bottomSpinner.getTabIndexAt(bottomTargets[1].startCol, 27)).toBeNull()
+
+      // Opening chat in bottom mode keeps the 3-row tab bar pinned on rows 28..30
+      bottomSpinner.addChatPrompt('pinned tabs check')
+      expect(bottomSpinner.getTabIndexAt(bottomTargets[1].startCol, 28)).toBe(1)
+      expect(bottomSpinner.getTabIndexAt(bottomTargets[1].startCol, 30)).toBe(1)
 
       // Hiding or clearing provider clears hit targets
       topSpinner.hide()

@@ -84,26 +84,26 @@ const ARROW_DOWN = '↓'
 const OVERFLOW_LEFT = '‹'
 const OVERFLOW_RIGHT = '›'
 
-const BORDER_TOP_LEFT = '┏'
-const BORDER_TOP_RIGHT = '┓'
-const BORDER_BOTTOM_LEFT = '┗'
-const BORDER_BOTTOM_RIGHT = '┛'
-const BORDER_HORIZONTAL = '━'
-const BORDER_VERTICAL = '┃'
+const BORDER_TOP_LEFT = '┌'
+const BORDER_TOP_RIGHT = '┐'
+const BORDER_BOTTOM_LEFT = '└'
+const BORDER_BOTTOM_RIGHT = '┘'
+const BORDER_HORIZONTAL = '─'
+const BORDER_VERTICAL = '│'
 
 const TAB_INACTIVE_TOP_LEFT = '┌'
 const TAB_INACTIVE_TOP_RIGHT = '┐'
 const TAB_INACTIVE_BOTTOM_LEFT = '└'
 const TAB_INACTIVE_BOTTOM_RIGHT = '┘'
-const TAB_INACTIVE_BOTTOM_JUNCTION = '┷'
-const TAB_INACTIVE_TOP_JUNCTION = '┯'
+const TAB_INACTIVE_BOTTOM_JUNCTION = '┴'
+const TAB_INACTIVE_TOP_JUNCTION = '┬'
 const TAB_INACTIVE_HORIZONTAL = '─'
 const TAB_INACTIVE_VERTICAL = '│'
 
 const BASE_BAR_HEIGHT = 3
 const TOP_BASE_BAR_HEIGHT = 3
-const BASE_DIALOG_HEIGHT = 4
-const TOP_BASE_DIALOG_HEIGHT = 4
+const BASE_DIALOG_HEIGHT = 5
+const TOP_BASE_DIALOG_HEIGHT = 5
 const USER_PREFIX = `you ${OVERFLOW_RIGHT} `
 const WAIT_BLINK_INTERVAL_MS = 550
 
@@ -151,25 +151,34 @@ export function detectThemeFromColorFgBg(colorFgBg?: string): TerminalTheme | un
   return undefined
 }
 
-export function parseOsc11Theme(input: string): { theme?: TerminalTheme, cleaned: string } {
+function formatRgbHex(r: number, g: number, b: number): string {
+  const toHex = (v: number) => Math.max(0, Math.min(255, Math.round(v * 255))).toString(16).padStart(2, '0')
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`
+}
+
+export function parseOsc11Theme(input: string): { theme?: TerminalTheme, bgHex?: string, cleaned: string } {
   // eslint-disable-next-line no-control-regex
   const osc11Regex = /\x1b\]11;rgba?:([0-9a-fA-F]{1,4})\/([0-9a-fA-F]{1,4})\/([0-9a-fA-F]{1,4})(?:\/[0-9a-fA-F]{1,4})?(?:\x07|\x1b\\)/g
   // eslint-disable-next-line no-control-regex
   const csi997Regex = /\x1b\[\?997;([12])n/g
   let theme: TerminalTheme | undefined
+  let bgHex: string | undefined
   let cleaned = input.replace(osc11Regex, (_match, rHex: string, gHex: string, bHex: string) => {
     const r = parseInt(rHex, 16) / ((1 << (rHex.length * 4)) - 1)
     const g = parseInt(gHex, 16) / ((1 << (gHex.length * 4)) - 1)
     const b = parseInt(bHex, 16) / ((1 << (bHex.length * 4)) - 1)
     const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b
     theme = luminance < 0.5 ? 'dark' : 'light'
+    bgHex = theme === 'dark'
+      ? formatRgbHex(r + (1 - r) * 0.04, g + (1 - g) * 0.04, b + (1 - b) * 0.04)
+      : formatRgbHex(r * 0.95, g * 0.95, b * 0.95)
     return ''
   })
   cleaned = cleaned.replace(csi997Regex, (_match, mode: string) => {
     theme = mode === '1' ? 'dark' : 'light'
     return ''
   })
-  return { theme, cleaned }
+  return { theme, bgHex, cleaned }
 }
 
 export class Spinner {
@@ -200,6 +209,7 @@ export class Spinner {
   private alertColor: SpinnerColor = 'red'
   private shortcutHint = 'Ctrl + Space'
   private theme: TerminalTheme = 'light'
+  private customBgHex?: string
   private position: StatusBarPosition = 'bottom'
   private overlayClearHandler?: (startRow: number, endRow: number) => void
   private cursorPositionProvider?: () => { row: number, col: number } | null
@@ -269,6 +279,9 @@ export class Spinner {
   }
 
   private palette(): ThemePalette {
+    if (this.customBgHex) {
+      return { ...THEMES[this.theme], bg: this.customBgHex }
+    }
     return THEMES[this.theme]
   }
 
@@ -276,9 +289,10 @@ export class Spinner {
     return this.theme
   }
 
-  setTheme(theme: TerminalTheme) {
-    if (this.theme === theme) return
+  setTheme(theme: TerminalTheme, customBgHex?: string) {
+    if (this.theme === theme && this.customBgHex === customBgHex) return
     this.theme = theme
+    this.customBgHex = customBgHex
     if (this.paused) return
     if (this.alertMode) {
       this.renderAlert()
@@ -1691,7 +1705,7 @@ export class Spinner {
       const lightCap = `${inactiveLeft}${TAB_INACTIVE_HORIZONTAL.repeat(text.length)}${inactiveRight}`
       return pack(
         chalk.dim.hex(palette.rule)(lightCap),
-        `${wall}${chalk.dim.hex(palette.muted)(text)}${wall}`,
+        `${wall}${chalk.hex(palette.text)(text)}${wall}`,
         `${junction}${openFill}${junction}`,
         text.length + 2
       )
@@ -1734,7 +1748,7 @@ export class Spinner {
     const lightCap = `${inactiveLeft}${TAB_INACTIVE_HORIZONTAL.repeat(innerLen)}${inactiveRight}`
     return pack(
       chalk.dim.hex(palette.rule)(lightCap),
-      `${wall} ${dot} ${chalk.dim.hex(palette.muted)(text)} ${wall}`,
+      `${wall} ${dot} ${chalk.hex(palette.text)(text)} ${wall}`,
       `${junction}${openFill}${junction}`,
       innerLen + 2
     )
@@ -1843,17 +1857,14 @@ export class Spinner {
     const statusLen = stripAnsi(leftSide).length
     const topRightLen = topRightSide ? stripAnsi(topRightSide).length : 0
     const rightWidth = Math.max(statusLen, topRightLen)
-    const leadCap = ' '
-    const leadMiddle = ' '
-    const leadRule = chalk.hex(palette.accent)(BORDER_HORIZONTAL)
     const rightWall = ' '
     const rightCorner = chalk.hex(palette.accent)(BORDER_HORIZONTAL)
     const minGap = 6
-    const maxTabWidth = Math.max(Math.floor(targetWidth * 0.5), targetWidth - 1 - rightWidth - minGap)
+    const maxTabWidth = Math.max(Math.floor(targetWidth * 0.5), targetWidth - rightWidth - minGap)
     const tabStrip = tabs.length > 0 ? this.formatFolderTabStrip(tabs, maxTabWidth, inverted) : null
 
     if (tabStrip) {
-      const prefixLen = 1 + tabStrip.visibleLen
+      const prefixLen = tabStrip.visibleLen
       const capFillLen = topRightSide
         ? Math.max(1, targetWidth - prefixLen - topRightLen - 1)
         : Math.max(0, targetWidth - prefixLen - 1)
@@ -1861,16 +1872,16 @@ export class Spinner {
       const ruleFillLen = Math.max(0, targetWidth - prefixLen - 1)
       const tabSpans = tabStrip.spans.map(span => ({
         index: span.index,
-        startCol: 2 + span.offset,
-        endCol: 2 + span.offset + span.len - 1
+        startCol: 1 + span.offset,
+        endCol: 1 + span.offset + span.len - 1
       }))
       const capStrip = inverted ? tabStrip.bottom : tabStrip.top
       const ruleStrip = inverted ? tabStrip.top : tabStrip.bottom
       const capRow = topRightSide
-        ? `${leadCap}${capStrip}${' '.repeat(capFillLen)}${topRightSide}${rightWall}`
-        : `${leadCap}${capStrip}${' '.repeat(capFillLen)}${rightWall}`
-      const middleRow = `${leadMiddle}${tabStrip.middle}${' '.repeat(gapLen)}${leftSide}${rightWall}`
-      const ruleRow = `${leadRule}${ruleStrip}${chalk.hex(palette.accent)(BORDER_HORIZONTAL.repeat(ruleFillLen))}${rightCorner}`
+        ? `${capStrip}${' '.repeat(capFillLen)}${topRightSide}${rightWall}`
+        : `${capStrip}${' '.repeat(capFillLen)}${rightWall}`
+      const middleRow = `${tabStrip.middle}${' '.repeat(gapLen)}${leftSide}${rightWall}`
+      const ruleRow = `${ruleStrip}${chalk.hex(palette.accent)(BORDER_HORIZONTAL.repeat(ruleFillLen))}${rightCorner}`
       return inverted
         ? { topRow: ruleRow, middleRow, bottomRow: capRow, tabSpans }
         : { topRow: capRow, middleRow, bottomRow: ruleRow, tabSpans }
@@ -1878,13 +1889,13 @@ export class Spinner {
 
     const ruleRow = chalk.hex(palette.accent)(BORDER_HORIZONTAL.repeat(targetWidth))
     const capPadLen = topRightSide
-      ? Math.max(0, targetWidth - topRightLen - 2)
-      : Math.max(0, targetWidth - 2)
-    const padLen = Math.max(0, targetWidth - statusLen - 2)
+      ? Math.max(0, targetWidth - topRightLen - 1)
+      : Math.max(0, targetWidth - 1)
+    const padLen = Math.max(0, targetWidth - statusLen - 1)
     const capRow = topRightSide
-      ? `${leadCap}${' '.repeat(capPadLen)}${topRightSide}${rightWall}`
-      : `${leadCap}${' '.repeat(capPadLen)}${rightWall}`
-    const middleRow = `${leadMiddle}${' '.repeat(padLen)}${leftSide}${rightWall}`
+      ? `${' '.repeat(capPadLen)}${topRightSide}${rightWall}`
+      : `${' '.repeat(capPadLen)}${rightWall}`
+    const middleRow = `${' '.repeat(padLen)}${leftSide}${rightWall}`
 
     return inverted
       ? { topRow: ruleRow, middleRow, bottomRow: capRow, tabSpans: [] }
@@ -1945,10 +1956,11 @@ export class Spinner {
     let promptCol: number | undefined
 
     const isTop = this.position === 'top'
-    const headerTopIdx = isTop ? K - 3 : 0
-    const headerMidIdx = isTop ? K - 2 : 1
-    const headerIdx = isTop ? K - 1 : 2
-    const promptIdx = isTop ? K - 4 : K - 1
+    const headerTopIdx = isTop ? 0 : K - 3
+    const headerMidIdx = isTop ? 1 : K - 2
+    const headerIdx = isTop ? 2 : K - 1
+    const promptIdx = isTop ? K - 2 : K - 4
+    const delimiterIdx = K >= 5 ? (isTop ? K - 1 : 0) : -1
     const eyeGlyph = HAL_EYE
     const eyeColor = this.alertColor === 'red'
       ? palette.danger
@@ -1970,7 +1982,9 @@ export class Spinner {
       const r = this.getRowForIndex(i, K, totalRows)
       let content = ''
 
-      if (i === headerTopIdx) {
+      if (i === delimiterIdx) {
+        content = chalk.dim.hex(palette.rule)(TAB_INACTIVE_HORIZONTAL.repeat(targetWidth))
+      } else if (i === headerTopIdx) {
         content = headerRows.topRow
       } else if (i === headerMidIdx) {
         content = headerRows.middleRow
@@ -1983,7 +1997,7 @@ export class Spinner {
         content = this.buildFramedRow(leftStyled, promptText.length, targetWidth)
         promptCol = 3 + promptText.length
       } else {
-        const lineText = visibleLines[isTop ? i : i - 3] ?? ''
+        const lineText = visibleLines[isTop ? i - 3 : i - 1] ?? ''
         let leftStyled = chalk.hex(palette.text)(lineText)
         if (lineText.startsWith('Hal detected ')) {
           leftStyled = chalk.bold.hex(palette.danger)(lineText)
@@ -2048,10 +2062,11 @@ export class Spinner {
     let activePromptCol: number | undefined
 
     const isTop = this.position === 'top'
-    const headerTopIdx = isTop ? K - 3 : 0
-    const headerMidIdx = isTop ? K - 2 : 1
-    const headerIdx = isTop ? K - 1 : 2
-    const promptIdx = isTop ? K - 4 : K - 1
+    const headerTopIdx = isTop ? 0 : K - 3
+    const headerMidIdx = isTop ? 1 : K - 2
+    const headerIdx = isTop ? 2 : K - 1
+    const promptIdx = isTop ? K - 2 : K - 4
+    const delimiterIdx = K >= 5 ? (isTop ? K - 1 : 0) : -1
     const eyeGlyph = HAL_EYE
     const eye = this.chatThinking ? chalk.bold.hex(palette.warn)(eyeGlyph) : chalk.bold.hex(palette.accent)(eyeGlyph)
     const statusText = this.chatThinking ? chalk.bold.hex(palette.warn)('Thinking') : chalk.bold.hex(palette.accent)('Ask')
@@ -2075,7 +2090,9 @@ export class Spinner {
       const r = this.getRowForIndex(i, K, totalRows)
       let content = ''
 
-      if (i === headerTopIdx) {
+      if (i === delimiterIdx) {
+        content = chalk.dim.hex(palette.rule)(TAB_INACTIVE_HORIZONTAL.repeat(targetWidth))
+      } else if (i === headerTopIdx) {
         content = headerRows.topRow
       } else if (i === headerMidIdx) {
         content = headerRows.middleRow
@@ -2109,8 +2126,7 @@ export class Spinner {
           activePromptCol = 3 + prefixLen + relativeCursor
         }
       } else {
-        const historyIdx = isTop ? i : i - 3
-        const entry = visibleHistory[historyIdx]
+        const entry = visibleHistory[isTop ? i - 3 : i - 1]
         if (entry) {
           const displayText = this.formatChatHistoryLine(entry)
           let leftStyled = ''
@@ -2428,32 +2444,37 @@ export class Spinner {
     }
 
     const isTop = this.position === 'top'
-    const contentRow = isTop ? 1 : rows
+    const contentRow = isTop ? Math.min(rows, 4) : Math.max(1, rows - 3)
     let headerSeq = ''
 
     const { topRow, middleRow, bottomRow, tabSpans } = this.buildFolderStatusRows(targetWidth, leftSide || '', undefined, !isTop)
     const finalHeaderTop = styleLine(topRow)
     const finalHeaderMiddle = styleLine(middleRow)
     const finalHeaderBottom = styleLine(bottomRow)
-    const headerStart = isTop ? 2 : Math.max(1, rows - 3)
-    const headerEnd = isTop ? Math.min(4, rows) : Math.max(1, rows - 1)
+    const headerStart = isTop ? 1 : Math.max(1, rows - 2)
+    const headerEnd = isTop ? Math.min(3, rows) : rows
     if (rows >= 4) {
       headerSeq = `\x1b[${headerStart};1H${finalHeaderTop}\x1b[${headerStart + 1};1H${finalHeaderMiddle}\x1b[${headerStart + 2};1H${finalHeaderBottom}`
       this.setTabBarHitTargets(tabSpans, headerStart, headerEnd)
     } else if (rows === 3) {
       headerSeq = isTop
-        ? `\x1b[2;1H${finalHeaderMiddle}\x1b[3;1H${finalHeaderBottom}`
-        : `\x1b[1;1H${finalHeaderTop}\x1b[2;1H${finalHeaderMiddle}`
-      this.setTabBarHitTargets(tabSpans, isTop ? 2 : 1, isTop ? 3 : 2)
+        ? `\x1b[1;1H${finalHeaderTop}\x1b[2;1H${finalHeaderMiddle}`
+        : `\x1b[2;1H${finalHeaderMiddle}\x1b[3;1H${finalHeaderBottom}`
+      this.setTabBarHitTargets(tabSpans, isTop ? 1 : 2, isTop ? 2 : 3)
     } else if (rows === 2) {
       headerSeq = isTop
-        ? `\x1b[2;1H${finalHeaderBottom}`
-        : `\x1b[1;1H${finalHeaderTop}`
-      this.setTabBarHitTargets(tabSpans, isTop ? 2 : 1, isTop ? 2 : 1)
+        ? `\x1b[1;1H${finalHeaderTop}`
+        : `\x1b[2;1H${finalHeaderBottom}`
+      this.setTabBarHitTargets(tabSpans, isTop ? 1 : 2, isTop ? 1 : 2)
     } else {
       this.tabBarHitTargets = []
     }
 
-    this.transport.write(`\x1b[?25l${headerSeq}\x1b[${contentRow};1H${content}\x1b[${contentRow};${cursorCol}H\x1b[?25h`)
+    const delimiterRow = rows >= 5 ? (isTop ? 5 : rows - 4) : null
+    const topDelimiterRow = delimiterRow !== null
+      ? `\x1b[${delimiterRow};1H${styleLine(chalk.dim.hex(palette.rule)(TAB_INACTIVE_HORIZONTAL.repeat(targetWidth)))}`
+      : ''
+
+    this.transport.write(`\x1b[?25l${topDelimiterRow}${headerSeq}\x1b[${contentRow};1H${content}\x1b[${contentRow};${cursorCol}H\x1b[?25h`)
   }
 }

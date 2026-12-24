@@ -164,6 +164,7 @@ export class TabManager {
   private splitState: { direction: SplitDirection, firstIndex: number, secondIndex: number } | null = null
   private routineScheduler: RoutineScheduler
   private currentTheme: TerminalTheme | undefined
+  private currentBgHex: string | undefined
   private wasRaw = false
   private isCleanedUp = false
   private isReloading = false
@@ -501,7 +502,7 @@ export class TabManager {
       }
 
       if (this.currentTheme) {
-        session.setTheme(this.currentTheme)
+        session.setTheme(this.currentTheme, this.currentBgHex)
       }
 
       await session.start()
@@ -1494,11 +1495,12 @@ export class TabManager {
     }
 
     if (chunk.includes('\x1b]11;') || chunk.includes('\x1b[?997;')) {
-      const { theme, cleaned } = parseOsc11Theme(chunk)
+      const { theme, bgHex, cleaned } = parseOsc11Theme(chunk)
       if (theme) {
         this.currentTheme = theme
+        this.currentBgHex = bgHex
         for (const session of this.sessions) {
-          session.setTheme(theme)
+          session.setTheme(theme, bgHex)
         }
       }
       chunk = cleaned
