@@ -51,12 +51,19 @@ const mockSpawn = vi.fn(() => {
   return child
 })
 let mockExecSyncImpl: ((cmd: string) => string) | null = null
+let mockExecFileImpl: ((file: string, args: string[], opts: unknown, cb: (err: Error | null, stdout: string, stderr: string) => void) => void) | null = null
 
 vi.mock('child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('child_process')>()
   return {
     ...actual,
     spawn: (...args: unknown[]) => mockSpawn(...args),
+    execFile: (file: string, args: string[], opts: unknown, cb: (err: Error | null, stdout: string, stderr: string) => void) => {
+      if (mockExecFileImpl) {
+        return mockExecFileImpl(file, args, opts, cb)
+      }
+      return actual.execFile(file, args as never, opts as never, cb as never)
+    },
     execSync: (cmd: string, opts?: unknown) => {
       if (mockExecSyncImpl) {
         return mockExecSyncImpl(cmd)
@@ -1694,6 +1701,215 @@ describe('ShellSession unit tests', () => {
     } finally {
       writeSpy.mockRestore()
       Object.defineProperty(process.stdout, 'isTTY', { value: origIsTTY, configurable: true })
+    }
+  })
+
+  it('validates darwin-specific process, async cache, vim signal, and clipboard codepaths', async () => {
+    const origPlatform = process.platform
+    const origMock = process.env.MOCK_LLM
+    const origReal = process.env.REAL_LLM
+    const killSpy = vi.spyOn(process, 'kill').mockImplementation(() => true)
+    const onStateChange = vi.fn()
+    const { session, raw } = createSession(tmpDir, { onStateChange })
+    sessionsToCleanup.push(session)
+
+    try {
+      await session.start()
+      Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true })
+
+      // Darwin running command in mock mode uses activeShellCommand
+      process.env.MOCK_LLM = 'true'
+      delete process.env.REAL_LLM
+      raw.activeShellCommand = 'git status'
+      expect(raw.getRunningCommand()).toBe('git status')
+
+      // Switch to non-mock mode for real darwin process inspection + async caches
+      delete process.env.MOCK_LLM
+      process.env.REAL_LLM = 'true'
+      raw.activeShellCommand = undefined
+      raw.pendingRestoredCommand = 'npm test'
+      expect(raw.getCachedRunningCommand()).toBe('npm test')
+      raw.pendingRestoredCommand = undefined
+
+      mockExecSyncImpl = (cmd: string) => {
+        if (cmd.startsWith('pgrep -P')) return '111\n222\n'
+        if (cmd.startsWith('ps -o args=')) return 'node server.js\n'
+        if (cmd.startsWith('ps -o comm=')) return '/usr/local/bin/nvim\n'
+        return ''
+      }
+      expect(raw.getRunningCommand()).toBe('node server.js')
+      expect(raw.signalForegroundVimSave()).toBe(true)
+      expect(killSpy).toHaveBeenCalledWith(222, 'SIGUSR1')
+
+      // Async darwin caches: lsof cwd + pgrep/ps foreground program + idle transition
+      raw.isActive = false
+      raw.spinner.running('python3 app.py')
+      mockExecFileImpl = (file, args, _opts, cb) => {
+        if (file === 'lsof') {
+          cb(null, 'p123\nn/darwin/cwd\n', '')
+          return
+        }
+        if (file === 'pgrep') {
+          cb(null, '222\n', '')
+          return
+        }
+        if (file === 'ps' && args.includes('args=')) {
+          cb(null, 'python3 app.py\n', '')
+          return
+        }
+        if (file === 'ps' && args.includes('comm=')) {
+          cb(null, 'python3\n', '')
+          return
+        }
+        cb(null, '', '')
+      }
+
+      raw.cachedCwdAt = 0
+      raw.cachedForegroundProgramAt = 0
+      raw.cachedForegroundRunningAt = 0
+      raw.getCachedCwd()
+      raw.getCachedForegroundProgram()
+      expect(raw.cachedCwd).toBe('/darwin/cwd')
+      expect(raw.cachedForegroundProgram).toBe('app.py')
+      expect(raw.isForegroundProcessRunning()).toBe(true)
+
+      // Async refresh when child process exits clears cached program and idles spinner
+      mockExecFileImpl = (file, _args, _opts, cb) => {
+        if (file === 'pgrep') {
+          cb(new Error('no children'), '', '')
+          return
+        }
+        cb(null, '', '')
+      }
+      raw.cachedForegroundRunningAt = 0
+      raw.refreshForegroundRunningAsync()
+      expect(raw.cachedForegroundRunning).toBe(false)
+      expect(raw.cachedForegroundProgram).toBeUndefined()
+      expect(raw.spinner.getStatus()).toBe('Watching')
+
+      raw.cachedForegroundProgram = 'stale'
+      raw.spinner.running('python3 app.py')
+      raw.refreshForegroundProgramAsync()
+      expect(raw.cachedForegroundProgram).toBeUndefined()
+
+      // syncTabTitle delegates to async darwin refreshers
+      raw.syncTabTitle()
+
+      // Darwin clipboard copy (pbcopy) and primary paste (pbpaste)
+      mockExecFileImpl = (file, _args, _opts, cb) => {
+        if (file === 'pbpaste') {
+          cb(null, 'from-pbpaste', '')
+          return
+        }
+        cb(null, '', '')
+      }
+      mockSpawn.mockImplementation(() => {
+        const child = new EventEmitter() as EventEmitter & {
+          stdin: EventEmitter & { end: ReturnType<typeof vi.fn> }
+          kill: ReturnType<typeof vi.fn>
+        }
+        child.stdin = Object.assign(new EventEmitter(), { end: vi.fn() })
+        child.kill = vi.fn()
+        queueMicrotask(() => {
+          child.emit('exit', 0)
+        })
+        return child
+      })
+      raw.copyTextToClipboard('copied-darwin')
+      expect(mockSpawn).toHaveBeenCalledWith('pbcopy', [], expect.any(Object))
+      await expect(raw.readExternalPrimarySelection()).resolves.toBe('from-pbpaste')
+
+      session.terminate()
+    } finally {
+      mockExecSyncImpl = null
+      mockExecFileImpl = null
+      killSpy.mockRestore()
+      Object.defineProperty(process, 'platform', { value: origPlatform, configurable: true })
+      if (origMock === undefined) delete process.env.MOCK_LLM
+      else process.env.MOCK_LLM = origMock
+      if (origReal === undefined) delete process.env.REAL_LLM
+      else process.env.REAL_LLM = origReal
+    }
+  })
+
+  it('handles Ctrl+Shift+C copy shortcuts and suppresses unhandled Kitty/modifyOtherKeys sequences without leaking to PTY', async () => {
+    const origIsTTY = process.stdout.isTTY
+    Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true })
+    const written: string[] = []
+    const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation((chunk: string | Uint8Array) => {
+      written.push(typeof chunk === 'string' ? chunk : chunk.toString())
+      return true
+    })
+
+    const { session, raw, pty } = createSession(tmpDir)
+    sessionsToCleanup.push(session)
+
+    try {
+      await session.start()
+      pty.write.mockClear()
+
+      // 1. No active selection: Ctrl+Shift+C (\x1b[99:67;6u) and other unhandled CSI-u (\x1b[118:86;6u) do not leak to PTY
+      await session.handleInput('\x1b[99:67;6u')
+      await session.handleInput('\x1b[118:86;6u')
+      await session.handleInput('\x1b[27;6;67~')
+      expect(pty.write).not.toHaveBeenCalled()
+
+      // 2. Active console selection: Ctrl+Shift+C copies selection via OSC 52 and clears selection
+      pty.emitData('copyable console line\r\n')
+      await new Promise((r) => setTimeout(r, 20))
+      raw.selectionAnchor = { line: 0, col: 0 }
+      raw.selectionEnd = { line: 0, col: 7 }
+      raw.selectionDragged = true
+      expect(raw.getActiveSelectionRange()).not.toBeNull()
+      written.length = 0
+      await session.handleInput('\x1b[99:67;6u')
+      const consoleB64 = Buffer.from('Starting', 'utf8').toString('base64')
+      expect(written.join('')).toContain(`\x1b]52;c;${consoleB64}\x07`)
+      expect(raw.getActiveSelectionRange()).toBeNull()
+      expect(pty.write).not.toHaveBeenCalled()
+
+      // 3. Active chat overlay selection: Ctrl+Shift+C (\x1b[27;6;67~) copies overlay selection and clears it
+      raw.spinner.openChatView('', 0)
+      raw.spinner.addChatResponse('overlay copy target')
+      raw.spinner.setOverlaySelection({ startRow: 2, startCol: 3, endRow: 2, endCol: 9 })
+      written.length = 0
+      await session.handleInput('\x1b[27;6;67~')
+      expect(raw.spinner.hasOverlaySelection()).toBe(false)
+      expect(pty.write).not.toHaveBeenCalled()
+
+      session.terminate()
+    } finally {
+      writeSpy.mockRestore()
+      Object.defineProperty(process.stdout, 'isTTY', { value: origIsTTY, configurable: true })
+    }
+  })
+
+  it('survives binary PTY output without xterm console.error floods or WriteBuffer overflow crashes', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { session, raw, pty } = createSession(tmpDir)
+    sessionsToCleanup.push(session)
+
+    try {
+      await session.start()
+      expect(raw.terminal.options.logLevel).toBe('off')
+
+      // Emit binary-like bytes with DEL, replacement chars, and malformed escapes
+      pty.emitData('\xff\xfe\x7f\ufffd\x1b[\x7f\x1bPbinary-payload\x00\r\n')
+      await new Promise((r) => setTimeout(r, 20))
+      expect(errorSpy).not.toHaveBeenCalled()
+
+      // Simulate xterm WriteBuffer overflow throwing synchronously
+      const termWriteSpy = vi.spyOn(raw.terminal, 'write').mockImplementation(() => {
+        throw new Error('write data discarded, maximum write buffer size exceeded')
+      })
+      raw.pendingTerminalWrites = 0
+      expect(() => pty.emitData('overflow-chunk')).not.toThrow()
+      expect(raw.pendingTerminalWrites).toBe(0)
+      termWriteSpy.mockRestore()
+
+      session.terminate()
+    } finally {
+      errorSpy.mockRestore()
     }
   })
 })

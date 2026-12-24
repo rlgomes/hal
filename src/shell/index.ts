@@ -498,6 +498,35 @@ function normalizeSingleEnhancedKey(
   return original
 }
 
+// eslint-disable-next-line no-control-regex
+const KITTY_KEY_REGEX = /^\x1b\[(\d+)(?::(\d*))?(?::\d*)*(?:;(\d+)(?::(\d+))?)?u$/
+// eslint-disable-next-line no-control-regex
+const MODIFY_OTHER_KEYS_REGEX = /^\x1b\[27;(\d+);(\d+)~$/
+
+function isCopyShortcut(chunk: string): boolean {
+  const kittyMatch = chunk.match(KITTY_KEY_REGEX)
+  if (kittyMatch) {
+    if (kittyMatch[4] === '3') return false
+    const code = parseInt(kittyMatch[1], 10)
+    const shifted = kittyMatch[2] ? parseInt(kittyMatch[2], 10) : undefined
+    const modifier = kittyMatch[3] ? parseInt(kittyMatch[3], 10) : 1
+    const effectiveModifier = modifier > 1 ? ((modifier - 1) & ~(64 | 128)) + 1 : modifier
+    return effectiveModifier === 6 && (code === 99 || code === 67 || shifted === 67)
+  }
+  const modOtherMatch = chunk.match(MODIFY_OTHER_KEYS_REGEX)
+  if (modOtherMatch) {
+    const modifier = parseInt(modOtherMatch[1], 10)
+    const code = parseInt(modOtherMatch[2], 10)
+    const effectiveModifier = modifier > 1 ? ((modifier - 1) & ~(64 | 128)) + 1 : modifier
+    return effectiveModifier === 6 && (code === 99 || code === 67)
+  }
+  return false
+}
+
+function isEnhancedKeySequence(chunk: string): boolean {
+  return KITTY_KEY_REGEX.test(chunk) || MODIFY_OTHER_KEYS_REGEX.test(chunk)
+}
+
 export function normalizeKeyboardSequence(chunk: string): string {
   if (!chunk.includes('\x1b[')) {
     return chunk
@@ -871,7 +900,8 @@ export class ShellSession implements InteractionHandler {
       cols,
       rows,
       scrollback: HEADLESS_SCROLLBACK_LIMIT,
-      allowProposedApi: true
+      allowProposedApi: true,
+      logLevel: 'off'
     })
     this.terminal.onScroll(() => {
       this.captureScrolledLines()
@@ -2172,39 +2202,43 @@ export class ShellSession implements InteractionHandler {
           this.outputBuffer = this.outputBuffer.slice(-MAX_OUTPUT_BUFFER_CHARS)
         }
         this.pendingTerminalWrites++
-        this.terminal.write(processData, () => {
-          this.pendingTerminalWrites = Math.max(0, this.pendingTerminalWrites - 1)
-          if (this.pendingScrollbackLines.length > 0 && this.pendingTerminalWrites === 0 && !this.inSynchronizedUpdate) {
-            this.scheduleNativeScrollbackFlush()
-          }
-          if (this.viewportBounds && this.pendingTerminalWrites === 0 && !this.inSynchronizedUpdate) {
-            if (this.isActive && !this.isHiddenForApp && this.transport.isTTY && this.scrollOffset === 0) {
-              this.repaintConsoleViewport()
+        try {
+          this.terminal.write(processData, () => {
+            this.pendingTerminalWrites = Math.max(0, this.pendingTerminalWrites - 1)
+            if (this.pendingScrollbackLines.length > 0 && this.pendingTerminalWrites === 0 && !this.inSynchronizedUpdate) {
+              this.scheduleNativeScrollbackFlush()
             }
-          }
-          if (this.pendingAltExitRepaint && this.pendingTerminalWrites === 0 && !this.inSynchronizedUpdate) {
-            this.pendingAltExitRepaint = false
-            if (this.isActive && !this.isHiddenForApp && this.transport.isTTY) {
-              this.repaintConsoleViewport()
-              this.spinner.applyScrollRegion()
-              this.spinner.refresh()
+            if (this.viewportBounds && this.pendingTerminalWrites === 0 && !this.inSynchronizedUpdate) {
+              if (this.isActive && !this.isHiddenForApp && this.transport.isTTY && this.scrollOffset === 0) {
+                this.repaintConsoleViewport()
+              }
             }
-          }
-          if (this.pendingStatusBarRefresh && this.pendingTerminalWrites === 0 && !this.inSynchronizedUpdate) {
-            const reapplyScrollRegion = this.pendingScrollRegionReapply
-            this.pendingStatusBarRefresh = false
-            this.pendingScrollRegionReapply = false
-            if (this.isActive && !this.isHiddenForApp) {
-              const isOverlayOpen = this.spinner.isChatMode() || this.spinner.isAlertMode() || this.spinner.isPrompting()
-              if (!isOverlayOpen) {
-                if (reapplyScrollRegion && this.statusBarPosition === 'bottom') {
-                  this.spinner.applyScrollRegion()
-                }
+            if (this.pendingAltExitRepaint && this.pendingTerminalWrites === 0 && !this.inSynchronizedUpdate) {
+              this.pendingAltExitRepaint = false
+              if (this.isActive && !this.isHiddenForApp && this.transport.isTTY) {
+                this.repaintConsoleViewport()
+                this.spinner.applyScrollRegion()
                 this.spinner.refresh()
               }
             }
-          }
-        })
+            if (this.pendingStatusBarRefresh && this.pendingTerminalWrites === 0 && !this.inSynchronizedUpdate) {
+              const reapplyScrollRegion = this.pendingScrollRegionReapply
+              this.pendingStatusBarRefresh = false
+              this.pendingScrollRegionReapply = false
+              if (this.isActive && !this.isHiddenForApp) {
+                const isOverlayOpen = this.spinner.isChatMode() || this.spinner.isAlertMode() || this.spinner.isPrompting()
+                if (!isOverlayOpen) {
+                  if (reapplyScrollRegion && this.statusBarPosition === 'bottom') {
+                    this.spinner.applyScrollRegion()
+                  }
+                  this.spinner.refresh()
+                }
+              }
+            }
+          })
+        } catch {
+          this.pendingTerminalWrites = Math.max(0, this.pendingTerminalWrites - 1)
+        }
 
         if (this.isActive) {
           if (this.isHiddenForApp) {
@@ -3063,6 +3097,30 @@ export class ShellSession implements InteractionHandler {
 
     if (this.isHiddenForApp) {
       this.ptyProcess.write(chunk)
+      return
+    }
+
+    if (isCopyShortcut(chunk)) {
+      if (this.spinner.hasOverlaySelection()) {
+        const text = this.spinner.getOverlaySelectionText()
+        if (text) {
+          this.copyTextToClipboard(text)
+        }
+        this.spinner.clearOverlaySelection(true)
+      } else {
+        const range = this.getActiveSelectionRange()
+        if (range) {
+          const text = extractSelectionText(this.terminal, range)
+          if (text) {
+            this.copyTextToClipboard(text)
+          }
+          this.clearSelection(true)
+        }
+      }
+      return
+    }
+
+    if (!this.inAlternateScreen && isEnhancedKeySequence(chunk)) {
       return
     }
 
