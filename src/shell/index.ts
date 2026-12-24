@@ -900,7 +900,8 @@ export class ShellSession implements InteractionHandler {
       cols,
       rows,
       scrollback: HEADLESS_SCROLLBACK_LIMIT,
-      allowProposedApi: true
+      allowProposedApi: true,
+      logLevel: 'off'
     })
     this.terminal.onScroll(() => {
       this.captureScrolledLines()
@@ -2201,39 +2202,43 @@ export class ShellSession implements InteractionHandler {
           this.outputBuffer = this.outputBuffer.slice(-MAX_OUTPUT_BUFFER_CHARS)
         }
         this.pendingTerminalWrites++
-        this.terminal.write(processData, () => {
-          this.pendingTerminalWrites = Math.max(0, this.pendingTerminalWrites - 1)
-          if (this.pendingScrollbackLines.length > 0 && this.pendingTerminalWrites === 0 && !this.inSynchronizedUpdate) {
-            this.scheduleNativeScrollbackFlush()
-          }
-          if (this.viewportBounds && this.pendingTerminalWrites === 0 && !this.inSynchronizedUpdate) {
-            if (this.isActive && !this.isHiddenForApp && this.transport.isTTY && this.scrollOffset === 0) {
-              this.repaintConsoleViewport()
+        try {
+          this.terminal.write(processData, () => {
+            this.pendingTerminalWrites = Math.max(0, this.pendingTerminalWrites - 1)
+            if (this.pendingScrollbackLines.length > 0 && this.pendingTerminalWrites === 0 && !this.inSynchronizedUpdate) {
+              this.scheduleNativeScrollbackFlush()
             }
-          }
-          if (this.pendingAltExitRepaint && this.pendingTerminalWrites === 0 && !this.inSynchronizedUpdate) {
-            this.pendingAltExitRepaint = false
-            if (this.isActive && !this.isHiddenForApp && this.transport.isTTY) {
-              this.repaintConsoleViewport()
-              this.spinner.applyScrollRegion()
-              this.spinner.refresh()
+            if (this.viewportBounds && this.pendingTerminalWrites === 0 && !this.inSynchronizedUpdate) {
+              if (this.isActive && !this.isHiddenForApp && this.transport.isTTY && this.scrollOffset === 0) {
+                this.repaintConsoleViewport()
+              }
             }
-          }
-          if (this.pendingStatusBarRefresh && this.pendingTerminalWrites === 0 && !this.inSynchronizedUpdate) {
-            const reapplyScrollRegion = this.pendingScrollRegionReapply
-            this.pendingStatusBarRefresh = false
-            this.pendingScrollRegionReapply = false
-            if (this.isActive && !this.isHiddenForApp) {
-              const isOverlayOpen = this.spinner.isChatMode() || this.spinner.isAlertMode() || this.spinner.isPrompting()
-              if (!isOverlayOpen) {
-                if (reapplyScrollRegion && this.statusBarPosition === 'bottom') {
-                  this.spinner.applyScrollRegion()
-                }
+            if (this.pendingAltExitRepaint && this.pendingTerminalWrites === 0 && !this.inSynchronizedUpdate) {
+              this.pendingAltExitRepaint = false
+              if (this.isActive && !this.isHiddenForApp && this.transport.isTTY) {
+                this.repaintConsoleViewport()
+                this.spinner.applyScrollRegion()
                 this.spinner.refresh()
               }
             }
-          }
-        })
+            if (this.pendingStatusBarRefresh && this.pendingTerminalWrites === 0 && !this.inSynchronizedUpdate) {
+              const reapplyScrollRegion = this.pendingScrollRegionReapply
+              this.pendingStatusBarRefresh = false
+              this.pendingScrollRegionReapply = false
+              if (this.isActive && !this.isHiddenForApp) {
+                const isOverlayOpen = this.spinner.isChatMode() || this.spinner.isAlertMode() || this.spinner.isPrompting()
+                if (!isOverlayOpen) {
+                  if (reapplyScrollRegion && this.statusBarPosition === 'bottom') {
+                    this.spinner.applyScrollRegion()
+                  }
+                  this.spinner.refresh()
+                }
+              }
+            }
+          })
+        } catch {
+          this.pendingTerminalWrites = Math.max(0, this.pendingTerminalWrites - 1)
+        }
 
         if (this.isActive) {
           if (this.isHiddenForApp) {

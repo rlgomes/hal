@@ -1883,4 +1883,33 @@ describe('ShellSession unit tests', () => {
       Object.defineProperty(process.stdout, 'isTTY', { value: origIsTTY, configurable: true })
     }
   })
+
+  it('survives binary PTY output without xterm console.error floods or WriteBuffer overflow crashes', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { session, raw, pty } = createSession(tmpDir)
+    sessionsToCleanup.push(session)
+
+    try {
+      await session.start()
+      expect(raw.terminal.options.logLevel).toBe('off')
+
+      // Emit binary-like bytes with DEL, replacement chars, and malformed escapes
+      pty.emitData('\xff\xfe\x7f\ufffd\x1b[\x7f\x1bPbinary-payload\x00\r\n')
+      await new Promise((r) => setTimeout(r, 20))
+      expect(errorSpy).not.toHaveBeenCalled()
+
+      // Simulate xterm WriteBuffer overflow throwing synchronously
+      const termWriteSpy = vi.spyOn(raw.terminal, 'write').mockImplementation(() => {
+        throw new Error('write data discarded, maximum write buffer size exceeded')
+      })
+      raw.pendingTerminalWrites = 0
+      expect(() => pty.emitData('overflow-chunk')).not.toThrow()
+      expect(raw.pendingTerminalWrites).toBe(0)
+      termWriteSpy.mockRestore()
+
+      session.terminate()
+    } finally {
+      errorSpy.mockRestore()
+    }
+  })
 })
