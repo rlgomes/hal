@@ -368,8 +368,8 @@ describe('spinner tab bar integration', () => {
   })
 
   it('resolves status bar position config and shifts ANSI cursor rows for top bar', () => {
-    expect(getStatusBarPosition()).toBe('top')
-    expect(getStatusBarPosition({})).toBe('top')
+    expect(getStatusBarPosition()).toBe('bottom')
+    expect(getStatusBarPosition({})).toBe('bottom')
     expect(getStatusBarPosition({ status_bar_position: 'bottom' })).toBe('bottom')
     expect(getStatusBarPosition({ statusBarPosition: 'bottom' })).toBe('bottom')
     expect(getStatusBarPosition({ status_bar: { position: 'bottom' } })).toBe('bottom')
@@ -740,7 +740,8 @@ describe('hal session tabs integration', () => {
         const clean = stripAnsi(output)
 
         if (clean.includes('Watching') && clean.includes(`┃ ● 1: ${startDirLabel} ┃`)) {
-          expect(clean.indexOf('Watching')).toBeLessThan(clean.indexOf(`┃ ● 1: ${startDirLabel} ┃`))
+          expect(clean.indexOf(`┃ ● 1: ${startDirLabel} ┃`)).toBeLessThan(clean.indexOf('Watching'))
+          expect(output).toContain('\x1b[28;1H')
           expect(output).toContain('\x1b[30;1H')
           cleanup()
         }

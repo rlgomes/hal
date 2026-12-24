@@ -1006,7 +1006,7 @@ export function getOllamaHost(config?: Config): string | undefined {
   return undefined
 }
 
-const DEFAULT_STATUS_BAR_POSITION: StatusBarPosition = 'top'
+const DEFAULT_STATUS_BAR_POSITION: StatusBarPosition = 'bottom'
 
 export function getStatusBarPosition(config?: Config): StatusBarPosition {
   const raw = config?.statusBarPosition ??

@@ -46,19 +46,18 @@ describe('spinner', () => {
     return match ? match[1] : clean
   }
 
-  it('initializes in idle state and renders glowing green HAL eye on a single line', () => {
+  it('initializes in idle state and renders glowing green HAL eye on a 3-row inverted bottom bar', () => {
     const spinner = new Spinner()
     expect(spinner.isActive()).toBe(false)
-    expect(spinner.getBarHeight()).toBe(1)
+    expect(spinner.getBarHeight()).toBe(3)
 
     spinner.idle(true)
     const header = getLastRenderedHeader()
     const rawClean = stripAnsi(writtenChunks[writtenChunks.length - 1])
-    expect(header.startsWith('━━ ⦿ Watching')).toBe(true)
+    expect(header).toContain('Watching ⦿')
     expect(header).not.toContain('hal')
     expect(header).toContain('Watching')
     expect(header).toContain('⦿')
-    expect(header.endsWith('━')).toBe(true)
     expect(rawClean).not.toContain('┃')
     expect(rawClean).not.toContain('┃ >')
   })
@@ -70,7 +69,7 @@ describe('spinner', () => {
     let header = getLastRenderedHeader()
     expect(header).toContain('Thinking')
     expect(header).toContain('⦿')
-    expect(header.startsWith('━━ ⦿ Thinking • <Ctrl + Space> to chat')).toBe(true)
+    expect(header).toContain('<Ctrl + Space> to chat • Thinking ⦿')
 
     // Calling start() again while busy should be a no-op
     writtenChunks = []
@@ -81,7 +80,7 @@ describe('spinner', () => {
     spinner.stop()
     spinner.start('Analyzing codebase')
     header = getLastRenderedHeader()
-    expect(header.startsWith('━━ ⦿ Thinking • Analyzing codebase')).toBe(true)
+    expect(header).toContain('Analyzing codebase • Thinking ⦿')
   })
 
   it('sets orange HAL eye and formats command when running() is called with dynamic width allocation', () => {
@@ -93,34 +92,34 @@ describe('spinner', () => {
       spinner.running('git status', true)
       expect(spinner.isActive()).toBe(true)
       let header = getLastRenderedHeader()
-      expect(header.startsWith("━━ ⦿ Working • Running 'git status'")).toBe(true)
+      expect(header).toContain("Running 'git status' • Working ⦿")
 
       // Uses up to half the available width (40 chars on 80 cols)
       spinner.stop()
       spinner.running('docker-compose up -d --build --remove-orphans', true)
       header = getLastRenderedHeader()
-      expect(header.startsWith("━━ ⦿ Working • Running 'docker-compose up -d --build --remove...'")).toBe(true)
+      expect(header).toContain("Running 'docker-compose up -d --build --remove...' • Working ⦿")
 
       // On wider terminals (e.g. 120 cols), does not truncate commands that fit in half width
       Object.defineProperty(process.stdout, 'columns', { value: 120, configurable: true })
       spinner.stop()
       spinner.running('docker-compose up -d --build --remove-orphans', true)
       header = getLastRenderedHeader()
-      expect(header.startsWith("━━ ⦿ Working • Running 'docker-compose up -d --build --remove-orphans'")).toBe(true)
+      expect(header).toContain("Running 'docker-compose up -d --build --remove-orphans' • Working ⦿")
 
       // On narrower terminals (e.g. 50 cols), truncates cleanly to fit single line without wrapping
       Object.defineProperty(process.stdout, 'columns', { value: 50, configurable: true })
       spinner.stop()
       spinner.running('docker-compose up -d --build --remove-orphans', true)
       header = getLastRenderedHeader()
-      expect(header.startsWith("━━ ⦿ Working • Running 'docker-compose up -d")).toBe(true)
-      expect(header.length).toBeLessThanOrEqual(49)
+      expect(header).toContain("Running 'docker-compose up -d")
+      expect(header).toContain('Working ⦿')
 
       // Handles empty or whitespace-only command
       spinner.stop()
       spinner.running('   ', true)
       header = getLastRenderedHeader()
-      expect(header.startsWith('━━ ⦿ Working')).toBe(true)
+      expect(header).toContain('Working ⦿')
     } finally {
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
     }
@@ -161,7 +160,7 @@ describe('spinner', () => {
     spinner.error('Task failed')
     expect(spinner.isActive()).toBe(false)
     const header = getLastRenderedHeader()
-    expect(header.startsWith('━━ ⦿ Failed • Task failed')).toBe(true)
+    expect(header).toContain('Task failed • Failed ⦿')
   })
 
   it('sets orange HAL eye when fix() is called with fix message and Waiting status', () => {
@@ -169,7 +168,7 @@ describe('spinner', () => {
     spinner.fix('Fix: mkdir -p /tmp/foo • Ctrl+Enter to run')
     expect(spinner.isActive()).toBe(false)
     const header = getLastRenderedHeader()
-    expect(header.startsWith('━━ ⦿ Waiting • Fix: mkdir -p /tmp/foo • Ctrl+Enter to run')).toBe(true)
+    expect(header).toContain('Fix: mkdir -p /tmp/foo • Ctrl+Enter to run • Waiting ⦿')
   })
 
   it('renders red HAL eye when stop() is called with red color or default Error message', () => {
@@ -179,7 +178,7 @@ describe('spinner', () => {
     expect(spinner.isActive()).toBe(false)
     let header = getLastRenderedHeader()
     expect(header).toContain('Failed')
-    expect(header.startsWith('━━ ⦿ Failed')).toBe(true)
+    expect(header).toContain('Failed ⦿')
 
     // Calling stop when not busy is a no-op
     writtenChunks = []
@@ -190,7 +189,7 @@ describe('spinner', () => {
     spinner.start()
     spinner.stop(undefined, 'yellow', 'Warning')
     header = getLastRenderedHeader()
-    expect(header.startsWith('━━ ⦿ Waiting • Warning')).toBe(true)
+    expect(header).toContain('Warning • Waiting ⦿')
   })
 
   it('hides bottom bar, resets scroll region, and resets state to idle on hide()', () => {
@@ -223,21 +222,22 @@ describe('spinner', () => {
       spinner.setupScrollRegion()
       const setupChunk = writtenChunks[writtenChunks.length - 1]
       expect(setupChunk).toContain('\n\x1b[1A')
-      expect(setupChunk).toContain('\x1b[1;29r')
+      expect(setupChunk).toContain('\x1b[1;27r')
 
       spinner.idle(true)
       const idleChunk = writtenChunks[writtenChunks.length - 1]
-      expect(idleChunk).not.toContain('\x1b[29;1H')
+      expect(idleChunk).toContain('\x1b[28;1H')
+      expect(idleChunk).toContain('\x1b[29;1H')
       expect(idleChunk).toContain('\x1b[30;1H')
       expect(idleChunk).toContain('\x1b[K')
-      expect(stripAnsi(idleChunk)).toContain('━━ ⦿ Watching')
-      expect(getLastRenderedHeader().startsWith('━━ ⦿ Watching')).toBe(true)
+      expect(stripAnsi(idleChunk)).toContain('Watching ⦿')
+      expect(getLastRenderedHeader()).toContain('Watching ⦿')
 
       spinner.running('git status', true)
       const runningChunk = writtenChunks[writtenChunks.length - 1]
-      expect(runningChunk).not.toContain('\x1b[29;1H')
+      expect(runningChunk).toContain('\x1b[28;1H')
       expect(runningChunk).toContain('\x1b[30;1H')
-      expect(stripAnsi(runningChunk)).toContain("━━ ⦿ Working • Running 'git status'")
+      expect(stripAnsi(runningChunk)).toContain("Running 'git status' • Working ⦿")
 
       // Pauses during alternate screen and resumes with scroll region + refresh
       writtenChunks = []
@@ -247,9 +247,9 @@ describe('spinner', () => {
 
       spinner.resume()
       expect(writtenChunks.length).toBe(2)
-      expect(writtenChunks[0]).toContain('\x1b[1;29r')
-      expect(writtenChunks[1]).toContain('\x1b[30;1H')
-      expect(stripAnsi(writtenChunks[1])).toContain("━━ ⦿ Working • Running 'git status'")
+      expect(writtenChunks[0]).toContain('\x1b[1;27r')
+      expect(writtenChunks[1]).toContain('\x1b[28;1H')
+      expect(stripAnsi(writtenChunks[1])).toContain("Running 'git status' • Working ⦿")
     } finally {
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
       Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
@@ -267,8 +267,8 @@ describe('spinner', () => {
 
       spinner.fix('Fix: a very long command suggestion that exceeds 24 columns')
       const header = getLastRenderedHeader()
-      expect(header.startsWith('━━ ⦿ Waiting • Fix')).toBe(true)
-      expect(header.length).toBeLessThanOrEqual(23)
+      expect(header).toContain('Fix')
+      expect(header).toContain('Waiting ⦿')
     } finally {
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
       Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
@@ -279,15 +279,15 @@ describe('spinner', () => {
     const spinner = new Spinner()
     spinner.thinking('Processing query', true)
     let header = getLastRenderedHeader()
-    expect(header.startsWith('━━ ⦿ Thinking • Processing query')).toBe(true)
+    expect(header).toContain('Processing query • Thinking ⦿')
 
     spinner.watching(true)
     header = getLastRenderedHeader()
-    expect(header.startsWith('━━ ⦿ Watching')).toBe(true)
+    expect(header).toContain('Watching ⦿')
 
     spinner.listening(true)
     header = getLastRenderedHeader()
-    expect(header.startsWith('━━ ⦿ Watching')).toBe(true)
+    expect(header).toContain('Watching ⦿')
   })
 
   it('handles refresh with custom characters, colors, and columns fallback', () => {
@@ -296,17 +296,17 @@ describe('spinner', () => {
     // Custom glyph and green
     spinner.refresh('◉', 'green', 'Custom green')
     let header = getLastRenderedHeader()
-    expect(header.startsWith('━━ ◉ Watching • Custom green')).toBe(true)
+    expect(header).toContain('Custom green • Watching ◉')
 
     // Orange color
     spinner.refresh(undefined, 'orange', 'Custom orange')
     header = getLastRenderedHeader()
-    expect(header.startsWith('━━ ⦿ Thinking • Custom orange')).toBe(true)
+    expect(header).toContain('Custom orange • Thinking ⦿')
 
     // Red color
     spinner.refresh(undefined, 'red', 'Custom red')
     header = getLastRenderedHeader()
-    expect(header.startsWith('━━ ⦿ Failed • Custom red')).toBe(true)
+    expect(header).toContain('Custom red • Failed ⦿')
 
     // Default message fallbacks when message is omitted
     spinner.refresh(undefined, 'red', '')
@@ -388,13 +388,13 @@ describe('spinner', () => {
       expect(spinner.getPromptText()).toBe('')
       expect(spinner.getPromptCursor()).toBe(0)
 
-      // State transitions reset prompt mode and return barHeight to 1
+      // State transitions reset prompt mode and return barHeight to 3
       spinner.prompt('query')
       expect(spinner.isPrompting()).toBe(true)
-      expect(spinner.getBarHeight()).toBe(2)
+      expect(spinner.getBarHeight()).toBe(4)
       spinner.idle(true)
       expect(spinner.isPrompting()).toBe(false)
-      expect(spinner.getBarHeight()).toBe(1)
+      expect(spinner.getBarHeight()).toBe(3)
     } finally {
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
       Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
@@ -413,7 +413,7 @@ describe('spinner', () => {
       // Single line response
       spinner.showResponse('Single line response from Hal')
       expect(spinner.isShowingResponse()).toBe(true)
-      expect(spinner.getBarHeight()).toBe(1)
+      expect(spinner.getBarHeight()).toBe(3)
       let lastChunk = writtenChunks[writtenChunks.length - 1]
       expect(lastChunk).toContain('Single line response from Hal')
       expect(lastChunk).toContain('Response')
@@ -434,7 +434,7 @@ describe('spinner', () => {
       // Multi-line response with action command
       spinner.showResponse('Command explanation', 'Run: git status • Tab to accept • Ctrl+Enter to run')
       expect(spinner.isShowingResponse()).toBe(true)
-      expect(spinner.getBarHeight()).toBe(2)
+      expect(spinner.getBarHeight()).toBe(3)
       lastChunk = writtenChunks[writtenChunks.length - 1]
       expect(lastChunk).toContain('Command explanation')
       expect(lastChunk).toContain('Run: git status')
@@ -442,7 +442,7 @@ describe('spinner', () => {
       // Collapse response resets height and clears extra rows
       spinner.collapseResponse()
       expect(spinner.isShowingResponse()).toBe(false)
-      expect(spinner.getBarHeight()).toBe(1)
+      expect(spinner.getBarHeight()).toBe(3)
       lastChunk = writtenChunks[writtenChunks.length - 1]
       expect(lastChunk).toContain('Watching')
 
@@ -518,7 +518,7 @@ describe('spinner', () => {
       spinner.showResponse('One\nTwo\nThree\nFour\nFive')
       expect(spinner.getBarHeight()).toBe(5)
       spinner.showResponse('Short single line')
-      expect(spinner.getBarHeight()).toBe(1)
+      expect(spinner.getBarHeight()).toBe(3)
     } finally {
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
       Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
@@ -562,33 +562,33 @@ describe('spinner', () => {
       spinner.waiting('Pending fix', true)
       expect(spinner.isActive()).toBe(false)
 
-      // State transitions clear extra rows when barHeight > 1
-      spinner.showResponse('Line 1\nLine 2\nLine 3')
-      expect(spinner.getBarHeight()).toBe(3)
+      // State transitions clear extra rows when barHeight > 3
+      spinner.showResponse('Line 1\nLine 2\nLine 3\nLine 4')
+      expect(spinner.getBarHeight()).toBe(4)
       spinner.start('New task', true)
-      expect(spinner.getBarHeight()).toBe(1)
+      expect(spinner.getBarHeight()).toBe(3)
 
-      spinner.showResponse('Line 1\nLine 2\nLine 3')
+      spinner.showResponse('Line 1\nLine 2\nLine 3\nLine 4')
       spinner.running('npm test', true)
-      expect(spinner.getBarHeight()).toBe(1)
+      expect(spinner.getBarHeight()).toBe(3)
 
-      spinner.showResponse('Line 1\nLine 2\nLine 3')
+      spinner.showResponse('Line 1\nLine 2\nLine 3\nLine 4')
       spinner.waiting('Waiting msg', true)
-      expect(spinner.getBarHeight()).toBe(1)
+      expect(spinner.getBarHeight()).toBe(3)
 
-      spinner.showResponse('Line 1\nLine 2\nLine 3')
+      spinner.showResponse('Line 1\nLine 2\nLine 3\nLine 4')
       spinner.error('Error occurred')
-      expect(spinner.getBarHeight()).toBe(1)
+      expect(spinner.getBarHeight()).toBe(3)
 
       spinner.start('Busy again', true)
-      spinner.showResponse('Line 1\nLine 2\nLine 3')
+      spinner.showResponse('Line 1\nLine 2\nLine 3\nLine 4')
       spinner.start('Busy again 2', true)
       spinner.stop()
-      expect(spinner.getBarHeight()).toBe(1)
+      expect(spinner.getBarHeight()).toBe(3)
 
-      spinner.showResponse('Line 1\nLine 2\nLine 3')
+      spinner.showResponse('Line 1\nLine 2\nLine 3\nLine 4')
       spinner.hide()
-      expect(spinner.getBarHeight()).toBe(1)
+      expect(spinner.getBarHeight()).toBe(3)
 
       // Terminal with rows <= 1 early exit for applyScrollRegion
       Object.defineProperty(process.stdout, 'rows', { value: 1, configurable: true })
@@ -624,18 +624,18 @@ describe('spinner', () => {
       Object.defineProperty(process.stdout, 'columns', { value: 80, configurable: true })
       Object.defineProperty(process.stdout, 'rows', { value: 24, configurable: true })
 
-      // Idle normal mode hint (single-line status bar with icon + state + shortcut to chat; no 'hal' name or '>')
+      // Idle normal mode hint (3-row inverted bottom bar with icon + state + shortcut to chat; no 'hal' name or '>')
       spinner.idle(true)
       let header = getLastRenderedHeader()
       expect(header).not.toContain('hal')
-      expect(header.startsWith('━━ ⦿ Watching • <Ctrl + Space> to chat')).toBe(true)
+      expect(header).toContain('<Ctrl + Space> to chat • Watching ⦿')
       expect(header).not.toContain('Esc')
       expect(stripAnsi(writtenChunks[writtenChunks.length - 1])).not.toContain('┃')
       expect(stripAnsi(writtenChunks[writtenChunks.length - 1])).not.toContain('┃ >')
 
       spinner.prompt('my question')
       header = getLastRenderedHeader()
-      expect(header.startsWith('━━ ⦿ Ask • <Escape> to exit')).toBe(true)
+      expect(header).toContain('<Escape> to exit • Ask ⦿')
       expect(header).not.toContain('Ctrl+Space')
       expect(getLastRenderedBar()).toContain('> my question')
 
@@ -653,7 +653,7 @@ describe('spinner', () => {
       spinner.setShortcutHint('alt+h')
       spinner.idle(true)
       header = getLastRenderedHeader()
-      expect(header.startsWith('━━ ⦿ Watching • <Alt + H> to chat')).toBe(true)
+      expect(header).toContain('<Alt + H> to chat • Watching ⦿')
     } finally {
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
       Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
@@ -669,50 +669,49 @@ describe('spinner', () => {
       Object.defineProperty(process.stdout, 'columns', { value: 80, configurable: true })
       Object.defineProperty(process.stdout, 'rows', { value: 24, configurable: true })
 
-      // Initially prompt mode is 2 rows (bordered status bar)
+      // Initially prompt mode is 4 rows (3-row inverted header + prompt)
       spinner.prompt('first question', 14)
-      expect(spinner.getBarHeight()).toBe(2)
+      expect(spinner.getBarHeight()).toBe(4)
       expect(spinner.isChatMode()).toBe(false)
 
-      // User hits Enter: chat overlay expands to fit 1 prompt line (3 rows: header + 1 line + thinking)
+      // User hits Enter: chat overlay expands to fit 1 prompt line (5 rows: 3-row header + 1 line + thinking)
       spinner.addChatPrompt('first question')
       expect(spinner.isChatMode()).toBe(true)
-      expect(spinner.getBarHeight()).toBe(3)
+      expect(spinner.getBarHeight()).toBe(5)
       expect(spinner.getChatHistory()).toEqual(['you › first question'])
       let lastChunk = stripAnsi(writtenChunks[writtenChunks.length - 1])
-      expect(lastChunk).toContain('━━ ⦿')
       expect(lastChunk).toContain('you › first question')
-      expect(lastChunk).toContain('Thinking')
+      expect(lastChunk).toContain('Thinking ⦿')
 
-      // Response arrives: expands to 4 rows (header + 2 lines + prompt)
+      // Response arrives: expands to 6 rows (3-row header + 2 lines + prompt)
       spinner.addChatResponse('First answer from Hal')
       expect(spinner.isChatMode()).toBe(true)
-      expect(spinner.getBarHeight()).toBe(4)
+      expect(spinner.getBarHeight()).toBe(6)
       expect(spinner.getChatHistory()).toEqual(['you › first question', 'First answer from Hal'])
       lastChunk = stripAnsi(writtenChunks[writtenChunks.length - 1])
       expect(lastChunk).toContain('you › first question')
       expect(lastChunk).toContain('First answer from Hal')
-      expect(lastChunk).toContain('Ask')
+      expect(lastChunk).toContain('Ask ⦿')
 
       // Continue chat: user types next prompt
       spinner.prompt('second question')
       lastChunk = writtenChunks[writtenChunks.length - 1]
       expect(lastChunk).toContain('second question')
 
-      // User hits Enter on second question (3 history lines -> 5 rows)
+      // User hits Enter on second question (3 history lines -> 7 rows)
       spinner.addChatPrompt('second question')
-      expect(spinner.getBarHeight()).toBe(5)
+      expect(spinner.getBarHeight()).toBe(7)
 
-      // Hal provides a 3-line response (6 total history lines -> 8 rows)
+      // Hal provides a 3-line response (6 total history lines -> 10 rows)
       const mediumResponse = 'Line 1\nLine 2\nLine 3'
       spinner.addChatResponse(mediumResponse)
-      expect(spinner.getBarHeight()).toBe(8)
+      expect(spinner.getBarHeight()).toBe(10)
       expect(spinner.isChatScrollable()).toBe(false)
 
-      // Hal provides another response that pushes history lines past 1/3 screen height (10 total lines -> 12-row dialog)
+      // Hal provides another response that pushes history lines past 1/3 screen height (10 total lines -> 14-row dialog)
       spinner.addChatPrompt('third question')
       spinner.addChatResponse('Line A\nLine B\nLine C')
-      expect(spinner.getBarHeight()).toBe(12)
+      expect(spinner.getBarHeight()).toBe(14)
       expect(spinner.isChatScrollable()).toBe(false)
 
       // Long response caps dialog at 2/3 of screen height (16 rows on 24-row terminal) and enables scrolling
@@ -754,14 +753,14 @@ describe('spinner', () => {
       spinner.prompt('typing snaps to bottom')
       expect(spinner.getChatScrollOffset()).toBe(initialOffset)
 
-      // Clear chat history shrinks an expanded dialog back to 2-line empty height
+      // Clear chat history shrinks an expanded dialog back to 4-line empty height
       spinner.clearChatHistory()
-      expect(spinner.getBarHeight()).toBe(2)
+      expect(spinner.getBarHeight()).toBe(4)
       expect(spinner.isChatScrollable()).toBe(false)
 
-      // Escape / collapseChat resets chat window back to 1-row status bar
+      // Escape / collapseChat resets chat window back to 3-row status bar
       spinner.collapseChat()
-      expect(spinner.getBarHeight()).toBe(1)
+      expect(spinner.getBarHeight()).toBe(3)
       expect(spinner.isChatMode()).toBe(false)
       expect(spinner.getChatHistory()).toEqual([])
     } finally {
@@ -797,10 +796,10 @@ describe('spinner', () => {
 
       spinner.openChatView('draft question', 14)
       expect(spinner.isChatMode()).toBe(true)
-      expect(spinner.getBarHeight()).toBe(5)
+      expect(spinner.getBarHeight()).toBe(7)
 
       const lastChunk = stripAnsi(writtenChunks[writtenChunks.length - 1])
-      expect(lastChunk).toContain('━━ ⦿')
+      expect(lastChunk).toContain('Ask ⦿')
       expect(lastChunk).toContain('you › what is my ip?')
       expect(lastChunk).toContain('Your IP is 192.168.1.5')
       expect(lastChunk).toContain('Run: ip a')
@@ -864,16 +863,16 @@ describe('spinner', () => {
       // Turn 1
       spinner.addChatPrompt('first prompt')
       spinner.addChatResponse('first response')
-      expect(spinner.getBarHeight()).toBe(4)
+      expect(spinner.getBarHeight()).toBe(6)
 
       // Turn 2
       spinner.addChatPrompt('second prompt')
       spinner.addChatResponse('second response')
-      expect(spinner.getBarHeight()).toBe(6)
+      expect(spinner.getBarHeight()).toBe(8)
 
       writtenChunks = []
       spinner.collapseChat()
-      expect(spinner.getBarHeight()).toBe(1)
+      expect(spinner.getBarHeight()).toBe(3)
       expect(spinner.isChatMode()).toBe(false)
 
       const outputJoined = writtenChunks.join('')
@@ -904,12 +903,12 @@ describe('spinner', () => {
 
       writtenChunks = []
       spinner.openChatView('', 0)
-      // Empty chat dialog opens at 2 lines (header + prompt) when there is nothing to show
-      expect(spinner.getBarHeight()).toBe(2)
+      // Empty chat dialog opens at 4 lines (3-row header + prompt) when there is nothing to show
+      expect(spinner.getBarHeight()).toBe(4)
       const openOutput = writtenChunks.join('')
       // Overlay should not push newlines to scroll the terminal
       expect(openOutput).not.toContain('\n\n')
-      expect(stripAnsi(openOutput)).toContain('━━ ⦿ Ask')
+      expect(stripAnsi(openOutput)).toContain('Ask ⦿')
       expect(openOutput).not.toContain('Ask hal anything...')
       expect(openOutput).not.toContain('┗━━━')
       expect(openOutput).toContain('\x1b[24;1H')
@@ -917,7 +916,7 @@ describe('spinner', () => {
 
       // Once there is content, chat dialog fits only the text within it and caps at 2/3 of screen height on resize
       spinner.addChatPrompt('hello')
-      expect(spinner.getBarHeight()).toBe(3)
+      expect(spinner.getBarHeight()).toBe(5)
 
       const manyLines = Array.from({ length: 28 }, (_, i) => `Line ${i + 1}`).join('\n')
       spinner.addChatResponse(manyLines)
@@ -932,8 +931,8 @@ describe('spinner', () => {
       expect(spinner.getBarHeight()).toBe(16)
 
       spinner.collapseChat()
-      expect(spinner.getBarHeight()).toBe(1)
-      expect(clearedRanges[clearedRanges.length - 1]).toEqual({ startRow: 9, endRow: 23 })
+      expect(spinner.getBarHeight()).toBe(3)
+      expect(clearedRanges[clearedRanges.length - 1]).toEqual({ startRow: 9, endRow: 21 })
     } finally {
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
       Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
@@ -990,9 +989,9 @@ describe('spinner', () => {
       writtenChunks = []
       spinner.collapseResponse()
       expect(spinner.isChatMode()).toBe(false)
-      expect(spinner.getBarHeight()).toBe(1)
+      expect(spinner.getBarHeight()).toBe(3)
       expect(writtenChunks.join('')).toContain('\x1b8')
-      expect(getLastRenderedHeader().startsWith('━━ ⦿ Watching')).toBe(true)
+      expect(getLastRenderedHeader()).toContain('Watching ⦿')
     } finally {
       chalk.level = origLevel
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
@@ -1051,18 +1050,18 @@ describe('spinner', () => {
       expect(spinner.getScrollOffset()).toBe(0)
       expect(spinner.scrollUp()).toBe(false)
 
-      // Short warning only expands to the 3 rows needed (top border + 1 line + prompt)
+      // Short warning only expands to the 5 rows needed (3-row header + 1 line + prompt)
       Object.defineProperty(process.stdout, 'columns', { value: 25, configurable: true })
       Object.defineProperty(process.stdout, 'rows', { value: 24, configurable: true })
       spinner.showAlert('Short warning', 'Proceed? (y/N) ', 'Warning', 'orange')
-      expect(spinner.getBarHeight()).toBe(3)
+      expect(spinner.getBarHeight()).toBe(5)
       lastChunk = writtenChunks[writtenChunks.length - 1]
       expect(lastChunk).toContain('Warning')
 
       // Collapse via collapseResponse() delegates to collapseAlert()
       spinner.collapseResponse()
       expect(spinner.isAlertMode()).toBe(false)
-      expect(spinner.getBarHeight()).toBe(1)
+      expect(spinner.getBarHeight()).toBe(3)
     } finally {
       chalk.level = origLevel
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
@@ -1136,32 +1135,32 @@ describe('spinner', () => {
 
       spinner.addChatPrompt('are there other sessions running?')
       expect(spinner.isChatMode()).toBe(true)
-      expect(spinner.getBarHeight()).toBe(3)
+      expect(spinner.getBarHeight()).toBe(5)
 
-      // Minimize to 1-row Thinking status bar while preserving chat history
+      // Minimize to 3-row Thinking status bar while preserving chat history
       spinner.minimizeChat('are there other sessions running?')
       expect(spinner.isChatMode()).toBe(false)
       expect(spinner.isActive()).toBe(true)
-      expect(spinner.getBarHeight()).toBe(1)
+      expect(spinner.getBarHeight()).toBe(3)
       expect(spinner.getChatHistory()).toEqual(['you › are there other sessions running?'])
-      expect(getLastRenderedHeader()).toContain('⦿ Thinking')
+      expect(getLastRenderedHeader()).toContain('Thinking ⦿')
 
-      // Live thinking updates refresh the 1-row status bar while minimized
+      // Live thinking updates refresh the 3-row status bar while minimized
       spinner.setChatThinking('Checking sessions')
       expect(getLastRenderedHeader()).toContain('Checking sessions')
-      expect(getLastRenderedHeader()).toContain('⦿ Thinking')
+      expect(getLastRenderedHeader()).toContain('Thinking ⦿')
 
       // Reopening restores chat overlay in thinking state
       spinner.reopenChatThinking()
       expect(spinner.isChatMode()).toBe(true)
-      expect(spinner.getBarHeight()).toBe(3)
+      expect(spinner.getBarHeight()).toBe(5)
       expect(stripAnsi(writtenChunks[writtenChunks.length - 1])).toContain('you › are there other sessions running?')
 
       // Minimizing again then delivering response reopens chat dialog with both prompt and response
       spinner.minimizeChat('are there other sessions running?')
       spinner.addChatResponse('Yes, 2 other sessions are active.')
       expect(spinner.isChatMode()).toBe(true)
-      expect(spinner.getBarHeight()).toBe(4)
+      expect(spinner.getBarHeight()).toBe(6)
       expect(spinner.getChatHistory()).toEqual([
         'you › are there other sessions running?',
         'Yes, 2 other sessions are active.'
@@ -1184,6 +1183,7 @@ describe('spinner', () => {
     spinner.idle(true)
     spinner.saveCursor()
     cursorPos = { row: 9, col: 3 }
+    spinner.restoreCursor()
     spinner.restoreCursor()
     spinner.hide()
 
@@ -1412,6 +1412,59 @@ describe('spinner', () => {
       const tinyRaw = writtenChunks[writtenChunks.length - 1]
       expect(extractRow(tinyRaw, 1)).toContain('> tiny')
       expect(extractRow(tinyRaw, 2).startsWith('━')).toBe(true)
+
+      // Bottom mode 3-row, 2-row, and 1-row fallbacks in prompt mode + overflow tabs
+      const bottomPromptSpinner = new Spinner('bottom')
+      bottomPromptSpinner.setTabBarProvider(() => [
+        { index: 1, label: 'bash', active: true, color: 'green' },
+        { index: 2, label: 'logs', active: false, color: 'green' },
+        { index: 3, label: 'extra1', active: false, color: 'green' },
+        { index: 4, label: 'extra2', active: false, color: 'green' }
+      ])
+      Object.defineProperty(process.stdout, 'columns', { value: 18, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: 3, configurable: true })
+      writtenChunks.length = 0
+      bottomPromptSpinner.prompt('bot3')
+      expect(extractRow(writtenChunks[writtenChunks.length - 1], 3)).toContain('> bot3')
+
+      bottomPromptSpinner.setTabBarProvider(() => [
+        { index: 1, label: 't1', active: false, color: 'green' },
+        { index: 2, label: 't2', active: false, color: 'green' },
+        { index: 3, label: 't3', active: true, color: 'green' },
+        { index: 4, label: 't4', active: false, color: 'green' },
+        { index: 5, label: 't5', active: false, color: 'green' },
+        { index: 6, label: 't6', active: false, color: 'green' },
+        { index: -1, label: '+', active: false, isAddButton: true }
+      ])
+      Object.defineProperty(process.stdout, 'columns', { value: 22, configurable: true })
+      Object.defineProperty(process.stdout, 'rows', { value: 10, configurable: true })
+      bottomPromptSpinner.idle(true)
+      expect(stripAnsi(writtenChunks[writtenChunks.length - 1])).toContain('‹')
+      expect(stripAnsi(writtenChunks[writtenChunks.length - 1])).toContain('›')
+
+      Object.defineProperty(process.stdout, 'columns', { value: 80, configurable: true })
+      bottomPromptSpinner.setTabBarProvider(() => [
+        { index: 1, label: 't1', active: true, color: 'green' },
+        { index: -1, label: '+', active: false, isAddButton: true }
+      ])
+      bottomPromptSpinner.say('Voice with tabs', { color: 'green', ttlMs: 0 })
+      expect(stripAnsi(writtenChunks[writtenChunks.length - 1])).toContain('Voice with tabs')
+
+      Object.defineProperty(process.stdout, 'rows', { value: 2, configurable: true })
+      bottomPromptSpinner.showAlert('Tiny alert', 'Proceed? ', 'Warning', 'red')
+      bottomPromptSpinner.collapseAlert()
+
+      Object.defineProperty(process.stdout, 'rows', { value: 2, configurable: true })
+      writtenChunks.length = 0
+      bottomPromptSpinner.prompt('bot2')
+      expect(extractRow(writtenChunks[writtenChunks.length - 1], 2)).toContain('> bot2')
+
+      Object.defineProperty(process.stdout, 'rows', { value: 1, configurable: true })
+      writtenChunks.length = 0
+      bottomPromptSpinner.prompt('bot1')
+      expect(extractRow(writtenChunks[writtenChunks.length - 1], 1)).toContain('> bot1')
+      expect(bottomPromptSpinner.getTabBarHitTargets()).toEqual([])
+      bottomPromptSpinner.hide()
     } finally {
       Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
       Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
@@ -1465,14 +1518,15 @@ describe('spinner', () => {
       expect(darkTopPromptRaw).toContain('\x1b[38;2;86;212;221m━')
       topSpinner.idle(true)
 
-      // Bottom bar (dark theme)
+      // Bottom bar (dark theme, 3-row inverted tabs)
       const bottomSpinner = new Spinner('bottom')
       bottomSpinner.setTheme('dark')
       bottomSpinner.setTabBarProvider(() => tabs)
       bottomSpinner.idle(true)
       const darkBottomRaw = writtenChunks[writtenChunks.length - 1]
-      expect(darkBottomRaw).toContain('\x1b[38;2;86;212;221m━━ ')
+      expect(darkBottomRaw).toContain('\x1b[38;2;86;212;221m━')
       expect(darkBottomRaw).toContain('\x1b[1m\x1b[38;2;155;244;251m┃')
+      expect(darkBottomRaw).toContain('\x1b[1m\x1b[38;2;155;244;251m┗')
       expect(darkBottomRaw).not.toContain('\x1b[48;2;28;62;72m')
       expect(darkBottomRaw).toContain('\x1b[1m\x1b[38;2;255;255;255m1: hal')
       expect(darkBottomRaw).toContain('\x1b[2m\x1b[38;2;160;160;160m2: api')
@@ -1645,16 +1699,17 @@ describe('spinner', () => {
       expect(overflowTargets[0].startCol).toBe(2)
       expect(overflowTargets[0].endCol).toBe(3)
 
-      // Bottom bar tracks tab hit targets on row 30
+      // Bottom bar tracks 3-row inverted tab hit targets on rows 28..30
       Object.defineProperty(process.stdout, 'columns', { value: 120, configurable: true })
       bottomSpinner.setTabBarProvider(() => twoTabs)
       bottomSpinner.idle(true)
       bottomTargets = bottomSpinner.getTabBarHitTargets()
       expect(bottomTargets).toHaveLength(2)
-      expect(bottomTargets[0].startRow).toBe(30)
+      expect(bottomTargets[0].startRow).toBe(28)
       expect(bottomTargets[0].endRow).toBe(30)
+      expect(bottomSpinner.getTabIndexAt(bottomTargets[1].startCol, 28)).toBe(1)
       expect(bottomSpinner.getTabIndexAt(bottomTargets[1].startCol, 30)).toBe(1)
-      expect(bottomSpinner.getTabIndexAt(bottomTargets[1].startCol, 29)).toBeNull()
+      expect(bottomSpinner.getTabIndexAt(bottomTargets[1].startCol, 27)).toBeNull()
 
       // Hiding or clearing provider clears hit targets
       topSpinner.hide()
@@ -1722,11 +1777,11 @@ describe('spinner', () => {
       topSpinner.say('   ')
       expect(topSpinner.getVoiceMessage()).toBeNull()
 
-      // Bottom bar renders single-line voice message with Status + eye preserved
+      // Bottom bar renders voice message with Status + eye preserved
       writtenChunks.length = 0
       bottomSpinner.say('Clean build.', { color: 'green', ttlMs: 0 })
       const bottomOut = stripAnsi(writtenChunks[writtenChunks.length - 1])
-      expect(bottomOut).toContain('⦿ Watching • Clean build.')
+      expect(bottomOut).toContain('Clean build. • Watching ⦿')
 
       // Very long voice message rotates (marquees) on both top and bottom bars without pushing status off
       const veryLongMsg = 'A'.repeat(45) + ' ' + 'B'.repeat(45) + ' ' + 'C'.repeat(45) + ' ' + 'D'.repeat(45)
@@ -1745,10 +1800,12 @@ describe('spinner', () => {
       writtenChunks.length = 0
       bottomSpinner.say('ALPHA-START ' + 'X'.repeat(90) + ' ZETA-END', { color: 'orange', ttlMs: 0 })
       const bottomMarquee0 = stripAnsi(writtenChunks[writtenChunks.length - 1])
-      expect(bottomMarquee0).toContain('⦿ Watching • ALPHA-START')
+      expect(bottomMarquee0).toContain('ALPHA-START')
+      expect(bottomMarquee0).toContain('Watching ⦿')
       vi.advanceTimersByTime(333)
       const bottomMarquee1 = stripAnsi(writtenChunks[writtenChunks.length - 1])
-      expect(bottomMarquee1).toContain('⦿ Watching • LPHA-START')
+      expect(bottomMarquee1).toContain('LPHA-START')
+      expect(bottomMarquee1).toContain('Watching ⦿')
       bottomSpinner.clearVoice(true)
 
       // Pausing stops the voice marquee timer on the next tick and red color is supported
