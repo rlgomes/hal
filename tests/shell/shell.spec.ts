@@ -2558,3 +2558,116 @@ test('hal notify displays a temporary banner in the active status bar', async ()
     fs.rmSync(tmpConfigDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   }
 }, TEST_TIMEOUT)
+
+test('hal chat dialog cycles through previous prompts with Up and Down keys', async () => {
+  const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-chat-history-'))
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      let output = ''
+      let initialized = false
+      let chatOpened = false
+      let firstSent = false
+      let secondSent = false
+      let draftTyped = false
+      let up1Sent = false
+      let up2Sent = false
+      let down1Sent = false
+      let down2Sent = false
+      let completed = false
+
+      const timeout = setTimeout(() => {
+        reject(new Error('Test timed out. Output:\n' + stripAnsi(output)))
+      }, Math.max(1000, TEST_TIMEOUT - 1000))
+
+      const proc = spawnHal(['--config', tmpConfigDir], {
+        rows: 24,
+        cols: 80,
+        env: {
+          SHELL: 'bash',
+          MODEL: 'mock/default',
+          MOCK_LLM: 'true',
+          HAL_MOCK_RULES: JSON.stringify([
+            { match: 'first prompt', response: 'Reply one' },
+            { match: 'second prompt', response: 'Reply two' }
+          ])
+        }
+      })
+
+      proc.onData(data => {
+        output += data
+        const cleanOutput = stripAnsi(output)
+
+        if (!initialized && cleanOutput.includes('to chat')) {
+          initialized = true
+          setTimeout(() => proc.write('\x00'), 20)
+          return
+        }
+
+        if (initialized && !chatOpened && cleanOutput.includes('Ask ⦿')) {
+          chatOpened = true
+          firstSent = true
+          setTimeout(() => proc.write('first prompt\r'), 20)
+          return
+        }
+
+        if (firstSent && !secondSent && cleanOutput.includes('Reply one')) {
+          secondSent = true
+          setTimeout(() => proc.write('second prompt\r'), 20)
+          return
+        }
+
+        if (secondSent && !draftTyped && cleanOutput.includes('Reply two')) {
+          draftTyped = true
+          setTimeout(() => proc.write('draft text'), 20)
+          return
+        }
+
+        if (draftTyped && !up1Sent && cleanOutput.includes('> draft text')) {
+          up1Sent = true
+          setTimeout(() => proc.write('\x1b[A'), 20)
+          return
+        }
+
+        if (up1Sent && !up2Sent && cleanOutput.includes('> second prompt')) {
+          up2Sent = true
+          setTimeout(() => proc.write('\x1b[A'), 20)
+          return
+        }
+
+        if (up2Sent && !down1Sent && cleanOutput.includes('> first prompt')) {
+          down1Sent = true
+          setTimeout(() => proc.write('\x1b[B'), 20)
+          return
+        }
+
+        if (down1Sent && !down2Sent) {
+          const afterDown1 = cleanOutput.slice(cleanOutput.lastIndexOf('> first prompt'))
+          if (afterDown1.includes('> second prompt')) {
+            down2Sent = true
+            setTimeout(() => proc.write('\x1b[B'), 20)
+            return
+          }
+        }
+
+        if (down2Sent && !completed) {
+          const afterDown2 = cleanOutput.slice(cleanOutput.lastIndexOf('> second prompt'))
+          if (afterDown2.includes('> draft text')) {
+            completed = true
+            clearTimeout(timeout)
+            exitShellGracefully(proc, () => resolve())
+          }
+        }
+      })
+
+      proc.onExit(() => {
+        if (!completed) {
+          clearTimeout(timeout)
+          reject(new Error('Shell exited before chat prompt cycling completed. Output:\n' + stripAnsi(output)))
+        }
+      })
+    })
+  } finally {
+    fs.rmSync(tmpConfigDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+  }
+}, TEST_TIMEOUT)

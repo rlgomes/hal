@@ -968,7 +968,8 @@ export function formatShortcutsMenu(options: {
     `  ${chatShortcutLabel} - Open/close Hal chat`,
     '  Esc - Close chat or cancel',
     '  Tab / Ctrl+Enter - Accept suggested fix',
-    '  Up/Down, PgUp/PgDn - Scroll chat history'
+    '  Up/Down - Cycle previous prompts',
+    '  PgUp/PgDn - Scroll chat history'
   ]
 
   if (diagShortcutLabel) {
