@@ -191,6 +191,13 @@ describe('hal CLI index.ts coverage', () => {
         })
       })
 
+      const fgSockPath = path.join(sessionsDir, 'fg-sess', 'attach.sock')
+      const sockDeadline = Date.now() + 5000
+      while (!fs.existsSync(fgSockPath) && Date.now() < sockDeadline) {
+        await new Promise((resolve) => setTimeout(resolve, 25))
+      }
+      expect(fs.existsSync(fgSockPath)).toBe(true)
+
       const ptyAttach = spawnHal(['--config', tmpConfigDir, 'attach', 'fg-sess'], { env })
       let attachOutput = ''
       const attachExit = await new Promise<{ exitCode: number }>((resolve) => {
