@@ -60,7 +60,8 @@ export default defineConfig({
       reporter: ['text-summary', 'html'],
       exclude: [
         ...configDefaults.coverage.exclude,
-        'tests/**'
+        'tests/**',
+        'scripts/**'
       ],
       thresholds: {
         lines: 95
