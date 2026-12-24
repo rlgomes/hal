@@ -71,7 +71,8 @@ import {
   getSessionsConfig,
   getStatusBarPosition,
   getTabsConfig,
-  loadConfig
+  loadConfig,
+  setConfigValue
 } from '../config'
 
 export type TabShortcutAction = TabAction
@@ -458,6 +459,7 @@ export class TabManager {
 
       const session = new ShellSession({
         ...this.options,
+        statusBarPosition: this.statusBarPosition,
         transport: this.transport,
         cwd: targetCwd,
         managed: true,
@@ -483,6 +485,7 @@ export class TabManager {
         onReload: (reloadCwd) => this.reloadAll(reloadCwd),
         onQuit: () => this.exitAll(),
         onTabAction: (action) => this.executeTabAction(action),
+        onStatusBarPositionChange: (position) => this.setStatusBarPosition(position),
         tabController: this.getTabController()
       })
 
@@ -635,7 +638,7 @@ export class TabManager {
     const totalCols = Math.max(2, this.transport.cols)
     const totalRows = Math.max(2, this.transport.rows)
     const pos = this.getActiveSession()?.getStatusBarPosition() ?? this.statusBarPosition
-    const barHeight = pos === 'top' ? 3 : 1
+    const barHeight = this.getActiveSession()?.getBaseBarHeight() ?? 3
     const contentStartRow = pos === 'top' ? barHeight + 1 : 1
     const contentRows = Math.max(1, totalRows - barHeight)
 
@@ -1017,6 +1020,22 @@ export class TabManager {
       return infoList.findIndex(t => t.label.toLowerCase().includes(needle))
     }
     return this.activeIndex
+  }
+
+  setStatusBarPosition(position: StatusBarPosition, persist = true): void {
+    this.statusBarPosition = position
+    if (persist) {
+      setConfigValue('status_bar_position', position, this.options.configPath)
+    }
+    for (const session of this.sessions) {
+      session.setStatusBarPosition(position)
+    }
+    if (this.splitState) {
+      this.applySplitLayout()
+      this.drawSplitDivider()
+    } else {
+      this.getActiveSession()?.refreshStatusBar()
+    }
   }
 
   getTabController(): TabController {

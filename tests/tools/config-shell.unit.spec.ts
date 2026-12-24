@@ -118,6 +118,11 @@ describe('config and shell control tools', () => {
     const exitHal = vi.fn()
     const runUpdate = vi.fn().mockResolvedValue(undefined)
     const notify = vi.fn()
+    let currentPos: 'top' | 'bottom' = 'bottom'
+    const setStatusBarPosition = vi.fn((pos?: 'top' | 'bottom') => {
+      currentPos = pos ?? (currentPos === 'top' ? 'bottom' : 'top')
+      return currentPos
+    })
     const tools = getShellControlTools({
       shellControl: {
         clearChat,
@@ -126,7 +131,8 @@ describe('config and shell control tools', () => {
         getShortcutsText: () => 'Shortcuts: ctrl+space',
         getHelpText: () => 'Help: /clear, /reload, /exit',
         runUpdate,
-        notify
+        notify,
+        setStatusBarPosition
       }
     } as unknown as ToolContext)
 
@@ -153,7 +159,15 @@ describe('config and shell control tools', () => {
     expect(notify).toHaveBeenCalledWith('Deploy done', { color: 'green', ttlMs: 5000 })
     expect(notifyRes).toMatchObject({ ok: true, cleared: false, message: 'Deploy done', color: 'green', durationSeconds: 5 })
 
+    const posRes = JSON.parse(await tools.find(t => t.name === 'set_status_bar_position')!.invoke({ position: 'top' }))
+    expect(setStatusBarPosition).toHaveBeenCalledWith('top')
+    expect(posRes).toEqual({ ok: true, position: 'top' })
+    const toggleRes = JSON.parse(await tools.find(t => t.name === 'set_status_bar_position')!.invoke({}))
+    expect(toggleRes).toEqual({ ok: true, position: 'bottom' })
+    expect(selectToolsForInput(tools, { input: 'move the tabs to the top' }).map(t => t.name)).toContain('set_status_bar_position')
+
     const unavailableTools = getShellControlTools({} as unknown as ToolContext)
+    expect(await unavailableTools.find(t => t.name === 'set_status_bar_position')!.invoke({ position: 'top' })).toContain('not available')
     expect(await unavailableTools.find(t => t.name === 'clear_chat')!.invoke({})).toContain('not available')
     expect(await unavailableTools.find(t => t.name === 'reload_hal')!.invoke({})).toContain('not available')
     expect(await unavailableTools.find(t => t.name === 'exit_hal')!.invoke({})).toContain('not available')

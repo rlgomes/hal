@@ -30,6 +30,7 @@ Almost every CLI capability is also available directly from the Hal chat prompt 
 | `/config [show\|get <key>\|set <key> <value>\|unset <key>]` | View or update Hal configuration |
 | `/personality [preset\|trait <0-100>\|commentary <off\|subtle\|active>\|prompt <text>]` (alias: `/mood`) | View or update Hal's personality calibration |
 | `/tab <new\|close\|next\|previous\|1-9\|move <1-9\|left\|right> [steps]\|split [n1 n2]\|vsplit [n1 n2]\|split switch\|unsplit>` | Manage and split shell tabs |
+| `/position [top\|bottom]` | Move the status bar and tabs to the top or bottom (toggles when omitted) |
 | `/clear` | Clear the chat window history |
 | `/reload` | Reload Hal while preserving the current session |
 | `/exit` | Exit the Hal shell (saves the session for restore) |

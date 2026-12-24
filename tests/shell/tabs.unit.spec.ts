@@ -1031,8 +1031,8 @@ describe('TabManager unit tests', () => {
       expect(leftBounds).not.toBeNull()
       expect(rightBounds).not.toBeNull()
       expect(leftBounds!.colOffset).toBe(0)
-      expect(leftBounds!.rowOffset).toBe(3)
-      expect(rightBounds!.rowOffset).toBe(3)
+      expect(leftBounds!.rowOffset).toBe(0)
+      expect(rightBounds!.rowOffset).toBe(0)
       expect(rightBounds!.colOffset).toBeGreaterThan(leftBounds!.cols)
 
       // Both split tabs render as active in the tab bar, with focused=true on active and focused=false on the other
@@ -1216,6 +1216,36 @@ describe('TabManager unit tests', () => {
       Object.defineProperty(process.stdout, 'isTTY', { value: origIsTTY, configurable: true })
       Object.defineProperty(process.stdout, 'columns', { value: origCols, configurable: true })
       Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
+    }
+  })
+
+  it('switches statusBarPosition live across all tabs, split viewports, and config', async () => {
+    const tmpCfgFile = path.join(os.tmpdir(), `hal-live-pos-${Date.now()}.yaml`)
+    fs.writeFileSync(tmpCfgFile, 'status_bar_position: bottom\n')
+    try {
+      const liveManager = new TabManager({ configPath: tmpCfgFile, statusBarPosition: 'bottom' })
+      const rawLive = liveManager as unknown as { exitHandler: () => void }
+      await liveManager.start()
+      await liveManager.createTab(process.cwd())
+      liveManager.splitTabs(0, 1, 'horizontal')
+      expect(liveManager.getActiveSession()!.getStatusBarPosition()).toBe('bottom')
+      expect(liveManager.getSessions()[0].getViewportBounds()!.rowOffset).toBe(0)
+
+      liveManager.setStatusBarPosition('top')
+      expect(liveManager.getActiveSession()!.getStatusBarPosition()).toBe('top')
+      expect(liveManager.getSessions()[0].getViewportBounds()!.rowOffset).toBe(3)
+      expect(fs.readFileSync(tmpCfgFile, 'utf8')).toContain('top')
+
+      liveManager.setStatusBarPosition('bottom')
+      expect(liveManager.getActiveSession()!.getStatusBarPosition()).toBe('bottom')
+      expect(liveManager.getSessions()[0].getViewportBounds()!.rowOffset).toBe(0)
+
+      liveManager.unsplitTabs()
+      liveManager.setStatusBarPosition('top')
+      expect(liveManager.getActiveSession()!.getStatusBarPosition()).toBe('top')
+      rawLive.exitHandler()
+    } finally {
+      fs.rmSync(tmpCfgFile, { force: true })
     }
   })
 })

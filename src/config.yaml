@@ -29,8 +29,8 @@ tabs:
   #   prev: ctrl+p
   #   close: ctrl+w
 
-# Status bar placement: top or bottom (default: top)
-status_bar_position: top
+# Status bar placement: top or bottom (default: bottom)
+status_bar_position: bottom
 
 # Scrollback mode: managed (keeps status bar/chat pinned) or native (host terminal scrollback) (default: managed)
 scroll_mode: managed

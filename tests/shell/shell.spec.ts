@@ -1605,10 +1605,9 @@ test('hal shell supports /clear and /help slash commands in chat overlay', async
 
       if (clearSent && !completed) {
         const afterHelp = cleanOutput.slice(cleanOutput.lastIndexOf('/reload - Restart Hal in place'))
-        const firstAskIdx = afterHelp.indexOf('Ask ⦿')
-        const afterFirstAsk = firstAskIdx >= 0 ? afterHelp.slice(firstAskIdx + 'Ask ⦿'.length) : afterHelp
-        const postClear = afterFirstAsk.includes('Ask ⦿') ? afterFirstAsk : afterHelp
-        if (afterFirstAsk.includes('Ask ⦿') && postClear.includes('> ') && !postClear.includes('old cleared answer')) {
+        const lastAskIdx = afterHelp.lastIndexOf('Ask ⦿')
+        const postClear = lastAskIdx >= 0 ? afterHelp.slice(lastAskIdx) : ''
+        if (lastAskIdx >= 0 && postClear.includes('> ') && !postClear.includes('old cleared answer')) {
           completed = true
           clearTimeout(timeout)
           const rotatedFile = path.join(tmpConversationsDir, `${today}.1.log`)
@@ -1863,7 +1862,7 @@ test('hal status bar and chat overlay work over alternate-screen CLI apps (e.g. 
         }, 50)
       }
 
-      if (closedOverlay && !completed && stripAnsi(output).includes('FAKE_TUI_APP_LINE_1')) {
+      if (closedOverlay && !completed && (stripAnsi(output).includes('FAKE_TUI_APP_LINE_1') || stripAnsi(output).includes('FAKE_TUI_APP_ROW_'))) {
         completed = true
         clearTimeout(timeout)
         proc.write('q')
@@ -2437,6 +2436,7 @@ test('hal shell captures a running allowlisted app on exit and re-runs it on hal
 
 test('hal redraws top status bar after synchronized clear screen across chunks', async () => {
   const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-sync-clear-cfg-'))
+  fs.writeFileSync(path.join(tmpConfigDir, 'config.yaml'), 'status_bar_position: top\n')
   const tmpBinDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-sync-clear-'))
   const fakeAppPath = path.join(tmpBinDir, 'fake-sync-clear')
 

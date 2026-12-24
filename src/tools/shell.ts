@@ -10,6 +10,7 @@ export interface ShellControlHandler {
   getHelpText: () => string
   runUpdate: (checkOnly: boolean) => Promise<void>
   notify?: (message: string, options?: { color?: 'green' | 'orange' | 'yellow' | 'red', ttlMs?: number }) => void
+  setStatusBarPosition?: (position?: 'top' | 'bottom') => 'top' | 'bottom'
 }
 
 export function getShellControlTools(context: ToolContext) {
@@ -138,6 +139,23 @@ export function getShellControlTools(context: ToolContext) {
     }
   )
 
+  const setStatusBarPositionTool = tool(
+    async ({ position }: { position?: 'top' | 'bottom' }) => {
+      if (!context.shellControl?.setStatusBarPosition) {
+        return 'Live status bar positioning is not available in this session.'
+      }
+      const next = context.shellControl.setStatusBarPosition(position)
+      return JSON.stringify({ ok: true, position: next })
+    },
+    {
+      name: 'set_status_bar_position',
+      description: 'Move the Hal status bar and tabs to the top or bottom of the terminal immediately (equivalent to /position [top|bottom]). If position is omitted, toggles between top and bottom.',
+      schema: z.object({
+        position: z.enum(['top', 'bottom']).optional().describe('Target placement: "top" or "bottom" (omit to toggle)')
+      })
+    }
+  )
+
   return [
     clearChatTool,
     reloadHalTool,
@@ -145,6 +163,7 @@ export function getShellControlTools(context: ToolContext) {
     showShortcutsTool,
     showHelpTool,
     updateHalTool,
-    notifyBannerTool
+    notifyBannerTool,
+    setStatusBarPositionTool
   ]
 }

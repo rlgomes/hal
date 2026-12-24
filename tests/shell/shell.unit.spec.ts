@@ -687,6 +687,26 @@ describe('ShellSession unit tests', () => {
     raw.onReloadCallback = reloadSpy
     raw.onQuitCallback = quitSpy
     expect(raw.handleSlashCommand('/shortcuts')).toBe(true)
+    const origIsTTY = process.stdout.isTTY
+    Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true })
+    try {
+      raw.isActive = true
+      raw.isHiddenForApp = false
+      expect(raw.handleSlashCommand('/position top')).toBe(true)
+      expect(session.getStatusBarPosition()).toBe('top')
+      expect(raw.handleSlashCommand('/position bottom')).toBe(true)
+      expect(session.getStatusBarPosition()).toBe('bottom')
+      expect(raw.handleSlashCommand('/position')).toBe(true)
+      expect(session.getStatusBarPosition()).toBe('top')
+      expect(raw.handleSlashCommand('/position invalid')).toBe(true)
+      session.setStatusBarPosition('top')
+      raw.isPromptMode = true
+      session.setStatusBarPosition('bottom')
+      session.setStatusBarPosition('bottom')
+      raw.isPromptMode = false
+    } finally {
+      Object.defineProperty(process.stdout, 'isTTY', { value: origIsTTY, configurable: true })
+    }
     const chatAfterShortcuts = raw.spinner.getChatHistory().join('\n')
     expect(chatAfterShortcuts).toContain('Keyboard shortcuts:')
     expect(chatAfterShortcuts).toContain('Ctrl+T - New tab')
@@ -1558,8 +1578,8 @@ describe('ShellSession unit tests', () => {
       expect(spinnerRaw.getCveDisplayMessage().length).toBeGreaterThanOrEqual(24)
 
       const topStripFn = (spinnerRaw as unknown as {
-        formatTopTabStrip: (items: Array<{ index: number, label: string, active: boolean }>, maxWidth: number) => { middle: string } | null
-      }).formatTopTabStrip.bind(spinnerRaw)
+        formatFolderTabStrip: (items: Array<{ index: number, label: string, active: boolean }>, maxWidth: number, inverted?: boolean) => { middle: string } | null
+      }).formatFolderTabStrip.bind(spinnerRaw)
       const activeKept = topStripFn([
         { index: 1, label: 'hal-workspace', active: true },
         { index: 2, label: 'other-project', active: false },

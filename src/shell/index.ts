@@ -430,6 +430,7 @@ export interface ShellOptions extends LLMOptions {
   onReload?: (cwd: string) => void
   onQuit?: () => void
   onTabAction?: (action: TabAction) => Promise<void> | void
+  onStatusBarPositionChange?: (position: StatusBarPosition) => void
   tabController?: TabController
   sessionId?: string
   persistentSession?: PersistentSessionOptions
@@ -597,6 +598,7 @@ export class ShellSession implements InteractionHandler {
   private onReloadCallback?: (cwd: string) => void
   private onQuitCallback?: () => void
   private onTabActionCallback?: (action: TabAction) => Promise<void> | void
+  private onStatusBarPositionChangeCallback?: (position: StatusBarPosition) => void
   private transport: TerminalTransport
   private unsubscribeResize?: () => void
   private isCleanedUp = false
@@ -780,6 +782,7 @@ export class ShellSession implements InteractionHandler {
     this.onReloadCallback = options.onReload
     this.onQuitCallback = options.onQuit
     this.onTabActionCallback = options.onTabAction
+    this.onStatusBarPositionChangeCallback = options.onStatusBarPositionChange
 
     this.brain = new Brain({
       interaction: this,
@@ -804,7 +807,8 @@ export class ShellSession implements InteractionHandler {
         }),
         getHelpText: () => this.getHelpText(),
         runUpdate: (checkOnly) => this.handleUpdateCommand({ checkOnly }),
-        notify: (message, opts) => this.spinner.say(message, opts)
+        notify: (message, opts) => this.spinner.say(message, opts),
+        setStatusBarPosition: (position) => this.changeStatusBarPosition(position)
       }
     })
     this.history = new ShellHistory(this.brain.llm)
@@ -1773,6 +1777,36 @@ export class ShellSession implements InteractionHandler {
 
   getStatusBarPosition(): StatusBarPosition {
     return this.statusBarPosition
+  }
+
+  getBaseBarHeight(): number {
+    return this.spinner.getBaseBarHeight()
+  }
+
+  setStatusBarPosition(position: StatusBarPosition): void {
+    if (this.statusBarPosition === position) return
+    this.statusBarPosition = position
+    this.spinner.setPosition(position)
+    if (this.isActive && this.transport.isTTY && !this.isHiddenForApp) {
+      this.spinner.applyScrollRegion()
+      this.repaintConsoleViewport()
+      if (this.isPromptMode) {
+        this.spinner.prompt(this.promptBuffer, this.promptCursor)
+      } else {
+        this.spinner.refresh()
+      }
+    }
+  }
+
+  private changeStatusBarPosition(target?: StatusBarPosition): StatusBarPosition {
+    const next: StatusBarPosition = target ?? (this.statusBarPosition === 'top' ? 'bottom' : 'top')
+    if (this.onStatusBarPositionChangeCallback) {
+      this.onStatusBarPositionChangeCallback(next)
+    } else {
+      setConfigValue('status_bar_position', next)
+      this.setStatusBarPosition(next)
+    }
+    return next
   }
 
   repaintViewport() {
@@ -3674,6 +3708,22 @@ export class ShellSession implements InteractionHandler {
       this.exitAll()
       return true
     }
+    if (cmd === '/position' || cmd.startsWith('/position ')) {
+      const arg = query.trim().slice('/position'.length).trim().toLowerCase()
+      this.spinner.addChatPrompt(query.trim())
+      if (!arg) {
+        const next = this.changeStatusBarPosition()
+        this.spinner.addChatResponse(`Moved status bar and tabs to ${next}.`)
+        return true
+      }
+      if (arg === 'top' || arg === 'bottom') {
+        this.changeStatusBarPosition(arg)
+        this.spinner.addChatResponse(`Moved status bar and tabs to ${arg}.`)
+        return true
+      }
+      this.spinner.addChatResponse('Usage: /position [top|bottom]')
+      return true
+    }
     if (cmd === '/tab' || cmd.startsWith('/tab ')) {
       const action = parseTabCommand(query)
       if (!action) {
@@ -3730,7 +3780,7 @@ export class ShellSession implements InteractionHandler {
   }
 
   private getHelpText(): string {
-    return 'Slash commands:\n/clear - Clear the chat window\n/reload - Restart Hal in place, restoring this session\n/tab new|close|next|previous|1-9|move <1-9|left|right> - Manage session tabs\n/shortcuts - Show configured keyboard shortcuts\n/config [show|get <key>|set <key> <value>|unset <key>] - View or change configuration values\n/personality [preset|trait <0-100>|commentary <off|subtle|active>|prompt <text>] - View or tune Hal\'s personality\n/info - Show Hal version and build details\n/update [check] - Check for updates or install the latest Hal release\n/exit - Exit Hal and save this session for \'hal -r\'\n/help - Show available slash commands'
+    return 'Slash commands:\n/clear - Clear the chat window\n/reload - Restart Hal in place, restoring this session\n/tab new|close|next|previous|1-9|move <1-9|left|right> - Manage session tabs\n/position [top|bottom] - Move status bar and tabs to top or bottom\n/shortcuts - Show configured keyboard shortcuts\n/config [show|get <key>|set <key> <value>|unset <key>] - View or change configuration values\n/personality [preset|trait <0-100>|commentary <off|subtle|active>|prompt <text>] - View or tune Hal\'s personality\n/info - Show Hal version and build details\n/update [check] - Check for updates or install the latest Hal release\n/exit - Exit Hal and save this session for \'hal -r\'\n/help - Show available slash commands'
   }
 
   private handleConfigCommand(rawCommand: string): void {
