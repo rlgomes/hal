@@ -1654,38 +1654,38 @@ describe('ShellSession unit tests', () => {
       raw.spinner.addChatPrompt('copy me please')
       raw.spinner.addChatResponse('hal response text')
 
-      // Drag across "hal response" on row 2 (starts at col 2)
+      // Drag across "hal response" on row 5 (below 3-row pinned top tab bar + row 4 prompt)
       written.length = 0
-      await session.handleInput('\x1b[<0;2;2M')
-      await session.handleInput('\x1b[<32;13;2M')
+      await session.handleInput('\x1b[<0;2;5M')
+      await session.handleInput('\x1b[<32;13;5M')
       expect(raw.spinner.hasOverlaySelection()).toBe(true)
       expect(raw.spinner.getOverlaySelectionText()).toBe('hal response')
       expect(written.join('')).toContain('\x1b[7m')
 
       // Release copies "hal response" via OSC 52
       written.length = 0
-      await session.handleInput('\x1b[<0;13;2m')
+      await session.handleInput('\x1b[<0;13;5m')
       const expectedB64 = Buffer.from('hal response', 'utf8').toString('base64')
       expect(written.join('')).toContain(`\x1b]52;c;${expectedB64}\x07`)
       expect(written.join('')).toContain(`\x1b]52;p;${expectedB64}\x07`)
 
       // Right-click copies active overlay selection and clears it
       written.length = 0
-      await session.handleInput('\x1b[<2;10;2M')
+      await session.handleInput('\x1b[<2;10;5M')
       expect(written.join('')).toContain(`\x1b]52;c;${expectedB64}\x07`)
       expect(raw.spinner.hasOverlaySelection()).toBe(false)
 
       // Double-click selects word ("response") and copies on release
       written.length = 0
-      await session.handleInput('\x1b[<0;8;2M\x1b[<0;8;2m')
-      await session.handleInput('\x1b[<0;8;2M\x1b[<0;8;2m')
+      await session.handleInput('\x1b[<0;8;5M\x1b[<0;8;5m')
+      await session.handleInput('\x1b[<0;8;5M\x1b[<0;8;5m')
       expect(raw.spinner.getOverlaySelectionText()).toBe('response')
       const wordB64 = Buffer.from('response', 'utf8').toString('base64')
       expect(written.join('')).toContain(`\x1b]52;c;${wordB64}\x07`)
 
       // Triple-click selects whole line ("hal response text") and copies on release
       written.length = 0
-      await session.handleInput('\x1b[<0;8;2M\x1b[<0;8;2m')
+      await session.handleInput('\x1b[<0;8;5M\x1b[<0;8;5m')
       expect(raw.spinner.getOverlaySelectionText()).toBe('hal response text')
       const lineB64 = Buffer.from('hal response text', 'utf8').toString('base64')
       expect(written.join('')).toContain(`\x1b]52;c;${lineB64}\x07`)

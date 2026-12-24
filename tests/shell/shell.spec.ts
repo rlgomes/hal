@@ -1439,7 +1439,7 @@ test('hal shell toggles chat overlay closed when pressing ctrl+space while open'
       output += data
       const cleanOutput = stripAnsi(output)
 
-      if (!initialized && (cleanOutput.includes('Starting Hal Shell') || cleanOutput.includes('to chat'))) {
+      if (!initialized && cleanOutput.includes('to chat')) {
         initialized = true
         setTimeout(() => {
           proc.write('\x00')
@@ -1582,7 +1582,7 @@ test('hal shell supports /clear and /help slash commands in chat overlay', async
       output += data
       const cleanOutput = stripAnsi(output)
 
-      if (!initialized && (cleanOutput.includes('Starting Hal Shell') || cleanOutput.includes('to chat'))) {
+      if (!initialized && cleanOutput.includes('to chat')) {
         initialized = true
         setTimeout(() => {
           proc.write('\x00')
@@ -1596,7 +1596,7 @@ test('hal shell supports /clear and /help slash commands in chat overlay', async
         }, 20)
       }
 
-      if (helpSent && !clearSent && cleanOutput.includes('/reload - Restart Hal in place') && cleanOutput.includes('/help - Show available slash commands')) {
+      if (helpSent && !clearSent && cleanOutput.includes('/exit - Exit Hal') && cleanOutput.includes('/help - Show available slash commands')) {
         clearSent = true
         setTimeout(() => {
           proc.write('/clear\r')
@@ -1604,13 +1604,11 @@ test('hal shell supports /clear and /help slash commands in chat overlay', async
       }
 
       if (clearSent && !completed) {
-        const afterHelp = cleanOutput.slice(cleanOutput.lastIndexOf('/reload - Restart Hal in place'))
-        const lastAskIdx = afterHelp.lastIndexOf('Ask ⦿')
-        const postClear = lastAskIdx >= 0 ? afterHelp.slice(lastAskIdx) : ''
-        if (lastAskIdx >= 0 && postClear.includes('> ') && !postClear.includes('old cleared answer')) {
+        const rotatedFile = path.join(tmpConversationsDir, `${today}.1.log`)
+        const afterHelp = cleanOutput.slice(cleanOutput.lastIndexOf('/help - Show available slash commands'))
+        if (fs.existsSync(rotatedFile) && afterHelp.includes('Ask ⦿') && afterHelp.includes('> ')) {
           completed = true
           clearTimeout(timeout)
-          const rotatedFile = path.join(tmpConversationsDir, `${today}.1.log`)
           const activeExists = fs.existsSync(logFile)
           const rotatedExists = fs.existsSync(rotatedFile)
           const rotatedContent = rotatedExists ? fs.readFileSync(rotatedFile, 'utf-8') : ''
