@@ -817,13 +817,26 @@ describe('ShellSession unit tests', () => {
     await new Promise(resolve => setTimeout(resolve, 40))
     raw.socketPath = ''
 
-    // Chat mode scrolling up/down in handlePromptInput
+    // Chat mode prompt history cycling with Up/Down and chat scrolling with PgUp/PgDn
     raw.startPromptMode(true)
     for (let i = 0; i < 20; i++) {
       raw.spinner.addChatResponse(`chat line ${i}`)
     }
+    raw.promptHistory = ['earlier prompt', 'latest prompt']
+    raw.promptBuffer = 'in-progress draft'
+    raw.promptCursor = raw.promptBuffer.length
     await raw.handlePromptInput('\x1b[A')
+    expect(raw.promptBuffer).toBe('latest prompt')
+    expect(raw.promptCursor).toBe('latest prompt'.length)
+    await raw.handlePromptInput('\x1bOA')
+    expect(raw.promptBuffer).toBe('earlier prompt')
+    await raw.handlePromptInput('\x1bOB')
+    expect(raw.promptBuffer).toBe('latest prompt')
     await raw.handlePromptInput('\x1b[B')
+    expect(raw.promptBuffer).toBe('in-progress draft')
+    expect(raw.promptCursor).toBe('in-progress draft'.length)
+    await raw.handlePromptInput('\x1b[5~')
+    await raw.handlePromptInput('\x1b[6~')
     raw.cancelPromptMode()
 
     // Escape while showing response + Escape in persistent prompt mode

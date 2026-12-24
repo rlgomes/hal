@@ -4855,7 +4855,9 @@ export class ShellSession implements InteractionHandler {
         return
       }
 
-      this.promptHistory.push(query)
+      if (this.promptHistory[this.promptHistory.length - 1] !== query) {
+        this.promptHistory.push(query)
+      }
       this.notifySessionDirty(false)
 
       if (this.handleSlashCommand(query)) {
@@ -4917,18 +4919,12 @@ export class ShellSession implements InteractionHandler {
     }
 
     if (chunk === '\x1b[A' || chunk === '\x1bOA') {
-      if (!this.spinner.isChatMode()) {
+      if (!this.spinner.isChatMode() && this.promptHistory.length === 0) {
         if (this.openPreviousChatHistory()) {
           return
         }
       }
 
-      if (this.spinner.isChatMode()) {
-        if (this.spinner.canScrollUp()) {
-          this.spinner.scrollUp()
-        }
-        return
-      }
       if (this.promptHistory.length > 0) {
         if (this.promptHistoryIndex === -1) {
           this.promptSavedDraft = this.promptBuffer
@@ -4944,12 +4940,6 @@ export class ShellSession implements InteractionHandler {
     }
 
     if (chunk === '\x1b[B' || chunk === '\x1bOB') {
-      if (this.spinner.isChatMode()) {
-        if (this.spinner.canScrollDown()) {
-          this.spinner.scrollDown()
-        }
-        return
-      }
       if (this.promptHistoryIndex !== -1) {
         if (this.promptHistoryIndex < this.promptHistory.length - 1) {
           this.promptHistoryIndex++
