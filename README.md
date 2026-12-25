@@ -1,25 +1,71 @@
 # Hal
 
-An interactive AI-powered Unix shell assistant that brings together a tabbed PTY terminal, real-time screen awareness, persistent and SSH-shared daemon sessions, cross-session peer coordination (MCP), scheduled background routines, recipes, skills, persistent memory, automatic failure diagnostics, and built-in security and CVE scanning.
+An AI-powered Unix shell assistant with:
+  * tabbed PTY terminal
+  * real-time screen awareness
+  * persistent and SSH-shared daemon sessions
+  * cross-session peer coordination (MCP)
+  * scheduled background routines
+  * recipes and skills
+  * persistent memory
+  * automatic failure diagnostics
+  * built-in security and CVE scanning
 
 ## Features
 
-- **AI Shell & Screen Awareness:** Summon Hal from any prompt (`Ctrl+Space` by default) or run one-shot queries (`hal "..."`). Hal can inspect your active terminal screen and scrollback, execute commands with `allow`/`block` permissions, and manage its own config, tabs, and history in natural language.
-- **Multi-Tab Workspace:** Open, switch, reorder, rename, and close shell tabs using keyboard shortcuts (`Ctrl+T`, `Ctrl+N`, `Ctrl+P`, `Ctrl+W`, `Ctrl+1..9`), `/tab`, or natural language.
-- **Persistent, Shared & Remote Sessions:** Restore sessions (`hal -r`, `hal --session <id>`), recover foreground apps (including Vim/Neovim `:mksession!` and swap recovery), run background daemons (`hal --daemon`) with multi-client real-time sharing (`hal attach`, `Ctrl+]` to detach), connect over SSH (`--host`, `hal remotes`), and sync `age`-encrypted session backups via Git.
-- **Cross-Session Peer Coordination (MCP):** Active Hal sessions expose a local authenticated MCP server, letting Hal inspect other running Hal sessions (working directory, active command, output, history) and run commands across peer sessions.
-- **Scheduled Background Routines:** Define recurring autonomous tasks in `~/.hal/routines/<id>/ROUTINE.md` with natural-language or cron schedules, persistent state, and daily logs.
-- **Recipes & Agent Skills:** Teach Hal reusable command macros in natural language or via `hal recipes`, and search, install, update, and use community agent skills (`npx skills`).
-- **Persistent Memory & History:** Ask Hal to remember facts across sessions and search or prune your command history (`hal history` or natural language).
-- **Automatic Failure Diagnostics:** Detects command typos, subcommand misspellings, syntax errors, permission errors, and port conflicts on failed commands and suggests fixes.
-- **Security, Activity Watching & CVE Scanning:** Guards against harmful commands, Unicode homoglyphs, invisible/bidi characters, and pastejacking; monitors listening ports, SSH/sudo auth logs, and persistence mechanisms with live Hal status-bar alerts (`hal security watch`); and runs on-demand or background `osv-scanner` CVE checks across your workspace, toolchain, and Homebrew packages (`hal security cve`).
-- **TARS-Inspired Personality:** Tune `preset`, `humor`, `sarcasm`, `honesty`, `verbosity`, `warmth`, and ambient status-bar `commentary` (`hal personality` or `/personality`).
+### AI Shell & Screen Awareness
+Summon hal from any prompt (`Ctrl+Space` by default) and hal can inspect your
+active terminal screen, execute commands with `allow`/`block` permissions,
+and manage its own config, tabs, and history in natural language.
+
+### Multi-Tab Workspace
+Open, switch, reorder, rename, merge, move and close shell tabs using keyboard
+shortcuts, slash commands or natural language.
+
+### Persistent, Shared & Remote Sessions
+Restore sessions (`hal -r`, `hal --session <id>`), recover foreground apps
+(including Vim/Neovim `:mksession!` and swap recovery), run background daemons
+(`hal --daemon`) with multi-client real-time sharing (`hal attach`, `Ctrl+]`
+to detach), connect over SSH (`--host`, `hal remotes`), and sync `age`-encrypted
+session backups via Git.
+
+### Cross-Session Peer Coordination (MCP)
+Active Hal sessions expose a local authenticated MCP server, letting Hal inspect
+other running Hal sessions (working directory, active command, output, history)
+and run commands across peer sessions.
+
+### Scheduled Background Routines
+Define recurring autonomous tasks in `~/.hal/routines/<id>/ROUTINE.md` with
+natural-language or cron schedules, persistent state, and daily logs.
+
+### Recipes & Agent Skills
+Teach Hal reusable command macros in natural language or via `hal recipes`,
+and search, install, update, and use community agent skills (`npx skills`).
+
+### Persistent Memory & History
+Ask Hal to remember facts across sessions and search or prune your command
+history (`hal history` or natural language).
+
+### Automatic Failure Diagnostics
+Detects command typos, subcommand misspellings, syntax errors, permission
+errors, and port conflicts on failed commands and suggests fixes.
+
+### Security, Activity Watching & CVE Scanning
+Guards against harmful commands, Unicode homoglyphs, invisible/bidi characters,
+and pastejacking; monitors listening ports, SSH/sudo auth logs, and persistence
+mechanisms with live Hal status-bar alerts (`hal security watch`); and runs on-demand
+or background `osv-scanner` CVE checks across your workspace, toolchain, and
+Homebrew packages (`hal security cve`).
+
+### Custom Personality
+Tune `preset`, `humor`, `sarcasm`, `honesty`, `verbosity`, `warmth`, and
+ambient status-bar `commentary` (`hal personality` or `/personality`).
 
 ## Prerequisites
 
 - **Node.js** 26.15.1+
 - **npm**
-- An LLM backend configured in `src/config.yaml` or `~/.hal/config.yaml` (e.g., Ollama or Google Gemini)
+- An LLM backend configured (e.g., Ollama or Google Gemini)
 
 ### Terminal & Shortcut Support
 
@@ -84,10 +130,13 @@ Or run it directly from the repo:
 
 ## Configuration
 
-Hal reads its configuration from `~/.hal/config.yaml` (initialized from `src/config.yaml` on first run).
+Hal reads its configuration from `~/.hal/config.yaml` (initialized from
+`src/config.yaml` on first run).
 
-- **Google Gemini:** Set `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) in your environment and configure a `gemini/...` model.
-- **Ollama (local):** Run Ollama locally and configure an `ollama/...` model in `~/.hal/config.yaml`.
+- **Google Gemini:** Set `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) in your env and
+configure a `gemini/...` model.
+- **Ollama (local):** Run Ollama locally and configure an `ollama/...` model in
+`~/.hal/config.yaml`.
 
 Inspect or sync your effective configuration at any time:
 
@@ -98,32 +147,11 @@ hal config sync
 
 ## Usage
 
-- Launch an interactive Hal shell with `hal` (or pass a one-shot prompt: `hal "find large files in /var/log"`).
-- Almost every CLI capability is also available directly from the Hal chat prompt in natural language (for example, `"push this session"`, `"list remote sessions"`, `"set status_bar_position to bottom"`, or `"allow git status"`).
+- Launch an interactive Hal shell with `hal` (or pass a one-shot prompt:
+`hal "find large files in /var/log"`).
+- Almost every CLI capability is also available directly from the Hal chat
+prompt in natural language (for example, `"push this session"`, `"list remote sessions"`, `"set status_bar_position to bottom"`, or `"allow git status"`).
 - See [COMMANDS.md](./COMMANDS.md) for the full CLI and in-shell slash command reference.
-
-### Auto-Start Hal in Every Shell
-
-If you want Hal to launch automatically whenever you open a new interactive terminal (without recursing inside Hal), add one of the following snippets to your shell rc file:
-
-- **Zsh (`~/.zshrc`):**
-  ```zsh
-  if [[ -o interactive ]] && [[ -z "$HAL_SHELL" ]] && command -v hal &>/dev/null; then
-    exec hal
-  fi
-  ```
-- **Bash (`~/.bashrc` or `~/.bash_profile`):**
-  ```bash
-  if [[ $- == *i* ]] && [[ -z "$HAL_SHELL" ]] && command -v hal &>/dev/null; then
-    exec hal
-  fi
-  ```
-- **Fish (`~/.config/fish/config.fish`):**
-  ```fish
-  if status is-interactive; and test -z "$HAL_SHELL"; and type -q hal
-      exec hal
-  end
-  ```
 
 ### Daemon Mode & Shared Sessions
 
