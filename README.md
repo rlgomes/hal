@@ -12,7 +12,7 @@ An interactive AI-powered Unix shell assistant that brings together a tabbed PTY
 - **Recipes & Agent Skills:** Teach Hal reusable command macros in natural language or via `hal recipes`, and search, install, update, and use community agent skills (`npx skills`).
 - **Persistent Memory & History:** Ask Hal to remember facts across sessions and search or prune your command history (`hal history` or natural language).
 - **Automatic Failure Diagnostics:** Detects command typos, subcommand misspellings, syntax errors, permission errors, and port conflicts on failed commands and suggests fixes.
-- **Security & CVE Scanning:** Guards against harmful commands, Unicode homoglyphs, invisible/bidi characters, and pastejacking, and runs on-demand or background `osv-scanner` CVE checks across your workspace, toolchain, and Homebrew packages (`hal security cve`).
+- **Security, Activity Watching & CVE Scanning:** Guards against harmful commands, Unicode homoglyphs, invisible/bidi characters, and pastejacking; monitors listening ports, SSH/sudo auth logs, and persistence mechanisms with live Hal status-bar alerts (`hal security watch`); and runs on-demand or background `osv-scanner` CVE checks across your workspace, toolchain, and Homebrew packages (`hal security cve`).
 - **TARS-Inspired Personality:** Tune `preset`, `humor`, `sarcasm`, `honesty`, `verbosity`, `warmth`, and ambient status-bar `commentary` (`hal personality` or `/personality`).
 
 ## Prerequisites

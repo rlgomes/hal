@@ -459,6 +459,7 @@ function normalizeSingleEnhancedKey(
     return '\x1b'
   }
   if (effectiveModifier === 2) {
+    if (code === 9) return '\x1b[Z'
     if (code === 32) return ' '
     if (code === 127) return '\x7f'
     return original
@@ -2010,6 +2011,7 @@ export class ShellSession implements InteractionHandler {
     cleanStaleSessions()
     this.scheduleUpdateCheck()
     this.scheduleCveCheck()
+    this.scheduleSecurityWatch()
 
     this.mcpServer = await startHalMcpServer({
       id: this.sessionId,
@@ -4008,6 +4010,18 @@ export class ShellSession implements InteractionHandler {
     } catch {
       // Non-fatal background check on startup
     }
+  }
+
+  private scheduleSecurityWatch(): void {
+    if (isMockLLM() || process.env.HAL_DISABLE_SECURITY_WATCH === '1') return
+    void import('../watch/service').then(({ ensureWatchServiceRunning }) => {
+      ensureWatchServiceRunning({
+        config: this.config,
+        socketPath: this.socketPath || undefined
+      })
+    }).catch(() => {
+      // Non-fatal background security watch startup
+    })
   }
 
   private refreshCveStatusBar(): void {

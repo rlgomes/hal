@@ -66,6 +66,54 @@ export interface ResolvedCveSecurityConfig {
   osvScannerPath?: string
 }
 
+export interface WatchSecurityConfig {
+  enabled?: boolean
+  auto_start_service?: boolean
+  autoStartService?: boolean
+  interval_seconds?: number
+  intervalSeconds?: number
+  notify?: boolean
+  notify_min_severity?: 'info' | 'low' | 'medium' | 'high' | 'critical'
+  notifyMinSeverity?: 'info' | 'low' | 'medium' | 'high' | 'critical'
+  log_retention_days?: number
+  logRetentionDays?: number
+  allowed_ports?: number[]
+  allowedPorts?: number[]
+  ignore_localhost?: boolean
+  ignoreLocalhost?: boolean
+  ignore_localhost_programs?: string[]
+  ignoreLocalhostPrograms?: string[]
+  ignored_port_programs?: string[]
+  ignoredPortPrograms?: string[]
+  ignored_fingerprints?: string[]
+  ignoredFingerprints?: string[]
+  watchers?: {
+    ports?: boolean
+    auth?: boolean
+    persistence?: boolean
+  }
+  [key: string]: unknown
+}
+
+export interface ResolvedWatchSecurityConfig {
+  enabled: boolean
+  autoStartService: boolean
+  intervalSeconds: number
+  notify: boolean
+  notifyMinSeverity: 'info' | 'low' | 'medium' | 'high' | 'critical'
+  logRetentionDays: number
+  allowedPorts: number[]
+  ignoreLocalhost: boolean
+  ignoreLocalhostPrograms: string[]
+  ignoredPortPrograms: string[]
+  ignoredFingerprints: string[]
+  watchers: {
+    ports: boolean
+    auth: boolean
+    persistence: boolean
+  }
+}
+
 export interface SecurityConfig {
   enabled?: boolean
   alert_on_harmful?: boolean
@@ -81,6 +129,7 @@ export interface SecurityConfig {
   dangerous_patterns?: string[]
   dangerousPatterns?: string[]
   cve?: CveSecurityConfig
+  watch?: WatchSecurityConfig
   [key: string]: unknown
 }
 
@@ -134,6 +183,85 @@ export function getCveSecurityConfig(config?: Config | SecurityConfig): Resolved
     notify,
     ignoredCves: [...new Set(ignoredList.map(s => s.trim()).filter(Boolean))],
     ...(osvScannerPath ? { osvScannerPath } : {})
+  }
+}
+
+const VALID_WATCH_SEVERITIES = new Set<ResolvedWatchSecurityConfig['notifyMinSeverity']>(['info', 'low', 'medium', 'high', 'critical'])
+
+const DEFAULT_IGNORE_LOCALHOST_PROGRAMS = [
+  'node',
+  'node-MainThread',
+  'agy',
+  'claude',
+  'codex',
+  'gemini',
+  'code',
+  'ollama',
+  'hal',
+  'ssh',
+  'sshd',
+  'docker',
+  'containerd',
+  'postgres',
+  'redis-server'
+]
+
+function resolveWatchStringList(primary?: unknown, secondary?: unknown): string[] {
+  const out: string[] = []
+  if (Array.isArray(primary)) out.push(...primary.map(s => String(s).trim()).filter(Boolean))
+  if (Array.isArray(secondary)) out.push(...secondary.map(s => String(s).trim()).filter(Boolean))
+  return [...new Set(out)]
+}
+
+export function getWatchSecurityConfig(config?: Config | SecurityConfig): ResolvedWatchSecurityConfig {
+  const sec: SecurityConfig = (config && 'security' in config ? ((config as Config).security || {}) : (config as SecurityConfig || {}))
+  const watch: WatchSecurityConfig = sec.watch || {}
+  const enabled = sec.enabled !== false && watch.enabled !== false
+  const autoStartService = watch.autoStartService !== false && watch.auto_start_service !== false
+  const rawInterval = watch.intervalSeconds ?? watch.interval_seconds
+  const intervalSeconds = typeof rawInterval === 'number' && Number.isFinite(rawInterval) && rawInterval > 0
+    ? Math.floor(rawInterval)
+    : 30
+  const notify = watch.notify !== false
+  const rawSeverity = (watch.notifyMinSeverity ?? watch.notify_min_severity ?? 'medium').toLowerCase() as ResolvedWatchSecurityConfig['notifyMinSeverity']
+  const notifyMinSeverity = VALID_WATCH_SEVERITIES.has(rawSeverity) ? rawSeverity : 'medium'
+  const rawRetention = watch.logRetentionDays ?? watch.log_retention_days
+  const logRetentionDays = typeof rawRetention === 'number' && Number.isFinite(rawRetention) && rawRetention > 0
+    ? Math.floor(rawRetention)
+    : 14
+
+  const allowedPorts = [...new Set(
+    [...(Array.isArray(watch.allowedPorts) ? watch.allowedPorts : []), ...(Array.isArray(watch.allowed_ports) ? watch.allowed_ports : [])]
+      .filter((p): p is number => typeof p === 'number' && Number.isInteger(p) && p > 0 && p <= 65535)
+  )]
+
+  const ignoreLocalhost = watch.ignoreLocalhost === true || watch.ignore_localhost === true
+  const hasCustomLocalPrograms = Array.isArray(watch.ignoreLocalhostPrograms) || Array.isArray(watch.ignore_localhost_programs)
+  const ignoreLocalhostPrograms = hasCustomLocalPrograms
+    ? resolveWatchStringList(watch.ignoreLocalhostPrograms, watch.ignore_localhost_programs)
+    : [...DEFAULT_IGNORE_LOCALHOST_PROGRAMS]
+
+  const ignoredPortPrograms = resolveWatchStringList(watch.ignoredPortPrograms, watch.ignored_port_programs)
+  const ignoredFingerprints = resolveWatchStringList(watch.ignoredFingerprints, watch.ignored_fingerprints)
+
+  const watchersCfg = watch.watchers || {}
+  return {
+    enabled,
+    autoStartService,
+    intervalSeconds,
+    notify,
+    notifyMinSeverity,
+    logRetentionDays,
+    allowedPorts,
+    ignoreLocalhost,
+    ignoreLocalhostPrograms,
+    ignoredPortPrograms,
+    ignoredFingerprints,
+    watchers: {
+      ports: watchersCfg.ports !== false,
+      auth: watchersCfg.auth !== false,
+      persistence: watchersCfg.persistence !== false
+    }
   }
 }
 
