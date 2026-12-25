@@ -1,0 +1,49 @@
+tests/watch/watch.spec.ts
+  h_f290e669d7cd1b 1-467
+src/watch/service.ts
+  h_f290e669d7cd1b 1-311
+src/watch/collectors.ts
+  h_f290e669d7cd1b 1-442
+src/watch/state.ts
+  h_f290e669d7cd1b 1-229
+src/index.ts
+  h_f290e669d7cd1b 18,212
+src/watch/types.ts
+  h_f290e669d7cd1b 1-56
+COMMANDS.md
+  h_f290e669d7cd1b 89-95
+src/tools/security.ts
+  h_f290e669d7cd1b 9-10,22-36,160-168,185,187,192-302,304-305,315-319
+  h_f290e669d7cd1b 186,188-191
+src/shell/index.ts
+  h_f290e669d7cd1b 462,2014,4015-4026
+src/tools/router.ts
+  h_f290e669d7cd1b 61-65,147
+tests/shell/shell.unit.spec.ts
+  h_f290e669d7cd1b 173-175
+src/config.yaml
+  h_f290e669d7cd1b 68-95
+tests/tools/watch-security.spec.ts
+  h_f290e669d7cd1b 1-54
+README.md
+  h_f290e669d7cd1b 15
+src/watch/cli.ts
+  h_f290e669d7cd1b 1-200
+src/watch/index.ts
+  h_f290e669d7cd1b 1-251
+src/cve/cli.ts
+  h_f290e669d7cd1b 178-197
+src/config.ts
+  h_f290e669d7cd1b 69-116,132,189-267
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "be314fb0ba4c68b33f5a4fc39425c1734452ef06",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
