@@ -6,7 +6,8 @@ import {
 } from '../security'
 import {
   Config,
-  loadConfig
+  loadConfig,
+  setConfigValue
 } from '../config'
 import {
   getCachedCveSummary,
@@ -18,6 +19,21 @@ import {
   startCveService,
   stopCveService
 } from '../cve/service'
+import {
+  buildWatchBaseline,
+  clearWatchLogs,
+  ignoreWatchFingerprint,
+  readWatchBaseline,
+  readWatchLogs,
+  runWatchSweep,
+  WatchCollectorId,
+  WatchSeverity
+} from '../watch'
+import {
+  getWatchServiceStatus,
+  startWatchService,
+  stopWatchService
+} from '../watch/service'
 
 export interface SecurityToolContext {
   config?: Config
@@ -141,6 +157,15 @@ export function getSecurityTools(context: SecurityToolContext = {}) {
 
   const cveServiceControlTool = tool(
     async ({ action }): Promise<string> => {
+      if (action === 'enable') {
+        const res = setConfigValue('security.cve.enabled', true, context.configPath)
+        return JSON.stringify({ enabled: true, message: res.message }, null, 2)
+      }
+      if (action === 'disable') {
+        const res = setConfigValue('security.cve.enabled', false, context.configPath)
+        const stopRes = stopCveService()
+        return JSON.stringify({ enabled: false, message: res.message, service: stopRes }, null, 2)
+      }
       if (action === 'start') {
         return JSON.stringify(startCveService({
           config: context.config,
@@ -157,9 +182,127 @@ export function getSecurityTools(context: SecurityToolContext = {}) {
     },
     {
       name: 'cve_service_control',
-      description: 'Inspect status, start, or stop the external Hal background CVE scanning service.',
+      description: 'Inspect status, start, stop, enable, or disable the external Hal background CVE scanning service.',
       schema: z.object({
-        action: z.enum(['status', 'start', 'stop']).describe('Action to perform on the background CVE service')
+        action: z.enum(['status', 'start', 'stop', 'enable', 'disable']).describe('Action to perform on the background CVE service')
+      })
+    }
+  )
+
+  const securityWatchControlTool = tool(
+    async ({ action, watchers }): Promise<string> => {
+      if (action === 'enable') {
+        const res = setConfigValue('security.watch.enabled', true, context.configPath)
+        return JSON.stringify({ enabled: true, message: res.message }, null, 2)
+      }
+      if (action === 'disable') {
+        const res = setConfigValue('security.watch.enabled', false, context.configPath)
+        const stopRes = stopWatchService()
+        return JSON.stringify({ enabled: false, message: res.message, service: stopRes }, null, 2)
+      }
+      if (action === 'start') {
+        return JSON.stringify(startWatchService({
+          config: context.config,
+          configPath: context.configPath
+        }), null, 2)
+      }
+      if (action === 'stop') {
+        return JSON.stringify(stopWatchService(), null, 2)
+      }
+      if (action === 'once') {
+        const res = await runWatchSweep({
+          config: context.config,
+          configPath: context.configPath,
+          watchers: watchers as WatchCollectorId[] | undefined
+        })
+        return JSON.stringify(res, null, 2)
+      }
+      return JSON.stringify(getWatchServiceStatus({
+        config: context.config,
+        configPath: context.configPath
+      }), null, 2)
+    },
+    {
+      name: 'security_watch_control',
+      description: 'Inspect status, start, stop, enable, disable, or run an immediate sweep of the Hal security watcher (monitors listening ports, auth logs, and persistence mechanisms).',
+      schema: z.object({
+        action: z.enum(['status', 'start', 'stop', 'enable', 'disable', 'once']).describe('Action to perform on the security watch service'),
+        watchers: z.array(z.enum(['ports', 'auth', 'persistence'])).optional().describe('Optional subset of watchers to run when action is "once"')
+      })
+    }
+  )
+
+  const securityWatchLogsTool = tool(
+    async ({ action, limit, severity, watcher, olderThanDays }): Promise<string> => {
+      if (action === 'clear') {
+        return JSON.stringify(clearWatchLogs({ olderThanDays }), null, 2)
+      }
+      const events = readWatchLogs({
+        limit: limit ?? 50,
+        severity: severity as WatchSeverity | undefined,
+        watcher: watcher as WatchCollectorId | undefined
+      })
+      return JSON.stringify({
+        count: events.length,
+        events
+      }, null, 2)
+    },
+    {
+      name: 'security_watch_logs',
+      description: 'Read or clear recorded security watch events (new listening ports, SSH/sudo auth anomalies, persistence changes).',
+      schema: z.object({
+        action: z.enum(['read', 'clear']).optional().describe('Whether to read or clear logs (default: read)'),
+        limit: z.number().int().positive().optional().describe('Maximum number of recent events to return (default: 50)'),
+        severity: z.enum(['info', 'low', 'medium', 'high', 'critical']).optional().describe('Minimum severity filter'),
+        watcher: z.enum(['ports', 'auth', 'persistence']).optional().describe('Filter by watcher name'),
+        olderThanDays: z.number().nonnegative().optional().describe('When action is "clear", only remove events older than this many days')
+      })
+    }
+  )
+
+  const securityWatchBaselineTool = tool(
+    async ({ action }): Promise<string> => {
+      if (action === 'update') {
+        const baseline = buildWatchBaseline({
+          config: context.config,
+          configPath: context.configPath
+        })
+        return JSON.stringify({
+          updated: true,
+          updatedAt: baseline.updatedAt,
+          portsCount: baseline.ports.length,
+          persistenceCount: baseline.persistence.length,
+          knownAuthIpsCount: baseline.knownAuthIps.length
+        }, null, 2)
+      }
+      const baseline = readWatchBaseline()
+      if (!baseline) {
+        return JSON.stringify({ exists: false }, null, 2)
+      }
+      return JSON.stringify({
+        exists: true,
+        ...baseline
+      }, null, 2)
+    },
+    {
+      name: 'security_watch_baseline',
+      description: 'Show or update the known-good security watch baseline (listening ports, persistence entries, known auth IPs).',
+      schema: z.object({
+        action: z.enum(['show', 'update']).describe('Whether to show or update the security watch baseline')
+      })
+    }
+  )
+
+  const securityWatchIgnoreTool = tool(
+    async ({ fingerprint, reason }): Promise<string> => {
+      return JSON.stringify(ignoreWatchFingerprint(fingerprint, reason), null, 2)
+    },
+    {
+      name: 'security_watch_ignore',
+      description: 'Ignore a specific security watch event fingerprint so it does not alert in future sweeps.',
+      schema: z.object({
+        fingerprint: z.string().describe('The event fingerprint to ignore'),
+        reason: z.string().optional().describe('Optional reason for ignoring this event')
       })
     }
   )
@@ -169,6 +312,10 @@ export function getSecurityTools(context: SecurityToolContext = {}) {
     checkWorkspaceCvesTool,
     listWorkspaceCvesTool,
     ignoreCveTool,
-    cveServiceControlTool
+    cveServiceControlTool,
+    securityWatchControlTool,
+    securityWatchLogsTool,
+    securityWatchBaselineTool,
+    securityWatchIgnoreTool
   ]
 }

@@ -170,7 +170,9 @@ describe('ShellSession unit tests', () => {
     expect(normalizeKeyboardSequence('\x1b[27;3;102~')).toBe('\x1bf')
     expect(normalizeKeyboardSequence('\x1b[200;3u')).toBe('\x1b[200;3u')
 
-    // Shift+Space and Shift+Backspace normalize; Shift+Enter passes through
+    // Shift+Tab, Shift+Space, and Shift+Backspace normalize; Shift+Enter passes through
+    expect(normalizeKeyboardSequence('\x1b[9;2u')).toBe('\x1b[Z')
+    expect(normalizeKeyboardSequence('\x1b[27;2;9~')).toBe('\x1b[Z')
     expect(normalizeKeyboardSequence('\x1b[32;2u')).toBe(' ')
     expect(normalizeKeyboardSequence('\x1b[27;2;127~')).toBe('\x7f')
     expect(normalizeKeyboardSequence('\x1b[13;2u')).toBe('\x1b[13;2u')

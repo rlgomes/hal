@@ -65,6 +65,34 @@ security:
   #   scan_brew: true             # brew packages on macOS/Linux
   #   notify: true
   #   ignored_cves: []
+  # Background security activity watcher (hal security watch)
+  # watch:
+  #   enabled: true
+  #   auto_start_service: true
+  #   interval_seconds: 30
+  #   notify: true
+  #   notify_min_severity: medium  # info | low | medium | high | critical
+  #   log_retention_days: 14
+  #   allowed_ports: []
+  #   ignore_localhost: false
+  #   ignore_localhost_programs:
+  #     - node
+  #     - node-MainThread
+  #     - agy
+  #     - claude
+  #     - codex
+  #     - gemini
+  #     - code
+  #     - ollama
+  #     - hal
+  #     - ssh
+  #     - sshd
+  #   ignored_port_programs: []   # e.g. [chrome, firefox] to ignore ephemeral ports on any interface
+  #   ignored_fingerprints: []
+  #   watchers:
+  #     ports: true
+  #     auth: true
+  #     persistence: true
 
 # Diagnostics configuration (Automatic command failure assistance)
 diagnostics:

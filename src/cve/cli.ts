@@ -175,6 +175,26 @@ export function registerSecurityCveCommands(program: Command): void {
       }
     })
 
+  cveCmd
+    .command('enabled')
+    .description('Enable CVE monitoring in config')
+    .action(async () => {
+      const { setConfigValue } = await import('../config')
+      setConfigValue('security.cve.enabled', true)
+      console.log(chalk.green('Enabled CVE monitoring.'))
+    })
+
+  cveCmd
+    .command('disabled')
+    .description('Disable CVE monitoring in config and stop the service if running')
+    .action(async () => {
+      const { setConfigValue } = await import('../config')
+      setConfigValue('security.cve.enabled', false)
+      const { stopCveService } = await import('./service')
+      const stopRes = stopCveService()
+      console.log(chalk.yellow(`Disabled CVE monitoring.${stopRes.stopped ? ` ${stopRes.message}` : ''}`))
+    })
+
   serviceCmd
     .command('run')
     .description('Run the CVE service loop in the foreground (used by the detached service)')
