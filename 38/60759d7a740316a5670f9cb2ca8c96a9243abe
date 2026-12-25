@@ -1,0 +1,20 @@
+COMMANDS.md
+  h_f290e669d7cd1b 89,91
+src/cve/cli.ts
+  h_f290e669d7cd1b 179-195
+src/watch/cli.ts
+  h_f290e669d7cd1b 182-198
+tests/watch/watch.spec.ts
+  h_f290e669d7cd1b 410
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3860759d7a740316a5670f9cb2ca8c96a9243abe",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
