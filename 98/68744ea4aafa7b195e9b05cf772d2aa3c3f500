@@ -1,0 +1,14 @@
+README.md
+  h_f290e669d7cd1b 3-12,16-62,68,133-134,136-139,150-153
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9868744ea4aafa7b195e9b05cf772d2aa3c3f500",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
