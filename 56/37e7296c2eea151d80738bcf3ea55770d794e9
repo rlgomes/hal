@@ -1,0 +1,30 @@
+COMMANDS.md
+  h_f290e669d7cd1b 89,91
+src/config.ts
+  h_f290e669d7cd1b 71-72,100,220,250
+src/config.yaml
+  h_f290e669d7cd1b 71
+src/cve/cli.ts
+  h_f290e669d7cd1b 178-202
+src/shell/index.ts
+  h_f290e669d7cd1b 2014,4015-4026
+src/tools/security.ts
+  h_f290e669d7cd1b 9-10,160-168,185,187,194-202,227,229
+src/watch/cli.ts
+  h_f290e669d7cd1b 180-204
+src/watch/service.ts
+  h_f290e669d7cd1b 109,148,200-218
+tests/watch/watch.spec.ts
+  h_f290e669d7cd1b 35,84,90-91,348-354,410-412
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5637e7296c2eea151d80738bcf3ea55770d794e9",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
