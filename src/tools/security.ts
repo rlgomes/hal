@@ -35,10 +35,28 @@ import {
   stopWatchService
 } from '../watch/service'
 
+import type { InteractionHandler } from '../interaction'
+
 export interface SecurityToolContext {
   config?: Config
   configPath?: string
   getCwd?: () => string
+  interaction?: InteractionHandler
+  autonomous?: boolean
+}
+
+async function requireSecurityApproval(
+  context: SecurityToolContext,
+  action: string,
+  target: string
+): Promise<boolean> {
+  if (context.autonomous) {
+    throw new Error(`Refused to ${action} (${target}) in autonomous mode.`)
+  }
+  if (!context.interaction) {
+    throw new Error(`Refused to ${action} (${target}): interactive confirmation is unavailable.`)
+  }
+  return context.interaction.confirm(`Allow Hal to ${action} (${target})?`, false)
 }
 
 export function getAllSecurityServicesStatus(options: {
@@ -151,6 +169,9 @@ export function getSecurityTools(context: SecurityToolContext = {}) {
 
   const ignoreCveTool = tool(
     async ({ id, reason }): Promise<string> => {
+      if (!await requireSecurityApproval(context, 'ignore CVE', id)) {
+        return JSON.stringify({ cancelled: true, id }, null, 2)
+      }
       const result = ignoreCveId(id, reason)
       return JSON.stringify(result, null, 2)
     },
@@ -171,6 +192,9 @@ export function getSecurityTools(context: SecurityToolContext = {}) {
         return JSON.stringify({ enabled: true, message: res.message }, null, 2)
       }
       if (action === 'disable') {
+        if (!await requireSecurityApproval(context, 'disable CVE background service', 'security.cve.enabled=false')) {
+          return JSON.stringify({ cancelled: true, action }, null, 2)
+        }
         const res = setConfigValue('security.cve.enabled', false, context.configPath)
         const stopRes = stopCveService()
         return JSON.stringify({ enabled: false, message: res.message, service: stopRes }, null, 2)
@@ -182,6 +206,9 @@ export function getSecurityTools(context: SecurityToolContext = {}) {
         }), null, 2)
       }
       if (action === 'stop') {
+        if (!await requireSecurityApproval(context, 'stop CVE background service', 'cve_service')) {
+          return JSON.stringify({ cancelled: true, action }, null, 2)
+        }
         return JSON.stringify(stopCveService(), null, 2)
       }
       return JSON.stringify(getCveServiceStatus({
@@ -205,6 +232,9 @@ export function getSecurityTools(context: SecurityToolContext = {}) {
         return JSON.stringify({ enabled: true, message: res.message }, null, 2)
       }
       if (action === 'disable') {
+        if (!await requireSecurityApproval(context, 'disable security watch service', 'security.watch.enabled=false')) {
+          return JSON.stringify({ cancelled: true, action }, null, 2)
+        }
         const res = setConfigValue('security.watch.enabled', false, context.configPath)
         const stopRes = stopWatchService()
         return JSON.stringify({ enabled: false, message: res.message, service: stopRes }, null, 2)
@@ -216,6 +246,9 @@ export function getSecurityTools(context: SecurityToolContext = {}) {
         }), null, 2)
       }
       if (action === 'stop') {
+        if (!await requireSecurityApproval(context, 'stop security watch service', 'watch_service')) {
+          return JSON.stringify({ cancelled: true, action }, null, 2)
+        }
         return JSON.stringify(stopWatchService(), null, 2)
       }
       if (action === 'once') {
@@ -244,6 +277,10 @@ export function getSecurityTools(context: SecurityToolContext = {}) {
   const securityWatchLogsTool = tool(
     async ({ action, limit, severity, watcher, olderThanDays }): Promise<string> => {
       if (action === 'clear') {
+        const scope = olderThanDays !== undefined ? `older than ${olderThanDays} days` : 'all events'
+        if (!await requireSecurityApproval(context, 'clear security watch logs', scope)) {
+          return JSON.stringify({ cancelled: true, action }, null, 2)
+        }
         return JSON.stringify(clearWatchLogs({ olderThanDays }), null, 2)
       }
       const events = readWatchLogs({
@@ -272,6 +309,9 @@ export function getSecurityTools(context: SecurityToolContext = {}) {
   const securityWatchBaselineTool = tool(
     async ({ action }): Promise<string> => {
       if (action === 'update') {
+        if (!await requireSecurityApproval(context, 'overwrite security watch baseline', 'baseline.json')) {
+          return JSON.stringify({ cancelled: true, action }, null, 2)
+        }
         const baseline = buildWatchBaseline({
           config: context.config,
           configPath: context.configPath
@@ -304,6 +344,9 @@ export function getSecurityTools(context: SecurityToolContext = {}) {
 
   const securityWatchIgnoreTool = tool(
     async ({ fingerprint, reason }): Promise<string> => {
+      if (!await requireSecurityApproval(context, 'ignore security watch fingerprint', fingerprint)) {
+        return JSON.stringify({ cancelled: true, fingerprint }, null, 2)
+      }
       return JSON.stringify(ignoreWatchFingerprint(fingerprint, reason), null, 2)
     },
     {

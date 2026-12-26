@@ -437,7 +437,8 @@ program
       type: 'notify',
       message,
       ...(cmdOptions.color ? { color: cmdOptions.color } : {}),
-      ...(ttlMs !== undefined ? { ttlMs } : {})
+      ...(ttlMs !== undefined ? { ttlMs } : {}),
+      ...(process.env.HAL_SHELL_TOKEN ? { token: process.env.HAL_SHELL_TOKEN } : {})
     })
 
     await new Promise<void>((resolve) => {
@@ -670,7 +671,11 @@ program
 
     if (process.env.HAL_SHELL_SOCKET) {
       const client = net.createConnection(process.env.HAL_SHELL_SOCKET, () => {
-        client.write(JSON.stringify({ type: 'query', query: input.trim() }))
+        client.write(JSON.stringify({
+          type: 'query',
+          query: input.trim(),
+          ...(process.env.HAL_SHELL_TOKEN ? { token: process.env.HAL_SHELL_TOKEN } : {})
+        }))
         client.end()
       })
       await new Promise<void>((resolve) => {

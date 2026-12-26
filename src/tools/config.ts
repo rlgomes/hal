@@ -49,7 +49,10 @@ export function getConfigTools(context: ToolContext) {
       if (context.autonomous) {
         throw new Error('Modifying configuration is disabled in autonomous mode.')
       }
-      if (isProtectedConfigKey(key) && context.interaction) {
+      if (isProtectedConfigKey(key)) {
+        if (!context.interaction) {
+          throw new Error(`Refused to change protected setting "${key.trim()}": interactive confirmation is unavailable.`)
+        }
         const confirmed = await context.interaction.confirm(
           `Allow Hal to change protected setting "${key.trim()}" to "${value}"?`,
           false

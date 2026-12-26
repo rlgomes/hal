@@ -234,6 +234,24 @@ describe('config', () => {
     expect(isCommandAllowed('docker --help', permissions)).toBe(true)
     expect(isCommandAllowed('cargo -h', permissions)).toBe(true)
     expect(isCommandAllowed('gcc -V', permissions)).toBe(true)
+    expect(isCommandAllowed('./payload --version', permissions)).toBe(false)
+    expect(isCommandAllowed('/tmp/evil --help', permissions)).toBe(false)
+
+    // Hardened read-only checks against command execution / file-write flags
+    expect(isCommandAllowed('git -c core.fsmonitor=id status', permissions)).toBe(false)
+    expect(isCommandAllowed('git -c diff.external=id diff', permissions)).toBe(false)
+    expect(isCommandAllowed('git -c core.pager="sh -c id" log', permissions)).toBe(false)
+    expect(isCommandAllowed('git --exec-path=/tmp/evil status', permissions)).toBe(false)
+    expect(isCommandAllowed('sed -n "s/.*/id/e" /etc/hosts', permissions)).toBe(false)
+    expect(isCommandAllowed('sed -n "w /tmp/out" file.txt', permissions)).toBe(false)
+    expect(isCommandAllowed('sed -f /tmp/script.sed file.txt', permissions)).toBe(false)
+    expect(isCommandAllowed('sed "s/foo/bar/g" file.txt', permissions)).toBe(true)
+    expect(isCommandAllowed('awk \'BEGIN {"id" | getline x; print x}\'', permissions)).toBe(false)
+    expect(isCommandAllowed('awk \'{printf "%s\\n", $1 > "out.txt"}\'', permissions)).toBe(false)
+    expect(isCommandAllowed('gawk \'BEGIN {print |& "/inet/tcp/0/127.0.0.1/80"}\'', permissions)).toBe(false)
+    expect(isCommandAllowed('awk -f /tmp/script.awk file.txt', permissions)).toBe(false)
+    expect(isCommandAllowed('rg --pre sh pattern .', permissions)).toBe(false)
+    expect(isCommandAllowed('rg pattern src/', permissions)).toBe(true)
 
     // Pipeline quoting, escaping, and invalid pipeline edge cases
     expect(isCommandAllowed('grep "hello | world" file.txt | wc -l', permissions)).toBe(true)

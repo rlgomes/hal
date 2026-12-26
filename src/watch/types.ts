@@ -10,7 +10,7 @@ export interface PortEntry {
 }
 
 export interface PersistenceEntry {
-  kind: 'authorized_keys' | 'crontab' | 'systemd_user' | 'launch_agent'
+  kind: 'authorized_keys' | 'crontab' | 'systemd_user' | 'launch_agent' | 'shell_rc' | 'ssh_rc' | 'autostart' | 'hal_persistence'
   target: string
   hash: string
   summary: string

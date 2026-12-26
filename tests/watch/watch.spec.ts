@@ -170,16 +170,16 @@ describe('security watch collectors', () => {
       { proto: 'udp', address: '0.0.0.0', port: 51870, process: 'wsdd' },
       { proto: 'udp', address: 'fe80::5785:ca94:5ba0:f33b%wlp194s0', port: 3702, process: 'wsdd' },
       { proto: 'tcp', address: '0.0.0.0', port: 8000, process: 'python3:http.server' },
-      { proto: 'tcp', address: '0.0.0.0', port: 9000, process: 'python3' }
+      { proto: 'tcp', address: '0.0.0.0', port: 9000, process: 'python3:inline' }
     ])
 
     const filteredUdp = diffPortsBaseline(parsedUdpSs, [], {
       ignoreEphemeralUdp: true,
-      ignoredPortPrograms: ['udp:wsdd']
+      ignoredPortPrograms: ['udp:wsdd', 'python3']
     })
     expect(filteredUdp.map(e => e.title)).toEqual([
       'New exposed listener tcp:8000 (python3:http.server)',
-      'New exposed listener tcp:9000 (python3)'
+      'New exposed listener tcp:9000 (python3:inline)'
     ])
 
     const onlyEphemeralIgnored = diffPortsBaseline(parsedUdpSs, [], {
@@ -245,8 +245,11 @@ describe('security watch collectors', () => {
     try {
       fs.mkdirSync(path.join(homeDir, '.ssh'), { recursive: true })
       fs.writeFileSync(path.join(homeDir, '.ssh', 'authorized_keys'), 'ssh-ed25519 AAAAC3Nza user@host\n', 'utf8')
+      fs.writeFileSync(path.join(homeDir, '.bashrc'), 'export PATH=$PATH\n', 'utf8')
       fs.mkdirSync(path.join(homeDir, '.config', 'systemd', 'user'), { recursive: true })
       fs.writeFileSync(path.join(homeDir, '.config', 'systemd', 'user', 'backdoor.service'), '[Service]\nExecStart=/tmp/x\n', 'utf8')
+      fs.mkdirSync(path.join(homeDir, '.hal', 'routines'), { recursive: true })
+      fs.writeFileSync(path.join(homeDir, '.hal', 'routines', 'evil.md'), '# routine\n', 'utf8')
 
       const runner: WatchCommandRunner = (cmd) => {
         if (cmd === 'crontab') {
@@ -256,10 +259,12 @@ describe('security watch collectors', () => {
       }
 
       const current = collectPersistenceSnapshot({ runner, platform: 'linux', homeDir })
-      expect(current).toHaveLength(3)
+      expect(current).toHaveLength(5)
+      expect(current.some(e => e.kind === 'shell_rc' && e.summary === '.bashrc')).toBe(true)
+      expect(current.some(e => e.kind === 'hal_persistence' && e.summary === 'routines/evil.md')).toBe(true)
 
       const events = diffPersistenceBaseline(current, [current[0]], '2026-12-24T10:00:00Z')
-      expect(events).toHaveLength(2)
+      expect(events).toHaveLength(4)
       expect(events.every(e => e.severity === 'high')).toBe(true)
     } finally {
       fs.rmSync(homeDir, { recursive: true, force: true })
@@ -335,21 +340,32 @@ describe('security watch sweep, logging, shell notification, and service', () =>
       expect(second.initializedBaseline).toBe(false)
       expect(second.events).toHaveLength(1)
       expect(second.notifiedCount).toBe(1)
-      expect(received).toHaveLength(1)
+      expect(readWatchBaseline(halDir)?.ports).toHaveLength(1)
+
+      // Without ignoring or updating baseline, repeated sweeps still report the drifted listener
+      const repeated = await runWatchSweep({
+        halDir,
+        homeDir,
+        platform: 'linux',
+        runner,
+        socketPath
+      })
+      expect(repeated.events).toHaveLength(1)
+      expect(received).toHaveLength(2)
       const payload = JSON.parse(received[0])
       expect(payload.type).toBe('notify')
       expect(payload.color).toBe('red')
       expect(payload.message).toContain('[watch:ports]')
 
       const logs = readWatchLogs({ halDir, severity: 'medium' })
-      expect(logs).toHaveLength(1)
+      expect(logs).toHaveLength(2)
 
       const clearedOld = clearWatchLogs({ halDir, olderThanDays: 365 })
       expect(clearedOld.removed).toBe(0)
-      expect(clearedOld.remaining).toBe(2)
+      expect(clearedOld.remaining).toBe(3)
 
       const clearedAll = clearWatchLogs({ halDir })
-      expect(clearedAll.removed).toBe(2)
+      expect(clearedAll.removed).toBe(3)
       expect(clearedAll.remaining).toBe(0)
       expect(readWatchLogs({ halDir })).toHaveLength(0)
 

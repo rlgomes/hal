@@ -51,4 +51,48 @@ describe('security watch tools & routing', () => {
       expect(selectedNames).not.toContain('list_peer_sessions')
     }
   })
+
+  it('requires confirmation and fails closed for mutating security and watch tools', async () => {
+    const autoTools = Object.fromEntries(
+      getSecurityTools({ config: {}, autonomous: true }).map(t => [t.name, t])
+    )
+    await expect(autoTools.security_watch_control.invoke({ action: 'disable' })).rejects.toThrow(/autonomous mode/)
+    await expect(autoTools.security_watch_control.invoke({ action: 'stop' })).rejects.toThrow(/autonomous mode/)
+    await expect(autoTools.cve_service_control.invoke({ action: 'disable' })).rejects.toThrow(/autonomous mode/)
+    await expect(autoTools.cve_service_control.invoke({ action: 'stop' })).rejects.toThrow(/autonomous mode/)
+    await expect(autoTools.security_watch_baseline.invoke({ action: 'update' })).rejects.toThrow(/autonomous mode/)
+    await expect(autoTools.security_watch_logs.invoke({ action: 'clear' })).rejects.toThrow(/autonomous mode/)
+    await expect(autoTools.security_watch_ignore.invoke({ fingerprint: 'ports:tcp:127.0.0.1:9999:node' })).rejects.toThrow(/autonomous mode/)
+    await expect(autoTools.ignore_cve.invoke({ id: 'CVE-2026-0001' })).rejects.toThrow(/autonomous mode/)
+
+    const noInteractionTools = Object.fromEntries(
+      getSecurityTools({ config: {} }).map(t => [t.name, t])
+    )
+    await expect(noInteractionTools.security_watch_control.invoke({ action: 'disable' })).rejects.toThrow(/confirmation is unavailable/)
+    await expect(noInteractionTools.cve_service_control.invoke({ action: 'stop' })).rejects.toThrow(/confirmation is unavailable/)
+    await expect(noInteractionTools.security_watch_baseline.invoke({ action: 'update' })).rejects.toThrow(/confirmation is unavailable/)
+    await expect(noInteractionTools.security_watch_logs.invoke({ action: 'clear' })).rejects.toThrow(/confirmation is unavailable/)
+    await expect(noInteractionTools.security_watch_ignore.invoke({ fingerprint: 'ports:tcp:127.0.0.1:9999:node' })).rejects.toThrow(/confirmation is unavailable/)
+    await expect(noInteractionTools.ignore_cve.invoke({ id: 'CVE-2026-0001' })).rejects.toThrow(/confirmation is unavailable/)
+
+    const deniedTools = Object.fromEntries(
+      getSecurityTools({
+        config: {},
+        interaction: {
+          ask: async () => null,
+          confirm: async () => false,
+          write: () => {},
+          writeLine: () => {}
+        }
+      }).map(t => [t.name, t])
+    )
+    expect(JSON.parse(await deniedTools.security_watch_control.invoke({ action: 'disable' })).cancelled).toBe(true)
+    expect(JSON.parse(await deniedTools.security_watch_control.invoke({ action: 'stop' })).cancelled).toBe(true)
+    expect(JSON.parse(await deniedTools.cve_service_control.invoke({ action: 'disable' })).cancelled).toBe(true)
+    expect(JSON.parse(await deniedTools.cve_service_control.invoke({ action: 'stop' })).cancelled).toBe(true)
+    expect(JSON.parse(await deniedTools.security_watch_baseline.invoke({ action: 'update' })).cancelled).toBe(true)
+    expect(JSON.parse(await deniedTools.security_watch_logs.invoke({ action: 'clear' })).cancelled).toBe(true)
+    expect(JSON.parse(await deniedTools.security_watch_ignore.invoke({ fingerprint: 'ports:tcp:127.0.0.1:9999:node' })).cancelled).toBe(true)
+    expect(JSON.parse(await deniedTools.ignore_cve.invoke({ id: 'CVE-2026-0001' })).cancelled).toBe(true)
+  })
 })

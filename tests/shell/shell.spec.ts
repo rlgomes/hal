@@ -309,7 +309,15 @@ test('hal shell supports executing commands from peer sessions via execute_peer_
           const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
 
           setHalDir(tmpConfigDir)
-          const peerTools = getPeerTools({ sessionId: 'hal-other-session' })
+          const peerTools = getPeerTools({
+            sessionId: 'hal-other-session',
+            interaction: {
+              ask: async () => 'y',
+              confirm: async () => true,
+              write: () => {},
+              writeLine: () => {}
+            }
+          })
           const execTool = peerTools.find(t => t.name === 'execute_peer_command')!
           expect(execTool).toBeDefined()
 

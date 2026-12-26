@@ -509,7 +509,15 @@ describe('Peer Tools', () => {
   })
 
   it('execute_peer_command handles empty, not found, self, multiple, single, and errors', async () => {
-    const tools = getPeerTools({ sessionId: 'hal-current-session' })
+    const tools = getPeerTools({
+      sessionId: 'hal-current-session',
+      interaction: {
+        ask: async () => 'y',
+        confirm: async () => true,
+        write: () => {},
+        writeLine: () => {}
+      }
+    })
     const execTool = tools.find(t => t.name === 'execute_peer_command')!
     expect(execTool).toBeDefined()
 
@@ -605,5 +613,63 @@ describe('Peer Tools', () => {
     // Verify dead peer was unregistered
     const lookupAfterDead = await execTool.invoke({ sessionId: 'hal-peer-dead', command: 'echo retry' })
     expect(lookupAfterDead).toContain('not found')
+  })
+
+  it('execute_peer_command enforces autonomous block, security policy, control-char rejection, and confirmation for non-allowlisted commands', async () => {
+    const peer1: SessionManifest = {
+      id: 'hal-peer-sec',
+      name: 'hal-peer-sec',
+      pid: process.pid,
+      port: 54325,
+      token: 'tok-sec',
+      cwd: '/workspace/sec',
+      startedAt: '2026-10-14T10:00:00.000Z'
+    }
+    registerSession(peer1)
+
+    const autoExec = getPeerTools({ sessionId: 'hal-curr', autonomous: true }).find(t => t.name === 'execute_peer_command')!
+    await expect(autoExec.invoke({ sessionId: 'hal-peer-sec', command: 'echo hi' })).rejects.toThrow(/autonomous mode/)
+
+    const noInteractionExec = getPeerTools({ sessionId: 'hal-curr' }).find(t => t.name === 'execute_peer_command')!
+    const newlineRes = JSON.parse(await noInteractionExec.invoke({ sessionId: 'hal-peer-sec', command: 'echo hi\nrm -rf /' }))
+    expect(newlineRes.success).toBe(false)
+    expect(newlineRes.message).toContain('control characters')
+
+    const unsafeRes = JSON.parse(await noInteractionExec.invoke({ sessionId: 'hal-peer-sec', command: 'rm -rf /' }))
+    expect(unsafeRes.success).toBe(false)
+    expect(unsafeRes.message).toContain('rejected by Hal security policy')
+
+    await expect(noInteractionExec.invoke({ sessionId: 'hal-peer-sec', command: 'touch /tmp/hal-peer-test' }))
+      .rejects.toThrow(/confirmation is unavailable/)
+
+    const deniedExec = getPeerTools({
+      sessionId: 'hal-curr',
+      interaction: {
+        ask: async () => null,
+        confirm: async () => false,
+        write: () => {},
+        writeLine: () => {}
+      }
+    }).find(t => t.name === 'execute_peer_command')!
+    const deniedRes = JSON.parse(await deniedExec.invoke({ sessionId: 'hal-peer-sec', command: 'touch /tmp/hal-peer-test' }))
+    expect(deniedRes.cancelled).toBe(true)
+    expect(deniedRes.success).toBe(false)
+
+    const execSpy = vi.spyOn(clientModule, 'executePeerCommand').mockResolvedValueOnce({
+      success: true,
+      message: 'Command "touch /tmp/hal-peer-test" sent to session hal-peer-sec'
+    })
+    const approvedExec = getPeerTools({
+      sessionId: 'hal-curr',
+      interaction: {
+        ask: async () => 'y',
+        confirm: async () => true,
+        write: () => {},
+        writeLine: () => {}
+      }
+    }).find(t => t.name === 'execute_peer_command')!
+    const approvedRes = JSON.parse(await approvedExec.invoke({ sessionId: 'hal-peer-sec', command: 'touch /tmp/hal-peer-test' }))
+    expect(approvedRes.success).toBe(true)
+    expect(execSpy).toHaveBeenCalledWith(peer1, 'touch /tmp/hal-peer-test')
   })
 })

@@ -85,6 +85,8 @@ describe('config and shell control tools', () => {
     const autoSet = getConfigTools({ configPath, autonomous: true } as unknown as ToolContext).find(t => t.name === 'set_config')!
     await expect(autoSet.invoke({ key: 'security.enabled', value: 'false' })).rejects.toThrow(/autonomous mode/)
 
+    await expect(setTool.invoke({ key: 'security.enabled', value: 'false' })).rejects.toThrow(/confirmation is unavailable/)
+
     const deniedSet = getConfigTools({
       configPath,
       interaction: {
