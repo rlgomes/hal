@@ -129,11 +129,7 @@ export function registerSecurityCveCommands(program: Command): void {
       }
     })
 
-  const serviceCmd = cveCmd
-    .command('service')
-    .description('Manage the external Hal CVE background service')
-
-  serviceCmd
+  cveCmd
     .command('start')
     .description('Start the background CVE checking service')
     .action(async () => {
@@ -142,7 +138,7 @@ export function registerSecurityCveCommands(program: Command): void {
       console.log(res.started ? chalk.green(res.message) : chalk.yellow(res.message))
     })
 
-  serviceCmd
+  cveCmd
     .command('stop')
     .description('Stop the background CVE checking service')
     .action(async () => {
@@ -151,7 +147,7 @@ export function registerSecurityCveCommands(program: Command): void {
       console.log(res.stopped ? chalk.green(res.message) : chalk.yellow(res.message))
     })
 
-  serviceCmd
+  cveCmd
     .command('status')
     .description('Show status of the background CVE checking service')
     .option('--json', 'Output machine-readable JSON')
@@ -195,7 +191,7 @@ export function registerSecurityCveCommands(program: Command): void {
       console.log(chalk.yellow(`Disabled CVE monitoring.${stopRes.stopped ? ` ${stopRes.message}` : ''}`))
     })
 
-  serviceCmd
+  cveCmd
     .command('run')
     .description('Run the CVE service loop in the foreground (used by the detached service)')
     .action(async () => {
