@@ -98,7 +98,8 @@ const SHELL_CONTROL_TOOLS = new Set([
   'show_help',
   'update_hal',
   'notify_banner',
-  'set_status_bar_position'
+  'set_status_bar_position',
+  'hal_messages'
 ])
 
 const RECIPE_MANAGEMENT_TOOLS = new Set([
@@ -150,7 +151,7 @@ const PERSONALITY_INTENT_PATTERN = /\b(personality|humor|sarcasm|sarcastic|hones
 const CONFIG_INTENT_PATTERN = /\b(config|configs|configuration|setting|settings|status_bar_position|scroll_mode|ollama_host|showthinking|hide_for_apps|tabs\.modifier|shortcut|model\s+(to|as)|change\s+(the\s+)?(config|setting|model|shortcut|status\s+bar|scroll\s+mode)|set\s+(the\s+)?(config|setting|model|shortcut|status\s+bar|scroll\s+mode))\b/i
 const SESSION_STORE_INTENT_PATTERN = /\b(session|sessions)\b.*\b(store|git|ssh|repo|repository|remote|local|push|pull|sync|backup|rename|mv|delete|remove|purge|prune|clean|cleanup|older|expired|saved|list|info|details?|inspect)\b|\b(store|git|ssh|repo|repository|remote|local|push|pull|sync|backup|rename|mv|delete|remove|purge|prune|clean|cleanup|older|expired|saved|info|details?|inspect)\b.*\b(session|sessions)\b|\bsession[\s_-]?store\b/i
 const PEER_OVERRIDE_PATTERN = /\b(peer|peers|other\s+(hal|shell|shells|terminal|terminals|session|sessions)|another\s+(hal|shell|terminal|session)|active\s+(hal|shell|shells|session|sessions)|pid\s*\d+)\b/i
-const SHELL_CONTROL_INTENT_PATTERN = /\b(clear\s+(the\s+)?(chat|conversation|window|history)|reset\s+(the\s+)?chat|reload\s+hal|restart\s+hal|exit\s+hal|quit\s+hal|close\s+hal|shortcuts?|keybindings?|slash\s+commands?|help\s+menu|what\s+commands|update\s+hal|upgrade\s+hal|install\s+update|notify|notification|banner|status\s+banner|show\s+(a\s+)?banner|clear\s+(the\s+)?banner|dismiss\s+(the\s+)?banner|(?:move|switch|put|toggle)\s+(?:the\s+)?(?:status\s+bar|tabs?)(?:\s+to\s+(?:the\s+)?(top|bottom))?)\b/i
+const SHELL_CONTROL_INTENT_PATTERN = /\b(clear\s+(the\s+)?(chat|conversation|window|history)|reset\s+(the\s+)?chat|reload\s+hal|restart\s+hal|exit\s+hal|quit\s+hal|close\s+hal|shortcuts?|keybindings?|slash\s+commands?|help\s+menu|what\s+commands|update\s+hal|upgrade\s+hal|install\s+update|notify|notification|banner|status\s+banner|show\s+(a\s+)?banner|clear\s+(the\s+)?banner|dismiss\s+(the\s+)?banner|(?:hal|status)\s+messages?|state\s+changes?|message\s+log|(?:move|switch|put|toggle)\s+(?:the\s+)?(?:status\s+bar|tabs?)(?:\s+to\s+(?:the\s+)?(top|bottom))?)\b/i
 const RECIPE_TEACHING_PATTERN = /\b((?:when(?:ever)?|if)\s+i\s+(?:ask|say|tell|type|prompt)\b|this\s+is\s+how\s+i\b|here'?s?\s+how\s+i\b|remember\s+how\s+(?:i|to)\b|teach\s+you\b|(?:save|add|create|define|register)\s+(?:a\s+|this\s+|the\s+|new\s+)?(?:recipe|trick|macro|shortcut)\b|save\s+(?:this|a)\s+command\b)/i
 const RECIPE_INTENT_PATTERN = /\b(recipe|recipes|trick|tricks|macro|macros|shortcut|shortcuts|this\s+is\s+how\s+i|here'?s?\s+how\s+i|remember\s+how\s+(i|to)|teach\s+you|save\s+(this|a)\s+(command|recipe)|when(ever)?\s+i\s+(ask|say|tell|type|prompt)|if\s+i\s+(ask|say|tell|type|prompt)\s+(you\s+)?(to\s+)?.*(run|execute|do)|you\s+should\s+(simply\s+|just\s+)?(run|execute))\b/i
 const TAB_INTENT_PATTERN = /\b(tab|tabs|split|vsplit|unsplit|side\s+by\s+side)\b/i

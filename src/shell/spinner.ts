@@ -217,6 +217,8 @@ export class Spinner {
   private tabBarProvider?: () => TabBarItem[]
   private tabBarHitTargets: TabBarHitTarget[] = []
   private stateChangeHandler?: () => void
+  private messageLogHandler?: (entry: { kind: 'message' | 'state' | 'alert', status?: string, color?: string, message: string }) => void
+  private lastLoggedStateKey = ''
   private savedCursorPos: { row: number, col: number } | null = null
   private consoleScrollOffset = 0
   private consoleScrollTotal = 0
@@ -253,6 +255,23 @@ export class Spinner {
 
   getPosition(): StatusBarPosition {
     return this.position
+  }
+
+  setMessageLogHandler(handler?: (entry: { kind: 'message' | 'state' | 'alert', status?: string, color?: string, message: string }) => void): void {
+    this.messageLogHandler = handler
+  }
+
+  private emitStateChangeLog(): void {
+    if (!this.messageLogHandler) return
+    const key = `${this.status}|${this.color}|${this.message}`
+    if (key === this.lastLoggedStateKey) return
+    this.lastLoggedStateKey = key
+    this.messageLogHandler({
+      kind: 'state',
+      status: this.status,
+      color: this.color,
+      message: this.message || this.status
+    })
   }
 
   setPosition(position: StatusBarPosition) {
@@ -567,6 +586,7 @@ export class Spinner {
       this.color = 'green'
     }
     this.syncCveMarqueeTimer()
+    this.emitStateChangeLog()
     this.refresh()
   }
 
@@ -658,6 +678,7 @@ export class Spinner {
     this.updateRunningMessage()
     this.status = 'Working'
     this.color = 'orange'
+    this.emitStateChangeLog()
     this.refresh()
   }
 
@@ -686,6 +707,7 @@ export class Spinner {
     this.message = message || ''
     this.status = 'Thinking'
     this.color = 'orange'
+    this.emitStateChangeLog()
     this.refresh()
   }
 
@@ -705,6 +727,7 @@ export class Spinner {
     this.message = message || ''
     this.status = 'Waiting'
     this.color = 'orange'
+    this.emitStateChangeLog()
     this.refresh()
   }
 
@@ -719,6 +742,7 @@ export class Spinner {
     this.color = 'red'
     this.message = message
     this.status = 'Failed'
+    this.emitStateChangeLog()
     this.refresh()
   }
 
@@ -766,6 +790,11 @@ export class Spinner {
 
     this.clearVoiceTimer()
     this.voiceMessage = { text: trimmed, color: options.color }
+    this.messageLogHandler?.({
+      kind: 'message',
+      color: options.color,
+      message: trimmed
+    })
     if (ttlMs > 0) {
       this.voiceTimer = setTimeout(() => {
         this.voiceTimer = null

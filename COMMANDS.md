@@ -100,6 +100,7 @@ age -d -i ~/.ssh/id_ed25519 sessions/<id>/session.tar.gz.age | tar -xzf -
 | Command | Description |
 |---|---|
 | `hal history [--clear] [--all] [--older-than <days>] [--before <date>]` | View or prune command history |
+| `hal messages [-n, --lines <count>] [-k, --kind <kind>] [--clear] [--older-than <hours>] [--json]` | View or clear logged Hal status-bar messages and state changes |
 | `hal personality [--preset <name>] [--humor <n>] [--sarcasm <n>] [--honesty <n>] [--verbosity <n>] [--warmth <n>]` | View or calibrate Hal's personality (`default`, `tars`, `hal9000`, `unix_purist`, `mentor`) |
 | `hal recipes [list\|ls]` | List saved command recipes |
 | `hal recipes add <name> <command> [-d, --description <text>] [--auto-run]` | Save or update a command recipe |

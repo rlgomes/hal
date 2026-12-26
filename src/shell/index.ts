@@ -56,6 +56,7 @@ import {
   formatRecipeCompletionMessage
 } from '../recipes'
 import { ShellHistory } from './history'
+import { appendHalMessage } from './messages'
 import {
   OSC_11_QUERY,
   Spinner,
@@ -90,6 +91,7 @@ import {
   SecurityConfig,
   ResolvedSecurityConfig,
   getSecurityConfig,
+  getMessagesConfig,
   getPersonalityConfig,
   updatePersonalityConfig,
   getMissingConfigOptions,
@@ -850,6 +852,26 @@ export class ShellSession implements InteractionHandler {
       sessionId: options.isolateConversation ? this.sessionId : undefined
     })
     this.spinner = new Spinner(this.statusBarPosition, this.transport)
+    if (!isMockLLM() || process.env.HAL_LOG_MESSAGES === '1') {
+      this.spinner.setMessageLogHandler((entry) => {
+        try {
+          const retentionHours = getMessagesConfig(loadConfig(this.configPath)).retentionHours
+          appendHalMessage(
+            {
+              timestamp: new Date().toISOString(),
+              kind: entry.kind,
+              ...(entry.status ? { status: entry.status } : {}),
+              ...(entry.color ? { color: entry.color } : {}),
+              message: entry.message,
+              source: this.sessionId
+            },
+            { retentionHours }
+          )
+        } catch {
+          // Non-fatal message log failure
+        }
+      })
+    }
     this.spinner.setShortcutHint(this.shortcutBindings.join(' / ') || (typeof this.rawShortcut === 'string' ? this.rawShortcut : undefined))
     if (options.tabBarProvider) {
       this.spinner.setTabBarProvider(options.tabBarProvider)

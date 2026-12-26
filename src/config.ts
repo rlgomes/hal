@@ -359,6 +359,27 @@ export function getRoutinesConfig(config?: Config | RoutinesConfig): ResolvedRou
   }
 }
 
+export interface MessagesConfig {
+  retention_hours?: number
+  retentionHours?: number
+  [key: string]: unknown
+}
+
+export interface ResolvedMessagesConfig {
+  retentionHours: number
+}
+
+export function getMessagesConfig(config?: Config | MessagesConfig): ResolvedMessagesConfig {
+  const messages: MessagesConfig = (config && 'messages' in config ? ((config as Config).messages || {}) : (config as MessagesConfig || {}))
+  let retention = messages.retentionHours ?? messages.retention_hours
+  if (typeof retention !== 'number' || !Number.isFinite(retention) || retention < 0) {
+    retention = 24
+  }
+  return {
+    retentionHours: retention
+  }
+}
+
 export interface SessionStoreConfig {
   type?: string
   url?: string
@@ -780,6 +801,7 @@ export interface Config {
   security?: SecurityConfig
   diagnostics?: DiagnosticsConfig
   routines?: RoutinesConfig
+  messages?: MessagesConfig
   sessions?: SessionsConfig
   remotes?: Record<string, RemoteProfileConfig>
   personality?: PersonalityConfig
@@ -2178,6 +2200,7 @@ export function getEffectiveConfig(customPath?: string): Record<string, unknown>
     security: getSecurityConfig(config),
     diagnostics: getDiagnosticsConfig(config),
     routines: getRoutinesConfig(config),
+    messages: getMessagesConfig(config),
     sessions: getSessionsConfig(config),
     remotes: getRemotesConfig(config),
     personality: getPersonalityConfig(config)
