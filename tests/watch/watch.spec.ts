@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { Command } from 'commander'
 import * as fs from 'fs'
 import * as net from 'net'
@@ -494,6 +494,11 @@ describe('security watch sweep, logging, shell notification, and service', () =>
 
       const stopRes = stopWatchService(svcHalDir)
       expect(stopRes.stopped).toBe(true)
+      if (stopRes.pid) {
+        await vi.waitFor(() => {
+          expect(() => process.kill(stopRes.pid!, 0)).toThrow()
+        })
+      }
     } finally {
       fs.rmSync(svcHalDir, { recursive: true, force: true })
     }
