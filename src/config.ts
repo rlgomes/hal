@@ -85,6 +85,8 @@ export interface WatchSecurityConfig {
   ignoreLocalhostPrograms?: string[]
   ignored_port_programs?: string[]
   ignoredPortPrograms?: string[]
+  ignore_ephemeral_udp?: boolean
+  ignoreEphemeralUdp?: boolean
   ignored_fingerprints?: string[]
   ignoredFingerprints?: string[]
   watchers?: {
@@ -106,6 +108,7 @@ export interface ResolvedWatchSecurityConfig {
   ignoreLocalhost: boolean
   ignoreLocalhostPrograms: string[]
   ignoredPortPrograms: string[]
+  ignoreEphemeralUdp: boolean
   ignoredFingerprints: string[]
   watchers: {
     ports: boolean
@@ -213,11 +216,17 @@ function resolveWatchStringList(primary?: unknown, secondary?: unknown): string[
   return [...new Set(out)]
 }
 
+function resolveWatchBool(primary: unknown, secondary: unknown, defaultValue: boolean): boolean {
+  if (typeof primary === 'boolean') return primary
+  if (typeof secondary === 'boolean') return secondary
+  return defaultValue
+}
+
 export function getWatchSecurityConfig(config?: Config | SecurityConfig): ResolvedWatchSecurityConfig {
   const sec: SecurityConfig = (config && 'security' in config ? ((config as Config).security || {}) : (config as SecurityConfig || {}))
   const watch: WatchSecurityConfig = sec.watch || {}
   const enabled = sec.enabled !== false && watch.enabled !== false
-  const autoStartService = watch.autoStartService !== false && watch.auto_start_service !== false
+  const autoStartService = resolveWatchBool(watch.autoStartService, watch.auto_start_service, true)
   const rawInterval = watch.intervalSeconds ?? watch.interval_seconds
   const intervalSeconds = typeof rawInterval === 'number' && Number.isFinite(rawInterval) && rawInterval > 0
     ? Math.floor(rawInterval)
@@ -235,13 +244,14 @@ export function getWatchSecurityConfig(config?: Config | SecurityConfig): Resolv
       .filter((p): p is number => typeof p === 'number' && Number.isInteger(p) && p > 0 && p <= 65535)
   )]
 
-  const ignoreLocalhost = watch.ignoreLocalhost === true || watch.ignore_localhost === true
+  const ignoreLocalhost = resolveWatchBool(watch.ignoreLocalhost, watch.ignore_localhost, false)
   const hasCustomLocalPrograms = Array.isArray(watch.ignoreLocalhostPrograms) || Array.isArray(watch.ignore_localhost_programs)
   const ignoreLocalhostPrograms = hasCustomLocalPrograms
     ? resolveWatchStringList(watch.ignoreLocalhostPrograms, watch.ignore_localhost_programs)
     : [...DEFAULT_IGNORE_LOCALHOST_PROGRAMS]
 
   const ignoredPortPrograms = resolveWatchStringList(watch.ignoredPortPrograms, watch.ignored_port_programs)
+  const ignoreEphemeralUdp = resolveWatchBool(watch.ignoreEphemeralUdp, watch.ignore_ephemeral_udp, true)
   const ignoredFingerprints = resolveWatchStringList(watch.ignoredFingerprints, watch.ignored_fingerprints)
 
   const watchersCfg = watch.watchers || {}
@@ -256,6 +266,7 @@ export function getWatchSecurityConfig(config?: Config | SecurityConfig): Resolv
     ignoreLocalhost,
     ignoreLocalhostPrograms,
     ignoredPortPrograms,
+    ignoreEphemeralUdp,
     ignoredFingerprints,
     watchers: {
       ports: watchersCfg.ports !== false,

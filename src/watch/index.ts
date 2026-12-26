@@ -158,7 +158,8 @@ export async function runWatchSweep(options: WatchRunOptions = {}): Promise<Watc
         allowedPorts: watchConfig.allowedPorts,
         ignoreLocalhost: watchConfig.ignoreLocalhost,
         ignoreLocalhostPrograms: watchConfig.ignoreLocalhostPrograms,
-        ignoredPortPrograms: watchConfig.ignoredPortPrograms
+        ignoredPortPrograms: watchConfig.ignoredPortPrograms,
+        ignoreEphemeralUdp: watchConfig.ignoreEphemeralUdp
       },
       nowIso
     )
