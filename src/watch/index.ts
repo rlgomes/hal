@@ -110,6 +110,7 @@ export async function runWatchSweep(options: WatchRunOptions = {}): Promise<Watc
     runner: options.runner,
     platform: options.platform,
     homeDir: options.homeDir,
+    halDir,
     now: nowFn,
     allowedPorts: watchConfig.allowedPorts,
     ignoreLocalhost: watchConfig.ignoreLocalhost,
@@ -165,15 +166,6 @@ export async function runWatchSweep(options: WatchRunOptions = {}): Promise<Watc
     )
     if (portEvents.length > 0) {
       rawEvents.push(...portEvents)
-      const existingKeys = new Set(baseline.ports.map(p => `${p.proto}:${p.address}:${p.port}:${p.process}`))
-      for (const p of currentPorts) {
-        const key = `${p.proto}:${p.address}:${p.port}:${p.process}`
-        if (!existingKeys.has(key)) {
-          baseline.ports.push(p)
-          existingKeys.add(key)
-        }
-      }
-      baselineDirty = true
     }
   }
 
@@ -182,15 +174,6 @@ export async function runWatchSweep(options: WatchRunOptions = {}): Promise<Watc
     const persistenceEvents = diffPersistenceBaseline(currentPersistence, baseline.persistence, nowIso)
     if (persistenceEvents.length > 0) {
       rawEvents.push(...persistenceEvents)
-      const existingKeys = new Set(baseline.persistence.map(p => `${p.kind}:${p.target}:${p.hash}`))
-      for (const entry of currentPersistence) {
-        const key = `${entry.kind}:${entry.target}:${entry.hash}`
-        if (!existingKeys.has(key)) {
-          baseline.persistence.push(entry)
-          existingKeys.add(key)
-        }
-      }
-      baselineDirty = true
     }
   }
 

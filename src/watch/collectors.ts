@@ -24,6 +24,7 @@ export interface CollectorContext {
   runner?: WatchCommandRunner
   platform?: NodeJS.Platform
   homeDir?: string
+  halDir?: string
   now?: () => Date
   allowedPorts?: number[]
   ignoreLocalhost?: boolean
@@ -110,7 +111,7 @@ function resolveInterpreterProgram(
       return `${processName}:${args[i + 1]}`
     }
     if (arg === '-c' || arg === '-e') {
-      return processName
+      return `${processName}:inline`
     }
     if (arg.startsWith('-')) continue
     const base = path.basename(arg)
@@ -152,15 +153,19 @@ export function parseSsOutput(stdout: string, ctx: CollectorContext = {}): PortE
   return entries
 }
 
-export function parseLsofOutput(stdout: string): PortEntry[] {
+export function parseLsofOutput(stdout: string, ctx: CollectorContext = {}): PortEntry[] {
   const entries: PortEntry[] = []
   const seen = new Set<string>()
+  const readCmdline = ctx.readProcessCmdline ?? (ctx.runner ? (() => null) : defaultReadProcessCmdline)
   for (const rawLine of stdout.split('\n')) {
     const line = rawLine.trim()
     if (!line || line.startsWith('COMMAND')) continue
     const parts = line.split(/\s+/)
     if (parts.length < 9) continue
-    const processName = parts[0]
+    const rawProcessName = parts[0]
+    const parsedPid = parseInt(parts[1], 10)
+    const pid = Number.isInteger(parsedPid) && parsedPid > 0 ? parsedPid : undefined
+    const processName = resolveInterpreterProgram(rawProcessName, pid, readCmdline)
     const proto = parts[7]?.toLowerCase().includes('udp') ? 'udp' : 'tcp'
     const nameField = parts.slice(8).join(' ')
     const parsed = parseAddressPort(nameField)
@@ -192,7 +197,7 @@ export function collectPortsSnapshot(ctx: CollectorContext = {}): PortEntry[] {
 
   const lsofRes = runner('lsof', ['-i', '-P', '-n', '-sTCP:LISTEN'])
   if (lsofRes.status === 0 && lsofRes.stdout.trim()) {
-    return parseLsofOutput(lsofRes.stdout)
+    return parseLsofOutput(lsofRes.stdout, ctx)
   }
 
   return []
@@ -458,6 +463,53 @@ export function collectPersistenceSnapshot(ctx: CollectorContext = {}): Persiste
       }
     } catch {
       // Ignore unreadable directory
+    }
+  }
+
+  const addFilePersistence = (kind: PersistenceEntry['kind'], filePath: string, summary: string) => {
+    if (!fs.existsSync(filePath)) return
+    try {
+      const content = fs.readFileSync(filePath, 'utf8')
+      entries.push({
+        kind,
+        target: filePath,
+        hash: sha256Short(content),
+        summary
+      })
+    } catch {
+      // Ignore unreadable file
+    }
+  }
+
+  for (const rcFile of ['.bashrc', '.bash_profile', '.zshrc', '.zprofile', '.profile']) {
+    addFilePersistence('shell_rc', path.join(homeDir, rcFile), rcFile)
+  }
+
+  addFilePersistence('ssh_rc', path.join(homeDir, '.ssh', 'rc'), '.ssh/rc')
+
+  const autostartDir = path.join(homeDir, '.config', 'autostart')
+  if (fs.existsSync(autostartDir)) {
+    try {
+      for (const file of fs.readdirSync(autostartDir)) {
+        if (!file.endsWith('.desktop')) continue
+        addFilePersistence('autostart', path.join(autostartDir, file), file)
+      }
+    } catch {
+      // Ignore unreadable autostart directory
+    }
+  }
+
+  const halPersistenceDir = ctx.halDir || path.join(homeDir, '.hal')
+  addFilePersistence('hal_persistence', path.join(halPersistenceDir, 'recipes.yaml'), 'recipes.yaml')
+  const routinesDir = path.join(halPersistenceDir, 'routines')
+  if (fs.existsSync(routinesDir)) {
+    try {
+      for (const file of fs.readdirSync(routinesDir)) {
+        if (!file.endsWith('.md')) continue
+        addFilePersistence('hal_persistence', path.join(routinesDir, file), `routines/${file}`)
+      }
+    } catch {
+      // Ignore unreadable routines directory
     }
   }
 
