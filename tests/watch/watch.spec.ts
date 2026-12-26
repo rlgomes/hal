@@ -433,9 +433,11 @@ describe('security watch sweep, logging, shell notification, and service', () =>
     const logsSpy = [] as string[]
     const origLog = console.log
     console.log = (...args: unknown[]) => { logsSpy.push(args.map(String).join(' ')) }
-    const origHalDir = process.env.HAL_CONFIG_DIR
+    const origHalDir = process.env.HAL_CONFIG
+    const origHalConfigFile = process.env.HAL_CONFIG_FILE
     const cliHalDir = makeTempDir('hal-watch-cli-')
-    process.env.HAL_CONFIG_DIR = cliHalDir
+    process.env.HAL_CONFIG = cliHalDir
+    process.env.HAL_CONFIG_FILE = path.join(cliHalDir, 'config.yaml')
     try {
       await program.parseAsync(['node', 'hal', 'security', 'status', '--json'])
       await program.parseAsync(['node', 'hal', 'security', 'status'])
@@ -460,8 +462,10 @@ describe('security watch sweep, logging, shell notification, and service', () =>
       expect(logsSpy.length).toBeGreaterThan(5)
     } finally {
       console.log = origLog
-      if (origHalDir === undefined) delete process.env.HAL_CONFIG_DIR
-      else process.env.HAL_CONFIG_DIR = origHalDir
+      if (origHalDir === undefined) delete process.env.HAL_CONFIG
+      else process.env.HAL_CONFIG = origHalDir
+      if (origHalConfigFile === undefined) delete process.env.HAL_CONFIG_FILE
+      else process.env.HAL_CONFIG_FILE = origHalConfigFile
       fs.rmSync(cliHalDir, { recursive: true, force: true })
     }
   })
