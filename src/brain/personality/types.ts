@@ -36,6 +36,13 @@ export type WatchEventType =
   | 'long_command_failure'
   | 'tests_passed'
   | 'build_passed'
+  | 'git_commit'
+  | 'git_push'
+  | 'git_merge_rebase'
+  | 'package_install'
+  | 'container_action'
+  | 'repeated_command'
+  | 'repeated_workflow'
 
 export interface WatchEvent {
   type: WatchEventType
@@ -43,6 +50,8 @@ export interface WatchEvent {
   exitCode: number
   durationMs: number
   failureStreak: number
+  repeatCount?: number
+  sequence?: string[]
 }
 
 export type CommentaryStyle = 'tars' | 'hal9000' | 'mentor' | 'sarcastic' | 'warm' | 'default'

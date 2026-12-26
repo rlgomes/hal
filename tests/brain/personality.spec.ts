@@ -20,6 +20,7 @@ import {
   classifyWatchEvent,
   generateWatchCommentary,
   sanitizeCommentaryLine,
+  RepetitionDetector,
   PERSONALITY_PRESETS
 } from '../../src/brain/personality'
 import {
@@ -335,6 +336,56 @@ describe('Personality System', () => {
       expect(classifyWatchEvent('sleep 20', 1, 20_000, 1)?.type).toBe('long_command_failure')
       expect(classifyWatchEvent('npm test', 0, 2_000, 0)?.type).toBe('tests_passed')
       expect(classifyWatchEvent('npm run build', 0, 1_000, 0)?.type).toBe('build_passed')
+      expect(classifyWatchEvent('git commit -m "feat: add x"', 0, 200, 0)?.type).toBe('git_commit')
+      expect(classifyWatchEvent('git push origin main', 0, 500, 0)?.type).toBe('git_push')
+      expect(classifyWatchEvent('git rebase main', 0, 300, 0)?.type).toBe('git_merge_rebase')
+      expect(classifyWatchEvent('npm install vitest', 0, 3_000, 0)?.type).toBe('package_install')
+      expect(classifyWatchEvent('docker compose up -d', 0, 1_000, 0)?.type).toBe('container_action')
+    })
+
+    it('detects repeated commands and multi-step workflows for automation hints', () => {
+      const detector = new RepetitionDetector({ suggestionCooldownMs: 60_000 })
+
+      // Trivial and failed commands do not trigger repetition
+      expect(detector.record('ls -la', 0, 1000)).toBeNull()
+      expect(detector.record('ls -la', 0, 2000)).toBeNull()
+      expect(detector.record('ls -la', 0, 3000)).toBeNull()
+      expect(detector.record('npm run lint', 1, 4000)).toBeNull()
+
+      // Single command repeated 3 times triggers repeated_command once, then respects cooldown
+      expect(detector.record('npm run lint', 0, 5000)).toBeNull()
+      expect(detector.record('npm run lint', 0, 6000)).toBeNull()
+      const singleHit = detector.record('npm run lint', 0, 7000)
+      expect(singleHit?.type).toBe('repeated_command')
+      expect(singleHit?.repeatCount).toBe(3)
+      expect(detector.record('npm run lint', 0, 8000)).toBeNull()
+      // Fires again after cooldown expires
+      expect(detector.record('npm run lint', 0, 70_000)?.type).toBe('repeated_command')
+
+      // Complex command triggers after 2 runs
+      const complexCmd = 'rsync -avz ./dist user@server:/var/www/app'
+      expect(detector.record(complexCmd, 0, 71_000)).toBeNull()
+      const complexHit = detector.record(complexCmd, 0, 72_000)
+      expect(complexHit?.type).toBe('repeated_command')
+      expect(complexHit?.repeatCount).toBe(2)
+
+      // Multi-step workflow (normalizing commit message arguments)
+      const wfDetector = new RepetitionDetector()
+      expect(wfDetector.record('git add .', 0, 1000)).toBeNull()
+      expect(wfDetector.record('git commit -m "first"', 0, 2000)).toBeNull()
+      expect(wfDetector.record('git add .', 0, 4000)).toBeNull()
+      const wfHit = wfDetector.record('git commit -m "second"', 0, 5000)
+      expect(wfHit?.type).toBe('repeated_workflow')
+      expect(wfHit?.repeatCount).toBe(2)
+      expect(wfHit?.sequence).toEqual(['git add .', 'git commit -m "second"'])
+
+      const tars = resolvePersonality({ preset: 'tars' })
+      expect(generateWatchCommentary(wfHit!, tars, () => 0)).toContain('recipe')
+      const prompt = buildContextualCommentaryPrompt(wfHit!, tars)
+      expect(prompt).toContain('Event: repeated_workflow')
+      expect(prompt).toContain('Repeat count: 2')
+      expect(prompt).toContain('Repeated sequence: git add . -> git commit -m "second"')
+      expect(prompt).toContain('automating it as a Hal recipe')
     })
 
     it('generates archetype-calibrated commentary and respects off/unix_purist silence', () => {

@@ -21,6 +21,15 @@ export type {
   WatchEvent
 } from './types'
 export {
+  RepetitionDetector,
+  isTrivialCommand,
+  normalizeCommandForRepetition
+} from './repetition'
+export type {
+  RepetitionDetectorOptions,
+  RepetitionEntry
+} from './repetition'
+export {
   PERSONALITY_PRESETS,
   isPersonalityPreset
 } from './presets'
@@ -161,6 +170,11 @@ const DESTRUCTIVE_CMD_REGEX = /(?:\brm\s+-[a-z]*r[a-z]*f|\brm\s+-[a-z]*f[a-z]*r|
 const SUDO_CMD_REGEX = /^\s*sudo\b/i
 const TEST_CMD_REGEX = /\b(?:npm\s+(?:run\s+)?test|vitest|jest|pytest|cargo\s+test|go\s+test|mocha)\b/i
 const BUILD_CMD_REGEX = /\b(?:npm\s+run\s+build|cargo\s+build|tsc\b|make\b|vite\s+build)\b/i
+const GIT_COMMIT_REGEX = /\bgit\s+commit\b/i
+const GIT_PUSH_REGEX = /\bgit\s+push\b/i
+const GIT_MERGE_REBASE_REGEX = /\bgit\s+(?:merge|rebase|cherry-pick)\b/i
+const PACKAGE_INSTALL_REGEX = /\b(?:npm\s+(?:install|i|ci)|pnpm\s+(?:install|add)|yarn\s+(?:install|add)|pip3?\s+install|brew\s+install|apt(?:-get)?\s+install)\b/i
+const CONTAINER_CMD_REGEX = /\b(?:docker(?:\s+compose)?|docker-compose|podman|kubectl)\b/i
 
 export function classifyWatchEvent(
   command: string,
@@ -192,11 +206,26 @@ export function classifyWatchEvent(
       failureStreak
     }
   }
+  if (exitCode === 0 && PACKAGE_INSTALL_REGEX.test(trimmed)) {
+    return { type: 'package_install', command: trimmed, exitCode, durationMs, failureStreak }
+  }
   if (exitCode === 0 && TEST_CMD_REGEX.test(trimmed)) {
     return { type: 'tests_passed', command: trimmed, exitCode, durationMs, failureStreak }
   }
   if (exitCode === 0 && BUILD_CMD_REGEX.test(trimmed)) {
     return { type: 'build_passed', command: trimmed, exitCode, durationMs, failureStreak }
+  }
+  if (exitCode === 0 && GIT_COMMIT_REGEX.test(trimmed)) {
+    return { type: 'git_commit', command: trimmed, exitCode, durationMs, failureStreak }
+  }
+  if (exitCode === 0 && GIT_PUSH_REGEX.test(trimmed)) {
+    return { type: 'git_push', command: trimmed, exitCode, durationMs, failureStreak }
+  }
+  if (exitCode === 0 && GIT_MERGE_REBASE_REGEX.test(trimmed)) {
+    return { type: 'git_merge_rebase', command: trimmed, exitCode, durationMs, failureStreak }
+  }
+  if (exitCode === 0 && CONTAINER_CMD_REGEX.test(trimmed)) {
+    return { type: 'container_action', command: trimmed, exitCode, durationMs, failureStreak }
   }
 
   return null
@@ -258,6 +287,15 @@ export function buildContextualCommentaryMessages(
     `Duration: ${durationSec}s`,
     `Consecutive failures: ${event.failureStreak}`
   ]
+  if (event.repeatCount && event.repeatCount > 1) {
+    userLines.push(`Repeat count: ${event.repeatCount}`)
+  }
+  if (event.sequence && event.sequence.length > 0) {
+    userLines.push(`Repeated sequence: ${event.sequence.join(' -> ')}`)
+  }
+  if (event.type === 'repeated_command' || event.type === 'repeated_workflow') {
+    userLines.push('Goal: Comment in-character on the repetition and concisely suggest automating it as a Hal recipe (press ^Space) or routine.')
+  }
   if (options?.seedQuip) {
     userLines.push(`Example tone/quip inspiration (reword or riff on this, do not copy verbatim): ${options.seedQuip}`)
   }
