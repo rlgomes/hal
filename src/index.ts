@@ -103,6 +103,54 @@ program
   })
 
 program
+  .command('messages')
+  .description('View or clear Hal status-bar messages and state changes')
+  .option('-n, --lines <count>', 'Maximum number of recent entries to show', '50')
+  .option('-k, --kind <kind>', 'Filter by kind (message, state, alert)')
+  .option('--clear', 'Clear logged Hal messages')
+  .option('--older-than <hours>', 'Only clear entries older than specified hours')
+  .option('--json', 'Output machine-readable JSON')
+  .action(async (cmdOptions: { lines?: string, kind?: string, clear?: boolean, olderThan?: string, json?: boolean }) => {
+    const { getMessagesConfig, loadConfig } = await import('./config')
+    const { clearHalMessages, readHalMessages } = await import('./shell/messages')
+    const retentionHours = getMessagesConfig(loadConfig()).retentionHours
+
+    if (cmdOptions.clear || cmdOptions.olderThan !== undefined) {
+      const olderThanHours = cmdOptions.olderThan !== undefined ? Number(cmdOptions.olderThan) : undefined
+      const res = clearHalMessages({
+        olderThanHours: olderThanHours !== undefined && Number.isFinite(olderThanHours) ? olderThanHours : undefined
+      })
+      if (cmdOptions.json) {
+        console.log(JSON.stringify(res, null, 2))
+        return
+      }
+      console.log(chalk.green(`Cleared ${res.removed} message(s) (${res.remaining} remaining).`))
+      return
+    }
+
+    const limit = Math.max(1, parseInt(String(cmdOptions.lines ?? '50'), 10) || 50)
+    const kind = cmdOptions.kind === 'message' || cmdOptions.kind === 'state' || cmdOptions.kind === 'alert'
+      ? cmdOptions.kind
+      : undefined
+    const entries = readHalMessages({ retentionHours, kind, limit })
+    if (cmdOptions.json) {
+      console.log(JSON.stringify(entries, null, 2))
+      return
+    }
+    if (entries.length === 0) {
+      console.log(chalk.gray(`No Hal messages recorded in the last ${retentionHours}h.`))
+      return
+    }
+    for (const entry of entries) {
+      const tag = entry.kind === 'state'
+        ? chalk.cyan(`[${entry.status || 'state'}]`)
+        : chalk.yellow(`[${entry.kind}]`)
+      const src = entry.source ? chalk.gray(` (${entry.source})`) : ''
+      console.log(`${chalk.gray(entry.timestamp)} ${tag} ${entry.message}${src}`)
+    }
+  })
+
+program
   .command('allow [command]')
   .description('Manage allowed auto-run commands')
   .option('-l, --list', 'List allowed commands')

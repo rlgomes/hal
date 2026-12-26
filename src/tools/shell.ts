@@ -1,5 +1,7 @@
 import { tool } from '@langchain/core/tools'
 import { z } from 'zod'
+import { getMessagesConfig, loadConfig } from '../config'
+import { clearHalMessages, readHalMessages } from '../shell/messages'
 import type { ToolContext } from './index'
 
 export interface ShellControlHandler {
@@ -156,6 +158,38 @@ export function getShellControlTools(context: ToolContext) {
     }
   )
 
+  const halMessagesTool = tool(
+    async ({
+      action = 'read',
+      kind,
+      limit = 50,
+      olderThanHours
+    }: {
+      action?: 'read' | 'clear'
+      kind?: 'message' | 'state' | 'alert'
+      limit?: number
+      olderThanHours?: number
+    }) => {
+      const retentionHours = getMessagesConfig(loadConfig(context.configPath)).retentionHours
+      if (action === 'clear') {
+        const res = clearHalMessages({ olderThanHours })
+        return JSON.stringify({ ...res, retentionHours }, null, 2)
+      }
+      const entries = readHalMessages({ retentionHours, kind, limit })
+      return JSON.stringify({ retentionHours, count: entries.length, entries }, null, 2)
+    },
+    {
+      name: 'hal_messages',
+      description: 'Read or clear logged Hal status-bar messages and state changes (equivalent to hal messages).',
+      schema: z.object({
+        action: z.enum(['read', 'clear']).optional().describe('Whether to read or clear logged messages (default: read)'),
+        kind: z.enum(['message', 'state', 'alert']).optional().describe('Optional filter by entry kind'),
+        limit: z.number().int().positive().optional().describe('Maximum number of entries to return (default: 50)'),
+        olderThanHours: z.number().nonnegative().optional().describe('When action is "clear", only remove entries older than this many hours')
+      })
+    }
+  )
+
   return [
     clearChatTool,
     reloadHalTool,
@@ -164,6 +198,7 @@ export function getShellControlTools(context: ToolContext) {
     showHelpTool,
     updateHalTool,
     notifyBannerTool,
-    setStatusBarPositionTool
+    setStatusBarPositionTool,
+    halMessagesTool
   ]
 }

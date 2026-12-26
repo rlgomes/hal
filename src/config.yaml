@@ -152,6 +152,10 @@ routines:
 #   verbosity: 40     # 0 - 100
 #   warmth: 50        # 0 - 100
 
+# Hal status-bar messages and state change log
+# messages:
+#   retention_hours: 24 # Hours to retain messages/state changes (0 = keep forever)
+
 # Remote SSH host profiles for connecting to remote Hal daemons
 # remotes:
 #   prod:
