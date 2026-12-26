@@ -227,7 +227,7 @@ export function startCveService(options: {
   const entryScript = options.entryScript || process.argv[1]
   const child = spawn(
     process.execPath,
-    [entryScript, 'security', 'cve', 'service', 'run'],
+    [entryScript, 'security', 'cve', 'run'],
     {
       detached: true,
       stdio: ['ignore', outFd, outFd],

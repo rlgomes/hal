@@ -88,16 +88,16 @@ describe('CVE CLI Commands', () => {
     expect(logs.join('\n')).toContain('was not in the ignored list')
 
     logs = []
-    await program.parseAsync(['node', 'hal', 'security', 'cve', 'service', 'status'])
+    await program.parseAsync(['node', 'hal', 'security', 'cve', 'status'])
     expect(logs.join('\n')).toContain('Hal CVE Background Service')
 
     logs = []
-    await program.parseAsync(['node', 'hal', 'security', 'cve', 'service', 'status', '--json'])
+    await program.parseAsync(['node', 'hal', 'security', 'cve', 'status', '--json'])
     const parsedSvc = JSON.parse(logs.join('\n'))
     expect(parsedSvc.running).toBe(false)
 
     logs = []
-    await program.parseAsync(['node', 'hal', 'security', 'cve', 'service', 'stop'])
+    await program.parseAsync(['node', 'hal', 'security', 'cve', 'stop'])
     expect(logs.join('\n')).toContain('not running')
   })
 
@@ -191,11 +191,11 @@ exit 1
     process.argv[1] = stubEntry
     try {
       logs = []
-      await program.parseAsync(['node', 'hal', 'security', 'cve', 'service', 'start'])
+      await program.parseAsync(['node', 'hal', 'security', 'cve', 'start'])
       expect(logs.join('\n')).toContain('Started CVE background service')
 
       logs = []
-      await program.parseAsync(['node', 'hal', 'security', 'cve', 'service', 'stop'])
+      await program.parseAsync(['node', 'hal', 'security', 'cve', 'stop'])
       expect(logs.join('\n')).toContain('Stopped CVE background service')
     } finally {
       process.argv[1] = origArgv1
