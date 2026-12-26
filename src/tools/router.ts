@@ -59,6 +59,7 @@ const SECURITY_TOOLS = new Set([
   'list_workspace_cves',
   'ignore_cve',
   'cve_service_control',
+  'security_status',
   'security_watch_control',
   'security_watch_logs',
   'security_watch_baseline',
