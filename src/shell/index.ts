@@ -42,6 +42,7 @@ import { HumanMessage, SystemMessage } from '@langchain/core/messages'
 import {
   buildContextualCommentaryMessages,
   classifyWatchEvent,
+  RepetitionDetector,
   generateWatchCommentary,
   getCommentaryCooldownMs,
   isCommentaryLevel,
@@ -727,6 +728,7 @@ export class ShellSession implements InteractionHandler {
   private lastCommandStartMs = 0
   private consecutiveFailureCount = 0
   private lastCommentaryAtMs = 0
+  private readonly repetitionDetector = new RepetitionDetector()
 
   private exitHandler = () => {
     this.cleanup()
@@ -2685,6 +2687,8 @@ export class ShellSession implements InteractionHandler {
     const personality = getPersonalityConfig(loadConfig())
     const cooldownMs = getCommentaryCooldownMs(personality.commentary)
 
+    const repetitionEvent = this.repetitionDetector.record(command, exitCode, now)
+
     if (!this.isActive || this.isProcessing || this.waitingForCommandConfirm || this.waitingForSecurityConfirm || this.activeInteractionPrompt || this.spinner.isShowingResponse() || this.isPromptMode) {
       return
     }
@@ -2692,7 +2696,7 @@ export class ShellSession implements InteractionHandler {
       return
     }
 
-    const event = classifyWatchEvent(command, exitCode, durationMs, this.consecutiveFailureCount)
+    const event = repetitionEvent || classifyWatchEvent(command, exitCode, durationMs, this.consecutiveFailureCount)
     if (!event) {
       return
     }
@@ -2703,7 +2707,9 @@ export class ShellSession implements InteractionHandler {
     }
 
     this.lastCommentaryAtMs = now
-    const color = exitCode !== 0 ? 'orange' : 'green'
+    const isRepetition = event.type === 'repeated_command' || event.type === 'repeated_workflow'
+    const color = exitCode !== 0 ? 'orange' : (isRepetition ? 'yellow' : 'green')
+    const ttlMs = isRepetition ? 11000 : 8000
 
     if (!isMockLLM() && this.brain?.llm) {
       void this.getScreenText({ maxLines: 20 })
@@ -2727,20 +2733,20 @@ export class ShellSession implements InteractionHandler {
           if (!this.isActive || this.isProcessing || this.isPromptMode || this.spinner.isShowingResponse()) {
             return
           }
-          this.spinner.say(contextual || fallbackQuip, { color, ttlMs: 8000 })
+          this.spinner.say(contextual || fallbackQuip, { color, ttlMs })
         })
         .catch(() => {
           if (!this.isActive || this.isProcessing || this.isPromptMode || this.spinner.isShowingResponse()) {
             return
           }
-          this.spinner.say(fallbackQuip, { color, ttlMs: 8000 })
+          this.spinner.say(fallbackQuip, { color, ttlMs })
         })
       return
     }
 
     this.spinner.say(fallbackQuip, {
       color,
-      ttlMs: 8000
+      ttlMs
     })
   }
 
