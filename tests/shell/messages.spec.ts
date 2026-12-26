@@ -10,6 +10,7 @@ import {
   readHalMessages
 } from '../../src/shell/messages'
 import { Spinner } from '../../src/shell/spinner'
+import { ShellSession } from '../../src/shell'
 import { TerminalTransport } from '../../src/shell/transport'
 import { getShellControlTools } from '../../src/tools/shell'
 import { selectToolsForInput } from '../../src/tools/router'
@@ -76,9 +77,23 @@ describe('Hal Messages & State Log', () => {
     const pruned = pruneHalMessages(1, { logPath, nowMs: now })
     expect(pruned).toBe(1)
 
+    // Append malformed line + older entry, then test olderThanHours and limit
+    fs.appendFileSync(logPath, 'not-valid-json\n', 'utf8')
+    appendHalMessage({ timestamp: new Date(now - 5 * 3600 * 1000).toISOString(), kind: 'alert', message: 'older-alert' }, { logPath, retentionHours: 24, nowMs: now })
+    appendHalMessage({ timestamp: new Date(now).toISOString(), kind: 'message', message: 'newest-msg' }, { logPath, retentionHours: 24, nowMs: now })
+
+    const limited = readHalMessages({ logPath, retentionHours: 0, limit: 2 })
+    expect(limited.map(e => e.message)).toEqual(['older-alert', 'newest-msg'])
+
+    const partialClear = clearHalMessages({ logPath, olderThanHours: 3, nowMs: now })
+    expect(partialClear.removed).toBe(1)
+    expect(partialClear.remaining).toBe(2)
+
     const cleared = clearHalMessages({ logPath })
-    expect(cleared).toEqual({ removed: 1, remaining: 0 })
+    expect(cleared).toEqual({ removed: 2, remaining: 0 })
     expect(readHalMessages({ logPath, retentionHours: 24, nowMs: now })).toEqual([])
+    expect(clearHalMessages({ logPath: path.join(tmpDir, 'missing.jsonl') })).toEqual({ removed: 0, remaining: 0 })
+    expect(pruneHalMessages(24, { logPath: path.join(tmpDir, 'missing.jsonl') })).toBe(0)
   })
 
   it('captures Spinner say() messages and deduplicated state transitions', () => {
@@ -92,16 +107,42 @@ describe('Hal Messages & State Log', () => {
     spinner.idle()
     spinner.running('npm test')
     spinner.say('Tests passed.', { color: 'green', ttlMs: 0 })
+    spinner.say('   ', { ttlMs: 0 })
     spinner.error('Command failed')
     spinner.idle(true)
+    spinner.start('Thinking deeply')
+    spinner.waiting('Waiting for input', true)
 
     expect(captured).toEqual([
       { kind: 'state', status: 'Watching', message: 'Watching' },
       { kind: 'state', status: 'Working', message: "Running 'npm test'" },
       { kind: 'message', status: undefined, message: 'Tests passed.' },
       { kind: 'state', status: 'Failed', message: 'Command failed' },
-      { kind: 'state', status: 'Watching', message: 'Watching' }
+      { kind: 'state', status: 'Watching', message: 'Watching' },
+      { kind: 'state', status: 'Thinking', message: 'Thinking deeply' },
+      { kind: 'state', status: 'Waiting', message: 'Waiting for input' }
     ])
+  })
+
+  it('logs spinner messages from ShellSession when HAL_LOG_MESSAGES=1', () => {
+    const prevLogFlag = process.env.HAL_LOG_MESSAGES
+    process.env.HAL_LOG_MESSAGES = '1'
+    const session = new ShellSession({
+      cwd: tmpDir,
+      transport: makeNullTransport(),
+      managed: true
+    })
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const raw = session as any
+      raw.spinner.say('Session banner test', { color: 'green', ttlMs: 0 })
+      const entries = readHalMessages({ logPath, retentionHours: 24 })
+      expect(entries.some(e => e.message === 'Session banner test')).toBe(true)
+    } finally {
+      session.terminate()
+      if (prevLogFlag === undefined) delete process.env.HAL_LOG_MESSAGES
+      else process.env.HAL_LOG_MESSAGES = prevLogFlag
+    }
   })
 
   it('exposes hal_messages tool and routes message-log intents cleanly', async () => {
