@@ -1598,9 +1598,18 @@ export function isReadOnlyCommand(command: string): boolean {
     return false
   }
 
-  // Version or help queries are always read-only
-  if (tokens.length === 2 && (tokens[1] === '--help' || tokens[1] === '-h' || tokens[1] === '--version' || tokens[1] === '-v' || tokens[1] === '-V')) {
+  // Version or help queries for bare PATH commands (not local ./ or / paths) are read-only
+  if (
+    tokens.length === 2 &&
+    firstToken === baseCommand &&
+    (tokens[1] === '--help' || tokens[1] === '-h' || tokens[1] === '--version' || tokens[1] === '-v' || tokens[1] === '-V')
+  ) {
     return true
+  }
+
+  // Ripgrep / Silver Searcher: block preprocessor command execution flags
+  if (baseCommand === 'rg' || baseCommand === 'ag') {
+    return !/(?:^|\s)(?:--pre(?:=|\s|$)|--pre-glob(?:=|\s|$))/.test(trimmed)
   }
 
   // Find tool: check for destructive or command execution flags
@@ -1608,24 +1617,52 @@ export function isReadOnlyCommand(command: string): boolean {
     return !/(?:^|\s)(-delete|-exec|-execdir|-ok|-okdir)(?:\s|$)/.test(trimmed)
   }
 
-  // Sed tool: check for in-place file mutation
+  // Sed tool: check for in-place mutation, external script files, and GNU e/w commands
   if (baseCommand === 'sed') {
-    return !/(?:^|\s)(-i|--in-place)(?:\s|$)/.test(trimmed)
+    if (/(?:^|\s)(-i|--in-place|-f|--file)(?:\s|$|=)/.test(trimmed)) {
+      return false
+    }
+    // Block GNU sed 'e' (execute) flag on substitutions, standalone 'e' command, or 'w' (write file)
+    if (/(?:^|['";\s])(?:e(?:\s|$|['";])|w\s+[^\s'"]+)/.test(trimmed)) {
+      return false
+    }
+    if (/s([^a-zA-Z0-9\s])(?:\\.|(?!\1).)*\1(?:\\.|(?!\1).)*\1[a-zA-Z0-9]*e/.test(trimmed)) {
+      return false
+    }
+    return true
   }
 
-  // Awk tool: check for system execution or output redirection
+  // Awk tool: check for system execution, command pipes, file/network redirections, or external scripts
   if (baseCommand === 'awk' || baseCommand === 'gawk' || baseCommand === 'mawk' || baseCommand === 'nawk') {
-    return !/\b(system\s*\(|print\s+.*>)/.test(trimmed)
+    if (/(?:^|\s)(-f|--file)(?:\s|$|=)/.test(trimmed)) {
+      return false
+    }
+    return !/(?:\bsystem\s*\(|\b(?:print|printf)\b[^;\n]*(?:>>|>)|\|\s*getline\b|\bgetline\b[^;\n]*\||\|&|\/inet\/)/.test(trimmed)
   }
 
-  // Git tool: only allow read-only subcommands
+  // Git tool: only allow read-only subcommands without command-executing config/flags
   if (baseCommand === 'git') {
     const gitArgs = tokens.slice(1)
     let subCommand = ''
     for (let i = 0; i < gitArgs.length; i++) {
       const arg = gitArgs[i]
+      if (/^--(?:exec-path|upload-pack|receive-pack|config-env)(?:=|$)/.test(arg)) {
+        return false
+      }
       if (arg.startsWith('-')) {
-        if ((arg === '-C' || arg === '-c') && i + 1 < gitArgs.length) {
+        if (arg === '-c' && i + 1 < gitArgs.length) {
+          const cfgVal = gitArgs[i + 1].toLowerCase()
+          const dangerousGitConfig = /^(?:core\.(?:fsmonitor|sshcommand|editor)|diff\.external|merge\.tool|credential\.helper|alias\.|filter\.|remote\..*\.(?:uploadpack|receivepack)|uploadpack\.|receivepack\.)/
+          if (dangerousGitConfig.test(cfgVal)) {
+            return false
+          }
+          if (cfgVal.startsWith('core.pager=') && !/^core\.pager=(?:cat|less|more)$/.test(cfgVal)) {
+            return false
+          }
+          i++
+          continue
+        }
+        if (arg === '-C' && i + 1 < gitArgs.length) {
           i++
         }
         continue
