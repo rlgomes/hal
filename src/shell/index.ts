@@ -1392,24 +1392,26 @@ export class ShellSession implements InteractionHandler {
     return undefined
   }
 
-  private async restoreScreen(): Promise<void> {
-    const payload = `${this.restoredScreen}\x1b[0m\r\n`
+  private async restoreScreen(startupLine?: string): Promise<void> {
+    const trimmedRestored = this.restoredScreen.replace(/(?:\r?\n)+$/, '')
+    const payload = trimmedRestored
+      ? `${trimmedRestored}\x1b[0m\r\n${startupLine ? `${chalk.green(startupLine)}\r\n` : ''}`
+      : (startupLine ? `${chalk.green(startupLine)}\r\n` : '')
 
-    await new Promise<void>((resolve) => {
-      this.terminal.write(payload, resolve)
-    })
+    if (payload) {
+      await new Promise<void>((resolve) => {
+        this.terminal.write(payload, resolve)
+      })
+    }
     if (!this.isActive || !this.transport.isTTY) {
       this.pendingScrollbackLines = []
       return
     }
-    if (this.statusBarPosition === 'bottom') {
-      this.transport.write(payload)
-      return
-    }
-    if (this.pendingScrollbackLines.length > 0) {
+    if (this.pendingScrollbackLines.length > 0 && this.statusBarPosition === 'top' && this.scrollMode !== 'managed') {
       this.flushNativeScrollback()
       return
     }
+    this.pendingScrollbackLines = []
     const cursor = this.getPhysicalCursorPosition()
     const rendered = renderTerminalRows(
       this.terminal,
@@ -1421,7 +1423,15 @@ export class ShellSession implements InteractionHandler {
       this.getViewportColOffset(),
       this.viewportBounds?.cols
     )
-    this.transport.write(`${rendered}\x1b[${cursor.row};${cursor.col}H`)
+    const totalRows = this.transport.rows
+    const rowOffset = this.getViewportRowOffset()
+    const scrollRegionSeq = this.statusBarPosition === 'top'
+      ? `\x1b[${rowOffset + 1};${totalRows}r`
+      : `\x1b[1;${Math.max(1, totalRows - this.spinner.getBaseBarHeight())}r`
+    this.transport.write(`\x1b[?2026h\x1b[?25l${rendered}${scrollRegionSeq}\x1b[${cursor.row};${cursor.col}H`)
+    this.spinner.refresh()
+    const showCursor = this.ptyCursorHidden ? '' : '\x1b[?25h'
+    this.transport.write(`\x1b[${cursor.row};${cursor.col}H${showCursor}\x1b[?2026l`)
   }
 
   getCachedRunningCommand(): string | undefined {
@@ -2061,16 +2071,22 @@ export class ShellSession implements InteractionHandler {
     }
     const startupLine = `Starting Hal Shell [${this.sessionId}]... (${shortcutMsg.charAt(0).toUpperCase() + shortcutMsg.slice(1)} to ask AI)`
     if (this.restoredScreen) {
-      await this.restoreScreen()
+      await this.restoreScreen(startupLine)
       this.restoredScreen = ''
+      this.persistSessionState(false)
+    } else {
+      this.persistSessionState(false)
+      if (this.isActive) {
+        if (this.transport.isTTY) {
+          this.transport.write(`${chalk.green(startupLine)}\r\n`)
+        } else {
+          console.log(chalk.green(startupLine))
+        }
+      }
+      await new Promise<void>((resolve) => {
+        this.terminal.write(startupLine + '\r\n', resolve)
+      })
     }
-    this.persistSessionState(false)
-    if (this.isActive) {
-      console.log(chalk.green(startupLine))
-    }
-    await new Promise<void>((resolve) => {
-      this.terminal.write(startupLine + '\r\n', resolve)
-    })
     this.spinner.idle()
     if (this.isActive && !isMockLLM()) {
       const missing = getMissingConfigOptions()
