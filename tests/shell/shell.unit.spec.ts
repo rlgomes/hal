@@ -836,9 +836,10 @@ describe('ShellSession unit tests', () => {
     await new Promise<void>(resolve => server.listen(sockPath, resolve))
     raw.socketPath = sockPath
     raw.executeCommand('echo via-socket')
-    await new Promise(resolve => setTimeout(resolve, 40))
+    await vi.waitFor(() => {
+      expect(received.join('')).toContain('echo via-socket')
+    })
     server.close()
-    expect(received.join('')).toContain('echo via-socket')
 
     // Nonexistent socket falls back to spawnSync
     raw.socketPath = path.join(tmpDir, 'missing.sock')
@@ -957,9 +958,10 @@ describe('ShellSession unit tests', () => {
       await sendIpc(JSON.stringify({ type: 'command', command: 'echo ipc-cmd' }))
       await sendIpc(JSON.stringify({ type: 'unknown', value: 1 }))
       await sendIpc('echo raw-ipc')
-      await new Promise(resolve => setTimeout(resolve, 40))
-      expect(pty.write).toHaveBeenCalledWith('echo ipc-cmd\r')
-      expect(pty.write).toHaveBeenCalledWith('echo raw-ipc\r')
+      await vi.waitFor(() => {
+        expect(pty.write).toHaveBeenCalledWith('echo ipc-cmd\r')
+        expect(pty.write).toHaveBeenCalledWith('echo raw-ipc\r')
+      })
 
       // handleResize and attach with isTTY=true
       raw.handleResize(100, 30)
@@ -1210,8 +1212,9 @@ describe('ShellSession unit tests', () => {
 
     // App renders its prompt and goes idle -> drops back to Watching/green
     pty.emitData('agy> ')
-    await new Promise(resolve => setTimeout(resolve, 100))
-    expect(session.getTabStatus().color).toBe('green')
+    await vi.waitFor(() => {
+      expect(session.getTabStatus().color).toBe('green')
+    })
 
     // Detach and emit new visible output -> turns orange
     session.detach()
@@ -1238,8 +1241,9 @@ describe('ShellSession unit tests', () => {
 
     fgSpy.mockReturnValue(false)
     pty.emitData('\x1b]133;D;0\x07')
-    await new Promise(resolve => setTimeout(resolve, 100))
-    expect(session.getTabStatus().color).toBe('green')
+    await vi.waitFor(() => {
+      expect(session.getTabStatus().color).toBe('green')
+    })
 
     session.terminate()
   })
@@ -1858,7 +1862,7 @@ describe('ShellSession unit tests', () => {
 
       // 2. Active console selection: Ctrl+Shift+C copies selection via OSC 52 and clears selection
       pty.emitData('copyable console line\r\n')
-      await new Promise((r) => setTimeout(r, 20))
+      await new Promise<void>((resolve) => raw.terminal.write('', resolve))
       raw.selectionAnchor = { line: 0, col: 0 }
       raw.selectionEnd = { line: 0, col: 7 }
       raw.selectionDragged = true
