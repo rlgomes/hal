@@ -135,7 +135,7 @@ export function startWatchService(options: {
   fs.mkdirSync(path.dirname(logPath), { recursive: true })
   const outFd = fs.openSync(logPath, 'a')
 
-  const entryScript = options.entryScript || process.argv[1]
+  const entryScript = path.resolve(options.entryScript || process.argv[1])
   const child = spawn(
     process.execPath,
     [entryScript, 'security', 'watch', 'run'],
@@ -293,10 +293,17 @@ export function runWatchServiceLoop(options: {
     if (timer) clearTimeout(timer)
     const pidPath = getWatchServicePidPath(halDir)
     if (fs.existsSync(pidPath)) {
-      fs.unlinkSync(pidPath)
+      const recordedPid = parseInt(fs.readFileSync(pidPath, 'utf8').trim(), 10)
+      if (recordedPid === process.pid) {
+        fs.unlinkSync(pidPath)
+      }
     }
     appendServiceLog('Security watch service stopped.', halDir)
   }
+
+  process.on('SIGHUP', () => {
+    // Detached background service should survive terminal/session hangup
+  })
 
   process.on('SIGTERM', () => {
     shutdown()

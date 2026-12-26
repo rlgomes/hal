@@ -33,6 +33,7 @@ import {
   notifySessionCommandCompleted,
   watchCveStateChanges
 } from '../cve/service'
+import { ensureWatchServiceRunning } from '../watch/service'
 import {
   LLMOptions,
   isMockLLM
@@ -4014,14 +4015,18 @@ export class ShellSession implements InteractionHandler {
 
   private scheduleSecurityWatch(): void {
     if (isMockLLM() || process.env.HAL_DISABLE_SECURITY_WATCH === '1') return
-    void import('../watch/service').then(({ ensureWatchServiceRunning }) => {
-      ensureWatchServiceRunning({
+    try {
+      const res = ensureWatchServiceRunning({
         config: this.config,
+        configPath: this.configPath,
         socketPath: this.socketPath || undefined
       })
-    }).catch(() => {
+      if (!res.started && !res.alreadyRunning && res.message && !res.message.includes('disabled')) {
+        this.spinner.say(res.message, { color: 'orange', ttlMs: 10000 })
+      }
+    } catch {
       // Non-fatal background security watch startup
-    })
+    }
   }
 
   private refreshCveStatusBar(): void {

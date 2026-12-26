@@ -503,6 +503,13 @@ describe('security watch sweep, logging, shell notification, and service', () =>
       await new Promise(r => setTimeout(r, 50))
       handle.stop()
       expect(fs.existsSync(getWatchServicePidPath(loopHalDir))).toBe(false)
+
+      // Should not unlink service.pid if another PID owns it
+      const handle2 = runWatchServiceLoop({ halDir: loopHalDir })
+      await new Promise(r => setTimeout(r, 50))
+      fs.writeFileSync(getWatchServicePidPath(loopHalDir), '999998\n', 'utf8')
+      handle2.stop()
+      expect(fs.existsSync(getWatchServicePidPath(loopHalDir))).toBe(true)
     } finally {
       fs.rmSync(loopHalDir, { recursive: true, force: true })
     }
