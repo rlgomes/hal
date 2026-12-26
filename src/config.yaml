@@ -87,7 +87,8 @@ security:
   #     - hal
   #     - ssh
   #     - sshd
-  #   ignored_port_programs: []   # e.g. [chrome, firefox] to ignore ephemeral ports on any interface
+  #   ignored_port_programs: []   # e.g. [chrome, wsdd, udp:python3] to ignore ports by program or proto:program
+  #   ignore_ephemeral_udp: true  # ignore ephemeral UDP UNCONN sockets (port >= 32768)
   #   ignored_fingerprints: []
   #   watchers:
   #     ports: true

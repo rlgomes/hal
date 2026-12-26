@@ -28,6 +28,7 @@ export interface CollectorContext {
   allowedPorts?: number[]
   ignoreLocalhost?: boolean
   ignoreLocalhostPrograms?: string[]
+  readProcessCmdline?: (pid: number) => string | null
 }
 
 export function defaultWatchRunner(command: string, args: string[]): WatchCommandResult {
@@ -71,7 +72,7 @@ function parseAddressPort(raw: string): { address: string, port: number } | null
   const cleaned = raw.trim().replace(/\s+\(LISTEN\)$/i, '')
   const lastColon = cleaned.lastIndexOf(':')
   if (lastColon === -1) return null
-  const addrPart = cleaned.slice(0, lastColon).replace(/^\[|\]$/g, '')
+  const addrPart = cleaned.slice(0, lastColon).replace(/^\[/, '').replace(/\](?=%|$)/, '')
   const portStr = cleaned.slice(lastColon + 1)
   const port = parseInt(portStr, 10)
   if (!Number.isInteger(port) || port <= 0 || port > 65535) return null
@@ -81,9 +82,47 @@ function parseAddressPort(raw: string): { address: string, port: number } | null
   }
 }
 
-export function parseSsOutput(stdout: string): PortEntry[] {
+const INTERPRETER_PROCESS_RE = /^(?:python(?:\d+(?:\.\d+)*)?|node|nodejs|ruby|perl|php|sh|bash|zsh)$/i
+
+function defaultReadProcessCmdline(pid: number): string | null {
+  if (process.platform !== 'linux' || !Number.isInteger(pid) || pid <= 0) return null
+  try {
+    return fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8')
+  } catch {
+    return null
+  }
+}
+
+function resolveInterpreterProgram(
+  processName: string,
+  pid: number | undefined,
+  readCmdline: (pid: number) => string | null
+): string {
+  if (!pid || !INTERPRETER_PROCESS_RE.test(processName)) return processName
+  const raw = readCmdline(pid)
+  if (!raw) return processName
+  const args = raw.split('\0').filter(Boolean)
+  if (args.length < 2) return processName
+
+  for (let i = 1; i < args.length; i += 1) {
+    const arg = args[i]
+    if (arg === '-m' && args[i + 1]) {
+      return `${processName}:${args[i + 1]}`
+    }
+    if (arg === '-c' || arg === '-e') {
+      return processName
+    }
+    if (arg.startsWith('-')) continue
+    const base = path.basename(arg)
+    return base || processName
+  }
+  return processName
+}
+
+export function parseSsOutput(stdout: string, ctx: CollectorContext = {}): PortEntry[] {
   const entries: PortEntry[] = []
   const seen = new Set<string>()
+  const readCmdline = ctx.readProcessCmdline ?? (ctx.runner ? (() => null) : defaultReadProcessCmdline)
   for (const rawLine of stdout.split('\n')) {
     const line = rawLine.trim()
     if (!line || line.startsWith('Netid') || line.startsWith('State')) continue
@@ -95,8 +134,10 @@ export function parseSsOutput(stdout: string): PortEntry[] {
     const localCol = parts[4]
     const parsed = parseAddressPort(localCol)
     if (!parsed) continue
-    const procMatch = line.match(/users:\(\("([^"]+)"/)
-    const processName = procMatch ? procMatch[1] : 'unknown'
+    const procMatch = line.match(/users:\(\("([^"]+)"(?:,pid=(\d+))?/)
+    const rawProcessName = procMatch ? procMatch[1] : 'unknown'
+    const pid = procMatch?.[2] ? parseInt(procMatch[2], 10) : undefined
+    const processName = resolveInterpreterProgram(rawProcessName, pid, readCmdline)
     const key = `${proto}:${parsed.address}:${parsed.port}:${processName}`
     if (!seen.has(key)) {
       seen.add(key)
@@ -145,7 +186,7 @@ export function collectPortsSnapshot(ctx: CollectorContext = {}): PortEntry[] {
   if (platform === 'linux') {
     const ssRes = runner('ss', ['-tulnp'])
     if (ssRes.status === 0 && ssRes.stdout.trim()) {
-      return parseSsOutput(ssRes.stdout)
+      return parseSsOutput(ssRes.stdout, ctx)
     }
   }
 
@@ -165,11 +206,16 @@ export function isLoopbackAddress(address: string): boolean {
   return address === '127.0.0.1' || address === '::1' || address === 'localhost'
 }
 
+export function isEphemeralUdpPort(entry: PortEntry): boolean {
+  return entry.proto.toLowerCase() === 'udp' && entry.port >= 32768
+}
+
 export interface PortsDiffOptions {
   allowedPorts?: number[]
   ignoreLocalhost?: boolean
   ignoreLocalhostPrograms?: string[]
   ignoredPortPrograms?: string[]
+  ignoreEphemeralUdp?: boolean
 }
 
 export function diffPortsBaseline(
@@ -183,6 +229,7 @@ export function diffPortsBaseline(
     : allowedOrOptions
   const allowedSet = new Set(opts.allowedPorts || [])
   const ignoreLocalhost = opts.ignoreLocalhost === true
+  const ignoreEphemeralUdp = opts.ignoreEphemeralUdp === true
   const ignoredLocalPrograms = new Set((opts.ignoreLocalhostPrograms || []).map(p => p.toLowerCase()))
   const ignoredPortPrograms = new Set((opts.ignoredPortPrograms || []).map(p => p.toLowerCase()))
   const baselineKeys = new Set(baselinePorts.map(p => `${p.proto}:${p.address}:${p.port}:${p.process}`))
@@ -190,10 +237,12 @@ export function diffPortsBaseline(
 
   for (const entry of current) {
     if (allowedSet.has(entry.port)) continue
-    if (ignoredPortPrograms.has(entry.process.toLowerCase())) continue
+    if (ignoreEphemeralUdp && isEphemeralUdpPort(entry)) continue
+    const procLower = entry.process.toLowerCase()
+    if (ignoredPortPrograms.has(procLower) || ignoredPortPrograms.has(`${entry.proto.toLowerCase()}:${procLower}`)) continue
     if (isLoopbackAddress(entry.address)) {
       if (ignoreLocalhost) continue
-      if (ignoredLocalPrograms.has(entry.process.toLowerCase())) continue
+      if (ignoredLocalPrograms.has(procLower)) continue
     }
     const key = `${entry.proto}:${entry.address}:${entry.port}:${entry.process}`
     if (baselineKeys.has(key)) continue

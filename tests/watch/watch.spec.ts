@@ -75,6 +75,7 @@ describe('security watch config', () => {
     expect(custom.ignoredFingerprints).toEqual(['ports:tcp:127.0.0.1:3000:node'])
     expect(custom.watchers).toEqual({ ports: true, auth: false, persistence: true })
     expect(defaults.ignoreLocalhost).toBe(false)
+    expect(defaults.ignoreEphemeralUdp).toBe(true)
     expect(defaults.ignoreLocalhostPrograms).toContain('node-MainThread')
     expect(defaults.ignoreLocalhostPrograms).toContain('agy')
 
@@ -83,6 +84,7 @@ describe('security watch config', () => {
         watch: {
           auto_start_service: false,
           ignore_localhost: true,
+          ignore_ephemeral_udp: false,
           ignore_localhost_programs: ['custom-daemon']
         }
       }
@@ -90,6 +92,7 @@ describe('security watch config', () => {
     expect(defaults.autoStartService).toBe(true)
     expect(localCfg.autoStartService).toBe(false)
     expect(localCfg.ignoreLocalhost).toBe(true)
+    expect(localCfg.ignoreEphemeralUdp).toBe(false)
     expect(localCfg.ignoreLocalhostPrograms).toEqual(['custom-daemon'])
   })
 })
@@ -147,6 +150,43 @@ describe('security watch collectors', () => {
       { ignoredPortPrograms: ['chrome'] }
     )
     expect(chromeIgnored).toHaveLength(0)
+
+    const udpSsOut = [
+      'Netid State Recv-Q Send-Q Local Address:Port Peer Address:Port Process',
+      'udp UNCONN 0 0 0.0.0.0:51870 0.0.0.0:* users:(("python3",pid=501,fd=4))',
+      'udp UNCONN 0 0 [fe80::5785:ca94:5ba0:f33b]%wlp194s0:3702 [::]:* users:(("python3",pid=501,fd=5))',
+      'tcp LISTEN 0 128 0.0.0.0:8000 0.0.0.0:* users:(("python3",pid=502,fd=3))',
+      'tcp LISTEN 0 128 0.0.0.0:9000 0.0.0.0:* users:(("python3",pid=503,fd=3))'
+    ].join('\n')
+    const parsedUdpSs = parseSsOutput(udpSsOut, {
+      readProcessCmdline: (pid) => {
+        if (pid === 501) return 'python3\x00/usr/bin/wsdd\x00--shortlog\x00'
+        if (pid === 502) return 'python3\x00-m\x00http.server\x008000\x00'
+        if (pid === 503) return 'python3\x00-c\x00import socket\x00'
+        return null
+      }
+    })
+    expect(parsedUdpSs).toEqual([
+      { proto: 'udp', address: '0.0.0.0', port: 51870, process: 'wsdd' },
+      { proto: 'udp', address: 'fe80::5785:ca94:5ba0:f33b%wlp194s0', port: 3702, process: 'wsdd' },
+      { proto: 'tcp', address: '0.0.0.0', port: 8000, process: 'python3:http.server' },
+      { proto: 'tcp', address: '0.0.0.0', port: 9000, process: 'python3' }
+    ])
+
+    const filteredUdp = diffPortsBaseline(parsedUdpSs, [], {
+      ignoreEphemeralUdp: true,
+      ignoredPortPrograms: ['udp:wsdd']
+    })
+    expect(filteredUdp.map(e => e.title)).toEqual([
+      'New exposed listener tcp:8000 (python3:http.server)',
+      'New exposed listener tcp:9000 (python3)'
+    ])
+
+    const onlyEphemeralIgnored = diffPortsBaseline(parsedUdpSs, [], {
+      ignoreEphemeralUdp: true
+    })
+    expect(onlyEphemeralIgnored.some(e => e.title.includes('51870'))).toBe(false)
+    expect(onlyEphemeralIgnored.some(e => e.title.includes('3702'))).toBe(true)
   })
 
   it('collects ports snapshot using ss on linux and lsof on darwin', () => {
@@ -254,6 +294,9 @@ describe('security watch sweep, logging, shell notification, and service', () =>
     try {
       let phase = 1
       const runner: WatchCommandRunner = (cmd) => {
+        if (cmd === 'journalctl') {
+          return { status: 0, stdout: ' \n', stderr: '' }
+        }
         if (cmd === 'ss') {
           if (phase === 1) {
             return { status: 0, stdout: 'tcp LISTEN 0 128 127.0.0.1:3000 0.0.0.0:* users:(("node",pid=1,fd=2))\n', stderr: '' }
