@@ -246,7 +246,7 @@ describe('executor', () => {
     })
 
     expect(success).toBe(true)
-    expect(mockSocket.write).toHaveBeenCalledWith('echo socket')
+    expect(mockSocket.write).toHaveBeenCalledWith(JSON.stringify({ type: 'command', command: 'echo socket' }))
     expect(exitSpy).toHaveBeenCalledWith(0)
   })
 

@@ -15,8 +15,23 @@ import {
 } from '../mcp/client'
 import { SessionManifest } from '../mcp/types'
 
+import {
+  isCommandAllowed,
+  loadConfig
+} from '../config'
+import { checkCommandSecurity } from '../security'
+import type { InteractionHandler } from '../interaction'
+
 export interface PeerToolsContext {
   sessionId?: string
+  configPath?: string
+  interaction?: InteractionHandler
+  autonomous?: boolean
+}
+
+function isValidIpcOrPeerCommand(command: string): boolean {
+  // eslint-disable-next-line no-control-regex
+  return typeof command === 'string' && command.trim().length > 0 && !/[\x00-\x1f\x7f]/.test(command)
 }
 
 function findMatchingSession(idOrPid: string, sessions: SessionManifest[]): SessionManifest | undefined {
@@ -252,6 +267,24 @@ export function getPeerTools(context: PeerToolsContext = {}) {
 
   const executePeerCommandTool = tool(
     async ({ sessionId, command }) => {
+      if (context.autonomous) {
+        throw new Error('Refused to execute peer command in autonomous mode.')
+      }
+      if (!isValidIpcOrPeerCommand(command)) {
+        return JSON.stringify({
+          success: false,
+          message: 'Command rejected: peer commands must be non-empty single-line commands without control characters.'
+        }, null, 2)
+      }
+      const cfg = loadConfig(context.configPath)
+      const securityCheck = checkCommandSecurity(command, cfg)
+      if (!securityCheck.isSafe) {
+        return JSON.stringify({
+          success: false,
+          message: `Command "${command}" was rejected by Hal security policy: ${securityCheck.warningSummary}`
+        }, null, 2)
+      }
+
       const activeSessions = listActiveSessions(context.sessionId)
 
       let targetSession: SessionManifest | undefined
@@ -272,6 +305,24 @@ export function getPeerTools(context: PeerToolsContext = {}) {
           targetSession = activeSessions[0]
         } else {
           return 'Multiple peer sessions are running. Please specify the sessionId to target.'
+        }
+      }
+
+      if (!isCommandAllowed(command, cfg.permissions)) {
+        if (!context.interaction) {
+          throw new Error(`Refused to execute peer command "${command}" on session ${targetSession.id}: interactive confirmation is unavailable.`)
+        }
+        const confirmed = await context.interaction.confirm(
+          `Allow Hal to execute "${command}" in peer session ${targetSession.id} (PID ${targetSession.pid})?`,
+          false
+        )
+        if (!confirmed) {
+          return JSON.stringify({
+            sessionId: targetSession.id,
+            cancelled: true,
+            success: false,
+            message: `Cancelled peer command "${command}".`
+          }, null, 2)
         }
       }
 

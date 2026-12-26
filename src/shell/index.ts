@@ -1,6 +1,7 @@
 import * as pty from 'node-pty'
 import headless from '@xterm/headless'
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   unlinkSync,
@@ -10,6 +11,7 @@ import {
   writeFileSync,
   rmSync
 } from 'fs'
+import * as crypto from 'crypto'
 import * as net from 'net'
 import * as os from 'os'
 import * as path from 'path'
@@ -580,6 +582,7 @@ export class ShellSession implements InteractionHandler {
   private pendingFixCommand: string = ''
   private ipcServer: net.Server | null = null
   private socketPath: string | null = null
+  private ipcToken: string = crypto.randomBytes(32).toString('hex')
   private zshIntegrationDir?: string
   private bashIntegrationDir?: string
   private brain: Brain
@@ -982,6 +985,7 @@ export class ShellSession implements InteractionHandler {
         ...cleanEnv,
         HAL_SHELL: '1',
         HAL_SHELL_SOCKET: this.socketPath || '',
+        HAL_SHELL_TOKEN: this.ipcToken,
         HAL_SESSION_ID: this.sessionId
       }
     })
@@ -1998,6 +2002,14 @@ export class ShellSession implements InteractionHandler {
       unlinkSync(this.socketPath)
     }
 
+    const isValidIpcToken = (provided: unknown): boolean => {
+      if (typeof provided !== 'string' || !provided) return false
+      const expectedBuf = Buffer.from(this.ipcToken, 'utf8')
+      const providedBuf = Buffer.from(provided, 'utf8')
+      if (providedBuf.length !== expectedBuf.length) return false
+      return crypto.timingSafeEqual(providedBuf, expectedBuf)
+    }
+
     this.ipcServer = net.createServer((client) => {
       let buffer = ''
       client.on('data', (data) => {
@@ -2007,11 +2019,18 @@ export class ShellSession implements InteractionHandler {
         if (!buffer) return
         try {
           const payload = JSON.parse(buffer)
-          if (payload.type === 'query') {
+          if (!payload || typeof payload !== 'object' || !isValidIpcToken(payload.token)) {
+            return
+          }
+          if (payload.type === 'query' && typeof payload.query === 'string') {
             this.queryQueue.push(payload.query)
             this.processNextQuery()
-          } else if (payload.type === 'command') {
-            this.ptyProcess.write(payload.command + '\r')
+          } else if (payload.type === 'command' && typeof payload.command === 'string') {
+            const cmd = payload.command
+            // eslint-disable-next-line no-control-regex
+            if (!cmd.trim() || /[\x00-\x1f\x7f]/.test(cmd)) return
+            if (this.securityConfig.enabled && !this.securityAgent.checkCommand(cmd).isSafe) return
+            this.ptyProcess.write(cmd + '\r')
           } else if (payload.type === 'notify') {
             const message = typeof payload.message === 'string' ? payload.message : ''
             const validColors = new Set(['green', 'orange', 'yellow', 'red'])
@@ -2020,17 +2039,18 @@ export class ShellSession implements InteractionHandler {
               ? payload.ttlMs
               : undefined
             this.spinner.say(message, { color, ttlMs })
-          } else {
-            this.ptyProcess.write(buffer + '\r')
           }
         } catch {
-          // Fallback for raw command string from older executor/scripts
-          this.ptyProcess.write(buffer + '\r')
+          // Ignore malformed or unauthenticated IPC payloads
         }
       })
     })
 
-    this.ipcServer.listen(this.socketPath, () => { })
+    this.ipcServer.listen(this.socketPath, () => {
+      if (this.socketPath && existsSync(this.socketPath)) {
+        chmodSync(this.socketPath, 0o600)
+      }
+    })
   }
 
   private isChatShortcut(chunk: string): boolean {
@@ -4105,6 +4125,7 @@ export class ShellSession implements InteractionHandler {
     const stripEnvKeys = new Set([
       'HAL_SHELL',
       'HAL_SHELL_SOCKET',
+      'HAL_SHELL_TOKEN',
       'HAL_SESSION_ID',
       'HAL_TAB_STATE_DIR',
       'HAL_VIM_HELPER',
@@ -5440,6 +5461,13 @@ export class ShellSession implements InteractionHandler {
   }
 
   private executeRemoteCommand(command: string) {
+    // eslint-disable-next-line no-control-regex
+    if (typeof command !== 'string' || !command.trim() || /[\x00-\x1f\x7f]/.test(command)) {
+      return {
+        success: false,
+        message: 'Command was rejected by Hal security policy: control characters or newlines are not allowed in remote commands.'
+      }
+    }
     if (this.securityConfig.enabled) {
       const securityCheck = this.securityAgent.checkCommand(command)
       if (!securityCheck.isSafe) {
@@ -5659,7 +5687,11 @@ export class ShellSession implements InteractionHandler {
     const socketPath = this.socketPath
     if (socketPath) {
       const client = net.createConnection(socketPath, () => {
-        client.write(command)
+        client.write(JSON.stringify({
+          type: 'command',
+          command,
+          token: this.ipcToken
+        }))
         client.end()
       })
       client.on('error', () => {

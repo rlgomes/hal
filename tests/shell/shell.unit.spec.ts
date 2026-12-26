@@ -948,20 +948,23 @@ describe('ShellSession unit tests', () => {
 
       await session.start()
 
-      // IPC server: command payload, unknown JSON payload, and raw non-JSON string
+      // IPC server: reject unauthenticated / raw / unsafe payloads; accept authenticated command
       const sendIpc = (msg: string) => new Promise<void>((resolve) => {
         const c = net.createConnection(raw.socketPath, () => {
           c.end(msg)
         })
         c.on('close', () => resolve())
       })
-      await sendIpc(JSON.stringify({ type: 'command', command: 'echo ipc-cmd' }))
-      await sendIpc(JSON.stringify({ type: 'unknown', value: 1 }))
+      await sendIpc(JSON.stringify({ type: 'command', command: 'echo unauthenticated' }))
       await sendIpc('echo raw-ipc')
+      await sendIpc(JSON.stringify({ type: 'command', command: 'rm -rf /', token: raw.ipcToken }))
+      await sendIpc(JSON.stringify({ type: 'command', command: 'echo ipc-cmd', token: raw.ipcToken }))
       await vi.waitFor(() => {
         expect(pty.write).toHaveBeenCalledWith('echo ipc-cmd\r')
-        expect(pty.write).toHaveBeenCalledWith('echo raw-ipc\r')
       })
+      expect(pty.write).not.toHaveBeenCalledWith('echo unauthenticated\r')
+      expect(pty.write).not.toHaveBeenCalledWith('echo raw-ipc\r')
+      expect(pty.write).not.toHaveBeenCalledWith('rm -rf /\r')
 
       // handleResize and attach with isTTY=true
       raw.handleResize(100, 30)

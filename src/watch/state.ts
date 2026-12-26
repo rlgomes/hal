@@ -208,7 +208,8 @@ export async function notifyHalShell(
     type: 'notify',
     message,
     ...(options.color ? { color: options.color } : {}),
-    ...(options.ttlMs !== undefined ? { ttlMs: options.ttlMs } : {})
+    ...(options.ttlMs !== undefined ? { ttlMs: options.ttlMs } : {}),
+    ...(process.env.HAL_SHELL_TOKEN ? { token: process.env.HAL_SHELL_TOKEN } : {})
   })
 
   return new Promise<boolean>((resolve) => {

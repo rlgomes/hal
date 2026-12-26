@@ -1550,6 +1550,7 @@ export class TabManager {
     const stripEnvKeys = new Set([
       'HAL_SHELL',
       'HAL_SHELL_SOCKET',
+      'HAL_SHELL_TOKEN',
       'HAL_SESSION_ID',
       'HAL_TAB_STATE_DIR',
       'HAL_VIM_HELPER',

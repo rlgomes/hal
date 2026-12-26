@@ -119,7 +119,11 @@ export async function executeBrainStream(
               const net = await import('net')
               await new Promise<void>((resolve) => {
                 const client = net.createConnection(socketPath, () => {
-                  client.write(commandToRun)
+                  client.write(JSON.stringify({
+                    type: 'command',
+                    command: commandToRun,
+                    ...(process.env.HAL_SHELL_TOKEN ? { token: process.env.HAL_SHELL_TOKEN } : {})
+                  }))
                   client.end()
                 })
                 client.on('error', (err) => {
