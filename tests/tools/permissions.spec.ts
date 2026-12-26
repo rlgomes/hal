@@ -42,7 +42,15 @@ describe('Permission Tools', () => {
   })
 
   it('adds, lists, and removes allowed commands via tool invocation', async () => {
-    const tools = getPermissionTools({ configPath: tempConfigFile })
+    const tools = getPermissionTools({
+      configPath: tempConfigFile,
+      interaction: {
+        ask: async () => 'y',
+        confirm: async () => true,
+        write: () => {},
+        writeLine: () => {}
+      }
+    })
     const toolsByName = Object.fromEntries(tools.map(t => [t.name, t]))
 
     // Initially list allowed commands
@@ -69,7 +77,15 @@ describe('Permission Tools', () => {
   })
 
   it('adds, lists, and removes blocked commands via tool invocation', async () => {
-    const tools = getPermissionTools({ configPath: tempConfigFile })
+    const tools = getPermissionTools({
+      configPath: tempConfigFile,
+      interaction: {
+        ask: async () => 'y',
+        confirm: async () => true,
+        write: () => {},
+        writeLine: () => {}
+      }
+    })
     const toolsByName = Object.fromEntries(tools.map(t => [t.name, t]))
 
     // Initially list blocked commands
@@ -98,6 +114,10 @@ describe('Permission Tools', () => {
     const autoTools = Object.fromEntries(getPermissionTools({ configPath: tempConfigFile, autonomous: true }).map(t => [t.name, t]))
     await expect(autoTools.add_allowed_command.invoke({ command: 'git status' })).rejects.toThrow(/autonomous mode/)
     await expect(autoTools.add_blocked_command.invoke({ command: 'ls' })).rejects.toThrow(/autonomous mode/)
+
+    const noInteractionTools = Object.fromEntries(getPermissionTools({ configPath: tempConfigFile }).map(t => [t.name, t]))
+    await expect(noInteractionTools.add_allowed_command.invoke({ command: 'git status' })).rejects.toThrow(/confirmation is unavailable/)
+    await expect(noInteractionTools.add_blocked_command.invoke({ command: 'ls' })).rejects.toThrow(/confirmation is unavailable/)
 
     const deniedTools = Object.fromEntries(getPermissionTools({
       configPath: tempConfigFile,

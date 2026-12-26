@@ -26,10 +26,10 @@ async function requirePermissionApproval(
   if (context.autonomous) {
     throw new Error(`Refused to ${action} "${command}" in autonomous mode.`)
   }
-  if (context.interaction) {
-    return context.interaction.confirm(`Allow Hal to ${action} "${command}"?`, false)
+  if (!context.interaction) {
+    throw new Error(`Refused to ${action} "${command}": interactive confirmation is unavailable.`)
   }
-  return true
+  return context.interaction.confirm(`Allow Hal to ${action} "${command}"?`, false)
 }
 
 export function getPermissionTools(context: PermissionToolContext = {}) {
