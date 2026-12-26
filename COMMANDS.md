@@ -81,6 +81,7 @@ age -d -i ~/.ssh/id_ed25519 sessions/<id>/session.tar.gz.age | tar -xzf -
 | `hal config sync` | Append newly added commented defaults to `config.yaml` without overwriting existing values |
 | `hal allow [command] [-l, --list] [-r, --remove <cmd>]` | Manage auto-run allowed commands |
 | `hal block [command] [-l, --list] [-r, --remove <cmd>]` | Manage blocked commands |
+| `hal security status [--json]` | Show combined status of all Hal security services (CVE & Watch) |
 | `hal security cve check [workspace] [--no-toolchain] [--no-brew] [--json]` | Run an immediate `osv-scanner` CVE check on the workspace and local toolchain/Brew packages |
 | `hal security cve list [workspace] [--json]` | Show cached CVE findings for the workspace and toolchain |
 | `hal security cve ignore <id> [--reason <text>]` | Ignore a CVE or GHSA identifier in future scans |

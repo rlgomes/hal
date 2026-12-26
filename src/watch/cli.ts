@@ -17,6 +17,24 @@ export function registerSecurityWatchCommands(program: Command): void {
   const securityCmd = program.commands.find(c => c.name() === 'security')
     || program.command('security').description('Security checks and background monitoring')
 
+  if (!securityCmd.commands.some(c => c.name() === 'status')) {
+    securityCmd
+      .command('status')
+      .description('Show status of all Hal security services (CVE & Watch)')
+      .option('--json', 'Output machine-readable JSON')
+      .action(async (opts: { json?: boolean }) => {
+        const { getAllSecurityServicesStatus } = await import('../tools/security')
+        const status = getAllSecurityServicesStatus()
+        if (opts.json) {
+          console.log(JSON.stringify(status, null, 2))
+          return
+        }
+        console.log(chalk.bold('Hal Security Services:'))
+        console.log(`  CVE Service:   ${status.cve.running ? chalk.green(`running (PID ${status.cve.pid})`) : chalk.yellow('stopped')} (interval ${status.cve.intervalMinutes}m, osv-scanner: ${status.cve.osvScannerAvailable ? 'available' : 'not installed'}, workspaces: ${status.cve.trackedWorkspaces.length})`)
+        console.log(`  Watch Service: ${status.watch.running ? chalk.green(`running (PID ${status.watch.pid})`) : chalk.yellow('stopped')} (interval ${status.watch.intervalSeconds}s, watchers: ${status.watch.watchers.join(', ') || 'none'})`)
+      })
+  }
+
   const watchCmd = securityCmd
     .command('watch')
     .description('Monitor ports, auth logs, and persistence mechanisms and notify in Hal')

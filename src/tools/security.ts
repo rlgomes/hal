@@ -41,6 +41,15 @@ export interface SecurityToolContext {
   getCwd?: () => string
 }
 
+export function getAllSecurityServicesStatus(options: {
+  configPath?: string
+} = {}) {
+  return {
+    cve: getCveServiceStatus({ configPath: options.configPath }),
+    watch: getWatchServiceStatus({ configPath: options.configPath })
+  }
+}
+
 export function getSecurityTools(context: SecurityToolContext = {}) {
   const checkCommandSecurityTool = tool(
     async ({ command }): Promise<string> => {
@@ -307,12 +316,26 @@ export function getSecurityTools(context: SecurityToolContext = {}) {
     }
   )
 
+  const securityStatusTool = tool(
+    async (): Promise<string> => {
+      return JSON.stringify(getAllSecurityServicesStatus({
+        configPath: context.configPath
+      }), null, 2)
+    },
+    {
+      name: 'security_status',
+      description: 'Get the combined status of all Hal security background services (CVE scanner and security watch).',
+      schema: z.object({})
+    }
+  )
+
   return [
     checkCommandSecurityTool,
     checkWorkspaceCvesTool,
     listWorkspaceCvesTool,
     ignoreCveTool,
     cveServiceControlTool,
+    securityStatusTool,
     securityWatchControlTool,
     securityWatchLogsTool,
     securityWatchBaselineTool,

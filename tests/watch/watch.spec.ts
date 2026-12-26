@@ -437,6 +437,8 @@ describe('security watch sweep, logging, shell notification, and service', () =>
     const cliHalDir = makeTempDir('hal-watch-cli-')
     process.env.HAL_CONFIG_DIR = cliHalDir
     try {
+      await program.parseAsync(['node', 'hal', 'security', 'status', '--json'])
+      await program.parseAsync(['node', 'hal', 'security', 'status'])
       await program.parseAsync(['node', 'hal', 'security', 'watch', 'status', '--json'])
       await program.parseAsync(['node', 'hal', 'security', 'watch', 'status'])
       await program.parseAsync(['node', 'hal', 'security', 'watch', 'baseline', 'show'])
