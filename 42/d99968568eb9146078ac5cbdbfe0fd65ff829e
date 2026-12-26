@@ -1,0 +1,22 @@
+src/config.ts
+  h_f290e669d7cd1b 88-89,111,219-224,229,247,254,269
+src/config.yaml
+  h_f290e669d7cd1b 90-91
+src/watch/collectors.ts
+  h_f290e669d7cd1b 31,75,85-122,125,137-140,189,209-212,218,232,240-242,245
+src/watch/index.ts
+  h_f290e669d7cd1b 161-162
+tests/watch/watch.spec.ts
+  h_f290e669d7cd1b 78,87,95,153-189,297-299
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "42d99968568eb9146078ac5cbdbfe0fd65ff829e",
+  "prompts": {},
+  "humans": {
+    "h_f290e669d7cd1b": {
+      "author": "Rodney Gomes <rodneygomes@gmail.com>"
+    }
+  }
+}
