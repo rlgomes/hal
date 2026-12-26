@@ -472,18 +472,20 @@ describe('saved Hal sessions', () => {
       Object.defineProperty(process.stdout, 'rows', { value: 12, configurable: true })
 
       try {
-        // Bottom: content is written straight to stdout
+        // Bottom: viewport is repainted and cursor is placed after restored content + startup line
         saveSession({ id: 'hal-tty-bottom', cwd: tmpDir, promptHistory: [], screen: 'bottom-restored' })
         await startPersistentSession('hal-tty-bottom', 'bottom')
         const bottomOut = stdoutWriteSpy.mock.calls.map(c => String(c[0])).join('')
-        expect(bottomOut).toContain('bottom-restored\x1b[0m\r\n')
+        expect(bottomOut).toContain('bottom-restored')
+        expect(bottomOut).toContain('\x1b[3;1H')
 
-        // Top with short content: viewport is repainted without pushing scrollback
+        // Top with short content: viewport is repainted without pushing scrollback and cursor is at the end
         stdoutWriteSpy.mockClear()
         saveSession({ id: 'hal-tty-top', cwd: tmpDir, promptHistory: [], screen: 'top-restored' })
         await startPersistentSession('hal-tty-top', 'top')
         const topOut = stdoutWriteSpy.mock.calls.map(c => String(c[0])).join('')
         expect(topOut).toContain('top-restored')
+        expect(topOut).toContain('\x1b[4;1H')
 
         // Top with long content in native scroll mode: overflowing lines are pushed into native scrollback
         stdoutWriteSpy.mockClear()
