@@ -28,6 +28,7 @@ if (!currentPath.split(':').includes(mockBinDir)) {
 // Clear Hal shell environment variables so running tests inside Hal does not interfere
 delete process.env.HAL_SHELL
 delete process.env.HAL_SHELL_SOCKET
+delete process.env.HAL_SHELL_TOKEN
 delete process.env.HAL_SESSION_ID
 delete process.env.HAL_TAB_STATE_DIR
 delete process.env.HAL_VIM_HELPER

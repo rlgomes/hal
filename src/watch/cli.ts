@@ -32,6 +32,12 @@ export function registerSecurityWatchCommands(program: Command): void {
         console.log(chalk.bold('Hal Security Services:'))
         console.log(`  CVE Service:   ${status.cve.running ? chalk.green(`running (PID ${status.cve.pid})`) : chalk.yellow('stopped')} (interval ${status.cve.intervalMinutes}m, osv-scanner: ${status.cve.osvScannerAvailable ? 'available' : 'not installed'}, workspaces: ${status.cve.trackedWorkspaces.length})`)
         console.log(`  Watch Service: ${status.watch.running ? chalk.green(`running (PID ${status.watch.pid})`) : chalk.yellow('stopped')} (interval ${status.watch.intervalSeconds}s, watchers: ${status.watch.watchers.join(', ') || 'none'})`)
+        const signingText = !status.signing.enabled
+          ? chalk.yellow('disabled (run "hal security sign init" to enable)')
+          : status.signing.allValid
+            ? chalk.green(`verified (${status.signing.mode}, ${status.signing.targets.length} artifacts)`)
+            : chalk.red(`FAILED (${status.signing.mode}) — ${status.signing.summary}`)
+        console.log(`  Policy Signing: ${signingText}`)
       })
   }
 

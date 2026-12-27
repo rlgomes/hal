@@ -117,6 +117,27 @@ export interface ResolvedWatchSecurityConfig {
   }
 }
 
+export type SigningMode = 'enforce' | 'warn'
+
+export interface SigningSecurityConfig {
+  enabled?: boolean
+  mode?: SigningMode
+  key_path?: string
+  keyPath?: string
+  public_key?: string
+  publicKey?: string
+  require_passphrase?: boolean
+  requirePassphrase?: boolean
+}
+
+export interface ResolvedSigningSecurityConfig {
+  enabled: boolean
+  mode: SigningMode
+  keyPath?: string
+  publicKey?: string
+  requirePassphrase: boolean
+}
+
 export interface SecurityConfig {
   enabled?: boolean
   alert_on_harmful?: boolean
@@ -133,6 +154,7 @@ export interface SecurityConfig {
   dangerousPatterns?: string[]
   cve?: CveSecurityConfig
   watch?: WatchSecurityConfig
+  signing?: SigningSecurityConfig
   [key: string]: unknown
 }
 
@@ -273,6 +295,27 @@ export function getWatchSecurityConfig(config?: Config | SecurityConfig): Resolv
       auth: watchersCfg.auth !== false,
       persistence: watchersCfg.persistence !== false
     }
+  }
+}
+
+export function getSigningSecurityConfig(config?: Config | SecurityConfig): ResolvedSigningSecurityConfig {
+  const sec: SecurityConfig = (config && 'security' in config ? ((config as Config).security || {}) : (config as SecurityConfig || {}))
+  const signing: SigningSecurityConfig = sec.signing || {}
+  const enabled = signing.enabled === true
+  const rawMode = typeof signing.mode === 'string' ? signing.mode.trim().toLowerCase() : 'enforce'
+  const mode: SigningMode = rawMode === 'warn' ? 'warn' : 'enforce'
+  const rawKeyPath = signing.keyPath ?? signing.key_path
+  const keyPath = typeof rawKeyPath === 'string' && rawKeyPath.trim() ? rawKeyPath.trim() : undefined
+  const rawPublicKey = signing.publicKey ?? signing.public_key
+  const publicKey = typeof rawPublicKey === 'string' && rawPublicKey.trim() ? rawPublicKey.trim() : undefined
+  const requirePassphrase = signing.requirePassphrase !== false && signing.require_passphrase !== false
+
+  return {
+    enabled,
+    mode,
+    ...(keyPath ? { keyPath } : {}),
+    ...(publicKey ? { publicKey } : {}),
+    requirePassphrase
   }
 }
 

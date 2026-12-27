@@ -6,6 +6,7 @@ import {
   setConfigValue
 } from '../config'
 import type { ToolContext } from './index'
+import { promptAndSignSecurityState } from '../signing'
 
 const PROTECTED_CONFIG_PREFIXES = [
   'security',
@@ -66,6 +67,9 @@ export function getConfigTools(context: ToolContext) {
         }
       }
       const result = setConfigValue(key, value, context.configPath)
+      if (result.success && isProtectedConfigKey(key)) {
+        await promptAndSignSecurityState(context.interaction, { configPath: context.configPath })
+      }
       return JSON.stringify(result)
     },
     {

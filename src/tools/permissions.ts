@@ -11,6 +11,7 @@ import {
 } from '../config'
 import { checkCommandSecurity } from '../security'
 import type { InteractionHandler } from '../interaction'
+import { promptAndSignSecurityState } from '../signing'
 
 export interface PermissionToolContext {
   configPath?: string
@@ -44,6 +45,9 @@ export function getPermissionTools(context: PermissionToolContext = {}) {
         return `Cancelled: did not add "${command}" to allowed commands.`
       }
       const result = addAllowedCommand(command, context.configPath)
+      if (result.success) {
+        await promptAndSignSecurityState(context.interaction, { configPath: context.configPath })
+      }
       return result.message
     },
     {
@@ -61,6 +65,9 @@ export function getPermissionTools(context: PermissionToolContext = {}) {
         return `Cancelled: did not remove "${command}" from allowed commands.`
       }
       const result = removeAllowedCommand(command, context.configPath)
+      if (result.success) {
+        await promptAndSignSecurityState(context.interaction, { configPath: context.configPath })
+      }
       return result.message
     },
     {
@@ -99,6 +106,9 @@ export function getPermissionTools(context: PermissionToolContext = {}) {
         return `Cancelled: did not add "${command}" to blocked commands.`
       }
       const result = addBlockedCommand(command, context.configPath)
+      if (result.success) {
+        await promptAndSignSecurityState(context.interaction, { configPath: context.configPath })
+      }
       return result.message
     },
     {
@@ -116,6 +126,9 @@ export function getPermissionTools(context: PermissionToolContext = {}) {
         return `Cancelled: did not remove "${command}" from blocked commands.`
       }
       const result = removeBlockedCommand(command, context.configPath)
+      if (result.success) {
+        await promptAndSignSecurityState(context.interaction, { configPath: context.configPath })
+      }
       return result.message
     },
     {

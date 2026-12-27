@@ -53,9 +53,12 @@ errors, and port conflicts on failed commands and suggests fixes.
 ### Security, Activity Watching & CVE Scanning
 Guards against harmful commands, Unicode homoglyphs, invisible/bidi characters,
 and pastejacking; monitors listening ports, SSH/sudo auth logs, and persistence
-mechanisms with live Hal status-bar alerts (`hal security watch`); and runs on-demand
+mechanisms with live Hal status-bar alerts (`hal security watch`); runs on-demand
 or background `osv-scanner` CVE checks across your workspace, toolchain, and
-Homebrew packages (`hal security cve`).
+Homebrew packages (`hal security cve`); and supports passphrase-protected
+cryptographic signing of your security policy, watch baseline/ignores, and CVE
+ignores (`hal security sign init`, `hal security sign`, `/sign`) with fail-closed
+tamper enforcement.
 
 ### Custom Personality
 Tune `preset`, `humor`, `sarcasm`, `honesty`, `verbosity`, `warmth`, and

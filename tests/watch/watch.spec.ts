@@ -320,6 +320,7 @@ describe('security watch sweep, logging, shell notification, and service', () =>
 
       const first = await runWatchSweep({
         halDir,
+        config: {},
         homeDir,
         platform: 'linux',
         runner,
@@ -332,6 +333,7 @@ describe('security watch sweep, logging, shell notification, and service', () =>
       phase = 2
       const second = await runWatchSweep({
         halDir,
+        config: {},
         homeDir,
         platform: 'linux',
         runner,
@@ -345,6 +347,7 @@ describe('security watch sweep, logging, shell notification, and service', () =>
       // Without ignoring or updating baseline, repeated sweeps still report the drifted listener
       const repeated = await runWatchSweep({
         halDir,
+        config: {},
         homeDir,
         platform: 'linux',
         runner,
@@ -375,6 +378,7 @@ describe('security watch sweep, logging, shell notification, and service', () =>
 
       const third = await runWatchSweep({
         halDir,
+        config: {},
         homeDir,
         platform: 'linux',
         runner,

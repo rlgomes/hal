@@ -2506,4 +2506,55 @@ export class Spinner {
 
     this.transport.write(`\x1b[?25l${topDelimiterRow}${headerSeq}\x1b[${contentRow};1H${content}\x1b[${contentRow};${cursorCol}H\x1b[?25h`)
   }
+
+  renderCenteredPassphraseModal(title: string, maskedLength: number, hint = 'Enter: unlock  Esc: cancel') {
+    const palette = this.palette()
+    const cols = this.transport.cols
+    const totalRows = this.transport.rows
+    const boxWidth = Math.max(32, Math.min(54, cols - 4))
+    const innerWidth = boxWidth - 2
+    const boxHeight = 7
+    const startRow = Math.max(1, Math.floor((totalRows - boxHeight) / 2) + 1)
+    const startCol = Math.max(1, Math.floor((cols - boxWidth) / 2) + 1)
+    const fieldInnerWidth = Math.max(8, innerWidth - 4)
+    const visibleStars = '*'.repeat(Math.min(maskedLength, fieldInnerWidth))
+    const paddedStars = visibleStars.padEnd(fieldInnerWidth, ' ')
+    const fitText = (text: string) => {
+      const clean = text.slice(0, Math.max(0, innerWidth - 2))
+      return ` ${clean.padEnd(Math.max(0, innerWidth - 2), ' ')} `
+    }
+
+    const lines = [
+      `┌${'─'.repeat(innerWidth)}┐`,
+      `│${fitText(title)}│`,
+      `│${' '.repeat(innerWidth)}│`,
+      `│ [${paddedStars}] │`,
+      `│${' '.repeat(innerWidth)}│`,
+      `│${fitText(hint)}│`,
+      `└${'─'.repeat(innerWidth)}┘`
+    ]
+
+    let seq = '\x1b7\x1b[?25l'
+    const bg = chalk.bgHex(palette.bg)
+    for (let i = 0; i < lines.length; i++) {
+      const row = startRow + i
+      const styled = i === 1
+        ? bg.bold.hex(palette.warn)(lines[i])
+        : i === 3
+          ? bg.bold.white(lines[i])
+          : i === 5
+            ? bg.hex(palette.muted)(lines[i])
+            : bg.hex(palette.rule)(lines[i])
+      seq += `\x1b[${row};${startCol}H${styled}`
+    }
+    const cursorRow = startRow + 3
+    const cursorCol = startCol + 3 + Math.min(maskedLength, fieldInnerWidth)
+    seq += `\x1b[${cursorRow};${cursorCol}H\x1b[?25h`
+    this.transport.write(seq)
+  }
+
+  clearCenteredPassphraseModal() {
+    this.transport.write('\x1b8\x1b[?25h')
+    this.refresh()
+  }
 }

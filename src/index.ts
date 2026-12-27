@@ -16,6 +16,7 @@ import { registerRecipesCommands } from './recipes/cli'
 import { registerSessionCommands } from './sessions/cli'
 import { registerSecurityCveCommands } from './cve/cli'
 import { registerSecurityWatchCommands } from './watch/cli'
+import { registerSecuritySigningCommands } from './signing'
 
 import * as fs from 'fs'
 import * as net from 'net'
@@ -258,6 +259,7 @@ registerRecipesCommands(program)
 registerSessionCommands(program)
 registerSecurityCveCommands(program)
 registerSecurityWatchCommands(program)
+registerSecuritySigningCommands(program)
 
 program
   .command('update')
