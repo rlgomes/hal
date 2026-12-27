@@ -108,3 +108,41 @@ export async function hal({
     })
   })
 }
+
+export function exitShellGracefully(
+  proc: ReturnType<typeof spawnHal>,
+  onDone: () => void
+): void {
+  let finished = false
+  const sendEof = () => {
+    try {
+      proc.write('\x04')
+    } catch {
+      // PTY already closed
+    }
+  }
+  const retryInterval = setInterval(sendEof, 75)
+  const forceKillTimer = setTimeout(() => {
+    clearInterval(retryInterval)
+    if (!finished) {
+      finished = true
+      try {
+        proc.kill('SIGKILL')
+      } catch {
+        // already exited
+      }
+      onDone()
+    }
+  }, 1500)
+
+  proc.onExit(() => {
+    clearInterval(retryInterval)
+    clearTimeout(forceKillTimer)
+    if (!finished) {
+      finished = true
+      onDone()
+    }
+  })
+
+  setTimeout(sendEof, 10)
+}

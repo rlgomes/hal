@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest'
 import { spawnSync } from 'child_process'
 import { Command } from 'commander'
 import { PassThrough } from 'stream'
@@ -34,9 +34,21 @@ import { ignoreWatchFingerprint } from '../src/watch/state'
 import { Spinner } from '../src/shell/spinner'
 
 describe('Security Policy Signing', () => {
+  let fixtureDir: string
+  let fixtureUnencKey: string
   let tmpDir: string
   let configPath: string
   let prevHalConfig: string | undefined
+
+  beforeAll(() => {
+    fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-signing-fixture-'))
+    fixtureUnencKey = path.join(fixtureDir, 'id_ed25519_unenc')
+    spawnSync('ssh-keygen', ['-q', '-t', 'ed25519', '-f', fixtureUnencKey, '-N', ''], { encoding: 'utf8' })
+  })
+
+  afterAll(() => {
+    fs.rmSync(fixtureDir, { recursive: true, force: true })
+  })
 
   beforeEach(() => {
     prevHalConfig = process.env.HAL_CONFIG
@@ -415,6 +427,12 @@ describe('Security Policy Signing', () => {
     confirmHandler.close()
 
     // Cover promptAndSignSecurityState integration in permission, config, and security tools
+    // Use unencrypted fixture key for tool-wiring checks to avoid repeated bcrypt-pbkdf keygen/signing overhead
+    setConfigValue('security.signing.require_passphrase', false, configPath)
+    setConfigValue('security.signing.key_path', fixtureUnencKey, configPath)
+    setConfigValue('security.signing.public_key', fs.readFileSync(`${fixtureUnencKey}.pub`, 'utf8').trim(), configPath)
+    signSecurityState({ halDir: tmpDir, configPath })
+
     const toolInteraction = {
       ask: async () => 'y',
       askSecret: async () => 'cli-test-passphrase',

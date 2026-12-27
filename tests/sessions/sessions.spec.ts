@@ -690,256 +690,266 @@ describe('saved Hal sessions', () => {
     })
 
     it('captures OSC 133;C commands, replays restored apps on prompt-ready or timeout, and persists per-tab runningCommand', async () => {
-      // 1. Standalone ShellSession restores an allowlisted command on first OSC 133;D
-      const saved = saveSession({
-        id: 'hal-app01',
-        cwd: tmpDir,
-        promptHistory: [],
-        runningCommand: 'vim "my notes.md"'
-      })
-      expect(saved.runningCommand).toBe('vim "my notes.md"')
-      expect(loadSession('hal-app01')?.runningCommand).toBe('vim "my notes.md"')
-
-      const session = new ShellSession({
-        cwd: tmpDir,
-        persistentSession: { id: 'hal-app01', saved: loadSession('hal-app01') },
-        sessions: {
-          restore_commands: {
-            vim: 'vim -R {{args}}'
-          }
-        }
-      })
-      sessions.push(session)
-      await session.start()
-      const ptyProc = (session as AnyRaw).ptyProcess
-
-      // Before prompt-ready, getRunningCommand preserves the pending restored command
-      expect(session.getRunningCommand()).toBe('vim -R "my notes.md"')
-      expect(ptyProc.write).not.toHaveBeenCalled()
-
-      // First OSC 133;D schedules replay after a short settle delay
-      ptyProc.emitData('\x1b]133;D;0\x07')
-      expect(ptyProc.write).not.toHaveBeenCalled()
-      await new Promise(resolve => setTimeout(resolve, 250))
-      expect(ptyProc.write).toHaveBeenCalledWith('\x15vim -R "my notes.md"\r')
-
-      // Subsequent OSC 133;C captures new command and 133;D clears it
-      ptyProc.emitData('\x1b]133;D;0\x07\x1b]133;C;ssh prod-box\x07')
-      expect((session as AnyRaw).activeShellCommand).toBe('ssh prod-box')
-      ptyProc.emitData('\x1b]133;D;0\x07')
-      expect((session as AnyRaw).activeShellCommand).toBeUndefined()
-
-      session.terminate()
-      sessions.pop()
-
-      // 2. Fallback timeout triggers replay when OSC 133;D does not arrive
-      const prevMockLlm = process.env.MOCK_LLM
-      process.env.MOCK_LLM = 'true'
+      vi.useFakeTimers({ shouldAdvanceTime: true })
       try {
-        const fallbackSession = new ShellSession({
+        // 1. Standalone ShellSession restores an allowlisted command on first OSC 133;D
+        const saved = saveSession({
+          id: 'hal-app01',
           cwd: tmpDir,
-          restoredCommand: 'agy',
+          promptHistory: [],
+          runningCommand: 'vim "my notes.md"'
+        })
+        expect(saved.runningCommand).toBe('vim "my notes.md"')
+        expect(loadSession('hal-app01')?.runningCommand).toBe('vim "my notes.md"')
+
+        const session = new ShellSession({
+          cwd: tmpDir,
+          persistentSession: { id: 'hal-app01', saved: loadSession('hal-app01') },
           sessions: {
             restore_commands: {
-              agy: 'agy --resume'
+              vim: 'vim -R {{args}}'
             }
           }
         })
-        sessions.push(fallbackSession)
-        await fallbackSession.start()
-        const fallbackPty = (fallbackSession as AnyRaw).ptyProcess
-        await new Promise(resolve => setTimeout(resolve, 450))
-        expect(fallbackPty.write).toHaveBeenCalledWith('\x15agy --resume\r')
-        fallbackSession.terminate()
+        sessions.push(session)
+        await session.start()
+        const ptyProc = (session as AnyRaw).ptyProcess
+
+        // Before prompt-ready, getRunningCommand preserves the pending restored command
+        expect(session.getRunningCommand()).toBe('vim -R "my notes.md"')
+        expect(ptyProc.write).not.toHaveBeenCalled()
+
+        // First OSC 133;D schedules replay after a short settle delay
+        ptyProc.emitData('\x1b]133;D;0\x07')
+        expect(ptyProc.write).not.toHaveBeenCalled()
+        await vi.advanceTimersByTimeAsync(250)
+        expect(ptyProc.write).toHaveBeenCalledWith('\x15vim -R "my notes.md"\r')
+
+        // Subsequent OSC 133;C captures new command and 133;D clears it
+        ptyProc.emitData('\x1b]133;D;0\x07\x1b]133;C;ssh prod-box\x07')
+        expect((session as AnyRaw).activeShellCommand).toBe('ssh prod-box')
+        ptyProc.emitData('\x1b]133;D;0\x07')
+        expect((session as AnyRaw).activeShellCommand).toBeUndefined()
+
+        session.terminate()
         sessions.pop()
-      } finally {
-        if (prevMockLlm === undefined) delete process.env.MOCK_LLM
-        else process.env.MOCK_LLM = prevMockLlm
-      }
 
-      // 3. Non-allowlisted commands and restore_apps: false are not replayed
-      const blockedSession = new ShellSession({
-        cwd: tmpDir,
-        restoredCommand: 'rm -rf /tmp/never'
-      })
-      sessions.push(blockedSession)
-      await blockedSession.start()
-      ;(blockedSession as AnyRaw).ptyProcess.emitData('\x1b]133;D;0\x07')
-      expect((blockedSession as AnyRaw).ptyProcess.write).not.toHaveBeenCalled()
-      blockedSession.terminate()
-      sessions.pop()
+        // 2. Fallback timeout triggers replay when OSC 133;D does not arrive
+        const prevMockLlm = process.env.MOCK_LLM
+        process.env.MOCK_LLM = 'true'
+        try {
+          const fallbackSession = new ShellSession({
+            cwd: tmpDir,
+            restoredCommand: 'agy',
+            sessions: {
+              restore_commands: {
+                agy: 'agy --resume'
+              }
+            }
+          })
+          sessions.push(fallbackSession)
+          await fallbackSession.start()
+          const fallbackPty = (fallbackSession as AnyRaw).ptyProcess
+          await vi.advanceTimersByTimeAsync(450)
+          expect(fallbackPty.write).toHaveBeenCalledWith('\x15agy --resume\r')
+          fallbackSession.terminate()
+          sessions.pop()
+        } finally {
+          if (prevMockLlm === undefined) delete process.env.MOCK_LLM
+          else process.env.MOCK_LLM = prevMockLlm
+        }
 
-      // 3b. Prompt DSR/CPR (\x1b[6n -> \x1b[row;colR) defers restored command replay until settled
-      const prevMockLlmCpr = process.env.MOCK_LLM
-      process.env.MOCK_LLM = 'true'
-      try {
-        const cprSession = new ShellSession({
+        // 3. Non-allowlisted commands and restore_apps: false are not replayed
+        const blockedSession = new ShellSession({
           cwd: tmpDir,
-          restoredCommand: 'agy'
+          restoredCommand: 'rm -rf /tmp/never'
         })
-        sessions.push(cprSession)
-        await cprSession.start()
-        const cprPty = (cprSession as AnyRaw).ptyProcess
-        cprPty.emitData('\x1b]133;D;0\x07\x1b[6n')
-        await new Promise(resolve => setTimeout(resolve, 25))
-        await cprSession.handleInput('\x1b[20;30R')
-        // eslint-disable-next-line no-control-regex
-        expect(cprPty.write).toHaveBeenCalledWith(expect.stringMatching(/^\x1b\[\d+;30R$/))
-        expect(cprPty.write).not.toHaveBeenCalledWith('\x15agy --continue\r')
-        await new Promise(resolve => setTimeout(resolve, 80))
-        expect(cprPty.write).toHaveBeenCalledWith('\x15agy --continue\r')
-        cprSession.terminate()
+        sessions.push(blockedSession)
+        await blockedSession.start()
+        ;(blockedSession as AnyRaw).ptyProcess.emitData('\x1b]133;D;0\x07')
+        expect((blockedSession as AnyRaw).ptyProcess.write).not.toHaveBeenCalled()
+        blockedSession.terminate()
         sessions.pop()
 
-        // 3c. Unsolicited/stray CPR (no prior \x1b[6n) is dropped during restore so it cannot corrupt the prompt
-        const strayCprSession = new ShellSession({
+        // 3b. Prompt DSR/CPR (\x1b[6n -> \x1b[row;colR) defers restored command replay until settled
+        const prevMockLlmCpr = process.env.MOCK_LLM
+        process.env.MOCK_LLM = 'true'
+        try {
+          const cprSession = new ShellSession({
+            cwd: tmpDir,
+            restoredCommand: 'agy'
+          })
+          sessions.push(cprSession)
+          await cprSession.start()
+          const cprPty = (cprSession as AnyRaw).ptyProcess
+          cprPty.emitData('\x1b]133;D;0\x07\x1b[6n')
+          await vi.advanceTimersByTimeAsync(25)
+          await cprSession.handleInput('\x1b[20;30R')
+          // eslint-disable-next-line no-control-regex
+          expect(cprPty.write).toHaveBeenCalledWith(expect.stringMatching(/^\x1b\[\d+;30R$/))
+          expect(cprPty.write).not.toHaveBeenCalledWith('\x15agy --continue\r')
+          await vi.advanceTimersByTimeAsync(80)
+          expect(cprPty.write).toHaveBeenCalledWith('\x15agy --continue\r')
+          cprSession.terminate()
+          sessions.pop()
+
+          // 3c. Unsolicited/stray CPR (no prior \x1b[6n) is dropped during restore so it cannot corrupt the prompt
+          const strayCprSession = new ShellSession({
+            cwd: tmpDir,
+            restoredCommand: 'agy'
+          })
+          sessions.push(strayCprSession)
+          await strayCprSession.start()
+          const strayCprPty = (strayCprSession as AnyRaw).ptyProcess
+          strayCprPty.emitData('\x1b]133;D;0\x07')
+          await vi.advanceTimersByTimeAsync(25)
+          await strayCprSession.handleInput('\x1b[20;30R')
+          expect(strayCprPty.write).not.toHaveBeenCalled()
+          await vi.advanceTimersByTimeAsync(80)
+          expect(strayCprPty.write).toHaveBeenCalledWith('\x15agy --continue\r')
+          strayCprSession.terminate()
+          sessions.pop()
+        } finally {
+          if (prevMockLlmCpr === undefined) delete process.env.MOCK_LLM
+          else process.env.MOCK_LLM = prevMockLlmCpr
+        }
+
+        // 4. Multi-tab TabManager saves and restores runningCommand per tab
+        const manager = new TabManager({
           cwd: tmpDir,
-          restoredCommand: 'agy'
+          persistentSession: { id: 'hal-app02', saved: null }
         })
-        sessions.push(strayCprSession)
-        await strayCprSession.start()
-        const strayCprPty = (strayCprSession as AnyRaw).ptyProcess
-        strayCprPty.emitData('\x1b]133;D;0\x07')
-        await new Promise(resolve => setTimeout(resolve, 25))
-        await strayCprSession.handleInput('\x1b[20;30R')
-        expect(strayCprPty.write).not.toHaveBeenCalled()
-        await new Promise(resolve => setTimeout(resolve, 80))
-        expect(strayCprPty.write).toHaveBeenCalledWith('\x15agy --continue\r')
-        strayCprSession.terminate()
-        sessions.pop()
+        await manager.start()
+        const tab1 = manager.getSessions()[0]
+        const tab2 = (await manager.createTab(tmpDir))!
+        sessions.push(tab1, tab2)
+
+        vi.spyOn(tab1, 'getRunningCommand').mockReturnValue('agy')
+        vi.spyOn(tab2, 'getRunningCommand').mockReturnValue('ssh dev@host')
+        ;(manager as AnyRaw).cleanup()
+        sessions.length = 0
+
+        const loadedMulti = loadSession('hal-app02')!
+        expect(loadedMulti.tabs.map(t => t.runningCommand)).toEqual(['agy', 'ssh dev@host'])
+
+        const restoredManager = new TabManager({
+          cwd: tmpDir,
+          persistentSession: { id: 'hal-app02', saved: loadedMulti }
+        })
+        await restoredManager.start()
+        const restoredTabs = restoredManager.getSessions()
+        sessions.push(...restoredTabs)
+
+        const getRestoredOrFlushedCommand = (tab: AnyRaw): string | null => {
+          if (tab.pendingRestoredCommand) return tab.pendingRestoredCommand
+          const writeCalls = (tab.ptyProcess?.write?.mock?.calls ?? []) as Array<[string]>
+          const flushed = writeCalls.find(([chunk]) => typeof chunk === 'string' && chunk.startsWith('\x15') && chunk.endsWith('\r'))
+          return flushed ? flushed[0].slice(1, -1) : null
+        }
+
+        expect(getRestoredOrFlushedCommand(restoredTabs[0] as AnyRaw)).toBe('agy --continue')
+        expect(getRestoredOrFlushedCommand(restoredTabs[1] as AnyRaw)).toBe('ssh dev@host')
+
+        ;(restoredTabs[0] as AnyRaw).ptyProcess.emitData('\x1b]133;D;0\x07')
+        ;(restoredTabs[1] as AnyRaw).ptyProcess.emitData('\x1b]133;D;0\x07')
+        await vi.advanceTimersByTimeAsync(250)
+        expect((restoredTabs[0] as AnyRaw).ptyProcess.write).toHaveBeenCalledWith('\x15agy --continue\r')
+        expect((restoredTabs[1] as AnyRaw).ptyProcess.write).toHaveBeenCalledWith('\x15ssh dev@host\r')
+        ;(restoredManager as AnyRaw).cleanup()
+        sessions.length = 0
       } finally {
-        if (prevMockLlmCpr === undefined) delete process.env.MOCK_LLM
-        else process.env.MOCK_LLM = prevMockLlmCpr
+        vi.useRealTimers()
       }
-
-      // 4. Multi-tab TabManager saves and restores runningCommand per tab
-      const manager = new TabManager({
-        cwd: tmpDir,
-        persistentSession: { id: 'hal-app02', saved: null }
-      })
-      await manager.start()
-      const tab1 = manager.getSessions()[0]
-      const tab2 = (await manager.createTab(tmpDir))!
-      sessions.push(tab1, tab2)
-
-      vi.spyOn(tab1, 'getRunningCommand').mockReturnValue('agy')
-      vi.spyOn(tab2, 'getRunningCommand').mockReturnValue('ssh dev@host')
-      ;(manager as AnyRaw).cleanup()
-      sessions.length = 0
-
-      const loadedMulti = loadSession('hal-app02')!
-      expect(loadedMulti.tabs.map(t => t.runningCommand)).toEqual(['agy', 'ssh dev@host'])
-
-      const restoredManager = new TabManager({
-        cwd: tmpDir,
-        persistentSession: { id: 'hal-app02', saved: loadedMulti }
-      })
-      await restoredManager.start()
-      const restoredTabs = restoredManager.getSessions()
-      sessions.push(...restoredTabs)
-
-      const getRestoredOrFlushedCommand = (tab: AnyRaw): string | null => {
-        if (tab.pendingRestoredCommand) return tab.pendingRestoredCommand
-        const writeCalls = (tab.ptyProcess?.write?.mock?.calls ?? []) as Array<[string]>
-        const flushed = writeCalls.find(([chunk]) => typeof chunk === 'string' && chunk.startsWith('\x15') && chunk.endsWith('\r'))
-        return flushed ? flushed[0].slice(1, -1) : null
-      }
-
-      expect(getRestoredOrFlushedCommand(restoredTabs[0] as AnyRaw)).toBe('agy --continue')
-      expect(getRestoredOrFlushedCommand(restoredTabs[1] as AnyRaw)).toBe('ssh dev@host')
-
-      ;(restoredTabs[0] as AnyRaw).ptyProcess.emitData('\x1b]133;D;0\x07')
-      ;(restoredTabs[1] as AnyRaw).ptyProcess.emitData('\x1b]133;D;0\x07')
-      await new Promise(resolve => setTimeout(resolve, 250))
-      expect((restoredTabs[0] as AnyRaw).ptyProcess.write).toHaveBeenCalledWith('\x15agy --continue\r')
-      expect((restoredTabs[1] as AnyRaw).ptyProcess.write).toHaveBeenCalledWith('\x15ssh dev@host\r')
-      ;(restoredManager as AnyRaw).cleanup()
-      sessions.length = 0
     })
 
     it('checkpoints state for abrupt exits, tracks per-tab agy conversation IDs, and restores vim sessions', async () => {
-      const conv1 = '11111111-2222-3333-4444-555555555555'
-      const conv2 = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
-      let agyEntries = [{ id: conv1, status: 'active' }]
-      const agyListRunner = vi.fn(async () => agyEntries)
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      try {
+        const conv1 = '11111111-2222-3333-4444-555555555555'
+        const conv2 = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
+        let agyEntries = [{ id: conv1, status: 'active' }]
+        const agyListRunner = vi.fn(async () => agyEntries)
 
-      const manager = new TabManager({
-        cwd: tmpDir,
-        persistentSession: { id: 'hal-durable01', saved: null },
-        sessions: {
-          checkpoint_interval_seconds: 1
-        },
-        agyListRunner
-      })
-      await manager.start()
-      const tab1 = manager.getSessions()[0]
-      const tab2 = (await manager.createTab(tmpDir))!
-      const tab3 = (await manager.createTab(tmpDir))!
-      sessions.push(tab1, tab2, tab3)
+        const manager = new TabManager({
+          cwd: tmpDir,
+          persistentSession: { id: 'hal-durable01', saved: null },
+          sessions: {
+            checkpoint_interval_seconds: 1
+          },
+          agyListRunner
+        })
+        await manager.start()
+        const tab1 = manager.getSessions()[0]
+        const tab2 = (await manager.createTab(tmpDir))!
+        const tab3 = (await manager.createTab(tmpDir))!
+        sessions.push(tab1, tab2, tab3)
 
-      // Tab 1 launches agy (claims conv1)
-      vi.spyOn(tab1, 'getRunningCommand').mockReturnValue('agy --model pro')
-      ;(tab1 as AnyRaw).ptyProcess.emitData('\x1b]133;C;agy --model pro\x07')
-      await new Promise(resolve => setTimeout(resolve, 80))
-      await tab1.refreshAgyConversationId()
-      expect(tab1.getAgyConversationId()).toBe(conv1)
+        // Tab 1 launches agy (claims conv1)
+        vi.spyOn(tab1, 'getRunningCommand').mockReturnValue('agy --model pro')
+        ;(tab1 as AnyRaw).ptyProcess.emitData('\x1b]133;C;agy --model pro\x07')
+        await vi.advanceTimersByTimeAsync(80)
+        await tab1.refreshAgyConversationId()
+        expect(tab1.getAgyConversationId()).toBe(conv1)
 
-      // Tab 2 launches agy (conv2 becomes active; tab1 already claimed conv1 so tab2 claims conv2)
-      agyEntries = [
-        { id: conv1, status: 'active' },
-        { id: conv2, status: 'active' }
-      ]
-      vi.spyOn(tab2, 'getRunningCommand').mockReturnValue('agy')
-      ;(tab2 as AnyRaw).ptyProcess.emitData('\x1b]133;C;agy\x07')
-      await new Promise(resolve => setTimeout(resolve, 80))
-      await tab2.refreshAgyConversationId()
-      expect(tab2.getAgyConversationId()).toBe(conv2)
+        // Tab 2 launches agy (conv2 becomes active; tab1 already claimed conv1 so tab2 claims conv2)
+        agyEntries = [
+          { id: conv1, status: 'active' },
+          { id: conv2, status: 'active' }
+        ]
+        vi.spyOn(tab2, 'getRunningCommand').mockReturnValue('agy')
+        ;(tab2 as AnyRaw).ptyProcess.emitData('\x1b]133;C;agy\x07')
+        await vi.advanceTimersByTimeAsync(80)
+        await tab2.refreshAgyConversationId()
+        expect(tab2.getAgyConversationId()).toBe(conv2)
 
-      // Tab 3 runs vim with an autosaved vim.session inside its HAL_TAB_STATE_DIR
-      const tab3StateDir = tab3.getTabStateDir()!
-      expect(tab3StateDir).toBe(getSessionTabAppsDir('hal-durable01', tab3.getSessionId()))
-      const vimSessionPath = path.join(tab3StateDir, 'vim.session')
-      fs.writeFileSync(vimSessionPath, 'edit notes.md\n')
-      vi.spyOn(tab3, 'getRunningCommand').mockReturnValue('vim notes.md')
-      await writeTerminal((tab3 as AnyRaw).terminal, 'vim-checkpoint-screen\r\n')
-      ;(tab3 as AnyRaw).ptyProcess.emitData('\x1b]133;C;vim notes.md\x07')
+        // Tab 3 runs vim with an autosaved vim.session inside its HAL_TAB_STATE_DIR
+        const tab3StateDir = tab3.getTabStateDir()!
+        expect(tab3StateDir).toBe(getSessionTabAppsDir('hal-durable01', tab3.getSessionId()))
+        const vimSessionPath = path.join(tab3StateDir, 'vim.session')
+        fs.writeFileSync(vimSessionPath, 'edit notes.md\n')
+        vi.spyOn(tab3, 'getRunningCommand').mockReturnValue('vim notes.md')
+        await writeTerminal((tab3 as AnyRaw).terminal, 'vim-checkpoint-screen\r\n')
+        ;(tab3 as AnyRaw).ptyProcess.emitData('\x1b]133;C;vim notes.md\x07')
 
-      // Wait for event-driven dirty persist & periodic checkpoint (WITHOUT calling cleanup — simulates abrupt SIGKILL!)
-      await new Promise(resolve => setTimeout(resolve, 1150))
-      const checkpointed = loadSession('hal-durable01')!
-      expect(checkpointed.tabs[0].runningCommand).toBe('agy --model pro')
-      expect(checkpointed.tabs[0].appState).toEqual({ agyConversationId: conv1 })
-      expect(checkpointed.tabs[1].runningCommand).toBe('agy')
-      expect(checkpointed.tabs[1].appState).toEqual({ agyConversationId: conv2 })
-      expect(checkpointed.tabs[2].runningCommand).toBe('vim notes.md')
-      expect(checkpointed.tabs[2].appState).toEqual({ vimSessionFile: vimSessionPath })
-      expect(checkpointed.tabs[2].screen).toContain('vim-checkpoint-screen')
+        // Wait for event-driven dirty persist & periodic checkpoint (WITHOUT calling cleanup — simulates abrupt SIGKILL!)
+        await vi.advanceTimersByTimeAsync(1150)
+        const checkpointed = loadSession('hal-durable01')!
+        expect(checkpointed.tabs[0].runningCommand).toBe('agy --model pro')
+        expect(checkpointed.tabs[0].appState).toEqual({ agyConversationId: conv1 })
+        expect(checkpointed.tabs[1].runningCommand).toBe('agy')
+        expect(checkpointed.tabs[1].appState).toEqual({ agyConversationId: conv2 })
+        expect(checkpointed.tabs[2].runningCommand).toBe('vim notes.md')
+        expect(checkpointed.tabs[2].appState).toEqual({ vimSessionFile: vimSessionPath })
+        expect(checkpointed.tabs[2].screen).toContain('vim-checkpoint-screen')
 
-      // Tear down the simulated crashed manager and restore from the checkpointed session
-      ;(manager as AnyRaw).cleanup()
-      sessions.length = 0
+        // Tear down the simulated crashed manager and restore from the checkpointed session
+        ;(manager as AnyRaw).cleanup()
+        sessions.length = 0
 
-      const restored = new TabManager({
-        cwd: tmpDir,
-        persistentSession: { id: 'hal-durable01', saved: loadSession('hal-durable01') }
-      })
-      await restored.start()
-      const restoredTabs = restored.getSessions()
-      sessions.push(...restoredTabs)
+        const restored = new TabManager({
+          cwd: tmpDir,
+          persistentSession: { id: 'hal-durable01', saved: loadSession('hal-durable01') }
+        })
+        await restored.start()
+        const restoredTabs = restored.getSessions()
+        sessions.push(...restoredTabs)
 
-      const getRestoredOrFlushedCommand = (tab: AnyRaw): string | null => {
-        if (tab.pendingRestoredCommand) return tab.pendingRestoredCommand
-        const writeCalls = (tab.ptyProcess?.write?.mock?.calls ?? []) as Array<[string]>
-        const flushed = writeCalls.find(([chunk]) => typeof chunk === 'string' && chunk.startsWith('\x15') && chunk.endsWith('\r'))
-        return flushed ? flushed[0].slice(1, -1) : null
+        const getRestoredOrFlushedCommand = (tab: AnyRaw): string | null => {
+          if (tab.pendingRestoredCommand) return tab.pendingRestoredCommand
+          const writeCalls = (tab.ptyProcess?.write?.mock?.calls ?? []) as Array<[string]>
+          const flushed = writeCalls.find(([chunk]) => typeof chunk === 'string' && chunk.startsWith('\x15') && chunk.endsWith('\r'))
+          return flushed ? flushed[0].slice(1, -1) : null
+        }
+
+        expect(getRestoredOrFlushedCommand(restoredTabs[0] as AnyRaw)).toBe(`agy --model pro --conversation ${conv1}`)
+        expect(getRestoredOrFlushedCommand(restoredTabs[1] as AnyRaw)).toBe(`agy --conversation ${conv2}`)
+        expect(getRestoredOrFlushedCommand(restoredTabs[2] as AnyRaw)).toBe(`HAL_VIM_RESTORING=1 HAL_VIM_RESTORE_SWAP=1 vim -c 'silent! source ${vimSessionPath}'`)
+
+        ;(restored as AnyRaw).cleanup()
+        sessions.length = 0
+      } finally {
+        vi.useRealTimers()
       }
-
-      expect(getRestoredOrFlushedCommand(restoredTabs[0] as AnyRaw)).toBe(`agy --model pro --conversation ${conv1}`)
-      expect(getRestoredOrFlushedCommand(restoredTabs[1] as AnyRaw)).toBe(`agy --conversation ${conv2}`)
-      expect(getRestoredOrFlushedCommand(restoredTabs[2] as AnyRaw)).toBe(`HAL_VIM_RESTORING=1 HAL_VIM_RESTORE_SWAP=1 vim -c 'silent! source ${vimSessionPath}'`)
-
-      ;(restored as AnyRaw).cleanup()
-      sessions.length = 0
     })
 
     it('clears tracked agy state on command exit and supports standalone checkpointing & bash/zsh shell helpers', async () => {
@@ -948,29 +958,34 @@ describe('saved Hal sessions', () => {
       const prevShell = process.env.SHELL
 
       // 1. Standalone session periodic checkpointing + explicit conversation ID tracking
-      const standalone = new ShellSession({
-        cwd: tmpDir,
-        managed: false,
-        persistentSession: { id: 'hal-standalone-ckpt', saved: null },
-        sessions: { checkpoint_interval_seconds: 1 }
-      })
-      sessions.push(standalone)
-      await standalone.start()
-      const ptyProc = (standalone as AnyRaw).ptyProcess
-      vi.spyOn(standalone, 'getRunningCommand').mockReturnValue(`agy --conversation ${conv1}`)
-      ptyProc.emitData(`\x1b]133;C;agy --conversation ${conv1}\x07`)
-      expect(standalone.getAgyConversationId()).toBe(conv1)
-      await new Promise(resolve => setTimeout(resolve, 1100))
-      expect(loadSession('hal-standalone-ckpt')?.appState).toEqual({ agyConversationId: conv1 })
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      try {
+        const standalone = new ShellSession({
+          cwd: tmpDir,
+          managed: false,
+          persistentSession: { id: 'hal-standalone-ckpt', saved: null },
+          sessions: { checkpoint_interval_seconds: 1 }
+        })
+        sessions.push(standalone)
+        await standalone.start()
+        const ptyProc = (standalone as AnyRaw).ptyProcess
+        vi.spyOn(standalone, 'getRunningCommand').mockReturnValue(`agy --conversation ${conv1}`)
+        ptyProc.emitData(`\x1b]133;C;agy --conversation ${conv1}\x07`)
+        expect(standalone.getAgyConversationId()).toBe(conv1)
+        await vi.advanceTimersByTimeAsync(1100)
+        expect(loadSession('hal-standalone-ckpt')?.appState).toEqual({ agyConversationId: conv1 })
 
-      // Command exit clears agyConversationId and stored file
-      vi.spyOn(standalone, 'getRunningCommand').mockReturnValue(undefined)
-      ptyProc.emitData('\x1b]133;D;0\x07')
-      expect(standalone.getAgyConversationId()).toBeUndefined()
-      await new Promise(resolve => setTimeout(resolve, 300))
-      expect(loadSession('hal-standalone-ckpt')?.runningCommand).toBeUndefined()
-      standalone.terminate()
-      sessions.pop()
+        // Command exit clears agyConversationId and stored file
+        vi.spyOn(standalone, 'getRunningCommand').mockReturnValue(undefined)
+        ptyProc.emitData('\x1b]133;D;0\x07')
+        expect(standalone.getAgyConversationId()).toBeUndefined()
+        await vi.advanceTimersByTimeAsync(300)
+        expect(loadSession('hal-standalone-ckpt')?.runningCommand).toBeUndefined()
+        standalone.terminate()
+        sessions.pop()
+      } finally {
+        vi.useRealTimers()
+      }
 
       // 2. Bash integration creates rcfile with OSC 133;C DEBUG trap and vim wrappers
       process.env.MOCK_LLM = 'false'

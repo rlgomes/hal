@@ -53,7 +53,7 @@ export default defineConfig({
     onConsoleLog: () => false,
     watch: false,
     fileParallelism: true,
-    maxWorkers: 3,
+    maxWorkers: 4,
     testTimeout,
     coverage: {
       provider: 'v8',
