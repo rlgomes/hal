@@ -1,4 +1,7 @@
 import { describe, it, expect } from 'vitest'
+import * as fs from 'fs'
+import * as os from 'os'
+import * as path from 'path'
 import { getSecurityTools } from '../../src/tools/security'
 import { selectToolsForInput } from '../../src/tools/router'
 
@@ -94,5 +97,40 @@ describe('security watch tools & routing', () => {
     expect(JSON.parse(await deniedTools.security_watch_logs.invoke({ action: 'clear' })).cancelled).toBe(true)
     expect(JSON.parse(await deniedTools.security_watch_ignore.invoke({ fingerprint: 'ports:tcp:127.0.0.1:9999:node' })).cancelled).toBe(true)
     expect(JSON.parse(await deniedTools.ignore_cve.invoke({ id: 'CVE-2026-0001' })).cancelled).toBe(true)
+
+    // Approved paths for mutating security/watch/cve tools in isolated temp HAL_CONFIG
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-sec-tools-'))
+    const cfgPath = path.join(tmpDir, 'config.yaml')
+    fs.writeFileSync(cfgPath, 'security:\n  enabled: true\n', 'utf8')
+    const prevHal = process.env.HAL_CONFIG
+    process.env.HAL_CONFIG = tmpDir
+    try {
+      const approvedTools = Object.fromEntries(
+        getSecurityTools({
+          configPath: cfgPath,
+          interaction: {
+            ask: async () => 'y',
+            confirm: async () => true,
+            write: () => {},
+            writeLine: () => {}
+          }
+        }).map(t => [t.name, t])
+      )
+      expect(JSON.parse(await approvedTools.cve_service_control.invoke({ action: 'enable' })).enabled).toBe(true)
+      expect(JSON.parse(await approvedTools.cve_service_control.invoke({ action: 'disable' })).enabled).toBe(false)
+      expect(JSON.parse(await approvedTools.cve_service_control.invoke({ action: 'stop' })).stopped).toBe(false)
+      expect(JSON.parse(await approvedTools.security_watch_control.invoke({ action: 'enable' })).enabled).toBe(true)
+      expect(JSON.parse(await approvedTools.security_watch_control.invoke({ action: 'disable' })).enabled).toBe(false)
+      expect(JSON.parse(await approvedTools.security_watch_control.invoke({ action: 'stop' })).stopped).toBe(false)
+      expect(JSON.parse(await approvedTools.ignore_cve.invoke({ id: 'CVE-2026-9999', reason: 'test' })).added).toBe(true)
+      expect(JSON.parse(await approvedTools.security_watch_baseline.invoke({ action: 'show' })).exists).toBe(false)
+      expect(JSON.parse(await approvedTools.security_watch_baseline.invoke({ action: 'update' })).updated).toBe(true)
+      expect(JSON.parse(await approvedTools.security_watch_baseline.invoke({ action: 'show' })).exists).toBe(true)
+      expect(JSON.parse(await approvedTools.security_watch_logs.invoke({ action: 'clear' })).removed).toBeGreaterThanOrEqual(0)
+    } finally {
+      if (prevHal !== undefined) process.env.HAL_CONFIG = prevHal
+      else delete process.env.HAL_CONFIG
+      fs.rmSync(tmpDir, { recursive: true, force: true })
+    }
   })
 })

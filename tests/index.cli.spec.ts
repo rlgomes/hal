@@ -495,7 +495,8 @@ describe('hal CLI index.ts coverage', () => {
       })
 
       const okRes = await runHalCliAsync(['--config', configDir, 'notify', 'Deploy', 'finished', '-c', 'green', '-d', '5'], {
-        HAL_SHELL_SOCKET: socketPath
+        HAL_SHELL_SOCKET: socketPath,
+        HAL_SHELL_TOKEN: ''
       })
       expect(okRes.status).toBe(0)
       expect(JSON.parse(received[0])).toEqual({
@@ -506,7 +507,8 @@ describe('hal CLI index.ts coverage', () => {
       })
 
       const clearRes = await runHalCliAsync(['--config', configDir, 'notify', '--clear'], {
-        HAL_SHELL_SOCKET: socketPath
+        HAL_SHELL_SOCKET: socketPath,
+        HAL_SHELL_TOKEN: ''
       })
       expect(clearRes.status).toBe(0)
       expect(JSON.parse(received[1])).toEqual({

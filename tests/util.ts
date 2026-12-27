@@ -33,6 +33,7 @@ export function getTestEnv(extraEnv: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv 
   }
   delete env.HAL_SHELL
   delete env.HAL_SHELL_SOCKET
+  delete env.HAL_SHELL_TOKEN
   delete env.HAL_SESSION_ID
   delete env.HAL_CONFIG
   delete env.HAL_CONFIG_FILE

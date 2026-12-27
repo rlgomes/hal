@@ -4,6 +4,7 @@ import {
   getWatchSecurityConfig,
   loadConfig
 } from '../config'
+import { verifySecurityState } from '../signing'
 import {
   collectAuthEvents,
   collectPersistenceSnapshot,
@@ -195,10 +196,26 @@ export async function runWatchSweep(options: WatchRunOptions = {}): Promise<Watc
     writeWatchBaseline(baseline, halDir)
   }
 
-  const ignoredSet = new Set([
-    ...watchConfig.ignoredFingerprints,
-    ...listIgnoredFingerprints(halDir).map(e => e.fingerprint)
-  ])
+  const signingCheck = verifySecurityState({ halDir, config })
+  if (signingCheck.enabled && signingCheck.tampered) {
+    rawEvents.push({
+      id: `watch-signing-${Date.now()}`,
+      timestamp: nowIso,
+      watcher: 'persistence',
+      severity: 'critical',
+      title: 'Security policy/baseline signature verification failed',
+      details: signingCheck.summary,
+      fingerprint: 'watch:signing-tamper'
+    })
+  }
+
+  const enforceSignedIgnores = signingCheck.enabled && signingCheck.tampered && signingCheck.mode === 'enforce'
+  const ignoredSet = enforceSignedIgnores
+    ? new Set<string>()
+    : new Set([
+      ...watchConfig.ignoredFingerprints,
+      ...listIgnoredFingerprints(halDir).map(e => e.fingerprint)
+    ])
   const events = rawEvents.filter(e => !ignoredSet.has(e.fingerprint))
 
   appendWatchEvents(events, halDir)

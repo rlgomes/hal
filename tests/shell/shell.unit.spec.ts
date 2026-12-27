@@ -1921,4 +1921,86 @@ describe('ShellSession unit tests', () => {
       errorSpy.mockRestore()
     }
   })
+
+  it('handles askSecret centered passphrase modal and startup signing tamper enforcement', async () => {
+    const { session, raw } = createSession(tmpDir, {
+      managed: false
+    })
+    sessionsToCleanup.push(session)
+    await session.start()
+    const writeSpy = vi.spyOn(raw.transport, 'write')
+
+    // Test askSecret typing, backspace, and Enter
+    const unlockPromise = session.askSecret('Unlock Key')
+    await session.handleInput('a')
+    await session.handleInput('b')
+    await session.handleInput('\x7f')
+    await session.handleInput('c')
+    await session.handleInput('\r')
+    expect(await unlockPromise).toBe('ac')
+    expect(writeSpy.mock.calls.map(c => String(c[0])).join('')).toContain('Unlock Key')
+
+    // Test askSecret Escape cancellation and Ctrl+C cancellation + ignored escape seq
+    const cancelPromise = session.askSecret('Unlock Key')
+    await session.handleInput('\x1b[A')
+    await session.handleInput('\u001b')
+    expect(await cancelPromise).toBeNull()
+
+    const ctrlCPromise = session.askSecret('Unlock Key')
+    await session.handleInput('\u0003')
+    expect(await ctrlCPromise).toBeNull()
+
+    // Test checkSigningStatusOnStartup when signing is enabled but tampered
+    const cfgFile = path.join(tmpDir, 'config.yaml')
+    fs.writeFileSync(cfgFile, 'security:\n  enabled: true\n  signing:\n    enabled: true\n    mode: enforce\n', 'utf8')
+    const origHalConfig = process.env.HAL_CONFIG
+    process.env.HAL_CONFIG = tmpDir
+    try {
+      raw.permissions = { auto_run: ['ls'] }
+      raw.checkSigningStatusOnStartup()
+      expect(raw.permissions.auto_run).toEqual([])
+
+      fs.writeFileSync(cfgFile, 'security:\n  enabled: true\n  signing:\n    enabled: true\n    mode: warn\n', 'utf8')
+      raw.permissions = { auto_run: ['ls'] }
+      raw.checkSigningStatusOnStartup()
+      expect(raw.permissions.auto_run).toEqual(['ls'])
+
+      // promptStartupResign decline, cancel, error, and accept paths
+      const confirmSpy = vi.spyOn(session, 'confirm').mockResolvedValueOnce(false)
+      await raw.promptStartupResign({ security: { signing: { enabled: true } } })
+      confirmSpy.mockResolvedValueOnce(true)
+      const askSecretSpy = vi.spyOn(session, 'askSecret').mockResolvedValueOnce(null)
+      await raw.promptStartupResign({ security: { signing: { enabled: true } } })
+      // Error path when key is missing
+      confirmSpy.mockResolvedValueOnce(true)
+      askSecretSpy.mockResolvedValueOnce('some-pass')
+      await raw.promptStartupResign({ security: { signing: { enabled: true, key_path: path.join(tmpDir, 'missing') } } })
+      // Accept and successfully re-sign
+      const { initSecuritySigning } = await import('../../src/signing')
+      const { loadConfig, setConfigValue } = await import('../../src/config')
+      const keyPath = path.join(tmpDir, 'security', 'signing_key')
+      fs.writeFileSync(cfgFile, 'security:\n  enabled: true\npermissions:\n  auto_run:\n    - ls\n', 'utf8')
+      initSecuritySigning({ halDir: tmpDir, configPath: cfgFile, keyPath, passphrase: 'shell-resign-pass' })
+      confirmSpy.mockResolvedValueOnce(true)
+      askSecretSpy.mockResolvedValueOnce('shell-resign-pass')
+      raw.permissions = { auto_run: [] }
+      await raw.promptStartupResign(loadConfig(cfgFile))
+      expect(raw.permissions.auto_run).toEqual(['ls'])
+      // /sign slash command when disabled, valid, and tampered
+      const origCfgDisabled = fs.readFileSync(cfgFile, 'utf8')
+      fs.writeFileSync(cfgFile, 'security:\n  enabled: true\n', 'utf8')
+      expect(raw.handleSlashCommand('/sign')).toBe(true)
+      fs.writeFileSync(cfgFile, origCfgDisabled, 'utf8')
+      expect(raw.handleSlashCommand('/sign')).toBe(true)
+      setConfigValue('permissions.auto_run', ['pwd'], cfgFile)
+      confirmSpy.mockResolvedValueOnce(false)
+      expect(raw.handleSlashCommand('/sign')).toBe(true)
+      await new Promise(r => setTimeout(r, 10))
+      confirmSpy.mockRestore()
+      askSecretSpy.mockRestore()
+    } finally {
+      if (origHalConfig !== undefined) process.env.HAL_CONFIG = origHalConfig
+      else delete process.env.HAL_CONFIG
+    }
+  })
 })

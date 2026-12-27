@@ -2,6 +2,7 @@ import * as readline from 'readline'
 
 export interface InteractionHandler {
   ask(promptText: string): Promise<string | null>
+  askSecret?(promptText: string): Promise<string | null>
   confirm(promptText: string, defaultYes?: boolean): Promise<boolean>
   write(text: string): void
   writeLine(text: string): void
@@ -57,6 +58,56 @@ export class ConsoleInteractionHandler implements InteractionHandler {
     })
   }
 
+  async askSecret(promptText: string): Promise<string | null> {
+    const stdin = this.input as NodeJS.ReadStream
+    if (!stdin.isTTY || typeof stdin.setRawMode !== 'function') {
+      return this.ask(promptText)
+    }
+
+    this.output.write(promptText)
+    return new Promise<string | null>((resolve) => {
+      const wasRaw = stdin.isRaw
+      let value = ''
+      let settled = false
+      const finish = (result: string | null) => {
+        if (settled) return
+        settled = true
+        stdin.removeListener('data', onData)
+        stdin.setRawMode(Boolean(wasRaw))
+        stdin.pause()
+        this.output.write('\n')
+        resolve(result)
+      }
+      const onData = (chunk: Buffer) => {
+        const str = chunk.toString('utf8')
+        for (const ch of str) {
+          if (ch === '\u0003' || ch === '\u001b') {
+            finish(null)
+            return
+          }
+          if (ch === '\r' || ch === '\n') {
+            finish(value)
+            return
+          }
+          if (ch === '\u007f' || ch === '\b') {
+            if (value.length > 0) {
+              value = value.slice(0, -1)
+              this.output.write('\b \b')
+            }
+            continue
+          }
+          if (ch >= ' ') {
+            value += ch
+            this.output.write('*')
+          }
+        }
+      }
+      stdin.setRawMode(true)
+      stdin.resume()
+      stdin.on('data', onData)
+    })
+  }
+
   async confirm(promptText: string, defaultYes = true): Promise<boolean> {
     const hint = defaultYes ? '(Y/n)' : '(y/N)'
     const answer = await this.ask(`${promptText} ${hint} `)
@@ -92,6 +143,10 @@ export class ConsoleInteractionHandler implements InteractionHandler {
 
 export class NoopInteractionHandler implements InteractionHandler {
   async ask(): Promise<string | null> {
+    return null
+  }
+
+  async askSecret(): Promise<string | null> {
     return null
   }
 

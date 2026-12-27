@@ -93,6 +93,7 @@ import {
   SecurityConfig,
   ResolvedSecurityConfig,
   getSecurityConfig,
+  getSigningSecurityConfig,
   getMessagesConfig,
   getPersonalityConfig,
   updatePersonalityConfig,
@@ -128,6 +129,11 @@ import {
   SecurityCheckResult,
   isPasswordPromptText
 } from '../security'
+import {
+  describeSecurityPolicyChanges,
+  promptAndSignSecurityState,
+  verifySecurityState
+} from '../signing'
 import { analyzeCommandFailure } from '../diagnostics'
 import {
   MANAGED_MOUSE_DISABLE,
@@ -674,6 +680,9 @@ export class ShellSession implements InteractionHandler {
   private foregroundProgramRefreshInFlight = false
   private activeInteractionPrompt: ((answer: string | null) => void) | null = null
   private interactionBuffer = ''
+  private activeSecretPrompt: ((answer: string | null) => void) | null = null
+  private secretPromptBuffer = ''
+  private secretPromptTitle = ''
   private securityConfig: ResolvedSecurityConfig
   private securityAgent: SecurityAgent
   private waitingForSecurityConfirm = false
@@ -2067,6 +2076,7 @@ export class ShellSession implements InteractionHandler {
     this.scheduleUpdateCheck()
     this.scheduleCveCheck()
     this.scheduleSecurityWatch()
+    this.checkSigningStatusOnStartup()
 
     this.mcpServer = await startHalMcpServer({
       id: this.sessionId,
@@ -3073,6 +3083,22 @@ export class ShellSession implements InteractionHandler {
     }
   }
 
+  async askSecret(promptText: string): Promise<string | null> {
+    this.secretPromptBuffer = ''
+    this.secretPromptTitle = promptText.trim() || 'Enter Passphrase'
+    this.spinner.renderCenteredPassphraseModal(this.secretPromptTitle, 0)
+
+    return new Promise<string | null>((resolve) => {
+      this.activeSecretPrompt = (answer) => {
+        this.activeSecretPrompt = null
+        this.secretPromptBuffer = ''
+        this.spinner.clearCenteredPassphraseModal()
+        this.repaintConsoleViewport()
+        resolve(answer)
+      }
+    })
+  }
+
   async confirm(promptText: string, defaultYes = true): Promise<boolean> {
     const hint = defaultYes ? '(Y/n)' : '(y/N)'
     const answer = await this.ask(`${promptText} ${hint} `)
@@ -3261,6 +3287,36 @@ export class ShellSession implements InteractionHandler {
     if (this.infoPopupOpen) {
       if (this.isEscapeKey(chunk) || chunk === '\r' || chunk === '\n' || chunk === 'q' || chunk === '\u0003') {
         this.closeInfoPopup()
+      }
+      return
+    }
+
+    if (this.activeSecretPrompt) {
+      if (chunk === '\r' || chunk === '\n') {
+        const value = this.secretPromptBuffer
+        const callback = this.activeSecretPrompt
+        callback(value)
+        return
+      }
+      if (chunk === '\u0003' || this.isEscapeKey(chunk)) {
+        const callback = this.activeSecretPrompt
+        callback(null)
+        return
+      }
+      if (chunk === '\x7f' || chunk === '\b') {
+        if (this.secretPromptBuffer.length > 0) {
+          this.secretPromptBuffer = this.secretPromptBuffer.slice(0, -1)
+          this.spinner.renderCenteredPassphraseModal(this.secretPromptTitle, this.secretPromptBuffer.length)
+        }
+        return
+      }
+      if (!chunk.startsWith('\x1b')) {
+        // eslint-disable-next-line no-control-regex
+        const printable = chunk.replace(/[\r\n\x00-\x1f\x7f]/g, '')
+        if (printable) {
+          this.secretPromptBuffer += printable
+          this.spinner.renderCenteredPassphraseModal(this.secretPromptTitle, this.secretPromptBuffer.length)
+        }
       }
       return
     }
@@ -3896,6 +3952,22 @@ export class ShellSession implements InteractionHandler {
       this.handleConfigCommand(query.trim())
       return true
     }
+    if (cmd === '/sign') {
+      this.spinner.addChatPrompt('/sign')
+      const cfg = loadConfig()
+      const signingCfg = getSigningSecurityConfig(cfg)
+      if (!signingCfg.enabled) {
+        this.spinner.addChatResponse('Security signing is disabled. Run "hal security sign init" to enable it.')
+        return true
+      }
+      const verification = verifySecurityState({ config: cfg })
+      if (!verification.tampered) {
+        this.spinner.addChatResponse(verification.summary)
+        return true
+      }
+      void this.promptStartupResign(cfg)
+      return true
+    }
     if (cmd === '/help') {
       this.spinner.addChatPrompt('/help')
       this.spinner.addChatResponse(this.getHelpText())
@@ -3905,7 +3977,7 @@ export class ShellSession implements InteractionHandler {
   }
 
   private getHelpText(): string {
-    return 'Slash commands:\n/clear - Clear the chat window\n/reload - Restart Hal in place, restoring this session\n/tab new|close|next|previous|1-9|move <1-9|left|right> - Manage session tabs\n/position [top|bottom] - Move status bar and tabs to top or bottom\n/shortcuts - Show configured keyboard shortcuts\n/config [show|get <key>|set <key> <value>|unset <key>] - View or change configuration values\n/personality [preset|trait <0-100>|commentary <off|subtle|active>|prompt <text>] - View or tune Hal\'s personality\n/info - Show Hal version and build details\n/update [check] - Check for updates or install the latest Hal release\n/exit - Exit Hal and save this session for \'hal -r\'\n/help - Show available slash commands'
+    return 'Slash commands:\n/clear - Clear the chat window\n/reload - Restart Hal in place, restoring this session\n/tab new|close|next|previous|1-9|move <1-9|left|right> - Manage session tabs\n/position [top|bottom] - Move status bar and tabs to top or bottom\n/shortcuts - Show configured keyboard shortcuts\n/config [show|get <key>|set <key> <value>|unset <key>] - View or change configuration values\n/sign - Verify security signatures and re-sign pending policy changes\n/personality [preset|trait <0-100>|commentary <off|subtle|active>|prompt <text>] - View or tune Hal\'s personality\n/info - Show Hal version and build details\n/update [check] - Check for updates or install the latest Hal release\n/exit - Exit Hal and save this session for \'hal -r\'\n/help - Show available slash commands'
   }
 
   private handleConfigCommand(rawCommand: string): void {
@@ -4037,6 +4109,67 @@ export class ShellSession implements InteractionHandler {
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       this.spinner.addChatResponse(`Update check failed: ${message}`)
+    }
+  }
+
+  private checkSigningStatusOnStartup(): void {
+    const cfg = loadConfig()
+    const signingCfg = getSigningSecurityConfig(cfg)
+    if (!signingCfg.enabled) {
+      if (!isMockLLM()) {
+        this.spinner.say('Tip: Run "hal security sign init" to enable passphrase-protected policy signing.', {
+          color: 'yellow',
+          ttlMs: 8000
+        })
+      }
+      return
+    }
+    const verification = verifySecurityState({ config: cfg })
+    if (verification.tampered) {
+      appendHalMessage({
+        kind: 'alert',
+        status: 'Security Tamper',
+        color: 'red',
+        message: verification.summary
+      })
+      if (verification.mode === 'enforce') {
+        this.permissions = { auto_run: [], autoRun: [] }
+        this.securityConfig = { ...this.securityConfig, enabled: true }
+      }
+      if (!isMockLLM() && this.transport.isTTY) {
+        void this.promptStartupResign(cfg)
+      } else {
+        this.spinner.say(verification.summary, { color: 'red', ttlMs: 12000 })
+      }
+    }
+  }
+
+  private async promptStartupResign(cfg: ReturnType<typeof loadConfig>): Promise<void> {
+    const changes = describeSecurityPolicyChanges({ config: cfg })
+    const preview = changes.slice(0, 8).map(c => `  • ${c}`).join('\n')
+    const more = changes.length > 8 ? `\n  ... (+${changes.length - 8} more)` : ''
+    const promptMsg = `Security signature mismatch detected:\n${preview}${more}\nDo you want to re-sign these changes now?`
+    const confirmed = await this.confirm(promptMsg, false)
+    if (!confirmed) {
+      this.spinner.say('Security policy remains unverified (fail-closed). Run "hal security sign" to re-sign.', {
+        color: 'red',
+        ttlMs: 12000
+      })
+      return
+    }
+    try {
+      const res = await promptAndSignSecurityState(this)
+      if (res.signed) {
+        const refreshed = loadConfig()
+        this.permissions = refreshed.permissions
+        this.securityConfig = getSecurityConfig(refreshed)
+        this.spinner.say('Security policy re-signed and verified.', { color: 'green', ttlMs: 5000 })
+      } else {
+        this.spinner.say(res.reason || 'Re-signing cancelled.', { color: 'red', ttlMs: 8000 })
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err)
+      this.spinner.say(`Re-signing failed: ${msg}`, { color: 'red', ttlMs: 10000 })
     }
   }
 
@@ -4389,6 +4522,36 @@ export class ShellSession implements InteractionHandler {
     if (this.infoPopupOpen) {
       if (this.isEscapeKey(chunk) || chunk === '\r' || chunk === '\n' || chunk === 'q' || chunk === '\u0003') {
         this.closeInfoPopup()
+      }
+      return
+    }
+
+    if (this.activeSecretPrompt) {
+      if (chunk === '\r' || chunk === '\n') {
+        const value = this.secretPromptBuffer
+        const callback = this.activeSecretPrompt
+        callback(value)
+        return
+      }
+      if (chunk === '\u0003' || this.isEscapeKey(chunk)) {
+        const callback = this.activeSecretPrompt
+        callback(null)
+        return
+      }
+      if (chunk === '\x7f' || chunk === '\b') {
+        if (this.secretPromptBuffer.length > 0) {
+          this.secretPromptBuffer = this.secretPromptBuffer.slice(0, -1)
+          this.spinner.renderCenteredPassphraseModal(this.secretPromptTitle, this.secretPromptBuffer.length)
+        }
+        return
+      }
+      if (!chunk.startsWith('\x1b')) {
+        // eslint-disable-next-line no-control-regex
+        const printable = chunk.replace(/[\r\n\x00-\x1f\x7f]/g, '')
+        if (printable) {
+          this.secretPromptBuffer += printable
+          this.spinner.renderCenteredPassphraseModal(this.secretPromptTitle, this.secretPromptBuffer.length)
+        }
       }
       return
     }

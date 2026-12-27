@@ -36,6 +36,10 @@ import {
 } from '../watch/service'
 
 import type { InteractionHandler } from '../interaction'
+import {
+  promptAndSignSecurityState,
+  verifySecurityState
+} from '../signing'
 
 export interface SecurityToolContext {
   config?: Config
@@ -64,7 +68,8 @@ export function getAllSecurityServicesStatus(options: {
 } = {}) {
   return {
     cve: getCveServiceStatus({ configPath: options.configPath }),
-    watch: getWatchServiceStatus({ configPath: options.configPath })
+    watch: getWatchServiceStatus({ configPath: options.configPath }),
+    signing: verifySecurityState({ configPath: options.configPath })
   }
 }
 
@@ -173,6 +178,7 @@ export function getSecurityTools(context: SecurityToolContext = {}) {
         return JSON.stringify({ cancelled: true, id }, null, 2)
       }
       const result = ignoreCveId(id, reason)
+      await promptAndSignSecurityState(context.interaction, { configPath: context.configPath })
       return JSON.stringify(result, null, 2)
     },
     {
@@ -316,6 +322,7 @@ export function getSecurityTools(context: SecurityToolContext = {}) {
           config: context.config,
           configPath: context.configPath
         })
+        await promptAndSignSecurityState(context.interaction, { configPath: context.configPath })
         return JSON.stringify({
           updated: true,
           updatedAt: baseline.updatedAt,
@@ -347,7 +354,9 @@ export function getSecurityTools(context: SecurityToolContext = {}) {
       if (!await requireSecurityApproval(context, 'ignore security watch fingerprint', fingerprint)) {
         return JSON.stringify({ cancelled: true, fingerprint }, null, 2)
       }
-      return JSON.stringify(ignoreWatchFingerprint(fingerprint, reason), null, 2)
+      const res = ignoreWatchFingerprint(fingerprint, reason)
+      await promptAndSignSecurityState(context.interaction, { configPath: context.configPath })
+      return JSON.stringify(res, null, 2)
     },
     {
       name: 'security_watch_ignore',

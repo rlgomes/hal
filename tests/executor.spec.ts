@@ -67,6 +67,7 @@ describe('executor', () => {
     vi.restoreAllMocks()
     delete process.env.DEBUG
     delete process.env.HAL_SHELL_SOCKET
+    delete process.env.HAL_SHELL_TOKEN
     if (originalHalConfig !== undefined) {
       process.env.HAL_CONFIG = originalHalConfig
     } else {

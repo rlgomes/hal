@@ -28,6 +28,7 @@ Almost every CLI capability is also available directly from the Hal chat prompt 
 | `/info` (alias: `/version`) | Open build info dialog (version, commit, build time, Node, platform) |
 | `/update [check]` | Check for and install updates from GitHub Releases |
 | `/config [show\|get <key>\|set <key> <value>\|unset <key>]` | View or update Hal configuration |
+| `/sign` | Verify security signatures, view changes, and re-sign pending policy updates |
 | `/personality [preset\|trait <0-100>\|commentary <off\|subtle\|active>\|prompt <text>]` (alias: `/mood`) | View or update Hal's personality calibration |
 | `/tab <new\|close\|next\|previous\|1-9\|move <1-9\|left\|right> [steps]\|split [n1 n2]\|vsplit [n1 n2]\|split switch\|unsplit>` | Manage and split shell tabs |
 | `/position [top\|bottom]` | Move the status bar and tabs to the top or bottom (toggles when omitted) |
@@ -94,6 +95,8 @@ age -d -i ~/.ssh/id_ed25519 sessions/<id>/session.tar.gz.age | tar -xzf -
 | `hal security watch logs [-n, --lines <n>] [-s, --severity <level>] [-w, --watcher <id>] [--clear] [--older-than <days>] [--json]` | View or wipe recorded security watch events |
 | `hal security watch baseline [show\|update] [--json]` | Show or update the known-good security watch baseline |
 | `hal security watch ignore <fingerprint> [--reason <text>]` | Ignore a security watch event fingerprint in future sweeps |
+| `hal security sign [--verify] [--json]` | Sign or verify Hal security policy, watch baseline/ignores, and CVE state |
+| `hal security sign init [--key <path>] [--mode <enforce\|warn>]` | Initialize passphrase-protected security policy signing |
 
 ## History, Personality, Recipes & Updates
 

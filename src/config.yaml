@@ -94,6 +94,13 @@ security:
   #     ports: true
   #     auth: true
   #     persistence: true
+  # Cryptographic signing of security policy, watch baseline/ignores, and CVE ignores (hal security sign init)
+  # signing:
+  #   enabled: false
+  #   mode: enforce               # enforce | warn
+  #   key_path: ~/.hal/security/signing_key
+  #   public_key: ""
+  #   require_passphrase: true
 
 # Diagnostics configuration (Automatic command failure assistance)
 diagnostics:
