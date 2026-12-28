@@ -1187,6 +1187,8 @@ describe('ShellSession unit tests', () => {
     expect(rawSlash.handleSlashCommand('/config get llm.provider')).toBe(true)
     expect(rawSlash.handleSlashCommand('/config set llm.temperature 0.2')).toBe(true)
     expect(rawSlash.handleSlashCommand('/config unset llm.temperature')).toBe(true)
+    expect(rawSlash.handleSlashCommand('/config sync')).toBe(true)
+    expect(rawSlash.handleSlashCommand('/remotes')).toBe(true)
     expect(rawSlash.handleSlashCommand('/config invalid-subcommand')).toBe(true)
 
     // /update slash command handles all branches (up to date, unavailable, error, update available)

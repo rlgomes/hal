@@ -32,6 +32,17 @@ const ALL_MOCK_TOOLS = [
   'get_peer_info',
   'execute_peer_command',
   'check_command_security',
+  'unignore_cve',
+  'security_sign',
+  'get_config',
+  'set_config',
+  'sync_config',
+  'list_remotes',
+  'save_recipe',
+  'list_recipes',
+  'delete_recipe',
+  'set_recipe_auto_run',
+  'get_recipe_logs',
   'add_allowed_command',
   'remove_allowed_command',
   'list_allowed_commands',
@@ -120,5 +131,20 @@ describe('selectToolsForInput', () => {
     const tools = [...ALL_MOCK_TOOLS, { name: 'custom_plugin_tool' }]
     const names = selectToolsForInput(tools, { input: 'hello' }).map((t) => t.name)
     expect(names).toContain('custom_plugin_tool')
+  })
+
+  it('routes config sync, remotes, recipe logs/auto-run, and security sign/unignore prompts', () => {
+    const configNames = selectedNames('sync my config and list configured remotes')
+    expect(configNames).toContain('sync_config')
+    expect(configNames).toContain('list_remotes')
+    expect(configNames).not.toContain('list_peer_sessions')
+
+    const recipeNames = selectedNames('enable auto-run on recipe deploy and show recipe logs')
+    expect(recipeNames).toContain('set_recipe_auto_run')
+    expect(recipeNames).toContain('get_recipe_logs')
+
+    const securityNames = selectedNames('verify security signatures and unignore CVE-2026-0001')
+    expect(securityNames).toContain('security_sign')
+    expect(securityNames).toContain('unignore_cve')
   })
 })

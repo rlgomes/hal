@@ -16,6 +16,7 @@ import * as net from 'net'
 import * as os from 'os'
 import * as path from 'path'
 import stripAnsi from 'strip-ansi'
+import * as YAML from 'yaml'
 import {
   execFile,
   spawn,
@@ -26,6 +27,7 @@ import {
 import type { Terminal as TerminalType } from '@xterm/headless'
 import chalk from 'chalk'
 import { ProcessTerminalTransport, TerminalTransport } from './transport'
+import { handleConfigSyncSlash, handleExtendedSlashCommand, SlashCommandContext } from './slash'
 import { formatHalBuildInfo } from '../build-info'
 import { UpdateCheckResult, checkForHalUpdate, isDevVersion, runHalUpdate } from '../update'
 import {
@@ -854,7 +856,7 @@ export class ShellSession implements InteractionHandler {
           configPath: getConfigPath()
         }),
         getHelpText: () => this.getHelpText(),
-        runUpdate: (checkOnly) => this.handleUpdateCommand({ checkOnly }),
+        runUpdate: (checkOnly, version) => this.handleUpdateCommand({ checkOnly, version }),
         notify: (message, opts) => this.spinner.say(message, opts),
         setStatusBarPosition: (position) => this.changeStatusBarPosition(position)
       }
@@ -3935,6 +3937,14 @@ export class ShellSession implements InteractionHandler {
       void this.handleUpdateCommand({ checkOnly: true, promptLabel: query.trim() })
       return true
     }
+    if (cmd.startsWith('/update ')) {
+      const updateArg = query.trim().slice('/update'.length).trim()
+      const versionMatch = updateArg.match(/^(?:--version\s+)?(\S+)$/)
+      if (versionMatch) {
+        void this.handleUpdateCommand({ version: versionMatch[1], promptLabel: query.trim() })
+        return true
+      }
+    }
     if (cmd === '/personality' || cmd.startsWith('/personality ') || cmd === '/mood' || cmd.startsWith('/mood ')) {
       this.handlePersonalityCommand(query.trim())
       return true
@@ -3964,18 +3974,63 @@ export class ShellSession implements InteractionHandler {
       this.spinner.addChatResponse(this.getHelpText())
       return true
     }
+    if (handleExtendedSlashCommand(query, this.createSlashCommandContext())) {
+      return true
+    }
     return false
   }
 
+  private createSlashCommandContext(): SlashCommandContext {
+    return {
+      configPath: this.configPath,
+      sessionId: this.sessionId,
+      getCwd: () => this.getShellCwd(),
+      history: this.history,
+      addChatPrompt: (prompt) => this.spinner.addChatPrompt(prompt),
+      addChatResponse: (response) => this.spinner.addChatResponse(response),
+      say: (message, opts) => this.spinner.say(message, opts),
+      onRecipeComplete: (result) => this.handleRecipeComplete(result),
+      onSignPrompt: () => this.promptStartupResign(loadConfig(this.configPath))
+    }
+  }
+
   private getHelpText(): string {
-    return 'Slash commands:\n/clear - Clear the chat window\n/reload - Restart Hal in place, restoring this session\n/tab new|close|next|previous|1-9|move <1-9|left|right> - Manage session tabs\n/position [top|bottom] - Move status bar and tabs to top or bottom\n/shortcuts - Show configured keyboard shortcuts\n/config [show|get <key>|set <key> <value>|unset <key>] - View or change configuration values\n/sign - Verify security signatures and re-sign pending policy changes\n/personality [preset|trait <0-100>|commentary <off|subtle|active>|prompt <text>] - View or tune Hal\'s personality\n/info - Show Hal version and build details\n/update [check] - Check for updates or install the latest Hal release\n/exit - Exit Hal and save this session for \'hal -r\'\n/help - Show available slash commands'
+    return [
+      'Slash commands:',
+      '/clear - Clear the chat window',
+      '/reload - Restart Hal in place, restoring this session',
+      '/tab new|close|next|previous|1-9|move <1-9|left|right> - Manage session tabs',
+      '/position [top|bottom] - Move status bar and tabs to top or bottom',
+      '/shortcuts - Show configured keyboard shortcuts',
+      '/config [show|sync|get <key>|set <key> <value>|unset <key>] - View, sync, or change configuration values',
+      '/allow [command|list|remove <cmd>] - Manage auto-run allowed commands',
+      '/block [command|list|remove <cmd>] - Manage blocked commands',
+      '/history [clear [--all|--older-than <days>|--before <date>]] - View or clear command history',
+      '/messages [-n <count>] [-k <kind>] [clear] - View or clear logged Hal status-bar messages',
+      '/notify [-c <color>] [-d <sec>] <message> | clear - Display or clear a status-bar banner',
+      '/remotes - List configured remote SSH host profiles',
+      '/recipes [list|add|remove|auto-run|run|logs] - Manage and run saved command recipes',
+      '/sessions [list|remote|info|push|pull|rename|delete|purge|store] - Manage local and remote sessions',
+      '/security [status|sign|cve|watch] - Inspect security services, CVEs, watch events, and policy signing',
+      '/sign - Verify security signatures and re-sign pending policy changes',
+      '/personality [preset|trait <0-100>|commentary <off|subtle|active>|prompt <text>] - View or tune Hal\'s personality',
+      '/info - Show Hal version and build details',
+      '/update [check|<tag>] - Check for updates or install a Hal release',
+      '/exit - Exit Hal and save this session for \'hal -r\'',
+      '/help - Show available slash commands'
+    ].join('\n')
   }
 
   private handleConfigCommand(rawCommand: string): void {
     this.spinner.addChatPrompt(rawCommand)
     const argsStr = rawCommand.replace(/^\/config\b/i, '').trim()
     if (!argsStr || argsStr.toLowerCase() === 'show') {
-      this.spinner.addChatResponse(JSON.stringify(getEffectiveConfig(), null, 2))
+      const effective = getEffectiveConfig()
+      this.spinner.addChatResponse(`${chalk.gray(`# Effective configuration (${getConfigPath()})`)}\n${YAML.stringify(effective).trimEnd()}`)
+      return
+    }
+    if (argsStr.toLowerCase() === 'sync') {
+      handleConfigSyncSlash(this.createSlashCommandContext())
       return
     }
 
@@ -4013,7 +4068,7 @@ export class ShellSession implements InteractionHandler {
       return
     }
 
-    this.spinner.addChatResponse('Usage: /config [show | get <key> | set <key> <value> | unset <key>]')
+    this.spinner.addChatResponse('Usage: /config [show | sync | get <key> | set <key> <value> | unset <key>]')
   }
 
   private handlePersonalityCommand(rawCommand: string): void {
@@ -4063,10 +4118,22 @@ export class ShellSession implements InteractionHandler {
     this.spinner.addChatResponse(result.message)
   }
 
-  private async handleUpdateCommand(options?: { checkOnly?: boolean, promptLabel?: string }): Promise<void> {
+  private async handleUpdateCommand(options?: { checkOnly?: boolean, version?: string, promptLabel?: string }): Promise<void> {
     const checkOnly = options?.checkOnly === true
     this.spinner.addChatPrompt(options?.promptLabel || (checkOnly ? '/update check' : '/update'))
     try {
+      if (options?.version) {
+        const tag = options.version.startsWith('v') ? options.version : `v${options.version}`
+        this.spinner.addChatResponse(`Updating Hal to ${tag}...`)
+        const exitCode = runHalUpdate({ version: tag })
+        if (exitCode !== 0) {
+          this.spinner.addChatResponse(`Update failed (exit code ${exitCode}). Try running 'hal update --version ${tag}' from your shell.`)
+          return
+        }
+        this.spinner.addChatResponse(`Updated to Hal ${tag}. Reloading...`)
+        this.reloadSelf()
+        return
+      }
       const result = await checkForHalUpdate({ force: true })
       if (!result) {
         this.spinner.addChatResponse('Could not check GitHub releases for updates.')

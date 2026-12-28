@@ -2,7 +2,7 @@ import { Command } from 'commander'
 import chalk from 'chalk'
 import type { CveFinding } from './types'
 
-function formatFindingLine(finding: CveFinding): string {
+export function formatFindingLine(finding: CveFinding): string {
   const sevColor = finding.severity === 'critical'
     ? chalk.bgRed.white
     : finding.severity === 'high'

@@ -12,7 +12,8 @@ import {
 import {
   getCachedCveSummary,
   ignoreCveId,
-  runCveScan
+  runCveScan,
+  unignoreCveId
 } from '../cve'
 import {
   clearCveServiceLogs,
@@ -421,14 +422,56 @@ export function getSecurityTools(context: SecurityToolContext = {}) {
     }
   )
 
+  const unignoreCveTool = tool(
+    async ({ id }): Promise<string> => {
+      if (!await requireSecurityApproval(context, 'unignore CVE', id)) {
+        return JSON.stringify({ cancelled: true, id }, null, 2)
+      }
+      const removed = unignoreCveId(id)
+      await promptAndSignSecurityState(context.interaction, { configPath: context.configPath })
+      return JSON.stringify({ id, removed }, null, 2)
+    },
+    {
+      name: 'unignore_cve',
+      description: 'Remove a CVE or GHSA identifier from the ignore list so it is reported in future scans (equivalent to hal security cve unignore <id>).',
+      schema: z.object({
+        id: z.string().describe('The CVE or GHSA identifier to unignore')
+      })
+    }
+  )
+
+  const securitySignTool = tool(
+    async ({ action = 'verify' }: { action?: 'verify' | 'sign' }): Promise<string> => {
+      const cfg = context.config ?? loadConfig(context.configPath)
+      if (action === 'sign') {
+        if (!await requireSecurityApproval(context, 're-sign Hal security policy and state', 'security-policy')) {
+          return JSON.stringify({ cancelled: true, action }, null, 2)
+        }
+        const res = await promptAndSignSecurityState(context.interaction, { configPath: context.configPath })
+        return JSON.stringify(res, null, 2)
+      }
+      const verification = verifySecurityState({ config: cfg, configPath: context.configPath })
+      return JSON.stringify(verification, null, 2)
+    },
+    {
+      name: 'security_sign',
+      description: 'Verify Hal security policy/state signatures or re-sign pending security policy updates (equivalent to hal security sign [--verify] or /sign).',
+      schema: z.object({
+        action: z.enum(['verify', 'sign']).optional().describe('Whether to verify signatures or re-sign security state (default: verify)')
+      })
+    }
+  )
+
   return [
     checkCommandSecurityTool,
     checkWorkspaceCvesTool,
     listWorkspaceCvesTool,
     ignoreCveTool,
+    unignoreCveTool,
     cveServiceControlTool,
     cveServiceLogsTool,
     securityStatusTool,
+    securitySignTool,
     securityWatchControlTool,
     securityWatchLogsTool,
     securityWatchBaselineTool,

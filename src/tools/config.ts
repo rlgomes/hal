@@ -3,7 +3,10 @@ import { z } from 'zod'
 import {
   getConfigValue,
   getEffectiveConfig,
-  setConfigValue
+  getRemotesConfig,
+  loadConfig,
+  setConfigValue,
+  syncConfigFile
 } from '../config'
 import type { ToolContext } from './index'
 import { promptAndSignSecurityState } from '../signing'
@@ -82,5 +85,38 @@ export function getConfigTools(context: ToolContext) {
     }
   )
 
-  return [getConfigTool, setConfigTool]
+  const syncConfigTool = tool(
+    async () => {
+      if (context.autonomous) {
+        throw new Error('Syncing configuration is disabled in autonomous mode.')
+      }
+      const result = syncConfigFile(context.configPath)
+      return JSON.stringify(result)
+    },
+    {
+      name: 'sync_config',
+      description: 'Append newly added commented config sections and options to ~/.hal/config.yaml without overwriting existing user values (equivalent to hal config sync).',
+      schema: z.object({})
+    }
+  )
+
+  const listRemotesTool = tool(
+    async () => {
+      const remotes = getRemotesConfig(loadConfig(context.configPath))
+      const entries = Object.entries(remotes).map(([name, profile]) => ({
+        name,
+        host: profile.host,
+        ...(profile.port ? { port: profile.port } : {}),
+        halBin: profile.halBin
+      }))
+      return JSON.stringify({ count: entries.length, remotes: entries })
+    },
+    {
+      name: 'list_remotes',
+      description: 'List configured remote SSH host profiles from ~/.hal/config.yaml (equivalent to hal remotes).',
+      schema: z.object({})
+    }
+  )
+
+  return [getConfigTool, setConfigTool, syncConfigTool, listRemotesTool]
 }
