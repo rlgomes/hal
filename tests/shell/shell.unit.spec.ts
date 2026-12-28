@@ -558,30 +558,44 @@ describe('ShellSession unit tests', () => {
 
     // handleRecipeComplete across all states
     const mkRecipeResult = (name: string, success: boolean) => ({
-      recipe: { name, description: '', steps: [] },
+      recipe: { name, description: '', command: 'echo ok' },
+      command: 'echo ok',
+      logPath: '/tmp/recipes.log',
       success,
       durationMs: 120,
       exitCode: success ? 0 : 1,
-      output: success ? 'ok' : 'err'
+      outputTail: success ? 'ok' : 'err'
     })
+    const saySpy = vi.spyOn(raw.spinner, 'say')
+    const chatSpy = vi.spyOn(raw.spinner, 'addChatResponse')
+
     raw.isHiddenForApp = true
     raw.handleRecipeComplete(mkRecipeResult('r1', true))
+    expect(saySpy).toHaveBeenLastCalledWith(expect.stringContaining('Recipe "r1" completed successfully'), { color: 'green', ttlMs: 10000 })
+    expect(chatSpy).not.toHaveBeenCalled()
     raw.isHiddenForApp = false
 
+    // Normal shell mode -> shows on status message without opening chat overlay
     raw.isProcessing = false
     raw.waitingForSecurityConfirm = false
     raw.handleRecipeComplete(mkRecipeResult('r2', true))
-    expect(raw.isPromptMode).toBe(true)
+    expect(raw.isPromptMode).toBe(false)
+    expect(raw.spinner.getVoiceMessage()).toContain('Recipe "r2" completed successfully')
+    expect(chatSpy).not.toHaveBeenCalled()
 
-    // Already in chat mode
-    raw.handleRecipeComplete(mkRecipeResult('r3', true))
+    // Failed recipe -> red status message
+    raw.handleRecipeComplete(mkRecipeResult('r3', false))
+    expect(saySpy).toHaveBeenLastCalledWith(expect.stringContaining('Recipe "r3" failed'), { color: 'red', ttlMs: 10000 })
+    expect(chatSpy).not.toHaveBeenCalled()
+
+    // Already in chat mode -> updates both status message and chat
+    raw.spinner.openChatView()
+    raw.handleRecipeComplete(mkRecipeResult('r4', true))
+    expect(chatSpy).toHaveBeenCalledWith(expect.stringContaining('Recipe "r4" completed successfully'))
     raw.cancelPromptMode()
-
-    // While processing -> showResponse
-    raw.isProcessing = true
-    raw.handleRecipeComplete(mkRecipeResult('r4', false))
-    raw.isProcessing = false
-    raw.spinner.collapseResponse()
+    raw.spinner.clearVoice()
+    saySpy.mockRestore()
+    chatSpy.mockRestore()
 
     // processQuery: empty, '?', normal with error/stats/command, and throwing error
     await raw.processQuery('')
@@ -601,7 +615,7 @@ describe('ShellSession unit tests', () => {
     raw.savedInput = 'keepme'
     await raw.processQuery('list files')
 
-    // processQuery with non-auto-allowed command and background processing
+    // processQuery with non-auto-allowed command and background processing (dialog closed -> status line)
     vi.spyOn(raw.brain, 'think').mockImplementation(async function* (): AsyncGenerator<BrainEvent> {
       yield { type: 'content', value: 'Needs approval' }
       yield { type: 'command', value: 'rm -rf /tmp/some-very-long-directory-name' }
@@ -610,8 +624,12 @@ describe('ShellSession unit tests', () => {
     raw.isBackgroundProcessing = true
     raw.savedInput = 'draft2'
     await raw.processQuery('delete dir')
+    expect(raw.spinner.isChatMode()).toBe(false)
+    expect(raw.isPromptMode).toBe(false)
+    expect(raw.spinner.getVoiceMessage()).toContain('Needs approval')
+    raw.spinner.clearVoice()
 
-    // processQuery with plain text response and background processing
+    // processQuery with plain text response and background processing (dialog closed -> status line + history)
     vi.spyOn(raw.brain, 'think').mockImplementation(async function* (): AsyncGenerator<BrainEvent> {
       yield { type: 'content', value: 'Just text' }
     })
@@ -619,6 +637,19 @@ describe('ShellSession unit tests', () => {
     raw.isBackgroundProcessing = true
     raw.savedInput = 'draft3'
     await raw.processQuery('plain question')
+    expect(raw.spinner.isChatMode()).toBe(false)
+    expect(raw.isPromptMode).toBe(false)
+    expect(raw.spinner.getVoiceMessage()).toBe('Just text')
+    expect(raw.spinner.getChatHistory().some((e: string) => e.includes('Just text'))).toBe(true)
+    raw.spinner.clearVoice()
+
+    // processQuery with open dialog -> responds in dialog
+    raw.spinner.openChatView()
+    raw.isProcessing = true
+    raw.isPersistentPromptMode = true
+    await raw.processQuery('in dialog')
+    expect(raw.spinner.isChatMode()).toBe(true)
+    expect(raw.isPromptMode).toBe(true)
     raw.cancelPromptMode()
 
     // processQuery with empty response (idle) and non-chat text response

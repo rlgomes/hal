@@ -113,7 +113,7 @@ test('hal status bar and chat overlay work over alternate-screen CLI apps (e.g. 
   })
 }, TEST_TIMEOUT)
 
-test('hal keeps running a prompt after Escape and reopens the dialog when the result is ready', async () => {
+test('hal keeps running a prompt after Escape, responds in the status line, and keeps history in the dialog', async () => {
   const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-bg-prompt-'))
 
   return new Promise<void>((resolve, reject) => {
@@ -122,6 +122,8 @@ test('hal keeps running a prompt after Escape and reopens the dialog when the re
     let submittedQuery = false
     let escapedWhileThinking = false
     let sawMinimizedThinking = false
+    let sawStatusResponse = false
+    let reopenedDialog = false
     let completed = false
 
     const timeout = setTimeout(() => {
@@ -179,11 +181,22 @@ test('hal keeps running a prompt after Escape and reopens the dialog when the re
         expect(stripAnsi(output)).not.toContain('to chat')
       }
 
-      if (escapedWhileThinking && !completed && cleanOutput.includes('There are 2 other Hal sessions active.') && cleanOutput.includes('Ask ⦿')) {
+      if (escapedWhileThinking && !sawStatusResponse && cleanOutput.includes('There are 2 other Hal sessions active.') && cleanOutput.includes('Watching')) {
+        sawStatusResponse = true
+        expect(cleanOutput).not.toContain('Ask ⦿')
+        output = ''
+        setTimeout(() => {
+          proc.write('\x00')
+          reopenedDialog = true
+        }, 50)
+      }
+
+      if (reopenedDialog && !completed && cleanOutput.includes('Ask ⦿') && cleanOutput.includes('There are 2 other Hal sessions active.')) {
         completed = true
         clearTimeout(timeout)
         try {
           expect(sawMinimizedThinking).toBe(true)
+          expect(sawStatusResponse).toBe(true)
           expect(stripAnsi(output)).toContain('Ask ⦿')
           expect(stripAnsi(output)).toContain('you › are there other sessions running ?')
           exitShellGracefully(proc, () => {

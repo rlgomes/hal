@@ -15,7 +15,9 @@ import {
   runCveScan
 } from '../cve'
 import {
+  clearCveServiceLogs,
   getCveServiceStatus,
+  readCveServiceLogs,
   startCveService,
   stopCveService
 } from '../cve/service'
@@ -394,12 +396,38 @@ export function getSecurityTools(context: SecurityToolContext = {}) {
     }
   )
 
+  const cveServiceLogsTool = tool(
+    async ({ action, limit }): Promise<string> => {
+      if (action === 'clear') {
+        if (!await requireSecurityApproval(context, 'clear CVE scanner logs', 'cve-service/service.log')) {
+          return JSON.stringify({ cancelled: true, action }, null, 2)
+        }
+        return JSON.stringify(clearCveServiceLogs(), null, 2)
+      }
+      const res = readCveServiceLogs({ limit: limit ?? 50 })
+      return JSON.stringify({
+        logFile: res.logFile,
+        count: res.lines.length,
+        lines: res.lines
+      }, null, 2)
+    },
+    {
+      name: 'cve_service_logs',
+      description: 'Read or clear logs from the Hal background CVE scanner service.',
+      schema: z.object({
+        action: z.enum(['read', 'clear']).optional().describe('Whether to read or clear logs (default: read)'),
+        limit: z.number().int().positive().optional().describe('Maximum number of recent log lines to return (default: 50)')
+      })
+    }
+  )
+
   return [
     checkCommandSecurityTool,
     checkWorkspaceCvesTool,
     listWorkspaceCvesTool,
     ignoreCveTool,
     cveServiceControlTool,
+    cveServiceLogsTool,
     securityStatusTool,
     securityWatchControlTool,
     securityWatchLogsTool,
