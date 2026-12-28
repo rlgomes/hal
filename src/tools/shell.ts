@@ -10,7 +10,7 @@ export interface ShellControlHandler {
   exitHal: () => void
   getShortcutsText: () => string
   getHelpText: () => string
-  runUpdate: (checkOnly: boolean) => Promise<void>
+  runUpdate: (checkOnly: boolean, version?: string) => Promise<void>
   notify?: (message: string, options?: { color?: 'green' | 'orange' | 'yellow' | 'red', ttlMs?: number }) => void
   setStatusBarPosition?: (position?: 'top' | 'bottom') => 'top' | 'bottom'
 }
@@ -90,18 +90,23 @@ export function getShellControlTools(context: ToolContext) {
   )
 
   const updateHalTool = tool(
-    async ({ checkOnly }: { checkOnly?: boolean }) => {
+    async ({ checkOnly, version }: { checkOnly?: boolean; version?: string }) => {
       if (!context.shellControl) {
         return 'Hal update is not available in this session.'
+      }
+      if (version) {
+        await context.shellControl.runUpdate(Boolean(checkOnly), version)
+        return `Started Hal update to ${version}.`
       }
       await context.shellControl.runUpdate(Boolean(checkOnly))
       return checkOnly ? 'Checked for Hal updates.' : 'Started Hal update.'
     },
     {
       name: 'update_hal',
-      description: 'Check for a new Hal release or install the latest update (equivalent to /update or /update check).',
+      description: 'Check for a new Hal release or install the latest (or a specific) Hal update (equivalent to /update, /update check, or hal update --version <tag>).',
       schema: z.object({
-        checkOnly: z.boolean().optional().describe('Set to true to only check for updates without installing')
+        checkOnly: z.boolean().optional().describe('Set to true to only check for updates without installing'),
+        version: z.string().optional().describe('Optional release tag to install (e.g. v0.2.0)')
       })
     }
   )

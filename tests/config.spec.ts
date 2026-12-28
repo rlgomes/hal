@@ -897,4 +897,13 @@ describe('config', () => {
       fs.rmSync(syncDir, { recursive: true, force: true })
     }
   })
+
+  it('resolves chat_dialog_mode with push default and snake_case/camelCase support', async () => {
+    const { getChatDialogMode } = await import('../src/config')
+    expect(getChatDialogMode()).toBe('push')
+    expect(getChatDialogMode({ chat_dialog_mode: 'overlap' })).toBe('overlap')
+    expect(getChatDialogMode({ chatDialogMode: 'overlap' })).toBe('overlap')
+    expect(getChatDialogMode({ chat_dialog_mode: 'push' })).toBe('push')
+    expect(getChatDialogMode({ chat_dialog_mode: 'invalid' as never })).toBe('push')
+  })
 })

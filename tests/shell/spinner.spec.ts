@@ -1915,4 +1915,28 @@ describe('spinner', () => {
       Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true })
     }
   })
+
+  it('preserves ANSI colors across chat wrapping while keeping getResponseLines plain', () => {
+    const prevLevel = chalk.level
+    chalk.level = 3
+    const origColumns = process.stdout.columns
+    Object.defineProperty(process.stdout, 'columns', { value: 40, configurable: true })
+    const spinner = new Spinner()
+    try {
+      const colored = `${chalk.red('[alert]')} ${chalk.cyan('long-colored-token-one long-colored-token-two')}`
+      spinner.addChatResponse(colored)
+
+      expect(spinner.getResponseLines()).toEqual([
+        '[alert] long-colored-token-one',
+        'long-colored-token-two'
+      ])
+      const rendered = writtenChunks.join('')
+      expect(rendered).toContain('\x1b[31m[alert]\x1b[39m')
+      expect(rendered).toContain('\x1b[36mlong-colored-token-two')
+    } finally {
+      spinner.hide()
+      chalk.level = prevLevel
+      Object.defineProperty(process.stdout, 'columns', { value: origColumns, configurable: true })
+    }
+  })
 })

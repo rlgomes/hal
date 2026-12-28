@@ -1,9 +1,11 @@
+import * as fs from 'fs'
 import { tool } from '@langchain/core/tools'
 import { z } from 'zod'
 import {
   RecipeManager,
   RecipeRunResult,
   formatRecipeCompletionMessage,
+  getRecipeLogPath,
   resolveRecipeCommand,
   runRecipeInBackground,
   runRecipeSync
@@ -191,10 +193,70 @@ export function getRecipeTools(context: RecipeToolContext = {}) {
     }
   )
 
+  const setRecipeAutoRunTool = tool(
+    async ({ name, autoRun }: { name: string; autoRun: boolean }) => {
+      if (context.autonomous) {
+        throw new Error('Modifying recipe auto-run settings is disabled in autonomous mode.')
+      }
+      const manager = getManager()
+      const existing = manager.find(name)
+      if (!existing) {
+        return JSON.stringify({ updated: false, error: `Recipe "${name}" not found.` })
+      }
+      if (autoRun && context.interaction) {
+        const approved = await context.interaction.confirm(
+          `Allow recipe "${existing.name}" to auto-run "${existing.command}" without confirmation?`,
+          false
+        )
+        if (!approved) {
+          return JSON.stringify({ updated: false, cancelled: true, name: existing.name })
+        }
+      }
+      const updated = manager.setAutoRun(existing.name, autoRun)
+      return JSON.stringify({
+        updated: Boolean(updated),
+        name: existing.name,
+        autoRun
+      })
+    },
+    {
+      name: 'set_recipe_auto_run',
+      description: 'Enable or disable auto-run confirmation bypass for a saved recipe (equivalent to hal recipes auto-run <name> <on|off>).',
+      schema: z.object({
+        name: z.string().describe('Name of the saved recipe'),
+        autoRun: z.boolean().describe('Whether the recipe should run without confirmation')
+      }),
+      metadata: interactiveMetadata
+    }
+  )
+
+  const getRecipeLogsTool = tool(
+    async ({ lines = 50 }: { lines?: number }) => {
+      const logPath = getRecipeLogPath()
+      if (!fs.existsSync(logPath)) {
+        return JSON.stringify({ logPath, exists: false, lines: [] })
+      }
+      const count = Math.max(1, lines)
+      const content = fs.readFileSync(logPath, 'utf8')
+      const tail = content.split('\n').slice(-count)
+      return JSON.stringify({ logPath, exists: true, count: tail.length, lines: tail })
+    },
+    {
+      name: 'get_recipe_logs',
+      description: 'View recent recipe execution logs from ~/.hal/logs/recipes.log (equivalent to hal recipes logs).',
+      schema: z.object({
+        lines: z.number().int().positive().optional().describe('Number of recent log lines to return (default: 50)')
+      }),
+      metadata: interactiveMetadata
+    }
+  )
+
   return [
     saveRecipeTool,
     listRecipesTool,
     deleteRecipeTool,
-    runRecipeTool
+    runRecipeTool,
+    setRecipeAutoRunTool,
+    getRecipeLogsTool
   ]
 }

@@ -77,7 +77,7 @@ describe('config and shell control tools', () => {
     expect(updated.value).toBe('native')
 
     const selected = selectToolsForInput(tools, { input: 'change status_bar_position setting to bottom' })
-    expect(selected.map(t => t.name)).toEqual(['get_config', 'set_config'])
+    expect(selected.map(t => t.name)).toEqual(['get_config', 'set_config', 'sync_config', 'list_remotes'])
 
     const notSelected = selectToolsForInput(tools, { input: 'list files in this directory' })
     expect(notSelected).toEqual([])
@@ -152,6 +152,9 @@ describe('config and shell control tools', () => {
 
     await tools.find(t => t.name === 'update_hal')!.invoke({ checkOnly: true })
     expect(runUpdate).toHaveBeenCalledWith(true)
+
+    await tools.find(t => t.name === 'update_hal')!.invoke({ version: 'v0.2.0' })
+    expect(runUpdate).toHaveBeenCalledWith(false, 'v0.2.0')
 
     const notifyRes = JSON.parse(await tools.find(t => t.name === 'notify_banner')!.invoke({
       message: 'Deploy done',

@@ -3,7 +3,10 @@ import { z } from 'zod'
 import {
   getConfigValue,
   getEffectiveConfig,
-  setConfigValue
+  getRemotesConfig,
+  loadConfig,
+  setConfigValue,
+  syncConfigFile
 } from '../config'
 import type { ToolContext } from './index'
 import { promptAndSignSecurityState } from '../signing'
@@ -38,7 +41,7 @@ export function getConfigTools(context: ToolContext) {
     },
     {
       name: 'get_config',
-      description: 'Read Hal configuration values from ~/.hal/config.yaml. Pass a dot-separated key (e.g. "status_bar_position", "tabs.modifier", "model", "security.enabled", "scroll_mode") or omit key to get the full effective configuration.',
+      description: 'Read Hal configuration values from ~/.hal/config.yaml. Pass a dot-separated key (e.g. "status_bar_position", "chat_dialog_mode", "tabs.modifier", "model", "security.enabled", "scroll_mode") or omit key to get the full effective configuration.',
       schema: z.object({
         key: z.string().optional().describe('Optional dot-separated configuration key path to read')
       })
@@ -74,7 +77,7 @@ export function getConfigTools(context: ToolContext) {
     },
     {
       name: 'set_config',
-      description: 'Set or unset a Hal configuration value in ~/.hal/config.yaml using a dot-separated key path (e.g. key="status_bar_position" value="bottom", key="tabs.modifier" value="alt", key="model" value="gemini/gemini-2.5-flash", or value="unset" to remove).',
+      description: 'Set or unset a Hal configuration value in ~/.hal/config.yaml using a dot-separated key path (e.g. key="status_bar_position" value="bottom", key="chat_dialog_mode" value="push"|"overlap", key="tabs.modifier" value="alt", key="model" value="gemini/gemini-2.5-flash", or value="unset" to remove).',
       schema: z.object({
         key: z.string().describe('Dot-separated configuration key path (e.g. "status_bar_position", "tabs.modifier", "security.enabled")'),
         value: z.string().describe('Value to set (booleans, numbers, JSON arrays/objects, strings, or "unset"/"null" to remove)')
@@ -82,5 +85,38 @@ export function getConfigTools(context: ToolContext) {
     }
   )
 
-  return [getConfigTool, setConfigTool]
+  const syncConfigTool = tool(
+    async () => {
+      if (context.autonomous) {
+        throw new Error('Syncing configuration is disabled in autonomous mode.')
+      }
+      const result = syncConfigFile(context.configPath)
+      return JSON.stringify(result)
+    },
+    {
+      name: 'sync_config',
+      description: 'Append newly added commented config sections and options to ~/.hal/config.yaml without overwriting existing user values (equivalent to hal config sync).',
+      schema: z.object({})
+    }
+  )
+
+  const listRemotesTool = tool(
+    async () => {
+      const remotes = getRemotesConfig(loadConfig(context.configPath))
+      const entries = Object.entries(remotes).map(([name, profile]) => ({
+        name,
+        host: profile.host,
+        ...(profile.port ? { port: profile.port } : {}),
+        halBin: profile.halBin
+      }))
+      return JSON.stringify({ count: entries.length, remotes: entries })
+    },
+    {
+      name: 'list_remotes',
+      description: 'List configured remote SSH host profiles from ~/.hal/config.yaml (equivalent to hal remotes).',
+      schema: z.object({})
+    }
+  )
+
+  return [getConfigTool, setConfigTool, syncConfigTool, listRemotesTool]
 }

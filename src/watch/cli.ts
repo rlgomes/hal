@@ -2,7 +2,7 @@ import { Command } from 'commander'
 import chalk from 'chalk'
 import type { WatchCollectorId, WatchEvent, WatchSeverity } from './types'
 
-function formatEventLine(ev: WatchEvent): string {
+export function formatEventLine(ev: WatchEvent): string {
   const sevColor = ev.severity === 'critical'
     ? chalk.bgRed.white
     : ev.severity === 'high'

@@ -212,6 +212,7 @@ export class Spinner {
   private customBgHex?: string
   private position: StatusBarPosition = 'bottom'
   private overlayClearHandler?: (startRow: number, endRow: number) => void
+  private overlayHeightChangeHandler?: (newHeight: number, oldHeight: number) => void
   private cursorPositionProvider?: () => { row: number, col: number } | null
   private cursorHiddenProvider?: () => boolean
   private tabBarProvider?: () => TabBarItem[]
@@ -322,6 +323,10 @@ export class Spinner {
 
   setOverlayClearHandler(handler?: (startRow: number, endRow: number) => void) {
     this.overlayClearHandler = handler
+  }
+
+  setOverlayHeightChangeHandler(handler?: (newHeight: number, oldHeight: number) => void) {
+    this.overlayHeightChangeHandler = handler
   }
 
   setCursorPositionProvider(provider?: () => { row: number, col: number } | null) {
@@ -905,9 +910,9 @@ export class Spinner {
   private formatChatHistoryLine(entry: ChatHistoryLine): string {
     if (entry.role === 'user') {
       const prefix = entry.isContinuation ? ' '.repeat(USER_PREFIX.length) : USER_PREFIX
-      return `${prefix}${entry.text}`
+      return stripAnsi(`${prefix}${entry.text}`)
     }
-    return entry.text
+    return stripAnsi(entry.text)
   }
 
   private pushUserChatLines(query: string, maxWidth: number) {
@@ -924,7 +929,7 @@ export class Spinner {
   }
 
   private pushHalChatLines(text: string, maxWidth: number, actionMsg?: string) {
-    let cleanText = stripAnsi(text).trim()
+    let cleanText = text.trim()
     if (actionMsg) {
       cleanText = cleanText.replace(/```[\w]*\n?[\s\S]*?```/g, '').trim()
     } else {
@@ -1174,6 +1179,7 @@ export class Spinner {
     if (newHeight === oldHeight) return
     if (newHeight > oldHeight) {
       this.barHeight = newHeight
+      this.overlayHeightChangeHandler?.(newHeight, oldHeight)
     } else if (newHeight < oldHeight) {
       this.clearExtraRows(newHeight)
     }
@@ -1199,30 +1205,50 @@ export class Spinner {
     }
   }
 
+  private updateActiveAnsiPrefix(chunk: string, currentPrefix: string): string {
+    // eslint-disable-next-line no-control-regex
+    const sgrPattern = /\x1b\[[0-9;]*m/g
+    let active = currentPrefix
+    let match: RegExpExecArray | null
+    while ((match = sgrPattern.exec(chunk)) !== null) {
+      const seq = match[0]
+      if (seq === '\x1b[0m' || seq === '\x1b[m') {
+        active = ''
+      } else if (seq !== '\x1b[39m' && seq !== '\x1b[49m' && seq !== '\x1b[22m' && seq !== '\x1b[23m' && seq !== '\x1b[24m') {
+        active += seq
+      }
+    }
+    return active
+  }
+
   private wrapText(text: string, maxWidth: number): string[] {
     const rawParagraphs = text ? text.split(/\r?\n/) : []
     const wrapped: string[] = []
 
     for (const para of rawParagraphs) {
       const trimmed = para.trim()
-      if (!trimmed) continue
-      if (trimmed.length <= maxWidth) {
+      if (!stripAnsi(trimmed)) continue
+      if (stripAnsi(trimmed).length <= maxWidth) {
         wrapped.push(trimmed)
       } else {
         const words = trimmed.split(/\s+/)
         let curLine = ''
+        let activeAnsi = ''
         for (const word of words) {
           if (!curLine) {
-            curLine = word
-          } else if (curLine.length + 1 + word.length <= maxWidth) {
+            curLine = activeAnsi ? `${activeAnsi}${word}` : word
+            activeAnsi = this.updateActiveAnsiPrefix(word, activeAnsi)
+          } else if (stripAnsi(curLine).length + 1 + stripAnsi(word).length <= maxWidth) {
             curLine += ' ' + word
+            activeAnsi = this.updateActiveAnsiPrefix(word, activeAnsi)
           } else {
-            wrapped.push(curLine)
-            curLine = word
+            wrapped.push(activeAnsi ? `${curLine}\x1b[0m` : curLine)
+            curLine = activeAnsi ? `${activeAnsi}${word}` : word
+            activeAnsi = this.updateActiveAnsiPrefix(word, activeAnsi)
           }
         }
         if (curLine) {
-          wrapped.push(curLine)
+          wrapped.push(activeAnsi ? `${curLine}\x1b[0m` : curLine)
         }
       }
     }
@@ -1387,9 +1413,11 @@ export class Spinner {
   private clearExtraRows(newHeight = this.getBaseBarHeight()) {
     const totalRows = this.transport.rows
     if (this.barHeight > newHeight) {
+      const oldHeight = this.barHeight
       const startRow = this.position === 'top' ? (newHeight + 1) : (totalRows - this.barHeight + 1)
       const endRow = this.position === 'top' ? this.barHeight : (totalRows - newHeight)
       this.barHeight = newHeight
+      this.overlayHeightChangeHandler?.(newHeight, oldHeight)
 
       if (this.paused) return
 
@@ -2176,10 +2204,13 @@ export class Spinner {
             }
           } else if (entry.role === 'action') {
             leftStyled = chalk.bold.hex(palette.warn)(entry.text)
-          } else if (entry.text.startsWith('> Auto-executing:')) {
+          } else if (stripAnsi(entry.text).startsWith('> Auto-executing:')) {
             leftStyled = chalk.bold.hex(palette.warn)(entry.text)
           } else {
-            leftStyled = chalk.hex(palette.text)(entry.text)
+            const baseFg = chalk.hex(palette.text)('X').split('X')[0]
+            // eslint-disable-next-line no-control-regex
+            const preserved = baseFg ? entry.text.replace(/\x1b\[(?:39|0)m/g, (m) => `${m}${baseFg}`) : entry.text
+            leftStyled = baseFg ? `${baseFg}${preserved}\x1b[39m` : entry.text
           }
           const leftLen = stripAnsi(displayText).length
           const selectedStyled = this.styleOverlayRow(r, displayText, leftStyled)

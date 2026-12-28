@@ -26,8 +26,17 @@ Almost every CLI capability is also available directly from the Hal chat prompt 
 | `/help` | Show available slash commands and help |
 | `/shortcuts` | Show configured keyboard shortcuts |
 | `/info` (alias: `/version`) | Open build info dialog (version, commit, build time, Node, platform) |
-| `/update [check]` | Check for and install updates from GitHub Releases |
-| `/config [show\|get <key>\|set <key> <value>\|unset <key>]` | View or update Hal configuration |
+| `/update [check\|<tag>]` | Check for and install updates from GitHub Releases (or a specific tag) |
+| `/config [show\|sync\|get <key>\|set <key> <value>\|unset <key>]` | View, sync, or update Hal configuration |
+| `/allow [command\|list\|remove <cmd>]` | Manage auto-run allowed commands |
+| `/block [command\|list\|remove <cmd>]` | Manage blocked commands |
+| `/history [clear [--all\|--older-than <days>\|--before <date>]]` | View or prune command history |
+| `/messages [-n <count>] [-k <kind>] [clear [--older-than <hours>]]` | View or clear logged Hal status-bar messages and state changes |
+| `/notify [-c <color>] [-d <sec>] <message>` / `/notify clear` | Display or clear a temporary banner in the Hal status bar |
+| `/remotes` | List named SSH host profiles from `~/.hal/config.yaml` |
+| `/recipes [list\|add\|remove\|auto-run\|run\|logs]` (alias: `/recipe`) | Manage and run saved command recipes |
+| `/sessions [list\|remote\|info\|push\|pull\|rename\|delete\|purge\|store]` (alias: `/session`) | Manage local and remote Hal sessions |
+| `/security [status\|sign\|cve\|watch]` | Inspect security services, run CVE/watch checks, and verify policy signatures |
 | `/sign` | Verify security signatures, view changes, and re-sign pending policy updates |
 | `/personality [preset\|trait <0-100>\|commentary <off\|subtle\|active>\|prompt <text>]` (alias: `/mood`) | View or update Hal's personality calibration |
 | `/tab <new\|close\|next\|previous\|1-9\|move <1-9\|left\|right> [steps]\|split [n1 n2]\|vsplit [n1 n2]\|split switch\|unsplit>` | Manage and split shell tabs |
