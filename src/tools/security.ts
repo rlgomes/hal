@@ -73,6 +73,19 @@ export function getAllSecurityServicesStatus(options: {
   }
 }
 
+export function stopSecurityServicesForReload(halDir?: string): {
+  cveStopped: boolean
+  watchStopped: boolean
+} {
+  const cveStopped = process.env.HAL_DISABLE_CVE_CHECK !== '1'
+    ? stopCveService(halDir).stopped
+    : false
+  const watchStopped = process.env.HAL_DISABLE_SECURITY_WATCH !== '1'
+    ? stopWatchService(halDir).stopped
+    : false
+  return { cveStopped, watchStopped }
+}
+
 export function getSecurityTools(context: SecurityToolContext = {}) {
   const checkCommandSecurityTool = tool(
     async ({ command }): Promise<string> => {
@@ -272,10 +285,10 @@ export function getSecurityTools(context: SecurityToolContext = {}) {
     },
     {
       name: 'security_watch_control',
-      description: 'Inspect status, start, stop, enable, disable, or run an immediate sweep of the Hal security watcher (monitors listening ports, auth logs, and persistence mechanisms).',
+      description: 'Inspect status, start, stop, enable, disable, or run an immediate sweep of the Hal security watcher (monitors listening ports, auth logs, persistence mechanisms, and suspicious processes).',
       schema: z.object({
         action: z.enum(['status', 'start', 'stop', 'enable', 'disable', 'once']).describe('Action to perform on the security watch service'),
-        watchers: z.array(z.enum(['ports', 'auth', 'persistence'])).optional().describe('Optional subset of watchers to run when action is "once"')
+        watchers: z.array(z.enum(['ports', 'auth', 'persistence', 'processes'])).optional().describe('Optional subset of watchers to run when action is "once"')
       })
     }
   )
@@ -301,12 +314,12 @@ export function getSecurityTools(context: SecurityToolContext = {}) {
     },
     {
       name: 'security_watch_logs',
-      description: 'Read or clear recorded security watch events (new listening ports, SSH/sudo auth anomalies, persistence changes).',
+      description: 'Read or clear recorded security watch events (new listening ports, SSH/sudo auth anomalies, persistence changes, suspicious processes).',
       schema: z.object({
         action: z.enum(['read', 'clear']).optional().describe('Whether to read or clear logs (default: read)'),
         limit: z.number().int().positive().optional().describe('Maximum number of recent events to return (default: 50)'),
         severity: z.enum(['info', 'low', 'medium', 'high', 'critical']).optional().describe('Minimum severity filter'),
-        watcher: z.enum(['ports', 'auth', 'persistence']).optional().describe('Filter by watcher name'),
+        watcher: z.enum(['ports', 'auth', 'persistence', 'processes']).optional().describe('Filter by watcher name'),
         olderThanDays: z.number().nonnegative().optional().describe('When action is "clear", only remove events older than this many days')
       })
     }

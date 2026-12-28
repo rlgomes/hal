@@ -6,9 +6,11 @@ import {
 } from '../config'
 import { verifySecurityState } from '../signing'
 import {
+  analyzeProcesses,
   collectAuthEvents,
   collectPersistenceSnapshot,
   collectPortsSnapshot,
+  collectProcessesSnapshot,
   CollectorContext,
   diffPersistenceBaseline,
   diffPortsBaseline,
@@ -59,6 +61,7 @@ export interface WatchRunOptions {
   socketPath?: string
   now?: () => Date
   notify?: boolean
+  readProcessExe?: (pid: number) => string | null
 }
 
 function toPortsDiffOptions(watchConfig: ReturnType<typeof getWatchSecurityConfig>): PortsDiffOptions {
@@ -118,7 +121,7 @@ export async function runWatchSweep(options: WatchRunOptions = {}): Promise<Watc
 
   const enabledWatchers: WatchCollectorId[] = options.watchers && options.watchers.length > 0
     ? options.watchers
-    : (['ports', 'auth', 'persistence'] as WatchCollectorId[]).filter(w => watchConfig.watchers[w])
+    : (['ports', 'auth', 'persistence', 'processes'] as WatchCollectorId[]).filter(w => watchConfig.watchers[w])
 
   let baseline = readWatchBaseline(halDir)
   let initializedBaseline = false
@@ -130,7 +133,9 @@ export async function runWatchSweep(options: WatchRunOptions = {}): Promise<Watc
     now: nowFn,
     allowedPorts: watchConfig.allowedPorts,
     ignoreLocalhost: watchConfig.ignoreLocalhost,
-    ignoreLocalhostPrograms: watchConfig.ignoreLocalhostPrograms
+    ignoreLocalhostPrograms: watchConfig.ignoreLocalhostPrograms,
+    ignoredProcessPrograms: watchConfig.ignoredProcessPrograms,
+    ...(options.readProcessExe ? { readProcessExe: options.readProcessExe } : {})
   }
 
   if (!baseline) {
@@ -199,6 +204,18 @@ export async function runWatchSweep(options: WatchRunOptions = {}): Promise<Watc
     if (authRes.updatedKnownAuthIps.length !== baseline.knownAuthIps.length) {
       baseline.knownAuthIps = authRes.updatedKnownAuthIps
       baselineDirty = true
+    }
+  }
+
+  if (enabledWatchers.includes('processes')) {
+    const currentProcesses = collectProcessesSnapshot(ctx)
+    const processEvents = analyzeProcesses(
+      currentProcesses,
+      { ignoredProcessPrograms: watchConfig.ignoredProcessPrograms },
+      nowIso
+    )
+    if (processEvents.length > 0) {
+      rawEvents.push(...processEvents)
     }
   }
 

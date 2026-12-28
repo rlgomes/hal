@@ -91,10 +91,12 @@ security:
   #   ignore_ephemeral_udp: true        # ignore ephemeral UDP UNCONN sockets (port >= 32768)
   #   ignore_ephemeral_localhost: true  # ignore ephemeral localhost listeners (port >= 32768 on 127.0.0.1/::1/localhost)
   #   ignored_fingerprints: []
+  #   ignored_process_programs: [] # e.g. [chrome, code] to ignore process heuristic alerts by program name
   #   watchers:
   #     ports: true
   #     auth: true
   #     persistence: true
+  #     processes: true
   # Cryptographic signing of security policy, watch baseline/ignores, and CVE ignores (hal security sign init)
   # signing:
   #   enabled: false

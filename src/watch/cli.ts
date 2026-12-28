@@ -43,7 +43,7 @@ export function registerSecurityWatchCommands(program: Command): void {
 
   const watchCmd = securityCmd
     .command('watch')
-    .description('Monitor ports, auth logs, and persistence mechanisms and notify in Hal')
+    .description('Monitor ports, auth logs, persistence mechanisms, and suspicious processes and notify in Hal')
 
   watchCmd
     .command('start')
@@ -97,7 +97,7 @@ export function registerSecurityWatchCommands(program: Command): void {
   watchCmd
     .command('once')
     .description('Run an immediate single security watch sweep')
-    .option('-w, --watcher <id>', 'Run only a specific watcher (ports, auth, persistence)')
+    .option('-w, --watcher <id>', 'Run only a specific watcher (ports, auth, persistence, processes)')
     .option('--json', 'Output machine-readable JSON')
     .action(async (opts: { watcher?: string, json?: boolean }) => {
       const { runWatchSweep } = await import('./index')
@@ -122,7 +122,7 @@ export function registerSecurityWatchCommands(program: Command): void {
     .description('View or clear recorded security watch events')
     .option('-n, --lines <count>', 'Maximum number of events to show', '50')
     .option('-s, --severity <level>', 'Minimum severity (info, low, medium, high, critical)')
-    .option('-w, --watcher <id>', 'Filter by watcher (ports, auth, persistence)')
+    .option('-w, --watcher <id>', 'Filter by watcher (ports, auth, persistence, processes)')
     .option('--clear', 'Wipe all recorded security watch events')
     .option('--older-than <days>', 'Remove recorded events older than <days> days')
     .option('--json', 'Output machine-readable JSON')

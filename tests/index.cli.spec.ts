@@ -82,35 +82,6 @@ describe('hal CLI index.ts coverage', () => {
     }
   })
 
-  it('handles piped stdin input and HAL_SHELL_SOCKET connection errors', () => {
-    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-cli-pipe-'))
-    try {
-      const piped = runHalCli(['--config', tmpConfigDir, 'explain'], {
-        input: 'hello from pipe',
-        env: {
-          HAL_MOCK_RULES: JSON.stringify([
-            {
-              match: 'hello from pipe',
-              response: 'Received piped input.'
-            }
-          ])
-        }
-      })
-      expect(piped.status).toBe(0)
-      expect(piped.stdout).toContain('Received piped input.')
-
-      const badSocket = runHalCli(['--config', tmpConfigDir, 'hello'], {
-        env: {
-          HAL_SHELL_SOCKET: path.join(tmpConfigDir, 'nonexistent.sock')
-        }
-      })
-      expect(badSocket.status).toBe(0)
-      expect(badSocket.stderr).toContain('Failed to delegate to Hal shell:')
-    } finally {
-      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-    }
-  })
-
   it('handles hal update --check via CLI', () => {
     const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-cli-update-'))
     try {

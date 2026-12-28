@@ -179,7 +179,7 @@ test('hal shell automatically diagnoses misspelled command and executes fix via 
   })
 }, 20000)
 
-test('hal shell diagnoses failed command via "hal ?" manual query', async () => {
+test('hal shell diagnoses failed command via "?" manual query', async () => {
   return new Promise<void>((resolve, reject) => {
     const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-diag-query-'))
     const settingsFile = path.join(tmpConfigDir, 'settings.yaml')
@@ -223,7 +223,10 @@ test('hal shell diagnoses failed command via "hal ?" manual query', async () => 
       if (step === 1 && output.includes('missing_hal_test_dir')) {
         step = 2
         setTimeout(() => {
-          proc.write('hal ?\r')
+          proc.write('\x00')
+          setTimeout(() => {
+            proc.write('?\r')
+          }, 80)
         }, 200)
       }
 

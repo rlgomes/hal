@@ -89,7 +89,7 @@ age -d -i ~/.ssh/id_ed25519 sessions/<id>/session.tar.gz.age | tar -xzf -
 | `hal security cve unignore <id>` | Remove a CVE or GHSA identifier from the ignore list |
 | `hal security cve <start\|stop\|status\|run>` | Manage or run the external Hal background CVE scanning service |
 | `hal security cve <enabled\|disabled>` | Enable or disable CVE monitoring in config |
-| `hal security watch <start\|stop\|status\|run>` | Manage or run the background security watcher (ports, auth logs, persistence) |
+| `hal security watch <start\|stop\|status\|run>` | Manage or run the background security watcher (ports, auth logs, persistence, processes) |
 | `hal security watch <enabled\|disabled>` | Enable or disable security watch in config |
 | `hal security watch once [-w, --watcher <id>] [--json]` | Run an immediate single security watch sweep |
 | `hal security watch logs [-n, --lines <n>] [-s, --severity <level>] [-w, --watcher <id>] [--clear] [--older-than <days>] [--json]` | View or wipe recorded security watch events |

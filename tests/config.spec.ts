@@ -35,7 +35,7 @@ describe('config', () => {
 
   it('loads config from HAL_CONFIG_FILE', async () => {
     const { output } = await hal({
-      args: ['--debug', 'echo', 'test'],
+      args: ['--debug', 'config', 'show'],
       env: { ...process.env, HAL_CONFIG_FILE: tempConfigFile }
     })
 
@@ -48,7 +48,7 @@ describe('config', () => {
     delete env.HAL_CONFIG_FILE
     delete env.HAL_CONFIG
     const { output } = await hal({
-      args: ['--config', tempDir, '--debug', 'echo', 'test'],
+      args: ['--config', tempDir, '--debug', 'config', 'show'],
       env
     })
 
@@ -63,7 +63,7 @@ describe('config', () => {
     delete env.HAL_CONFIG_FILE
     delete env.HAL_CONFIG
     const { output } = await hal({
-      args: ['--config', yamlConfigDir, '--debug', 'echo', 'test'],
+      args: ['--config', yamlConfigDir, '--debug', 'config', 'show'],
       env
     })
 
@@ -88,7 +88,7 @@ describe('config', () => {
     delete env.HAL_CONFIG_FILE
     delete env.HAL_CONFIG
     const { output } = await hal({
-      args: ['--config', autoDir, '--debug', 'echo', 'test'],
+      args: ['--config', autoDir, '--debug', 'config', 'show'],
       env
     })
 
