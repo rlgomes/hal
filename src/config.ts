@@ -87,6 +87,8 @@ export interface WatchSecurityConfig {
   ignoredPortPrograms?: string[]
   ignore_ephemeral_udp?: boolean
   ignoreEphemeralUdp?: boolean
+  ignore_ephemeral_localhost?: boolean
+  ignoreEphemeralLocalhost?: boolean
   ignored_fingerprints?: string[]
   ignoredFingerprints?: string[]
   watchers?: {
@@ -109,6 +111,7 @@ export interface ResolvedWatchSecurityConfig {
   ignoreLocalhostPrograms: string[]
   ignoredPortPrograms: string[]
   ignoreEphemeralUdp: boolean
+  ignoreEphemeralLocalhost: boolean
   ignoredFingerprints: string[]
   watchers: {
     ports: boolean
@@ -274,6 +277,7 @@ export function getWatchSecurityConfig(config?: Config | SecurityConfig): Resolv
 
   const ignoredPortPrograms = resolveWatchStringList(watch.ignoredPortPrograms, watch.ignored_port_programs)
   const ignoreEphemeralUdp = resolveWatchBool(watch.ignoreEphemeralUdp, watch.ignore_ephemeral_udp, true)
+  const ignoreEphemeralLocalhost = resolveWatchBool(watch.ignoreEphemeralLocalhost, watch.ignore_ephemeral_localhost, true)
   const ignoredFingerprints = resolveWatchStringList(watch.ignoredFingerprints, watch.ignored_fingerprints)
 
   const watchersCfg = watch.watchers || {}
@@ -289,6 +293,7 @@ export function getWatchSecurityConfig(config?: Config | SecurityConfig): Resolv
     ignoreLocalhostPrograms,
     ignoredPortPrograms,
     ignoreEphemeralUdp,
+    ignoreEphemeralLocalhost,
     ignoredFingerprints,
     watchers: {
       ports: watchersCfg.ports !== false,

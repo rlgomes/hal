@@ -215,12 +215,45 @@ export function isEphemeralUdpPort(entry: PortEntry): boolean {
   return entry.proto.toLowerCase() === 'udp' && entry.port >= 32768
 }
 
+export function isEphemeralLocalhostPort(entry: PortEntry): boolean {
+  return isLoopbackAddress(entry.address) && entry.port >= 32768
+}
+
 export interface PortsDiffOptions {
   allowedPorts?: number[]
   ignoreLocalhost?: boolean
   ignoreLocalhostPrograms?: string[]
   ignoredPortPrograms?: string[]
   ignoreEphemeralUdp?: boolean
+  ignoreEphemeralLocalhost?: boolean
+}
+
+export function filterPortEntries(
+  entries: PortEntry[],
+  allowedOrOptions: number[] | PortsDiffOptions = []
+): PortEntry[] {
+  const opts: PortsDiffOptions = Array.isArray(allowedOrOptions)
+    ? { allowedPorts: allowedOrOptions }
+    : allowedOrOptions
+  const allowedSet = new Set(opts.allowedPorts || [])
+  const ignoreLocalhost = opts.ignoreLocalhost === true
+  const ignoreEphemeralUdp = opts.ignoreEphemeralUdp === true
+  const ignoreEphemeralLocalhost = opts.ignoreEphemeralLocalhost === true
+  const ignoredLocalPrograms = new Set((opts.ignoreLocalhostPrograms || []).map(p => p.toLowerCase()))
+  const ignoredPortPrograms = new Set((opts.ignoredPortPrograms || []).map(p => p.toLowerCase()))
+
+  return entries.filter((entry) => {
+    if (allowedSet.has(entry.port)) return false
+    if (ignoreEphemeralUdp && isEphemeralUdpPort(entry)) return false
+    if (ignoreEphemeralLocalhost && isEphemeralLocalhostPort(entry)) return false
+    const procLower = entry.process.toLowerCase()
+    if (ignoredPortPrograms.has(procLower) || ignoredPortPrograms.has(`${entry.proto.toLowerCase()}:${procLower}`)) return false
+    if (isLoopbackAddress(entry.address)) {
+      if (ignoreLocalhost) return false
+      if (ignoredLocalPrograms.has(procLower)) return false
+    }
+    return true
+  })
 }
 
 export function diffPortsBaseline(
@@ -229,26 +262,10 @@ export function diffPortsBaseline(
   allowedOrOptions: number[] | PortsDiffOptions = [],
   nowIso = new Date().toISOString()
 ): WatchEvent[] {
-  const opts: PortsDiffOptions = Array.isArray(allowedOrOptions)
-    ? { allowedPorts: allowedOrOptions }
-    : allowedOrOptions
-  const allowedSet = new Set(opts.allowedPorts || [])
-  const ignoreLocalhost = opts.ignoreLocalhost === true
-  const ignoreEphemeralUdp = opts.ignoreEphemeralUdp === true
-  const ignoredLocalPrograms = new Set((opts.ignoreLocalhostPrograms || []).map(p => p.toLowerCase()))
-  const ignoredPortPrograms = new Set((opts.ignoredPortPrograms || []).map(p => p.toLowerCase()))
   const baselineKeys = new Set(baselinePorts.map(p => `${p.proto}:${p.address}:${p.port}:${p.process}`))
   const events: WatchEvent[] = []
 
-  for (const entry of current) {
-    if (allowedSet.has(entry.port)) continue
-    if (ignoreEphemeralUdp && isEphemeralUdpPort(entry)) continue
-    const procLower = entry.process.toLowerCase()
-    if (ignoredPortPrograms.has(procLower) || ignoredPortPrograms.has(`${entry.proto.toLowerCase()}:${procLower}`)) continue
-    if (isLoopbackAddress(entry.address)) {
-      if (ignoreLocalhost) continue
-      if (ignoredLocalPrograms.has(procLower)) continue
-    }
+  for (const entry of filterPortEntries(current, allowedOrOptions)) {
     const key = `${entry.proto}:${entry.address}:${entry.port}:${entry.process}`
     if (baselineKeys.has(key)) continue
     const exposed = isExposedAddress(entry.address)

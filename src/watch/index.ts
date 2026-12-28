@@ -12,6 +12,8 @@ import {
   CollectorContext,
   diffPersistenceBaseline,
   diffPortsBaseline,
+  filterPortEntries,
+  PortsDiffOptions,
   WatchCommandRunner
 } from './collectors'
 import {
@@ -59,8 +61,21 @@ export interface WatchRunOptions {
   notify?: boolean
 }
 
+function toPortsDiffOptions(watchConfig: ReturnType<typeof getWatchSecurityConfig>): PortsDiffOptions {
+  return {
+    allowedPorts: watchConfig.allowedPorts,
+    ignoreLocalhost: watchConfig.ignoreLocalhost,
+    ignoreLocalhostPrograms: watchConfig.ignoreLocalhostPrograms,
+    ignoredPortPrograms: watchConfig.ignoredPortPrograms,
+    ignoreEphemeralUdp: watchConfig.ignoreEphemeralUdp,
+    ignoreEphemeralLocalhost: watchConfig.ignoreEphemeralLocalhost
+  }
+}
+
 export function buildWatchBaseline(options: WatchRunOptions = {}): WatchBaseline {
   const halDir = options.halDir || getHalDir()
+  const config = options.config || loadConfig(options.configPath)
+  const watchConfig = getWatchSecurityConfig(config)
   const nowIso = (options.now ? options.now() : new Date()).toISOString()
   const ctx: CollectorContext = {
     runner: options.runner,
@@ -71,7 +86,7 @@ export function buildWatchBaseline(options: WatchRunOptions = {}): WatchBaseline
   const existing = readWatchBaseline(halDir)
   const baseline: WatchBaseline = {
     updatedAt: nowIso,
-    ports: collectPortsSnapshot(ctx),
+    ports: filterPortEntries(collectPortsSnapshot(ctx), toPortsDiffOptions(watchConfig)),
     persistence: collectPersistenceSnapshot(ctx),
     knownAuthIps: existing?.knownAuthIps || [],
     lastAuthTimestamp: existing?.lastAuthTimestamp
@@ -121,7 +136,9 @@ export async function runWatchSweep(options: WatchRunOptions = {}): Promise<Watc
   if (!baseline) {
     baseline = {
       updatedAt: nowIso,
-      ports: enabledWatchers.includes('ports') ? collectPortsSnapshot(ctx) : [],
+      ports: enabledWatchers.includes('ports')
+        ? filterPortEntries(collectPortsSnapshot(ctx), toPortsDiffOptions(watchConfig))
+        : [],
       persistence: enabledWatchers.includes('persistence') ? collectPersistenceSnapshot(ctx) : [],
       knownAuthIps: []
     }
@@ -156,13 +173,7 @@ export async function runWatchSweep(options: WatchRunOptions = {}): Promise<Watc
     const portEvents = diffPortsBaseline(
       currentPorts,
       baseline.ports,
-      {
-        allowedPorts: watchConfig.allowedPorts,
-        ignoreLocalhost: watchConfig.ignoreLocalhost,
-        ignoreLocalhostPrograms: watchConfig.ignoreLocalhostPrograms,
-        ignoredPortPrograms: watchConfig.ignoredPortPrograms,
-        ignoreEphemeralUdp: watchConfig.ignoreEphemeralUdp
-      },
+      toPortsDiffOptions(watchConfig),
       nowIso
     )
     if (portEvents.length > 0) {

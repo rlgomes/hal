@@ -97,8 +97,17 @@ ambient status-bar `commentary` (`hal personality` or `/personality`).
 curl -fsSL https://raw.githubusercontent.com/rlgomes/hal/main/scripts/install.sh | sh
 ```
 
-This downloads the latest GitHub Release tarball into `~/.hal/install`, installs
-runtime dependencies, and links `hal` to `~/.local/bin/hal`.
+This downloads the latest GitHub Release tarball into an OS-standard data
+directory (`~/.local/share/hal` on Linux via `XDG_DATA_HOME`, or
+`~/Library/Application Support/hal` on macOS), installs runtime dependencies,
+and links `hal` to `~/.local/bin/hal`.
+
+For a system-wide install (`/usr/local/lib/hal` and `/usr/local/bin/hal`), pass
+`--global` (or set `HAL_GLOBAL=1`, `HAL_INSTALL_DIR`, / `HAL_BIN_DIR`):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/rlgomes/hal/main/scripts/install.sh | sudo sh -s -- --global
+```
 
 To install a specific version:
 
