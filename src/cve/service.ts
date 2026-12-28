@@ -49,6 +49,36 @@ export function getCveServiceLogPath(halDir?: string): string {
   return path.join(baseDir, 'logs', 'cve-service', 'service.log')
 }
 
+export function readCveServiceLogs(options: {
+  halDir?: string
+  limit?: number
+} = {}): { logFile: string, lines: string[] } {
+  const logFile = getCveServiceLogPath(options.halDir)
+  if (!fs.existsSync(logFile)) {
+    return { logFile, lines: [] }
+  }
+  const allLines = fs.readFileSync(logFile, 'utf8')
+    .split('\n')
+    .map(l => l.trimEnd())
+    .filter(Boolean)
+  const limit = options.limit ?? 50
+  const lines = limit > 0 && allLines.length > limit
+    ? allLines.slice(allLines.length - limit)
+    : allLines
+  return { logFile, lines }
+}
+
+export function clearCveServiceLogs(options: {
+  halDir?: string
+} = {}): { logFile: string, cleared: boolean } {
+  const logFile = getCveServiceLogPath(options.halDir)
+  if (!fs.existsSync(logFile)) {
+    return { logFile, cleared: false }
+  }
+  fs.writeFileSync(logFile, '', 'utf8')
+  return { logFile, cleared: true }
+}
+
 function isPidAlive(pid: number): boolean {
   if (!Number.isInteger(pid) || pid <= 0) return false
   try {

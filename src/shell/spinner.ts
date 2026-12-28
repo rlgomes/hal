@@ -1289,6 +1289,15 @@ export class Spinner {
     this.renderChat()
   }
 
+  appendChatHistoryResponse(text: string, actionMsg?: string) {
+    const cols = this.transport.cols
+    const targetWidth = Math.max(0, cols - 1)
+    const maxWidth = Math.max(10, targetWidth - 2)
+
+    this.chatThinking = false
+    this.pushHalChatLines(text, maxWidth, actionMsg)
+  }
+
   loadChatHistory(entries: Array<{ role: 'user' | 'hal', text: string, action?: string }>) {
     const cols = this.transport.cols
     const targetWidth = Math.max(0, cols - 1)

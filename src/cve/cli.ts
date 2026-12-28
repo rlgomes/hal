@@ -192,6 +192,41 @@ export function registerSecurityCveCommands(program: Command): void {
     })
 
   cveCmd
+    .command('logs')
+    .description('View or clear background CVE scanner logs')
+    .option('-n, --lines <count>', 'Maximum number of recent log lines to show', '50')
+    .option('--clear', 'Clear recorded CVE scanner logs')
+    .option('--json', 'Output machine-readable JSON')
+    .action(async (opts: { lines?: string, clear?: boolean, json?: boolean }) => {
+      const { clearCveServiceLogs, readCveServiceLogs } = await import('./service')
+      if (opts.clear) {
+        const res = clearCveServiceLogs()
+        if (opts.json) {
+          console.log(JSON.stringify(res, null, 2))
+          return
+        }
+        console.log(res.cleared
+          ? chalk.green(`Cleared CVE scanner logs (${res.logFile}).`)
+          : chalk.gray('No CVE scanner log file to clear.'))
+        return
+      }
+      const limit = Math.max(1, parseInt(opts.lines || '50', 10) || 50)
+      const res = readCveServiceLogs({ limit })
+      if (opts.json) {
+        console.log(JSON.stringify({ logFile: res.logFile, count: res.lines.length, lines: res.lines }, null, 2))
+        return
+      }
+      if (res.lines.length === 0) {
+        console.log(chalk.green('No CVE scanner logs recorded yet.'))
+        return
+      }
+      console.log(chalk.bold(`CVE Scanner Logs (${res.lines.length}):`))
+      for (const line of res.lines) {
+        console.log(`  ${line}`)
+      }
+    })
+
+  cveCmd
     .command('run')
     .description('Run the CVE service loop in the foreground (used by the detached service)')
     .action(async () => {

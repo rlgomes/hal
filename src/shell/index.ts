@@ -3059,7 +3059,9 @@ export class ShellSession implements InteractionHandler {
 
   private handleRecipeComplete(result: RecipeRunResult): void {
     const message = formatRecipeCompletionMessage(result)
+    const color = result.success ? 'green' : 'red'
     this.conversationLogger.logResponse(message)
+    this.spinner.say(message, { color, ttlMs: 10000 })
 
     if (this.isHiddenForApp) {
       return
@@ -3067,20 +3069,8 @@ export class ShellSession implements InteractionHandler {
 
     if (this.spinner.isChatMode()) {
       this.spinner.addChatResponse(message)
-      return
-    }
-
-    if (!this.isProcessing && !this.waitingForSecurityConfirm && !this.activeInteractionPrompt) {
-      this.ptyOutputWhileOverlayOpen = false
-      this.spinner.saveCursor()
-      if (this.isActive && this.transport.isTTY) {
-        this.transport.write('\x1b[?2004h')
-      }
-      this.spinner.addChatResponse(message)
-      this.isPromptMode = true
-      this.isPersistentPromptMode = true
-    } else {
-      this.spinner.showResponse(message)
+    } else if (this.spinner.getChatHistory().length > 0) {
+      this.spinner.appendChatHistoryResponse(message)
     }
   }
 
@@ -5802,17 +5792,15 @@ export class ShellSession implements InteractionHandler {
         const label = commandToRun.length > 25 ? `${commandToRun.slice(0, 22)}...` : commandToRun
         const actionMsg = `Run: ${label} • Tab to accept • Ctrl+Enter to run`
         this.conversationLogger.logResponse(responseText || '', actionMsg)
-        if (this.spinner.isChatMode() || wasBackgroundProcessing) {
-          if (wasBackgroundProcessing) {
-            this.ptyOutputWhileOverlayOpen = false
-            this.spinner.saveCursor()
-            if (this.isActive && this.transport.isTTY) {
-              this.transport.write('\x1b[?2004h')
-            }
-          }
+        if (this.spinner.isChatMode()) {
           this.spinner.addChatResponse(responseText || '', actionMsg)
           this.isPromptMode = true
           this.isPersistentPromptMode = true
+        } else if (wasBackgroundProcessing) {
+          const statusMsg = responseText?.trim() ? `${responseText.trim()} (${actionMsg})` : actionMsg
+          this.spinner.appendChatHistoryResponse(responseText || '', actionMsg)
+          this.spinner.stop(undefined, 'green', '', 'Watching')
+          this.spinner.say(statusMsg, { color: 'green', ttlMs: 10000 })
         } else {
           this.spinner.showResponse(responseText || '', actionMsg)
         }
@@ -5825,17 +5813,15 @@ export class ShellSession implements InteractionHandler {
       }
     } else {
       this.conversationLogger.logResponse(responseText || 'Done')
-      if (this.spinner.isChatMode() || this.isPersistentPromptMode || wasBackgroundProcessing) {
-        if (wasBackgroundProcessing) {
-          this.ptyOutputWhileOverlayOpen = false
-          this.spinner.saveCursor()
-          if (this.isActive && this.transport.isTTY) {
-            this.transport.write('\x1b[?2004h')
-          }
-        }
+      if (this.spinner.isChatMode() || this.isPersistentPromptMode) {
         this.spinner.addChatResponse(responseText || 'Done')
         this.isPromptMode = true
         this.isPersistentPromptMode = true
+      } else if (wasBackgroundProcessing) {
+        const displayText = responseText?.trim() || 'Done'
+        this.spinner.appendChatHistoryResponse(responseText || 'Done')
+        this.spinner.stop(undefined, 'green', '', 'Watching')
+        this.spinner.say(displayText, { color: 'green', ttlMs: 10000 })
       } else if (responseText && responseText.trim()) {
         this.spinner.showResponse(responseText)
       } else {
