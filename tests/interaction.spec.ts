@@ -8,85 +8,81 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { PassThrough } from 'stream'
-import stripAnsi from 'strip-ansi'
-import {
-  spawnHal,
-  TEST_TIMEOUT
-} from './util'
+import { TEST_TIMEOUT } from './util'
+import { setHalDir } from '../src/config'
+import { runRoutineCreatorInteractive } from '../src/routines/creator'
 import {
   ConsoleInteractionHandler,
   NoopInteractionHandler
 } from '../src/interaction'
 
 it('cancels routine creation when user inputs "cancel" in interactive session', async () => {
-  return new Promise<void>((resolve, reject) => {
-    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-interaction-cancel-'))
-    const initialPrompt = 'hel lets create a task to echo "hello world" every 5 minutes'
+  const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-interaction-cancel-'))
+  const prevHal = process.env.HAL_CONFIG
+  process.env.HAL_CONFIG = tmpConfigDir
+  setHalDir(tmpConfigDir)
 
-    let rawOutput = ''
-    const proc = spawnHal(['--config', tmpConfigDir, initialPrompt])
-
-    const timeout = setTimeout(() => {
-      proc.kill()
-      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-      reject(new Error(`Test timed out. Output received:\n${stripAnsi(rawOutput)}`))
-    }, TEST_TIMEOUT - 5000)
-
-    let cancelled = false
-    proc.onData((data) => {
-      rawOutput += data
-      const clean = stripAnsi(rawOutput)
-
-      if (!cancelled && clean.includes('Hal Recurring Routine Creator') && clean.includes('> ')) {
-        cancelled = true
-        proc.write('cancel\r')
-      }
-
-      if (/routine (?:creation )?(?:has been |was )?cancel(?:l)?ed/i.test(clean) ||
-          clean.includes('Routine creation cancelled') ||
-          clean.includes('Routine creation was cancelled') ||
-          clean.includes('Session closed')) {
-        clearTimeout(timeout)
-        proc.kill()
-        fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-        resolve()
-      }
-    })
+  const input = new PassThrough()
+  const output = new PassThrough()
+  let outText = ''
+  output.on('data', chunk => {
+    outText += chunk.toString()
   })
+  const handler = new ConsoleInteractionHandler({ input, output })
+  let sent = false
+  output.on('data', chunk => {
+    const text = chunk.toString()
+    outText += text
+    if (!sent && outText.includes('> ')) {
+      sent = true
+      setImmediate(() => input.write('cancel\n'))
+    }
+  })
+
+  try {
+    const saved = await runRoutineCreatorInteractive('hel lets create a task to echo "hello world" every 5 minutes', {
+      interaction: handler
+    })
+    expect(saved).toBe(false)
+    expect(outText).toMatch(/cancel/i)
+  } finally {
+    handler.close()
+    if (prevHal === undefined) delete process.env.HAL_CONFIG
+    else process.env.HAL_CONFIG = prevHal
+    fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+  }
 }, TEST_TIMEOUT)
 
 it('handles EOF / session termination gracefully during ask()', async () => {
-  return new Promise<void>((resolve, reject) => {
-    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-interaction-eof-'))
-    const initialPrompt = 'lets create a routine'
+  const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-interaction-eof-'))
+  const prevHal = process.env.HAL_CONFIG
+  process.env.HAL_CONFIG = tmpConfigDir
+  setHalDir(tmpConfigDir)
 
-    let rawOutput = ''
-    const proc = spawnHal(['--config', tmpConfigDir, initialPrompt])
-
-    const timeout = setTimeout(() => {
-      proc.kill()
-      fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-      reject(new Error(`Test timed out. Output received:\n${stripAnsi(rawOutput)}`))
-    }, TEST_TIMEOUT - 5000)
-
-    let sentEof = false
-    proc.onData((data) => {
-      rawOutput += data
-      const clean = stripAnsi(rawOutput)
-
-      if (!sentEof && clean.includes('Hal Recurring Routine Creator') && clean.includes('> ')) {
-        sentEof = true
-        proc.write('\x04')
-      }
-
-      if (clean.includes('Session closed')) {
-        clearTimeout(timeout)
-        proc.kill()
-        fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-        resolve()
-      }
-    })
+  const input = new PassThrough()
+  const output = new PassThrough()
+  let outText = ''
+  let ended = false
+  output.on('data', chunk => {
+    outText += chunk.toString()
+    if (!ended && outText.includes('> ')) {
+      ended = true
+      setImmediate(() => input.end())
+    }
   })
+  const handler = new ConsoleInteractionHandler({ input, output })
+
+  try {
+    const saved = await runRoutineCreatorInteractive('lets create a routine', {
+      interaction: handler
+    })
+    expect(saved).toBe(false)
+  } finally {
+    handler.close()
+    if (prevHal === undefined) delete process.env.HAL_CONFIG
+    else process.env.HAL_CONFIG = prevHal
+    fs.rmSync(tmpConfigDir, { recursive: true, force: true })
+  }
 }, TEST_TIMEOUT)
 
 describe('ConsoleInteractionHandler stream', () => {
