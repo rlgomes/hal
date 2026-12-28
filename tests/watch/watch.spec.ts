@@ -76,6 +76,7 @@ describe('security watch config', () => {
     expect(custom.watchers).toEqual({ ports: true, auth: false, persistence: true })
     expect(defaults.ignoreLocalhost).toBe(false)
     expect(defaults.ignoreEphemeralUdp).toBe(true)
+    expect(defaults.ignoreEphemeralLocalhost).toBe(true)
     expect(defaults.ignoreLocalhostPrograms).toContain('node-MainThread')
     expect(defaults.ignoreLocalhostPrograms).toContain('agy')
 
@@ -85,6 +86,7 @@ describe('security watch config', () => {
           auto_start_service: false,
           ignore_localhost: true,
           ignore_ephemeral_udp: false,
+          ignore_ephemeral_localhost: false,
           ignore_localhost_programs: ['custom-daemon']
         }
       }
@@ -93,6 +95,7 @@ describe('security watch config', () => {
     expect(localCfg.autoStartService).toBe(false)
     expect(localCfg.ignoreLocalhost).toBe(true)
     expect(localCfg.ignoreEphemeralUdp).toBe(false)
+    expect(localCfg.ignoreEphemeralLocalhost).toBe(false)
     expect(localCfg.ignoreLocalhostPrograms).toEqual(['custom-daemon'])
   })
 })
@@ -143,6 +146,20 @@ describe('security watch collectors', () => {
     const allLocalIgnored = diffPortsBaseline(localListeners, [], { ignoreLocalhost: true })
     expect(allLocalIgnored).toHaveLength(1)
     expect(allLocalIgnored[0].title).toBe('New exposed listener tcp:8080 (node-MainThread)')
+
+    const ephemeralLocalListeners = [
+      { proto: 'tcp', address: '127.0.0.1', port: 41473, process: 'wineserver' },
+      { proto: 'tcp', address: '::1', port: 37565, process: 'unknown' },
+      { proto: 'tcp', address: '127.0.0.1', port: 5555, process: 'unknown' },
+      { proto: 'tcp', address: '0.0.0.0', port: 41473, process: 'wineserver' }
+    ]
+    const ephemeralLocalFiltered = diffPortsBaseline(ephemeralLocalListeners, [], {
+      ignoreEphemeralLocalhost: true
+    })
+    expect(ephemeralLocalFiltered.map(e => e.title)).toEqual([
+      'New local listener tcp:5555 (unknown)',
+      'New exposed listener tcp:41473 (wineserver)'
+    ])
 
     const chromeIgnored = diffPortsBaseline(
       [{ proto: 'udp', address: '192.168.50.251', port: 51266, process: 'chrome' }],
@@ -304,12 +321,12 @@ describe('security watch sweep, logging, shell notification, and service', () =>
         }
         if (cmd === 'ss') {
           if (phase === 1) {
-            return { status: 0, stdout: 'tcp LISTEN 0 128 127.0.0.1:3000 0.0.0.0:* users:(("node",pid=1,fd=2))\n', stderr: '' }
+            return { status: 0, stdout: 'tcp LISTEN 0 128 127.0.0.1:8080 0.0.0.0:* users:(("nginx",pid=1,fd=2))\n', stderr: '' }
           }
           return {
             status: 0,
             stdout: [
-              'tcp LISTEN 0 128 127.0.0.1:3000 0.0.0.0:* users:(("node",pid=1,fd=2))',
+              'tcp LISTEN 0 128 127.0.0.1:8080 0.0.0.0:* users:(("nginx",pid=1,fd=2))',
               'tcp LISTEN 0 128 0.0.0.0:4444 0.0.0.0:* users:(("nc",pid=2,fd=3))'
             ].join('\n'),
             stderr: ''
@@ -403,6 +420,31 @@ describe('security watch sweep, logging, shell notification, and service', () =>
       runner: () => ({ status: 1, stdout: '', stderr: '' })
     })
     expect(baseline.ports).toEqual([])
+
+    const filteredBaseline = buildWatchBaseline({
+      halDir,
+      config: {},
+      platform: 'linux',
+      runner: (cmd) => {
+        if (cmd === 'ss') {
+          return {
+            status: 0,
+            stdout: [
+              'tcp LISTEN 0 128 127.0.0.1:41473 0.0.0.0:* users:(("wineserver",pid=10,fd=3))',
+              'tcp LISTEN 0 128 127.0.0.1:34581 0.0.0.0:* users:(("agy",pid=11,fd=3))',
+              'tcp LISTEN 0 128 127.0.0.1:8080 0.0.0.0:* users:(("nginx",pid=12,fd=3))',
+              'tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:(("sshd",pid=13,fd=3))'
+            ].join('\n'),
+            stderr: ''
+          }
+        }
+        return { status: 1, stdout: '', stderr: '' }
+      }
+    })
+    expect(filteredBaseline.ports).toEqual([
+      { proto: 'tcp', address: '127.0.0.1', port: 8080, process: 'nginx' },
+      { proto: 'tcp', address: '0.0.0.0', port: 22, process: 'sshd' }
+    ])
 
     expect(pruneWatchLogs(14, halDir)).toBe(0)
   })
