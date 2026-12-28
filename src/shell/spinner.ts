@@ -212,6 +212,7 @@ export class Spinner {
   private customBgHex?: string
   private position: StatusBarPosition = 'bottom'
   private overlayClearHandler?: (startRow: number, endRow: number) => void
+  private overlayHeightChangeHandler?: (newHeight: number, oldHeight: number) => void
   private cursorPositionProvider?: () => { row: number, col: number } | null
   private cursorHiddenProvider?: () => boolean
   private tabBarProvider?: () => TabBarItem[]
@@ -322,6 +323,10 @@ export class Spinner {
 
   setOverlayClearHandler(handler?: (startRow: number, endRow: number) => void) {
     this.overlayClearHandler = handler
+  }
+
+  setOverlayHeightChangeHandler(handler?: (newHeight: number, oldHeight: number) => void) {
+    this.overlayHeightChangeHandler = handler
   }
 
   setCursorPositionProvider(provider?: () => { row: number, col: number } | null) {
@@ -1174,6 +1179,7 @@ export class Spinner {
     if (newHeight === oldHeight) return
     if (newHeight > oldHeight) {
       this.barHeight = newHeight
+      this.overlayHeightChangeHandler?.(newHeight, oldHeight)
     } else if (newHeight < oldHeight) {
       this.clearExtraRows(newHeight)
     }
@@ -1407,9 +1413,11 @@ export class Spinner {
   private clearExtraRows(newHeight = this.getBaseBarHeight()) {
     const totalRows = this.transport.rows
     if (this.barHeight > newHeight) {
+      const oldHeight = this.barHeight
       const startRow = this.position === 'top' ? (newHeight + 1) : (totalRows - this.barHeight + 1)
       const endRow = this.position === 'top' ? this.barHeight : (totalRows - newHeight)
       this.barHeight = newHeight
+      this.overlayHeightChangeHandler?.(newHeight, oldHeight)
 
       if (this.paused) return
 

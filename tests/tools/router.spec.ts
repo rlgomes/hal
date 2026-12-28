@@ -139,6 +139,8 @@ describe('selectToolsForInput', () => {
     expect(configNames).toContain('list_remotes')
     expect(configNames).not.toContain('list_peer_sessions')
 
+    expect(selectedNames('set chat_dialog_mode to overlap')).toContain('set_config')
+
     const recipeNames = selectedNames('enable auto-run on recipe deploy and show recipe logs')
     expect(recipeNames).toContain('set_recipe_auto_run')
     expect(recipeNames).toContain('get_recipe_logs')

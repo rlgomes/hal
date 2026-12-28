@@ -653,6 +653,7 @@ export function getSessionsConfig(config?: Config | SessionsConfig): ResolvedSes
 
 export type StatusBarPosition = 'top' | 'bottom'
 export type ScrollMode = 'managed' | 'native'
+export type ChatDialogMode = 'push' | 'overlap'
 
 interface StatusBarConfig {
   position?: StatusBarPosition
@@ -848,6 +849,8 @@ export interface Config {
   statusBar?: StatusBarConfig
   scroll_mode?: ScrollMode
   scrollMode?: ScrollMode
+  chat_dialog_mode?: ChatDialogMode
+  chatDialogMode?: ChatDialogMode
   tab_modifier?: string | string[]
   tabModifier?: string | string[]
   tabs?: TabsConfig
@@ -1240,6 +1243,7 @@ export function getStatusBarPosition(config?: Config): StatusBarPosition {
 }
 
 const DEFAULT_SCROLL_MODE: ScrollMode = 'managed'
+const DEFAULT_CHAT_DIALOG_MODE: ChatDialogMode = 'push'
 
 export function getScrollMode(config?: Config): ScrollMode {
   const raw = config?.scrollMode ?? config?.scroll_mode
@@ -1250,6 +1254,17 @@ export function getScrollMode(config?: Config): ScrollMode {
     }
   }
   return DEFAULT_SCROLL_MODE
+}
+
+export function getChatDialogMode(config?: Config): ChatDialogMode {
+  const raw = config?.chatDialogMode ?? config?.chat_dialog_mode
+  if (typeof raw === 'string') {
+    const normalized = raw.trim().toLowerCase()
+    if (normalized === 'push' || normalized === 'overlap') {
+      return normalized
+    }
+  }
+  return DEFAULT_CHAT_DIALOG_MODE
 }
 
 const DEFAULT_HIDDEN_APPS = ['agy']
@@ -2283,6 +2298,7 @@ export function getEffectiveConfig(customPath?: string): Record<string, unknown>
     shortcut: config.shortcut ?? 'ctrl+space',
     status_bar_position: getStatusBarPosition(config),
     scroll_mode: getScrollMode(config),
+    chat_dialog_mode: getChatDialogMode(config),
     hide_for_apps: getHiddenApps(config),
     tabs: getTabsConfig(config),
     permissions: {

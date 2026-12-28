@@ -2036,4 +2036,41 @@ describe('ShellSession unit tests', () => {
       else delete process.env.HAL_CONFIG
     }
   })
+
+  it('pushes console output when chat_dialog_mode is push (default) and overlaps when set to overlap', async () => {
+    const cfgFile = path.join(tmpDir, 'config.yaml')
+    fs.writeFileSync(cfgFile, 'shortcut: ctrl+space\nchat_dialog_mode: push\n', 'utf8')
+    const { session, raw, pty } = createSession(tmpDir, {
+      statusBarPosition: 'bottom'
+    })
+    raw.configPath = cfgFile
+    raw.isActive = true
+    const baseRows = raw.terminal.rows
+    expect(baseRows).toBe(24 - raw.spinner.getBaseBarHeight())
+
+    // Opening chat in push mode shrinks terminal & PTY rows to push console output up
+    raw.spinner.openChatView()
+    const expandedBarHeight = raw.spinner.getBarHeight()
+    expect(expandedBarHeight).toBeGreaterThan(raw.spinner.getBaseBarHeight())
+    expect(raw.terminal.rows).toBe(24 - expandedBarHeight)
+    expect(pty.resize).toHaveBeenCalledWith(80, 24 - expandedBarHeight)
+
+    // Top status bar in push mode also updates viewport rowOffset
+    session.setStatusBarPosition('top')
+    expect(raw.getViewportRowOffset()).toBe(expandedBarHeight)
+
+    // Closing chat restores full terminal & PTY rows
+    raw.spinner.collapseChat()
+    expect(raw.terminal.rows).toBe(baseRows)
+    expect(raw.getViewportRowOffset()).toBe(raw.spinner.getBaseBarHeight())
+
+    // Switching to overlap mode keeps terminal rows unchanged while chat is open
+    fs.writeFileSync(cfgFile, 'shortcut: ctrl+space\nchat_dialog_mode: overlap\n', 'utf8')
+    const overlapBaseRows = raw.terminal.rows
+    pty.resize.mockClear()
+    raw.spinner.openChatView()
+    expect(raw.terminal.rows).toBe(overlapBaseRows)
+    expect(pty.resize).not.toHaveBeenCalled()
+    raw.spinner.collapseChat()
+  })
 })

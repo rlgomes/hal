@@ -123,6 +123,8 @@ import {
   getStatusBarPosition,
   ScrollMode,
   getScrollMode,
+  ChatDialogMode,
+  getChatDialogMode,
   SessionsConfig,
   ResolvedSessionsConfig,
   getSessionsConfig
@@ -930,13 +932,16 @@ export class ShellSession implements InteractionHandler {
       }
       this.onOverlayClearCallback?.()
     })
+    this.spinner.setOverlayHeightChangeHandler((newHeight, oldHeight) => {
+      this.handleOverlayHeightChange(newHeight, oldHeight)
+    })
     if (!this.managed) {
       this.routineScheduler = new RoutineScheduler()
     }
     this.shell = shell
 
     // Initialize headless terminal for state tracking
-    const rows = Math.max(1, totalRows - this.spinner.getBaseBarHeight())
+    const rows = Math.max(1, totalRows - this.getActiveReservedBarHeight())
     this.terminal = new Terminal({
       cols,
       rows,
@@ -1017,7 +1022,7 @@ export class ShellSession implements InteractionHandler {
     if (this.viewportBounds) {
       return
     }
-    const rows = this.isHiddenForApp ? totalRows : Math.max(1, totalRows - this.spinner.getBaseBarHeight())
+    const rows = this.isHiddenForApp ? totalRows : Math.max(1, totalRows - this.getActiveReservedBarHeight())
     this.clearSelection(false)
     this.ptyProcess.resize(cols, rows)
     this.terminal.resize(cols, rows)
@@ -1468,7 +1473,7 @@ export class ShellSession implements InteractionHandler {
     const rowOffset = this.getViewportRowOffset()
     const scrollRegionSeq = this.statusBarPosition === 'top'
       ? `\x1b[${rowOffset + 1};${totalRows}r`
-      : `\x1b[1;${Math.max(1, totalRows - this.spinner.getBaseBarHeight())}r`
+      : `\x1b[1;${Math.max(1, totalRows - this.getActiveReservedBarHeight())}r`
     this.transport.write(`\x1b[?2026h\x1b[?25l${rendered}${scrollRegionSeq}\x1b[${cursor.row};${cursor.col}H`)
     this.spinner.refresh()
     const showCursor = this.ptyCursorHidden ? '' : '\x1b[?25h'
@@ -1825,7 +1830,7 @@ export class ShellSession implements InteractionHandler {
     }
     const totalRows = this.transport.rows
     const cols = bounds?.cols ?? this.transport.cols
-    const rows = bounds?.rows ?? (this.isHiddenForApp ? totalRows : Math.max(1, totalRows - this.spinner.getBaseBarHeight()))
+    const rows = bounds?.rows ?? (this.isHiddenForApp ? totalRows : Math.max(1, totalRows - this.getActiveReservedBarHeight()))
     if (this.terminal.cols !== cols || this.terminal.rows !== rows) {
       this.ptyProcess.resize(cols, rows)
       this.terminal.resize(cols, rows)
@@ -1913,9 +1918,58 @@ export class ShellSession implements InteractionHandler {
     this.spinner.pause()
   }
 
+  private getEffectiveChatDialogMode(): ChatDialogMode {
+    return getChatDialogMode(loadConfig(this.configPath))
+  }
+
+  private getActiveReservedBarHeight(): number {
+    if (this.isHiddenForApp) return 0
+    return this.getEffectiveChatDialogMode() === 'push'
+      ? this.spinner.getBarHeight()
+      : this.spinner.getBaseBarHeight()
+  }
+
+  private handleOverlayHeightChange(newHeight: number, oldHeight: number) {
+    if (!this.isActive || this.isHiddenForApp || this.viewportBounds) return
+    if (this.getEffectiveChatDialogMode() !== 'push') return
+
+    const totalRows = this.transport.rows
+    const cols = this.transport.cols
+    const targetRows = Math.max(1, totalRows - newHeight)
+    if (this.terminal.cols !== cols || this.terminal.rows !== targetRows) {
+      this.ptyProcess.resize(cols, targetRows)
+      this.terminal.resize(cols, targetRows)
+      this.lastScrollbackBaseY = this.terminal.buffer.active.baseY
+      if (this.scrollOffset > this.terminal.buffer.active.baseY) {
+        this.scrollOffset = this.terminal.buffer.active.baseY
+      }
+    }
+
+    if (newHeight < oldHeight) {
+      this.ptyOutputWhileOverlayOpen = true
+      return
+    }
+
+    const rowOffset = this.getViewportRowOffset()
+    const scrollSeq = this.statusBarPosition === 'top'
+      ? `\x1b[${newHeight + 1};${totalRows}r`
+      : `\x1b[1;${targetRows}r`
+    const rendered = renderTerminalRows(
+      this.terminal,
+      1,
+      this.terminal.rows,
+      rowOffset,
+      this.scrollOffset,
+      this.getActiveSelectionRange(),
+      this.getViewportColOffset(),
+      this.viewportBounds?.cols
+    )
+    this.transport.write(`\x1b[?25l${scrollSeq}${rendered}`)
+  }
+
   private getViewportRowOffset(): number {
     if (this.viewportBounds) return this.viewportBounds.rowOffset
-    return (!this.isHiddenForApp && this.statusBarPosition === 'top') ? this.spinner.getBaseBarHeight() : 0
+    return (!this.isHiddenForApp && this.statusBarPosition === 'top') ? this.getActiveReservedBarHeight() : 0
   }
 
   private getViewportColOffset(): number {
@@ -1933,7 +1987,7 @@ export class ShellSession implements InteractionHandler {
   attach(afterAttach?: () => void) {
     const totalRows = this.transport.rows
     const cols = this.viewportBounds?.cols ?? this.transport.cols
-    const rows = this.viewportBounds?.rows ?? (this.isHiddenForApp ? totalRows : Math.max(1, totalRows - this.spinner.getBaseBarHeight()))
+    const rows = this.viewportBounds?.rows ?? (this.isHiddenForApp ? totalRows : Math.max(1, totalRows - this.getActiveReservedBarHeight()))
 
     this.isActive = true
     this.hasUnreadActivity = false
@@ -5519,7 +5573,7 @@ export class ShellSession implements InteractionHandler {
     this.topBarTransformer.reset()
     const cols = this.transport.cols
     const totalRows = this.transport.rows
-    const rows = Math.max(1, totalRows - this.spinner.getBaseBarHeight())
+    const rows = Math.max(1, totalRows - this.getActiveReservedBarHeight())
     this.ptyProcess.resize(cols, rows)
     this.terminal.resize(cols, rows)
     this.lastScrollbackBaseY = this.terminal.buffer.active.baseY

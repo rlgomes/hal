@@ -41,7 +41,7 @@ export function getConfigTools(context: ToolContext) {
     },
     {
       name: 'get_config',
-      description: 'Read Hal configuration values from ~/.hal/config.yaml. Pass a dot-separated key (e.g. "status_bar_position", "tabs.modifier", "model", "security.enabled", "scroll_mode") or omit key to get the full effective configuration.',
+      description: 'Read Hal configuration values from ~/.hal/config.yaml. Pass a dot-separated key (e.g. "status_bar_position", "chat_dialog_mode", "tabs.modifier", "model", "security.enabled", "scroll_mode") or omit key to get the full effective configuration.',
       schema: z.object({
         key: z.string().optional().describe('Optional dot-separated configuration key path to read')
       })
@@ -77,7 +77,7 @@ export function getConfigTools(context: ToolContext) {
     },
     {
       name: 'set_config',
-      description: 'Set or unset a Hal configuration value in ~/.hal/config.yaml using a dot-separated key path (e.g. key="status_bar_position" value="bottom", key="tabs.modifier" value="alt", key="model" value="gemini/gemini-2.5-flash", or value="unset" to remove).',
+      description: 'Set or unset a Hal configuration value in ~/.hal/config.yaml using a dot-separated key path (e.g. key="status_bar_position" value="bottom", key="chat_dialog_mode" value="push"|"overlap", key="tabs.modifier" value="alt", key="model" value="gemini/gemini-2.5-flash", or value="unset" to remove).',
       schema: z.object({
         key: z.string().describe('Dot-separated configuration key path (e.g. "status_bar_position", "tabs.modifier", "security.enabled")'),
         value: z.string().describe('Value to set (booleans, numbers, JSON arrays/objects, strings, or "unset"/"null" to remove)')
