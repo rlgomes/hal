@@ -44,6 +44,8 @@ import {
 } from './spinner'
 import { RoutineScheduler } from '../routines/scheduler'
 import { isMockLLM } from '../llm'
+import { stopSecurityServicesForReload } from '../tools/security'
+import { isMockLLM } from '../llm'
 import {
   SplitDirection,
   TabCloseResult,
@@ -1579,6 +1581,9 @@ export class TabManager {
         cwd,
         tabCount: this.sessions.length
       })
+      if (!isMockLLM()) {
+        stopSecurityServicesForReload()
+      }
       this.cleanup()
 
       if (this.transport.isTTY) {

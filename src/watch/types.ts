@@ -1,12 +1,22 @@
 export type WatchSeverity = 'info' | 'low' | 'medium' | 'high' | 'critical'
 
-export type WatchCollectorId = 'ports' | 'auth' | 'persistence'
+export type WatchCollectorId = 'ports' | 'auth' | 'persistence' | 'processes'
 
 export interface PortEntry {
   proto: string
   address: string
   port: number
   process: string
+}
+
+export interface ProcessEntry {
+  pid: number
+  ppid?: number
+  user?: string
+  comm: string
+  exePath?: string
+  deletedExe?: boolean
+  cmdline: string
 }
 
 export interface PersistenceEntry {

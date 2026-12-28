@@ -6,6 +6,7 @@ import * as path from 'path'
 import type {
   PersistenceEntry,
   PortEntry,
+  ProcessEntry,
   WatchBaseline,
   WatchCollectorId,
   WatchEvent,
@@ -29,7 +30,9 @@ export interface CollectorContext {
   allowedPorts?: number[]
   ignoreLocalhost?: boolean
   ignoreLocalhostPrograms?: string[]
+  ignoredProcessPrograms?: string[]
   readProcessCmdline?: (pid: number) => string | null
+  readProcessExe?: (pid: number) => string | null
 }
 
 export function defaultWatchRunner(command: string, args: string[]): WatchCommandResult {
@@ -556,5 +559,234 @@ export function diffPersistenceBaseline(
       )
     )
   }
+  return events
+}
+
+const TEMP_EXEC_DIR_RE = /^\/(?:tmp|var\/tmp|dev\/shm|run\/user)(?:\/|$)/
+const KERNEL_THREAD_NAME_RE = /^\[(?:kworker|ksoftirqd|migration|kthreadd|rcu_|watchdog|kswapd|jbd2|loop)/i
+const SYSTEM_DAEMON_NAMES = new Set(['sshd', 'systemd', 'cron', 'crond', 'init', 'sudo'])
+
+const SUSPICIOUS_CMDLINE_RULES: Array<{
+  id: string
+  severity: WatchSeverity
+  title: string
+  pattern: RegExp
+}> = [
+  {
+    id: 'reverse-shell-devtcp',
+    severity: 'high',
+    title: 'Interactive /dev/tcp or /dev/udp shell',
+    pattern: /\/dev\/(?:tcp|udp)\/[^/\s]+\/\d+/i
+  },
+  {
+    id: 'reverse-shell-netcat',
+    severity: 'high',
+    title: 'Netcat/ncat reverse shell execution',
+    pattern: /\b(?:nc|ncat|netcat)\b[^\n]*\s-(?:e|c)\s+/i
+  },
+  {
+    id: 'reverse-shell-inline-socket',
+    severity: 'high',
+    title: 'Inline interpreter socket shell',
+    pattern: /\b(?:python(?:\d+(?:\.\d+)*)?|perl|ruby|php)\b[^\n]*\s-(?:c|e|r)\s+[^\n]*socket[^\n]*(?:dup2|pty\.spawn|subprocess|\/bin\/(?:ba)?sh)/i
+  },
+  {
+    id: 'crypto-miner',
+    severity: 'high',
+    title: 'Crypto-miner process or stratum pool flags',
+    pattern: /(?:stratum\+(?:tcp|ssl):\/\/|--donate-level\b|\bxmrig\b)/i
+  },
+  {
+    id: 'curl-pipe-shell',
+    severity: 'medium',
+    title: 'Remote script piped directly to shell',
+    pattern: /\b(?:curl|wget)\b[^\n|]*\|\s*(?:sh|bash|zsh|python(?:\d+(?:\.\d+)*)?)\b/i
+  },
+  {
+    id: 'base64-pipe-shell',
+    severity: 'medium',
+    title: 'Base64-decoded payload piped to shell',
+    pattern: /\bbase64\b[^\n|]*(?:-d|--decode)[^\n|]*\|\s*(?:sh|bash|zsh|python(?:\d+(?:\.\d+)*)?|perl)\b/i
+  }
+]
+
+function defaultReadProcessExe(pid: number): string | null {
+  if (process.platform !== 'linux' || !Number.isInteger(pid) || pid <= 0) return null
+  try {
+    return fs.readlinkSync(`/proc/${pid}/exe`)
+  } catch {
+    return null
+  }
+}
+
+function deriveCommFromCmdline(cmdline: string): string {
+  const trimmed = cmdline.trim()
+  if (!trimmed) return 'unknown'
+  const firstToken = trimmed.split(/\s+/)[0] || ''
+  if (firstToken.startsWith('[') && firstToken.endsWith(']')) {
+    return firstToken
+  }
+  const clean = firstToken.replace(/:$/, '')
+  return path.basename(clean) || clean || 'unknown'
+}
+
+export function parsePsOutput(stdout: string, ctx: CollectorContext = {}): ProcessEntry[] {
+  const entries: ProcessEntry[] = []
+  const platform = ctx.platform ?? process.platform
+  const readExe = ctx.readProcessExe ?? (ctx.runner && platform !== 'linux' ? (() => null) : (ctx.runner ? (() => null) : defaultReadProcessExe))
+
+  for (const rawLine of stdout.split('\n')) {
+    const line = rawLine.trim()
+    if (!line) continue
+    const match = line.match(/^(\d+)\s+(\d+)\s+(\S+)\s+(.+)$/)
+    if (!match) continue
+    const pid = parseInt(match[1], 10)
+    const ppid = parseInt(match[2], 10)
+    const user = match[3]
+    const cmdline = match[4].trim()
+    if (!Number.isInteger(pid) || pid <= 0 || !cmdline) continue
+
+    const comm = deriveCommFromCmdline(cmdline)
+    const rawExe = readExe(pid)
+    let exePath: string | undefined
+    let deletedExe = false
+
+    if (rawExe) {
+      if (rawExe.endsWith(' (deleted)')) {
+        deletedExe = true
+        exePath = rawExe.slice(0, -' (deleted)'.length)
+      } else {
+        exePath = rawExe
+      }
+    } else {
+      const firstToken = cmdline.split(/\s+/)[0] || ''
+      if (firstToken.startsWith('/')) {
+        exePath = firstToken
+      }
+    }
+
+    entries.push({
+      pid,
+      ...(Number.isInteger(ppid) ? { ppid } : {}),
+      user,
+      comm,
+      ...(exePath ? { exePath } : {}),
+      ...(deletedExe ? { deletedExe } : {}),
+      cmdline
+    })
+  }
+  return entries
+}
+
+export function collectProcessesSnapshot(ctx: CollectorContext = {}): ProcessEntry[] {
+  const runner = ctx.runner ?? defaultWatchRunner
+  const res = runner('ps', ['-eo', 'pid=,ppid=,user=,args='])
+  if (res.status === 0 && res.stdout.trim()) {
+    return parsePsOutput(res.stdout, ctx)
+  }
+  return []
+}
+
+function analyzeSingleProcess(entry: ProcessEntry, nowIso: string): WatchEvent[] {
+  const events: WatchEvent[] = []
+  const commLower = entry.comm.toLowerCase()
+
+  if (entry.deletedExe) {
+    events.push(
+      makeEvent(
+        'processes',
+        'high',
+        `Process running from deleted binary (${entry.comm})`,
+        `PID ${entry.pid} (${entry.user || 'unknown'}) is executing "${entry.exePath || entry.comm}" which has been deleted from disk.`,
+        `processes:deleted-exe:${entry.comm}:${entry.exePath || entry.comm}`,
+        nowIso,
+        { pid: entry.pid, user: entry.user, comm: entry.comm, exePath: entry.exePath, cmdline: entry.cmdline }
+      )
+    )
+  }
+
+  if (KERNEL_THREAD_NAME_RE.test(entry.comm) && entry.exePath) {
+    events.push(
+      makeEvent(
+        'processes',
+        'high',
+        `Process masquerading as kernel thread ${entry.comm}`,
+        `PID ${entry.pid} uses kernel-thread name ${entry.comm} but resolves to executable "${entry.exePath}".`,
+        `processes:masquerade:${entry.comm}:${entry.exePath}`,
+        nowIso,
+        { pid: entry.pid, user: entry.user, comm: entry.comm, exePath: entry.exePath, cmdline: entry.cmdline }
+      )
+    )
+  } else if (SYSTEM_DAEMON_NAMES.has(commLower) && entry.exePath && TEMP_EXEC_DIR_RE.test(entry.exePath)) {
+    events.push(
+      makeEvent(
+        'processes',
+        'high',
+        `Process masquerading as ${entry.comm} from temp path`,
+        `PID ${entry.pid} is named "${entry.comm}" but executing from "${entry.exePath}".`,
+        `processes:masquerade:${entry.comm}:${entry.exePath}`,
+        nowIso,
+        { pid: entry.pid, user: entry.user, comm: entry.comm, exePath: entry.exePath, cmdline: entry.cmdline }
+      )
+    )
+  } else if (entry.exePath && TEMP_EXEC_DIR_RE.test(entry.exePath)) {
+    const inDevShm = entry.exePath.startsWith('/dev/shm')
+    events.push(
+      makeEvent(
+        'processes',
+        inDevShm ? 'high' : 'medium',
+        `Process executing from temporary path (${entry.comm})`,
+        `PID ${entry.pid} (${entry.user || 'unknown'}) is running "${entry.exePath}".`,
+        `processes:temp-exec:${entry.exePath}`,
+        nowIso,
+        { pid: entry.pid, user: entry.user, comm: entry.comm, exePath: entry.exePath, cmdline: entry.cmdline }
+      )
+    )
+  }
+
+  for (const rule of SUSPICIOUS_CMDLINE_RULES) {
+    if (rule.pattern.test(entry.cmdline)) {
+      events.push(
+        makeEvent(
+          'processes',
+          rule.severity,
+          `${rule.title} (${entry.comm})`,
+          `PID ${entry.pid} (${entry.user || 'unknown'}) matched suspicious command pattern: ${entry.cmdline.slice(0, 200)}`,
+          `processes:cmdline:${rule.id}:${entry.comm}`,
+          nowIso,
+          { pid: entry.pid, user: entry.user, comm: entry.comm, rule: rule.id, cmdline: entry.cmdline }
+        )
+      )
+    }
+  }
+
+  return events
+}
+
+export function analyzeProcesses(
+  entries: ProcessEntry[],
+  options: { ignoredProcessPrograms?: string[], selfPid?: number } = {},
+  nowIso = new Date().toISOString()
+): WatchEvent[] {
+  const ignored = new Set((options.ignoredProcessPrograms || []).map(p => p.toLowerCase()))
+  const selfPid = options.selfPid ?? process.pid
+  const events: WatchEvent[] = []
+  const seenFingerprints = new Set<string>()
+
+  for (const entry of entries) {
+    if (entry.pid === selfPid) continue
+    const commLower = entry.comm.toLowerCase()
+    const exeBaseLower = entry.exePath ? path.basename(entry.exePath).toLowerCase() : ''
+    if (ignored.has(commLower) || (exeBaseLower && ignored.has(exeBaseLower))) {
+      continue
+    }
+    for (const ev of analyzeSingleProcess(entry, nowIso)) {
+      if (!seenFingerprints.has(ev.fingerprint)) {
+        seenFingerprints.add(ev.fingerprint)
+        events.push(ev)
+      }
+    }
+  }
+
   return events
 }

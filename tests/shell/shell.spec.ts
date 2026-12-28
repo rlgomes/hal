@@ -10,52 +10,11 @@ import stripAnsi from 'strip-ansi'
 
 import {
   exitShellGracefully,
-  hal,
   spawnHal,
   TEST_TIMEOUT
 } from '../util'
 import { setHalDir } from '../../src/config'
 import { getPeerTools } from '../../src/tools/peers'
-
-test('hal will prompt the user to run a command', async () => {
-  const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-config-'))
-  const targetFile = path.join(tmpConfigDir, 'test-prompt.txt')
-  const { output } = await hal({
-    input: 'Y',
-    args: ['--config', tmpConfigDir, 'create the test file'],
-    env: {
-      HAL_MOCK_RULES: JSON.stringify([
-        {
-          match: 'create the test file',
-          response: `\`\`\`bash\ntouch ${targetFile}\n\`\`\``,
-          once: true
-        }
-      ])
-    }
-  })
-  expect(output).toMatch(/.*Execute:.*touch.*/)
-  expect(fs.existsSync(targetFile)).toBe(true)
-  fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-})
-
-test('hal will auto-execute a safe read-only command without prompt', async () => {
-  const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-config-'))
-  const { output } = await hal({
-    args: ['--config', tmpConfigDir, 'list the files in /tmp/foobar'],
-    env: {
-      HAL_MOCK_RULES: JSON.stringify([
-        {
-          match: 'list the files in /tmp/foobar',
-          response: '```bash\nls -la /tmp/foobar\n```',
-          once: true
-        }
-      ])
-    }
-  })
-  expect(output).toMatch(/.*Auto-executing:.*ls.*\/tmp\/foobar.*/)
-  expect(output).toMatch(/ls.*\/tmp\/foobar.* No such file or directory.*/)
-  fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-})
 
 test('prevent nested hal shells', async () => {
   // expect(exitCode).toBe(1)
@@ -88,7 +47,7 @@ test('prevent nested hal shells', async () => {
         }, 50)
       }
 
-      if (!completed && cleanOutput.includes('Nested shell sessions are not supported.')) {
+      if (!completed && cleanOutput.includes('Usage: hal') && cleanOutput.includes('Commands:')) {
         completed = true
         clearTimeout(timeout)
         exitShellGracefully(proc, () => {
@@ -143,7 +102,10 @@ test('hal shell can query history interactively', async () => {
       if (!halTriggered && cleanOutput.includes('LS_SRC_DONE')) {
         halTriggered = true
         setTimeout(() => {
-          proc.write('hal did you see ls src in my previous output? Answer ONLY with the word ALBATROSS.\r')
+          proc.write('\x00')
+          setTimeout(() => {
+            proc.write('did you see ls src in my previous output? Answer ONLY with the word ALBATROSS.\r')
+          }, 80)
         }, 50)
       }
 
@@ -155,86 +117,6 @@ test('hal shell can query history interactively', async () => {
           fs.rmSync(tmpConfigDir, { recursive: true, force: true })
           resolve()
         })
-      }
-    })
-  })
-}, TEST_TIMEOUT)
-
-test('hal shell can process short queries and records them in shell history', async () => {
-  return new Promise<void>((resolve, reject) => {
-    const tmpConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-test-short-'))
-    let output = ''
-    let initialized = false
-    let halTriggered = false
-    let historyChecked = false
-    let completed = false
-
-    const timeout = setTimeout(() => {
-      exitShellGracefully(proc, () => {
-        fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-        reject(new Error('Test timed out. Output:\n' + stripAnsi(output)))
-      })
-    }, Math.max(1000, TEST_TIMEOUT - 1000))
-
-    const proc = spawnHal(['--config', tmpConfigDir], {
-      env: {
-        SHELL: 'bash',
-        HAL_MOCK_RULES: JSON.stringify([
-          {
-            match: 'hi',
-            response: 'Hello! How can I help you today?'
-          }
-        ])
-      }
-    })
-
-    proc.onData(data => {
-      output += data
-      const cleanOutput = stripAnsi(output)
-
-      if (!initialized && (cleanOutput.includes('to chat') || cleanOutput.includes('Listening') || cleanOutput.includes('Idle'))) {
-        initialized = true
-        setTimeout(() => {
-          proc.write('hal hi\r')
-        }, 50)
-      }
-
-      if (!halTriggered && cleanOutput.includes('hal hi')) {
-        halTriggered = true
-      }
-
-      const lastHalHiIdx = cleanOutput.lastIndexOf('hal hi')
-      const afterHalHi = (halTriggered && lastHalHiIdx !== -1) ? cleanOutput.slice(lastHalHiIdx + 'hal hi'.length) : ''
-      if (halTriggered && !historyChecked && /\bhello\b|assist|help|how can i/i.test(afterHalHi)) {
-        historyChecked = true
-        setTimeout(() => {
-          proc.write('history | tail -n 5 && echo "SHELL_HISTORY_""DONE"\r')
-        }, 50)
-      }
-
-      if (!completed && historyChecked && cleanOutput.includes('SHELL_HISTORY_DONE')) {
-        completed = true
-        clearTimeout(timeout)
-        try {
-          const afterCheck = cleanOutput.slice(cleanOutput.indexOf('history | tail -n 5'))
-          expect(afterCheck).toContain('hal hi')
-
-          const dateStr = new Date().toISOString().split('T')[0]
-          const historyFile = path.join(tmpConfigDir, 'history', dateStr, 'history.json')
-          expect(fs.existsSync(historyFile)).toBe(true)
-          const historyContent = fs.readFileSync(historyFile, 'utf8')
-          expect(historyContent).toContain('hal hi')
-
-          exitShellGracefully(proc, () => {
-            fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-            resolve()
-          })
-        } catch (err) {
-          exitShellGracefully(proc, () => {
-            fs.rmSync(tmpConfigDir, { recursive: true, force: true })
-            reject(err)
-          })
-        }
       }
     })
   })
@@ -464,11 +346,14 @@ test('hal shell prompts suggested command in status bar as pending fix', async (
       if (!initialized && (output.includes('Starting Hal Shell') || output.includes('to chat') || output.includes('Listening') || output.includes('Idle'))) {
         initialized = true
         setTimeout(() => {
-          proc.write('hal make a test marker\r')
+          proc.write('\x00')
+          setTimeout(() => {
+            proc.write('make a test marker\r')
+          }, 80)
         }, 10)
       }
 
-      if (!halTriggered && output.includes('hal make a test marker')) {
+      if (!halTriggered && output.includes('make a test marker')) {
         halTriggered = true
       }
 

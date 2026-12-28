@@ -36,6 +36,7 @@ import {
   watchCveStateChanges
 } from '../cve/service'
 import { ensureWatchServiceRunning } from '../watch/service'
+import { stopSecurityServicesForReload } from '../tools/security'
 import {
   LLMOptions,
   isMockLLM
@@ -4277,6 +4278,9 @@ export class ShellSession implements InteractionHandler {
     const finishReload = () => {
       this.isReloading = true
       this.flushHistory()
+      if (!isMockLLM()) {
+        stopSecurityServicesForReload()
+      }
       this.cleanup()
       this.terminal.dispose()
       try {

@@ -85,7 +85,7 @@ export function getWatchServiceStatus(options: {
     }
   }
 
-  const watchers: WatchCollectorId[] = (['ports', 'auth', 'persistence'] as WatchCollectorId[])
+  const watchers: WatchCollectorId[] = (['ports', 'auth', 'persistence', 'processes'] as WatchCollectorId[])
     .filter(w => watchConfig.watchers[w])
 
   return {

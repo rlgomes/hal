@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { getSecurityTools } from '../../src/tools/security'
+import { getSecurityTools, stopSecurityServicesForReload } from '../../src/tools/security'
+import { startWatchService } from '../../src/watch/service'
 import { selectToolsForInput } from '../../src/tools/router'
 
 describe('security watch tools & routing', () => {
@@ -23,7 +24,7 @@ describe('security watch tools & routing', () => {
     expect(Array.isArray(status.watchers)).toBe(true)
 
     const logsTool = tools.find(t => t.name === 'security_watch_logs')!
-    const logsRaw = await logsTool.invoke({ limit: 5 })
+    const logsRaw = await logsTool.invoke({ limit: 5, watcher: 'processes' })
     const logs = JSON.parse(logsRaw)
     expect(typeof logs.count).toBe('number')
     expect(Array.isArray(logs.events)).toBe(true)
@@ -130,6 +131,37 @@ describe('security watch tools & routing', () => {
     } finally {
       if (prevHal !== undefined) process.env.HAL_CONFIG = prevHal
       else delete process.env.HAL_CONFIG
+      fs.rmSync(tmpDir, { recursive: true, force: true })
+    }
+  })
+
+  it('stops running background security services on reload unless disabled via env', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-reload-svc-'))
+    const scriptPath = path.join(tmpDir, 'dummy-hal.mjs')
+    fs.writeFileSync(scriptPath, 'setInterval(() => {}, 1000)\n', 'utf8')
+
+    const prevDisableWatch = process.env.HAL_DISABLE_SECURITY_WATCH
+    const prevDisableCve = process.env.HAL_DISABLE_CVE_CHECK
+    try {
+      delete process.env.HAL_DISABLE_SECURITY_WATCH
+      delete process.env.HAL_DISABLE_CVE_CHECK
+
+      const started = startWatchService({ halDir: tmpDir, config: {}, entryScript: scriptPath })
+      expect(started.started).toBe(true)
+
+      const res = stopSecurityServicesForReload(tmpDir)
+      expect(res.watchStopped).toBe(true)
+      expect(res.cveStopped).toBe(false)
+
+      process.env.HAL_DISABLE_SECURITY_WATCH = '1'
+      process.env.HAL_DISABLE_CVE_CHECK = '1'
+      const skipped = stopSecurityServicesForReload(tmpDir)
+      expect(skipped).toEqual({ cveStopped: false, watchStopped: false })
+    } finally {
+      if (prevDisableWatch === undefined) delete process.env.HAL_DISABLE_SECURITY_WATCH
+      else process.env.HAL_DISABLE_SECURITY_WATCH = prevDisableWatch
+      if (prevDisableCve === undefined) delete process.env.HAL_DISABLE_CVE_CHECK
+      else process.env.HAL_DISABLE_CVE_CHECK = prevDisableCve
       fs.rmSync(tmpDir, { recursive: true, force: true })
     }
   })

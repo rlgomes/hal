@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { Command } from 'commander'
+import { Command, Option } from 'commander'
 import chalk from 'chalk'
 
 import { getHalBuildInfo } from './build-info'
@@ -509,208 +509,146 @@ program
   })
 
 program
-  .argument('[prompt...]', 'The prompt to send to the LLM')
-  .option('-d, --debug', 'Show debug info')
-  .option('--show-thinking', 'Show reasoning think tags from the LLM')
-  .option('-m, --model <provider/model>', 'Override model to use (e.g. gemini/gemini-2.5-pro)')
-  .option('-r, --restore', 'Restore the last Hal shell session')
-  .option('--session <id>', 'Start or restore the named Hal shell session')
-  .option('--daemon', 'Run Hal shell session in a background daemon')
-  .option('--no-attach', 'When used with --daemon, do not attach immediately')
-  .option('-H, --host <target>', 'Start a daemon session on a remote SSH host or configured remote profile')
-  .option('--json', 'Output machine-readable JSON when starting a background daemon with --no-attach')
-  .option('--headless-host', 'Internal headless host mode')
-  .action(async (promptParts) => {
+  .addOption(new Option('-d, --debug', 'Show debug info').hideHelp())
+  .addOption(new Option('--show-thinking', 'Show reasoning think tags from the LLM').hideHelp())
+  .addOption(new Option('-m, --model <provider/model>', 'Override model to use (e.g. gemini/gemini-2.5-pro)').hideHelp())
+  .addOption(new Option('-r, --restore', 'Restore the last Hal shell session').hideHelp())
+  .addOption(new Option('--session <id>', 'Start or restore the named Hal shell session').hideHelp())
+  .addOption(new Option('--daemon', 'Run Hal shell session in a background daemon').hideHelp())
+  .addOption(new Option('--no-attach', 'When used with --daemon, do not attach immediately').hideHelp())
+  .addOption(new Option('-H, --host <target>', 'Start a daemon session on a remote SSH host or configured remote profile').hideHelp())
+  .addOption(new Option('--json', 'Output machine-readable JSON when starting a background daemon with --no-attach').hideHelp())
+  .addOption(new Option('--headless-host', 'Internal headless host mode').hideHelp())
+  .action(async () => {
     const config = loadConfig()
     const options = program.optsWithGlobals()
 
     if (options.debug) {
       console.log(chalk.gray('Loaded config:'), config)
     }
-    let input = ''
 
-    // Check for piped input
-    if (!process.stdin.isTTY) {
-      input = await new Promise((resolve) => {
-        let data = ''
-        process.stdin.on('data', chunk => data += chunk)
-        process.stdin.on('end', () => resolve(data))
-      })
+    if (process.env.HAL_SHELL) {
+      program.outputHelp()
+      return
     }
 
-    // Append args if present
-    if (promptParts && promptParts.length > 0) {
-      if (input) input += ' '
-      input += promptParts.join(' ')
-    }
-
-    // Start Shell Mode if no input provided
-    if (!input.trim()) {
-      if (process.env.HAL_SHELL) {
-        console.error(chalk.red('Nested shell sessions are not supported.'))
+    if (options.host) {
+      if (!options.daemon) {
+        console.error(chalk.red('Option --host requires --daemon (or use \'hal attach --host <target>\' / \'hal sessions --host <target>\').'))
         process.exit(1)
       }
-
-      if (options.host) {
-        if (!options.daemon) {
-          console.error(chalk.red('Option --host requires --daemon (or use \'hal attach --host <target>\' / \'hal sessions --host <target>\').'))
-          process.exit(1)
-        }
-        const { attachToRemoteSession, startRemoteDaemon } = await import('./shell/remote')
-        const profile = resolveRemoteTarget(String(options.host), config)
-        let started
-        try {
-          started = await startRemoteDaemon(profile, {
-            session: options.session ? String(options.session) : undefined,
-            restore: Boolean(options.restore)
-          })
-        } catch (err) {
-          console.error(chalk.red((err as Error).message))
-          process.exit(1)
-        }
-
-        if (options.attach === false) {
-          if (options.json) {
-            console.log(JSON.stringify({ id: started.id, host: String(options.host) }))
-          } else {
-            console.log(chalk.green(`Started remote Hal session ${started.id} on ${options.host}. Run 'hal attach --host ${options.host} ${started.id}' to attach.`))
-          }
-          return
-        }
-
-        let result
-        try {
-          result = await attachToRemoteSession(profile, started.id)
-        } catch (err) {
-          console.error(chalk.red((err as Error).message))
-          process.exit(1)
-        }
-        if (result.detached) {
-          console.log(chalk.yellow(`Detached from remote Hal session on ${options.host}. Run 'hal attach --host ${options.host} ${started.id}' to reattach.`))
-        }
-        return
-      }
-      const [{ TabManager }, { getSessionAttachSocketPath, pruneExpiredSessions, resolveStartupSession }] = await Promise.all([
-        import('./shell/tabs'),
-        import('./sessions')
-      ])
-      const startup = resolveStartupSession({ restore: options.restore, session: options.session })
-      if (!startup.ok) {
-        console.error(chalk.red(startup.error))
-        process.exit(1)
-      }
-      pruneExpiredSessions({ excludeIds: [startup.session.id] })
-      if (startup.notice && !options.headlessHost && !options.json) {
-        console.log(chalk.yellow(startup.notice))
-      }
-
-      if (options.daemon && !options.headlessHost) {
-        const { spawn } = await import('child_process')
-        const hostArgs = [
-          process.argv[1],
-          '--headless-host',
-          '--session',
-          startup.session.id,
-          ...(options.config ? ['--config', String(options.config)] : [])
-        ]
-        const spawnEnv = { ...process.env }
-        if (spawnEnv.FORCE_COLOR === undefined && spawnEnv.NO_COLOR === undefined && chalk.level > 0) {
-          spawnEnv.FORCE_COLOR = String(chalk.level)
-        }
-        const child = spawn(process.execPath, hostArgs, {
-          detached: true,
-          stdio: 'ignore',
-          env: spawnEnv
+      const { attachToRemoteSession, startRemoteDaemon } = await import('./shell/remote')
+      const profile = resolveRemoteTarget(String(options.host), config)
+      let started
+      try {
+        started = await startRemoteDaemon(profile, {
+          session: options.session ? String(options.session) : undefined,
+          restore: Boolean(options.restore)
         })
-        child.unref()
+      } catch (err) {
+        console.error(chalk.red((err as Error).message))
+        process.exit(1)
+      }
 
-        const socketPath = getSessionAttachSocketPath(startup.session.id)
-        const deadline = Date.now() + 5000
-        while (!fs.existsSync(socketPath) && Date.now() < deadline) {
-          await new Promise((resolve) => setTimeout(resolve, 25))
-        }
-        if (!fs.existsSync(socketPath)) {
-          console.error(chalk.red(`Timed out waiting for Hal daemon session "${startup.session.id}" to start.`))
-          process.exit(1)
-        }
-        if (options.attach === false) {
-          if (options.json) {
-            console.log(JSON.stringify({ id: startup.session.id }))
-          } else {
-            console.log(chalk.green(`Started Hal session ${startup.session.id} in background. Run 'hal attach ${startup.session.id}' to attach.`))
-          }
-          return
-        }
-        const { attachToSession } = await import('./shell/attach')
-        const result = await attachToSession(socketPath)
-        if (result.detached) {
-          console.log(chalk.yellow(`Detached from Hal session ${startup.session.id}. Run 'hal attach ${startup.session.id}' to reattach.`))
+      if (options.attach === false) {
+        if (options.json) {
+          console.log(JSON.stringify({ id: started.id, host: String(options.host) }))
+        } else {
+          console.log(chalk.green(`Started remote Hal session ${started.id} on ${options.host}. Run 'hal attach --host ${options.host} ${started.id}' to attach.`))
         }
         return
       }
 
-      if (options.headlessHost && chalk.level === 0 && process.env.NO_COLOR === undefined && process.env.FORCE_COLOR === undefined) {
-        chalk.level = 3
+      let result
+      try {
+        result = await attachToRemoteSession(profile, started.id)
+      } catch (err) {
+        console.error(chalk.red((err as Error).message))
+        process.exit(1)
       }
-
-      const savedCwd = startup.session.saved?.cwd
-      const tabManager = new TabManager({
-        shortcut: config.shortcut,
-        shortcutModifiers: config.shortcutModifiers ?? config.shortcut_modifiers,
-        permissions: config.permissions,
-        security: config.security,
-        statusBarPosition: getStatusBarPosition(config),
-        tabs: config.tabs,
-        tabModifier: config.tabModifier ?? config.tab_modifier,
-        sessions: config.sessions,
-        persistentSession: startup.session,
-        headless: Boolean(options.headlessHost),
-        ...(savedCwd && fs.existsSync(savedCwd) ? { cwd: savedCwd } : {})
-      })
-      await tabManager.start()
+      if (result.detached) {
+        console.log(chalk.yellow(`Detached from remote Hal session on ${options.host}. Run 'hal attach --host ${options.host} ${started.id}' to reattach.`))
+      }
       return
     }
-
-    if (process.env.HAL_SHELL_SOCKET) {
-      const client = net.createConnection(process.env.HAL_SHELL_SOCKET, () => {
-        client.write(JSON.stringify({
-          type: 'query',
-          query: input.trim(),
-          ...(process.env.HAL_SHELL_TOKEN ? { token: process.env.HAL_SHELL_TOKEN } : {})
-        }))
-        client.end()
-      })
-      await new Promise<void>((resolve) => {
-        client.on('close', () => resolve())
-        client.on('error', (err) => {
-          console.error(chalk.red(`Failed to delegate to Hal shell: ${err.message}`))
-          resolve()
-        })
-      })
-      return
-    }
-
-    const [{ Brain }, { executeBrainStream }] = await Promise.all([
-      import('./brain'),
-      import('./executor')
+    const [{ TabManager }, { getSessionAttachSocketPath, pruneExpiredSessions, resolveStartupSession }] = await Promise.all([
+      import('./shell/tabs'),
+      import('./sessions')
     ])
-    const brain = new Brain()
-
-    try {
-      const stream = brain.think(input)
-      const success = await executeBrainStream(stream, {
-        interactive: true,
-        permissions: config.permissions,
-        security: config.security
-      })
-
-      if (!success) {
-        process.exit(-1)
-      }
-      process.exit(0)
-    } finally {
-      brain.close()
+    const startup = resolveStartupSession({ restore: options.restore, session: options.session })
+    if (!startup.ok) {
+      console.error(chalk.red(startup.error))
+      process.exit(1)
     }
+    pruneExpiredSessions({ excludeIds: [startup.session.id] })
+    if (startup.notice && !options.headlessHost && !options.json) {
+      console.log(chalk.yellow(startup.notice))
+    }
+
+    if (options.daemon && !options.headlessHost) {
+      const { spawn } = await import('child_process')
+      const hostArgs = [
+        process.argv[1],
+        '--headless-host',
+        '--session',
+        startup.session.id,
+        ...(options.config ? ['--config', String(options.config)] : [])
+      ]
+      const spawnEnv = { ...process.env }
+      if (spawnEnv.FORCE_COLOR === undefined && spawnEnv.NO_COLOR === undefined && chalk.level > 0) {
+        spawnEnv.FORCE_COLOR = String(chalk.level)
+      }
+      const child = spawn(process.execPath, hostArgs, {
+        detached: true,
+        stdio: 'ignore',
+        env: spawnEnv
+      })
+      child.unref()
+
+      const socketPath = getSessionAttachSocketPath(startup.session.id)
+      const deadline = Date.now() + 5000
+      while (!fs.existsSync(socketPath) && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 25))
+      }
+      if (!fs.existsSync(socketPath)) {
+        console.error(chalk.red(`Timed out waiting for Hal daemon session "${startup.session.id}" to start.`))
+        process.exit(1)
+      }
+      if (options.attach === false) {
+        if (options.json) {
+          console.log(JSON.stringify({ id: startup.session.id }))
+        } else {
+          console.log(chalk.green(`Started Hal session ${startup.session.id} in background. Run 'hal attach ${startup.session.id}' to attach.`))
+        }
+        return
+      }
+      const { attachToSession } = await import('./shell/attach')
+      const result = await attachToSession(socketPath)
+      if (result.detached) {
+        console.log(chalk.yellow(`Detached from Hal session ${startup.session.id}. Run 'hal attach ${startup.session.id}' to reattach.`))
+      }
+      return
+    }
+
+    if (options.headlessHost && chalk.level === 0 && process.env.NO_COLOR === undefined && process.env.FORCE_COLOR === undefined) {
+      chalk.level = 3
+    }
+
+    const savedCwd = startup.session.saved?.cwd
+    const tabManager = new TabManager({
+      shortcut: config.shortcut,
+      shortcutModifiers: config.shortcutModifiers ?? config.shortcut_modifiers,
+      permissions: config.permissions,
+      security: config.security,
+      statusBarPosition: getStatusBarPosition(config),
+      tabs: config.tabs,
+      tabModifier: config.tabModifier ?? config.tab_modifier,
+      sessions: config.sessions,
+      persistentSession: startup.session,
+      headless: Boolean(options.headlessHost),
+      ...(savedCwd && fs.existsSync(savedCwd) ? { cwd: savedCwd } : {})
+    })
+    await tabManager.start()
   })
 
 program.parse()
