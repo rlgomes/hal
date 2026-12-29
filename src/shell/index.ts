@@ -566,6 +566,33 @@ export function normalizeKeyboardSequence(chunk: string): string {
   })
 }
 
+export function formatResponseStats(stats: {
+  tokensIn: number
+  tokensOut: number
+  timeMs: number
+  ttftMs?: number
+  evalDurationMs?: number
+}): string {
+  const parts: string[] = []
+  // Prefer provider-reported generation duration (e.g. Ollama eval_duration) over client-side stream delta
+  const genMs = (stats.evalDurationMs !== undefined && stats.evalDurationMs > 0)
+    ? stats.evalDurationMs
+    : (stats.ttftMs !== undefined && stats.timeMs > stats.ttftMs
+      ? stats.timeMs - stats.ttftMs
+      : stats.timeMs)
+  if (stats.tokensOut > 0 && genMs > 0) {
+    parts.push(`${(stats.tokensOut / (genMs / 1000)).toFixed(1)} tok/s`)
+  }
+  if (stats.ttftMs !== undefined) {
+    const ttft = stats.ttftMs < 1000 ? `${Math.round(stats.ttftMs)}ms` : `${(stats.ttftMs / 1000).toFixed(2)}s`
+    parts.push(`ttft ${ttft}`)
+  }
+  parts.push(`${stats.tokensIn} in / ${stats.tokensOut} out`)
+  const total = stats.timeMs < 1000 ? `${Math.round(stats.timeMs)}ms` : `${(stats.timeMs / 1000).toFixed(1)}s`
+  parts.push(total)
+  return parts.join(' • ')
+}
+
 export class ShellSession implements InteractionHandler {
   private ptyProcess: pty.IPty
   private terminal: TerminalType
@@ -5795,6 +5822,7 @@ export class ShellSession implements InteractionHandler {
       const stream = this.brain.think(query)
 
       let hasError = false
+      let responseStats: { tokensIn: number; tokensOut: number; timeMs: number; ttftMs?: number; evalDurationMs?: number } | null = null
       for await (const response of stream) {
         switch (response.type) {
           case 'content':
@@ -5809,10 +5837,7 @@ export class ShellSession implements InteractionHandler {
             hasError = true
             break
           case 'stats': {
-            if (process.env.DEBUG) {
-              const timeSec = (response.timeMs / 1000).toFixed(1)
-              this.pendingResponse += chalk.gray(`\n\n[ hal spent ${response.tokensIn} tokens in, ${response.tokensOut} tokens out and took ${timeSec}s to respond ]`)
-            }
+            responseStats = response
             break
           }
         }
@@ -5822,6 +5847,7 @@ export class ShellSession implements InteractionHandler {
         this.spinner.stop('⦿', 'red', 'Failed')
       }
 
+      let willAutoExecute = false
       if (this.pendingCommand) {
         const securityCheck = this.securityConfig.enabled ? this.securityAgent.checkCommand(this.pendingCommand) : { isSafe: true, riskLevel: 'none' as const, issues: [], warningSummary: '' }
         const isHarmful = !securityCheck.isSafe
@@ -5829,8 +5855,13 @@ export class ShellSession implements InteractionHandler {
         if (isHarmful) {
           this.pendingResponse += '\n' + this.securityAgent.formatAlert(this.pendingCommand, securityCheck) + '\n'
         } else if (this.isCommandAutoAllowed(this.pendingCommand)) {
+          willAutoExecute = true
           this.pendingResponse += chalk.yellow(`> Auto-executing: ${this.pendingCommand}\n`)
         }
+      }
+      if (responseStats && !willAutoExecute) {
+        const statsLine = chalk.gray(formatResponseStats(responseStats))
+        this.pendingResponse += this.pendingResponse.trimEnd() ? `\n${statsLine}` : statsLine
       }
       this.responseReadyForDelivery = true
       this.scheduleDelivery()

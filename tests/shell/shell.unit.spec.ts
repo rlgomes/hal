@@ -2073,4 +2073,37 @@ describe('ShellSession unit tests', () => {
     expect(pty.resize).not.toHaveBeenCalled()
     raw.spinner.collapseChat()
   })
+
+  it('formats and appends one-liner response stats to chat dialog history', async () => {
+    const { formatResponseStats } = await import('../../src/shell')
+    expect(formatResponseStats({ tokensIn: 142, tokensOut: 85, timeMs: 2320, ttftMs: 320 })).toBe(
+      '42.5 tok/s • ttft 320ms • 142 in / 85 out • 2.3s'
+    )
+    expect(formatResponseStats({ tokensIn: 10, tokensOut: 20, timeMs: 500 })).toBe(
+      '40.0 tok/s • 10 in / 20 out • 500ms'
+    )
+    expect(formatResponseStats({ tokensIn: 12, tokensOut: 0, timeMs: 1250, ttftMs: 1100 })).toBe(
+      'ttft 1.10s • 12 in / 0 out • 1.3s'
+    )
+    expect(formatResponseStats({ tokensIn: 50, tokensOut: 100, timeMs: 3000, ttftMs: 500, evalDurationMs: 1000 })).toBe(
+      '100.0 tok/s • ttft 500ms • 50 in / 100 out • 3.0s'
+    )
+
+    const { raw } = createSession(tmpDir)
+    raw.isActive = true
+    raw.spinner.openChatView()
+    raw.isProcessing = true
+    raw.isPersistentPromptMode = true
+
+    vi.spyOn(raw.brain, 'think').mockImplementation(async function* (): AsyncGenerator<BrainEvent> {
+      yield { type: 'content', value: 'Hello from Hal!' }
+      yield { type: 'stats', tokensIn: 100, tokensOut: 50, timeMs: 1250, ttftMs: 250 }
+    })
+
+    await raw.processQuery('hi hal')
+
+    const history = raw.spinner.getChatHistory()
+    expect(history.some((line: string) => line.includes('Hello from Hal!'))).toBe(true)
+    expect(history.some((line: string) => line.includes('50.0 tok/s • ttft 250ms • 100 in / 50 out • 1.3s'))).toBe(true)
+  })
 })
