@@ -43,31 +43,44 @@ function resolveConfiguredStore(): SessionStore {
   return createSessionStore(storeConfig)
 }
 
+export function formatStoreConfig(
+  storeConfig: ReturnType<typeof getSessionStoreConfig>,
+  configPath?: string
+): string {
+  const lines: string[] = []
+  if (!storeConfig) {
+    lines.push('No remote session store configured.')
+    lines.push(chalk.gray('Configure one with: hal sessions store set <git-url>'))
+    return lines.join('\n')
+  }
+  lines.push(chalk.bold('Configured remote session store:'))
+  lines.push(`  Type:          ${chalk.cyan(storeConfig.type)}`)
+  lines.push(`  URL:           ${chalk.cyan(storeConfig.url)}`)
+  lines.push(`  Branch:        ${chalk.cyan(storeConfig.branch)}`)
+  if (storeConfig.cachePath) {
+    lines.push(`  Cache path:    ${chalk.gray(storeConfig.cachePath)}`)
+  }
+  if (storeConfig.identityFile) {
+    lines.push(`  Identity file: ${chalk.gray(storeConfig.identityFile)}`)
+  }
+  if (storeConfig.publicKey) {
+    lines.push(`  Public key:    ${chalk.gray(storeConfig.publicKey)}`)
+  }
+  if (storeConfig.sshOptions.length > 0) {
+    lines.push(`  SSH options:   ${chalk.gray(storeConfig.sshOptions.join(' '))}`)
+  }
+  if (configPath) {
+    lines.push(chalk.gray(`  Config file:   ${configPath}`))
+  }
+  return lines.join('\n')
+}
+
 function printStoreConfig(): void {
   const configPath = getConfigPath()
   const storeConfig = getSessionStoreConfig(loadConfig())
-  if (!storeConfig) {
-    console.log('No remote session store configured.')
-    console.log(chalk.gray('Configure one with: hal sessions store set <git-url>'))
-    return
+  for (const line of formatStoreConfig(storeConfig, configPath).split('\n')) {
+    console.log(line)
   }
-  console.log(chalk.bold('Configured remote session store:'))
-  console.log(`  Type:          ${chalk.cyan(storeConfig.type)}`)
-  console.log(`  URL:           ${chalk.cyan(storeConfig.url)}`)
-  console.log(`  Branch:        ${chalk.cyan(storeConfig.branch)}`)
-  if (storeConfig.cachePath) {
-    console.log(`  Cache path:    ${chalk.gray(storeConfig.cachePath)}`)
-  }
-  if (storeConfig.identityFile) {
-    console.log(`  Identity file: ${chalk.gray(storeConfig.identityFile)}`)
-  }
-  if (storeConfig.publicKey) {
-    console.log(`  Public key:    ${chalk.gray(storeConfig.publicKey)}`)
-  }
-  if (storeConfig.sshOptions.length > 0) {
-    console.log(`  SSH options:   ${chalk.gray(storeConfig.sshOptions.join(' '))}`)
-  }
-  console.log(chalk.gray(`  Config file:   ${configPath}`))
 }
 
 export function configureSessionStore(
@@ -108,38 +121,66 @@ export function configureSessionStore(
   return getSessionStoreConfig(loadConfig(configPath))
 }
 
-function printSessionInfo(meta: SessionMeta, sourceLabel: string, active?: boolean): void {
+export function formatSessionInfo(meta: SessionMeta, sourceLabel: string, active?: boolean): string {
   const statusLabel = active === undefined
     ? ''
     : (active ? chalk.green(' [active]') : chalk.gray(' [saved]'))
-  console.log(`${chalk.bold('Session:')} ${chalk.cyan(meta.id)}${statusLabel}  ${chalk.gray(`(${sourceLabel})`)}`)
-  console.log(`  Created: ${chalk.gray(meta.createdAt)}`)
-  console.log(`  Updated: ${chalk.gray(meta.updatedAt)}`)
-  console.log(`  CWD:     ${meta.cwd}`)
-  console.log(`  Tabs (${meta.tabs.length}):`)
+  const lines: string[] = [
+    `${chalk.bold('Session:')} ${chalk.cyan(meta.id)}${statusLabel}  ${chalk.gray(`(${sourceLabel})`)}`,
+    `  Created: ${chalk.gray(meta.createdAt)}`,
+    `  Updated: ${chalk.gray(meta.updatedAt)}`,
+    `  CWD:     ${meta.cwd}`,
+    `  Tabs (${meta.tabs.length}):`
+  ]
   meta.tabs.forEach((tab, index) => {
     const activeMarker = index === meta.activeTabIndex ? chalk.green('*') : ' '
     const namePart = tab.name ? ` (${tab.name})` : ''
     const cmdPart = tab.runningCommand ? `  ${chalk.yellow(`[${tab.runningCommand}]`)}` : ''
     const historyPart = chalk.gray(` (${tab.promptHistory.length} prompts)`)
-    console.log(`  ${activeMarker} ${index + 1}. ${chalk.cyan(tab.id)}${namePart}  ${tab.cwd}${cmdPart}${historyPart}`)
+    lines.push(`  ${activeMarker} ${index + 1}. ${chalk.cyan(tab.id)}${namePart}  ${tab.cwd}${cmdPart}${historyPart}`)
   })
+  return lines.join('\n')
+}
+
+function printSessionInfo(meta: SessionMeta, sourceLabel: string, active?: boolean): void {
+  console.log(formatSessionInfo(meta, sourceLabel, active))
+}
+
+export function formatLocalSessions(
+  sessions: Array<{ id: string; updatedAt: string; tabs: number | unknown[] }>,
+  lastId?: string | null
+): string {
+  const lines: string[] = []
+  if (sessions.length === 0) {
+    return 'No saved Hal sessions.'
+  }
+  sessions.forEach((s) => {
+    const marker = s.id === lastId ? chalk.green('*') : ' '
+    const tabCount = Array.isArray(s.tabs) ? s.tabs.length : s.tabs
+    const tabLabel = `${tabCount} ${tabCount === 1 ? 'tab' : 'tabs'}`
+    lines.push(`${marker} ${chalk.cyan(s.id)}  ${chalk.gray(s.updatedAt)}  (${tabLabel})`)
+  })
+  lines.push(chalk.gray('\nRestore with: hal -r (last, marked *) or hal --session <id>'))
+  return lines.join('\n')
+}
+
+export function formatRemoteSessions(
+  sessions: Array<{ id: string; updatedAt?: string; tabs: number }>,
+  location: string
+): string {
+  if (sessions.length === 0) {
+    return `No remote Hal sessions found in ${location}.`
+  }
+  return sessions.map((s) => {
+    const tabLabel = `${s.tabs} ${s.tabs === 1 ? 'tab' : 'tabs'}`
+    return `  ${chalk.cyan(s.id)}  ${chalk.gray(s.updatedAt || '')}  (${tabLabel})`
+  }).join('\n')
 }
 
 function printLocalSessions(): void {
   const sessions = listSessions()
   const lastId = getLastSessionId()
-  if (sessions.length === 0) {
-    console.log('No saved Hal sessions.')
-    return
-  }
-  sessions.forEach((s) => {
-    const marker = s.id === lastId ? chalk.green('*') : ' '
-    const tabCount = s.tabs.length
-    const tabLabel = `${tabCount} ${tabCount === 1 ? 'tab' : 'tabs'}`
-    console.log(`${marker} ${chalk.cyan(s.id)}  ${chalk.gray(s.updatedAt)}  (${tabLabel})`)
-  })
-  console.log(chalk.gray('\nRestore with: hal -r (last, marked *) or hal --session <id>'))
+  console.log(formatLocalSessions(sessions, lastId))
 }
 
 export function registerSessionCommands(program: Command): void {
@@ -206,14 +247,7 @@ export function registerSessionCommands(program: Command): void {
           console.log(JSON.stringify(sessions))
           return
         }
-        if (sessions.length === 0) {
-          console.log(`No remote Hal sessions found in ${store.location}.`)
-          return
-        }
-        sessions.forEach((s) => {
-          const tabLabel = `${s.tabs} ${s.tabs === 1 ? 'tab' : 'tabs'}`
-          console.log(`  ${chalk.cyan(s.id)}  ${chalk.gray(s.updatedAt)}  (${tabLabel})`)
-        })
+        console.log(formatRemoteSessions(sessions, store.location))
       } catch (err) {
         console.error(chalk.red((err as Error).message))
         process.exit(1)

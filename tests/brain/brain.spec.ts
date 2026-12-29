@@ -933,4 +933,29 @@ describe('think execution', () => {
     expect(humanMsg).toContain('<screen>')
     expect(humanMsg).toContain('npm ERR! Missing script: "buildx"')
   })
+
+  it('formats JSON tool outputs like console commands and breaks loop in interactive mode', async () => {
+    const brain = new Brain({ autonomous: false })
+    const streamMock = vi.fn().mockImplementation(async function* () {
+      yield {
+        tool_call_chunks: [
+          { index: 0, id: 'call_1', name: 'list_remotes', args: '{}' }
+        ]
+      }
+    })
+    brain.llm = {
+      preload: vi.fn().mockResolvedValue(undefined),
+      getSystemPrompt: vi.fn().mockReturnValue(undefined),
+      getDelegate: vi.fn().mockReturnValue({
+        bindTools: vi.fn().mockReturnValue({ stream: streamMock })
+      })
+    } as unknown as LLM
+
+    const responses = await collectResponses(brain.think('list configured remotes'))
+    expect(streamMock).toHaveBeenCalledTimes(1)
+    expect(responses.some(r =>
+      (r as { type: string; value?: string }).type === 'content' &&
+      (r as { value: string }).value.includes('remote hosts configured')
+    )).toBe(true)
+  })
 })
