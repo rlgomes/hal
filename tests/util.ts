@@ -121,9 +121,20 @@ export function exitShellGracefully(
       // PTY already closed
     }
   }
-  const retryInterval = setInterval(sendEof, 75)
+  sendEof()
+  const retryInterval = setInterval(sendEof, 35)
+  const termTimer = setTimeout(() => {
+    if (!finished) {
+      try {
+        proc.kill('SIGTERM')
+      } catch {
+        // already exited
+      }
+    }
+  }, 250)
   const forceKillTimer = setTimeout(() => {
     clearInterval(retryInterval)
+    clearTimeout(termTimer)
     if (!finished) {
       finished = true
       try {
@@ -133,16 +144,15 @@ export function exitShellGracefully(
       }
       onDone()
     }
-  }, 1500)
+  }, 600)
 
   proc.onExit(() => {
     clearInterval(retryInterval)
+    clearTimeout(termTimer)
     clearTimeout(forceKillTimer)
     if (!finished) {
       finished = true
       onDone()
     }
   })
-
-  setTimeout(sendEof, 10)
 }

@@ -6,6 +6,27 @@ import * as path from 'path'
 import { setHalDir } from '../../src/config'
 import { registerSecurityCveCommands } from '../../src/cve/cli'
 
+vi.mock('../../src/cve/sbom', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/cve/sbom')>()
+  return {
+    ...actual,
+    writeToolchainSbom: vi.fn((options: { halDir: string; includeToolchain?: boolean; includeBrew?: boolean }) => {
+      const sbomDir = path.join(options.halDir, 'security', 'cve')
+      fs.mkdirSync(sbomDir, { recursive: true })
+      const sbomPath = path.join(sbomDir, 'toolchain-sbom.json')
+      const components = options.includeToolchain
+        ? [{ name: 'node', version: process.version.replace(/^v/, ''), source: 'toolchain' as const, purl: `pkg:generic/node@${process.version.replace(/^v/, '')}` }]
+        : []
+      fs.writeFileSync(sbomPath, JSON.stringify({ bomFormat: 'CycloneDX', specVersion: '1.5', components }), 'utf8')
+      return {
+        path: sbomPath,
+        fingerprint: 'mock-toolchain-fp',
+        components
+      }
+    })
+  }
+})
+
 describe('CVE CLI Commands', () => {
   let tmpDir: string
   let halDir: string
