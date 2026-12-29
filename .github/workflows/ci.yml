@@ -35,15 +35,6 @@ jobs:
       - name: Build project
         run: npm run build
 
-      - name: Install and start Ollama
-        run: |
-          curl -fsSL https://ollama.com/install.sh | sh
-          ollama serve &
-          until curl -s http://localhost:11434/api/tags > /dev/null; do
-            sleep 1
-          done
-          ollama pull qwen2.5:1.5b
-
       - name: Install system dependencies
         run: |
           sudo apt-get update
