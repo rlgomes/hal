@@ -513,10 +513,11 @@ export function initSecuritySigning(options: {
   fs.mkdirSync(path.dirname(keyPath), { recursive: true })
 
   if (!fs.existsSync(keyPath)) {
+    const kdfArgs = (process.env.VITEST === 'true' || process.env.HAL_TEST_FAST_KDF === '1') ? ['-a', '1'] : []
     const genRes = withAskpassEnv(options.passphrase, (env) =>
       spawnSync(
         'ssh-keygen',
-        ['-q', '-t', 'ed25519', '-f', keyPath, '-C', 'hal-security-signing', '-N', options.passphrase],
+        ['-q', '-t', 'ed25519', ...kdfArgs, '-f', keyPath, '-C', 'hal-security-signing', '-N', options.passphrase],
         {
           encoding: 'utf8',
           env,

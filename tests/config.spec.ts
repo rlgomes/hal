@@ -689,66 +689,55 @@ describe('config', () => {
   })
 
   it('supports allow and block subcommands via CLI', async () => {
-    const { hal } = await import('./util')
+    const { spawnSync } = await import('child_process')
+    const { getTestEnv } = await import('./util')
     const cliTestDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hal-cli-test-'))
     const settingsFile = path.join(cliTestDir, 'settings.yaml')
     fs.writeFileSync(settingsFile, 'model: test\n')
+    const halBin = path.resolve(process.cwd(), 'node_modules/.bin/hal')
+    const runCli = (args: string[]) => {
+      const res = spawnSync(halBin, args, {
+        encoding: 'utf8',
+        env: getTestEnv({ HAL_CONFIG_FILE: settingsFile })
+      })
+      return { output: `${res.stdout || ''}${res.stderr || ''}`, exitCode: res.status ?? 1 }
+    }
 
-    // hal allow --list (empty)
-    const listEmpty = await hal({
-      args: ['allow', '--list'],
-      env: { ...process.env, HAL_CONFIG_FILE: settingsFile }
-    })
-    expect(listEmpty.output).toContain('No custom auto-run commands configured')
+    try {
+      // hal allow --list (empty)
+      const listEmpty = runCli(['allow', '--list'])
+      expect(listEmpty.output).toContain('No custom auto-run commands configured')
 
-    // hal allow <cmd>
-    const addAllow = await hal({
-      args: ['allow', 'git status'],
-      env: { ...process.env, HAL_CONFIG_FILE: settingsFile }
-    })
-    expect(addAllow.output).toContain('Added "git status" to the allowed commands list.')
+      // hal allow <cmd>
+      const addAllow = runCli(['allow', 'git status'])
+      expect(addAllow.output).toContain('Added "git status" to the allowed commands list.')
 
-    // hal allow --list (now contains git status)
-    const listWithCmd = await hal({
-      args: ['allow'],
-      env: { ...process.env, HAL_CONFIG_FILE: settingsFile }
-    })
-    expect(listWithCmd.output).toContain('git status')
+      // hal allow --list (now contains git status)
+      const listWithCmd = runCli(['allow'])
+      expect(listWithCmd.output).toContain('git status')
 
-    // hal allow -r <cmd>
-    const removeAllow = await hal({
-      args: ['allow', '-r', 'git status'],
-      env: { ...process.env, HAL_CONFIG_FILE: settingsFile }
-    })
-    expect(removeAllow.output).toContain('Removed "git status" from the allowed commands list.')
+      // hal allow -r <cmd>
+      const removeAllow = runCli(['allow', '-r', 'git status'])
+      expect(removeAllow.output).toContain('Removed "git status" from the allowed commands list.')
 
-    // hal block --list (empty)
-    const listBlockedEmpty = await hal({
-      args: ['block', '--list'],
-      env: { ...process.env, HAL_CONFIG_FILE: settingsFile }
-    })
-    expect(listBlockedEmpty.output).toContain('No blocked commands configured')
+      // hal block --list (empty)
+      const listBlockedEmpty = runCli(['block', '--list'])
+      expect(listBlockedEmpty.output).toContain('No blocked commands configured')
 
-    // hal block <cmd>
-    const addBlock = await hal({
-      args: ['block', 'rm -rf /'],
-      env: { ...process.env, HAL_CONFIG_FILE: settingsFile }
-    })
-    expect(addBlock.output).toContain('Added "rm -rf /" to the blocked commands list.')
+      // hal block <cmd>
+      const addBlock = runCli(['block', 'rm -rf /'])
+      expect(addBlock.output).toContain('Added "rm -rf /" to the blocked commands list.')
 
-    // hal block (list)
-    const listBlocked = await hal({
-      args: ['block'],
-      env: { ...process.env, HAL_CONFIG_FILE: settingsFile }
-    })
-    expect(listBlocked.output).toContain('rm -rf /')
+      // hal block (list)
+      const listBlocked = runCli(['block'])
+      expect(listBlocked.output).toContain('rm -rf /')
 
-    // hal block -r <cmd>
-    const removeBlock = await hal({
-      args: ['block', '-r', 'rm -rf /'],
-      env: { ...process.env, HAL_CONFIG_FILE: settingsFile }
-    })
-    expect(removeBlock.output).toContain('Removed "rm -rf /" from the blocked commands list.')
+      // hal block -r <cmd>
+      const removeBlock = runCli(['block', '-r', 'rm -rf /'])
+      expect(removeBlock.output).toContain('Removed "rm -rf /" from the blocked commands list.')
+    } finally {
+      fs.rmSync(cliTestDir, { recursive: true, force: true })
+    }
   })
 
   it('resolves hide_for_apps defaults, overrides, and matches foreground commands', () => {
