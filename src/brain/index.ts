@@ -19,6 +19,7 @@ import {
   ScreenReader,
   TabController
 } from '../tools/index'
+import { formatToolResultForConsole } from '../tools/formatters'
 import { listActiveSessions } from '../mcp/registry'
 import { ShellHistory } from '../shell/history'
 import { isRoutineCreationIntent } from '../routines/prompts'
@@ -69,7 +70,7 @@ export type BrainResponse =
   | { type: 'command', value: string }
   | { type: 'output', value: string }
   | { type: 'error', value: string }
-  | { type: 'stats', tokensIn: number, tokensOut: number, timeMs: number }
+  | { type: 'stats', tokensIn: number, tokensOut: number, timeMs: number, ttftMs?: number, evalDurationMs?: number }
 
 export interface ParseOptions {
   showThinking: boolean
@@ -476,7 +477,9 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
 
       let totalTokensIn = 0
       let totalTokensOut = 0
+      let totalEvalDurationMs = 0
       const startTime = Date.now()
+      let ttftMs: number | undefined
 
       let turns = 0
       const maxTurns = 25
@@ -517,6 +520,9 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
         const toolCallsToExecute: ParsedResponse[] = []
 
         for await (const response of parsedStream) {
+          if (ttftMs === undefined && (response.type === 'content' || response.type === 'tool_call')) {
+            ttftMs = Date.now() - startTime
+          }
           if (response.type === 'tool_call') {
             if (teachingRecipe && response.name === 'execute_command') {
               continue
@@ -525,6 +531,9 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
           } else if (response.type === 'stats') {
             totalTokensIn += response.tokensIn
             totalTokensOut += response.tokensOut
+            if (response.evalDurationMs) {
+              totalEvalDurationMs += response.evalDurationMs
+            }
           } else if (response.type === 'content') {
             streamChunkResponse += response.value
             yield response
@@ -535,6 +544,7 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
 
         if (toolCallsToExecute.length > 0) {
           // Model made tool calls
+          const formattedCallIds = new Set<string>()
           const latestTurnMessages: BaseMessage[] = []
           /* eslint-disable @typescript-eslint/no-explicit-any */
           const assistantMessage = new AIMessage({
@@ -662,9 +672,15 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
                   if (toolCall.name === 'store_memory') {
                     this.memoryManager.consolidateInBackground(this.llm)
                   }
+                  const formattedConsoleOutput = !this.autonomous && !selectedTool?.metadata?.directUIOutput
+                    ? formatToolResultForConsole(toolCall.name, resultStr)
+                    : null
                   // If the tool produces content for the UI directly (like list_background_tasks):
                   if (selectedTool?.metadata?.directUIOutput) {
                     yield { type: 'content', value: `\n> ${result}\n` }
+                  } else if (formattedConsoleOutput) {
+                    formattedCallIds.add(callId)
+                    yield { type: 'content', value: `\n> ${formattedConsoleOutput}\n` }
                   }
                 } catch (e: unknown) {
                   if (process.env.DEBUG) {
@@ -704,7 +720,7 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
             if (tc.type !== 'tool_call') return false
             if (tc.name === 'execute_command') return !this.autonomous
             const tool = toolsByName[tc.name]
-            return tool?.metadata?.breaksLoop
+            return Boolean(tool?.metadata?.breaksLoop) || (tc.id ? formattedCallIds.has(tc.id) : false)
           })) {
             break
           }
@@ -745,7 +761,14 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
       }
 
       if (totalTokensIn > 0 || totalTokensOut > 0) {
-        yield { type: 'stats', tokensIn: totalTokensIn, tokensOut: totalTokensOut, timeMs: Date.now() - startTime }
+        yield {
+          type: 'stats',
+          tokensIn: totalTokensIn,
+          tokensOut: totalTokensOut,
+          timeMs: Date.now() - startTime,
+          ...(ttftMs !== undefined ? { ttftMs } : {}),
+          ...(totalEvalDurationMs > 0 ? { evalDurationMs: totalEvalDurationMs } : {})
+        }
       }
 
     } catch (error) {
@@ -775,11 +798,16 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
     let streamBuffer = ''
     let tokensIn = 0
     let tokensOut = 0
+    let evalDurationMs = 0
 
     for await (const chunk of stream) {
       if (chunk.usage_metadata) {
         tokensIn += chunk.usage_metadata.input_tokens || 0
         tokensOut += chunk.usage_metadata.output_tokens || 0
+      }
+      const meta = (chunk as { response_metadata?: Record<string, unknown> }).response_metadata
+      if (meta && typeof meta.eval_duration === 'number' && meta.eval_duration > 0) {
+        evalDurationMs += meta.eval_duration / 1e6
       }
 
       if (chunk.tool_call_chunks && chunk.tool_call_chunks.length > 0) {
@@ -890,7 +918,13 @@ If you need to use a skill, you MUST read its instructions using the read_skill_
     }
 
     if (tokensIn > 0 || tokensOut > 0) {
-      yield { type: 'stats', tokensIn, tokensOut, timeMs: 0 }
+      yield {
+        type: 'stats',
+        tokensIn,
+        tokensOut,
+        timeMs: 0,
+        ...(evalDurationMs > 0 ? { evalDurationMs } : {})
+      }
     }
   }
 }
