@@ -402,5 +402,10 @@ describe('formatToolResultForConsole', () => {
     expect(formatToolResultForConsole('pull_session', JSON.stringify({ pulled: true }))).toBeNull()
     expect(formatToolResultForConsole('purge_sessions', JSON.stringify({ source: 'local', dryRun: false, purged: ['s1', 's2'], count: 2 })))
       .toBe('Purged 2 local sessions:\n  - s1\n  - s2')
+
+    expect(formatToolResultForConsole('get_config', 'not json')).toBeNull()
+    expect(formatToolResultForConsole('get_config', JSON.stringify({ config: { port: 8080, enabled: true, verbose: false } }))).toContain('8080')
+    expect(formatToolResultForConsole('get_personality', 'Current personality:\n  - Custom line\n  - Humor: 50%')).toContain('Custom line')
+    expect(formatToolResultForConsole('list_blocked_commands', 'Blocked commands:\n  - rm -rf /\nNo blocked commands configured.')).toContain('rm -rf /')
   })
 })

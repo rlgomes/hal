@@ -611,6 +611,41 @@ describe('think execution', () => {
     expect(responses.some(r => r.type === 'command')).toBe(false)
   })
 
+  it('executes safe read-only commands directly in autonomous mode', async () => {
+    const brain = new Brain({ autonomous: true })
+    let turn = 0
+    const mockModel = {
+      stream: vi.fn().mockImplementation(async () => {
+        turn++
+        async function* gen() {
+          if (turn === 1) {
+            yield {
+              tool_call_chunks: [
+                { index: 0, id: 'call-pwd', name: 'execute_command', args: JSON.stringify({ command: 'pwd' }) }
+              ]
+            }
+          } else {
+            yield { content: 'Done.' }
+          }
+        }
+        return gen()
+      })
+    }
+    const mockLLM = {
+      preload: vi.fn().mockResolvedValue(undefined),
+      getSystemPrompt: vi.fn().mockReturnValue(undefined),
+      getDelegate: vi.fn().mockReturnValue({
+        bindTools: vi.fn().mockReturnValue(mockModel)
+      })
+    } as unknown as LLM
+    brain.llm = mockLLM
+
+    const responses = await collectResponses(brain.think('check working directory'))
+    expect(responses.some(r => r.type === 'command' && r.value === 'pwd')).toBe(true)
+    expect(responses.some(r => r.type === 'output' && r.value.trim().length > 0)).toBe(true)
+    expect(responses.some(r => typeof r.value === 'string' && r.value.includes('Done.'))).toBe(true)
+  })
+
   it('triggers fallback tool extraction in parseLLMStream and yields command', async () => {
     const brain = new Brain({ autonomous: false })
     async function* fakeStream() {

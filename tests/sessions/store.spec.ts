@@ -525,6 +525,28 @@ describe('GitSessionStore', () => {
     await program.parseAsync(['node', 'hal', 'sessions', 'purge', '--remote', '--all', '--dry-run'])
     expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('Would purge'))
 
+    // Purge with --days 0 rejects invalid days
+    await expect(program.parseAsync(['node', 'hal', 'sessions', 'purge', '--days', '0']))
+      .rejects.toThrow('EXIT:1')
+
+    // sessions info error paths & JSON output
+    await expect(program.parseAsync(['node', 'hal', 'sessions', 'info']))
+      .rejects.toThrow('EXIT:1')
+    await expect(program.parseAsync(['node', 'hal', 'sessions', 'info', 'missing-local']))
+      .rejects.toThrow('EXIT:1')
+    await expect(program.parseAsync(['node', 'hal', 'sessions', 'info', 'missing-remote', '--remote']))
+      .rejects.toThrow('EXIT:1')
+    logSpy.mockClear()
+    await program.parseAsync(['node', 'hal', 'sessions', 'info', 'cli-sess', '--json'])
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('"id":"cli-sess"'))
+    logSpy.mockClear()
+    await program.parseAsync(['node', 'hal', 'sessions', 'info', 'cli-sess', '--remote'])
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('cli-sess'))
+    await expect(program.parseAsync(['node', 'hal', 'sessions', 'store', 'set', '   ']))
+      .rejects.toThrow('EXIT:1')
+    await expect(program.parseAsync(['node', 'hal', 'sessions', 'store', 'set', 'git@example.com:a/b.git', '--type', 's3']))
+      .rejects.toThrow('EXIT:1')
+
     // Delete local session via --local
     logSpy.mockClear()
     await program.parseAsync(['node', 'hal', 'sessions', 'delete', 'cli-sess', '--local'])
