@@ -611,7 +611,7 @@ describe('hal session tabs integration', () => {
       const proc = spawnHal(['--config', tmpConfigDir], {
         cols: 120,
         rows: 30,
-        env: { SHELL: 'bash', REAL_LLM: 'true' }
+        env: { SHELL: 'bash', MOCK_LLM: 'true', MODEL: 'mock/default' }
       })
 
       proc.onExit(() => {
@@ -725,7 +725,7 @@ describe('hal session tabs integration', () => {
       const proc = spawnHal(['--config', tmpConfigDir], {
         cols: 120,
         rows: 30,
-        env: { SHELL: 'bash', REAL_LLM: 'true' }
+        env: { SHELL: 'bash', MOCK_LLM: 'true', MODEL: 'mock/default' }
       })
 
       proc.onExit(() => {
@@ -796,7 +796,7 @@ describe('hal session tabs integration', () => {
       const proc = spawnHal(['--config', tmpConfigDir], {
         cols: 120,
         rows: 30,
-        env: { SHELL: 'bash', REAL_LLM: 'true' }
+        env: { SHELL: 'bash', MOCK_LLM: 'true', MODEL: 'mock/default' }
       })
 
       proc.onExit(() => {
