@@ -344,7 +344,8 @@ test('hal shell forwards password prompt input without displaying or logging the
       if (!initialized && (cleanOutput.includes('to chat') || cleanOutput.includes('Listening') || cleanOutput.includes('Idle'))) {
         initialized = true
         setTimeout(() => {
-          proc.write('read -s -p "Password: " pw && echo "" && echo "PW_LEN=${#pw}"\r')
+          // Split the prompt literal so the echoed command does not match 'Password:' before read -s starts
+          proc.write('read -s -p "$(printf \'Pass%s: \' \'word\')" pw && echo "" && echo "PW_LEN=${#pw}"\r')
         }, 50)
       }
 
