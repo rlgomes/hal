@@ -329,9 +329,9 @@ describe('spinner', () => {
   })
 
   it('renders status bar with light gray background styling when color support is enabled', () => {
-    const origLevel = (chalk as { level?: number }).level
+    const origLevel = chalk.level
     try {
-      Object.defineProperty(chalk, 'level', { value: 3, configurable: true })
+      chalk.level = 3
       const spinner = new Spinner()
       spinner.thinking('Analyzing command', true)
       const lastRawChunk = writtenChunks[writtenChunks.length - 1]
@@ -349,7 +349,7 @@ describe('spinner', () => {
       expect(fixRaw).toContain('\x1b[38;2;27;127;55mFix:')
       expect(stripAnsi(fixRaw)).toContain('Fix: mkdir -p /tmp/foo')
     } finally {
-      Object.defineProperty(chalk, 'level', { value: origLevel, configurable: true })
+      chalk.level = origLevel
     }
   })
 

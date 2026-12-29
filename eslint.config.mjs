@@ -19,6 +19,9 @@ export default [
       '@typescript-eslint/no-dupe-class-members': 'error',
       'hal-safety/no-infinite-self-recursion': 'error',
       'complexity': ['warn', 25],
+      // Added to eslint:recommended in ESLint 10; keep off until existing code is cleaned up
+      'no-useless-assignment': 'off',
+      'no-unassigned-vars': 'off',
       '@stylistic/semi': ['error', 'never'],
       '@stylistic/indent': ['error', 2],
       '@stylistic/type-annotation-spacing': ['error'],
